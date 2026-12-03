@@ -2466,7 +2466,7 @@ export function cleanConfigPatch(
     else return { ok: false, reason: `"${k}" can't be set to that.` };
   }
   // an era only shapes a fictional league
-  if (out.leagueEra && (out.playerPool ?? "fictional") === "legacy") return { ok: false, reason: "A historical era applies to fictional leagues only." };
+  if (out.leagueEra && (out.playerPool ?? s.config.playerPool ?? "legacy") !== "fictional") return { ok: false, reason: "A historical era applies to fictional leagues only. Choose Fictional players to use one." };
   // a humans-only league always drafts: it has no NFL rosters to inherit
   if ((out.leagueFormat ?? s.config.leagueFormat) === "humansOnly") out.fantasyDraft = true;
   return { ok: true, patch: out };

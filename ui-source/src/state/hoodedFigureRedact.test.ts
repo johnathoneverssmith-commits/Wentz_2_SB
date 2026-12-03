@@ -16,7 +16,7 @@ import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "./seed.ts";
  * other GM's bargain the moment it was struck, ahead of the reveal.
  */
 function league() {
-  const s = createLeague(21, { ...DEFAULT_CONFIG, humanGmCount: 2, fantasyDraft: false });
+  const s = createLeague(21, { ...DEFAULT_CONFIG, humanGmCount: 2, fantasyDraft: false, playerPool: "fictional" });
   fillRosterGaps(s);
   s.gms[0]!.teamCode = "GB";
   s.gms[0]!.isHuman = true;

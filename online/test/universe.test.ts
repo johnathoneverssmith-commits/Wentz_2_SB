@@ -42,9 +42,13 @@ describe("online league universe", () => {
       made.push(r.leagueId);
       return stateOf(r.leagueId);
     };
+    const unspecified = await mk("Default league", {});
     const legacy = await mk("Legacy league", { playerPool: "legacy" });
     const fiction = await mk("Fiction league", { playerPool: "fictional" });
     const era = await mk("Era league", { playerPool: "fictional", leagueEra: "2011" });
+    // no choice made: the real NFL players, and the choice is stored on the league
+    expect(unspecified.dna).toBeUndefined();
+    expect(unspecified.config.playerPool).toBe("legacy");
     expect(legacy.dna).toBeUndefined();
     expect(fiction.dna).toBeDefined();
     expect(fiction.dna?.eraTarget).toBeUndefined();
@@ -56,6 +60,8 @@ describe("online league universe", () => {
   it.skipIf(!url)("rejects an unknown era and an era on a legacy league", async () => {
     if (!reachable) return;
     await expect(createOnlineLeague(userId, { name: "Bad era", config: { leagueEra: "1066" } })).rejects.toThrow();
+    // an era alone is no longer a fictional league by omission: the default is real players
+    await expect(createOnlineLeague(userId, { name: "Era without fiction", config: { leagueEra: "2011" } })).rejects.toThrow();
     await expect(createOnlineLeague(userId, { name: "Bad combo", config: { playerPool: "legacy", leagueEra: "2011" } })).rejects.toThrow();
   });
 });
