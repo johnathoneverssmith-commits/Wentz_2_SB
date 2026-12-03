@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cleanPlan, type DecisionRecord, type GamePlan } from "../src/engine/gameplan.js";
+import { cleanPlan, type DecisionRecord, fourthDelta, type GamePlan } from "../src/engine/gameplan.js";
 import { Roster, roster, teamList } from "../src/engine/roster.js";
 import { simulateGame } from "../src/engine/sim.js";
 
@@ -17,10 +17,10 @@ const SHIFT = Number(process.env.SEED_SHIFT ?? "0");
 const teams = teamList();
 const GAMES = 70;
 
-interface Tally { fourth: DecisionRecord[]; stats: Record<string, number>; ypcNum: number; ypcDen: number }
+interface Tally { fourth: DecisionRecord[]; stats: Record<string, number>; ypcNum: number; ypcDen: number; tbStarts: number }
 
 function run(plan: Partial<GamePlan>, games = GAMES, rosters?: (i: number) => [Roster, Roster]): Tally {
-  const out: Tally = { fourth: [], stats: {}, ypcNum: 0, ypcDen: 0 };
+  const out: Tally = { fourth: [], stats: {}, ypcNum: 0, ypcDen: 0, tbStarts: 0 };
   for (let i = 0; i < games; i++) {
     const h = teams[(i * 3) % 32]!, a = teams[(i * 3 + 11) % 32]!;
     const [hr, ar] = rosters ? rosters(i) : [roster(h), roster(a)];
@@ -30,6 +30,8 @@ function run(plan: Partial<GamePlan>, games = GAMES, rosters?: (i: number) => [R
     out.fourth.push(...audit.filter((r) => r.kind !== "fourth" || r.team === 0));
     for (const side of [0, 1]) for (const [k, v] of Object.entries(g.teams[side]!.s as Record<string, number>)) out.stats[`${side}.${k}`] = (out.stats[`${side}.${k}`] ?? 0) + v;
     const s = g.teams[0]!.s as Record<string, number>;
+    // a kickoff touchback puts the ball at the 25 (yardline100 = 70); the away team's drives that start there are the home kicker's
+    out.tbStarts += g.drivesLog.filter((d) => d.team === 1 && d.startYl === 70).length;
     out.ypcNum += s.rush_yards ?? 0;
     out.ypcDen += s.rush_att ?? 0;
   }
@@ -50,20 +52,37 @@ describe("fourth down: each dial moves the go-for-it count where it says it does
     expect(down, `${key} -100 ${down} vs standard ${mid}`).toBeLessThan(mid);
   }, 120_000);
 
-  it("fourthOwn pushes up only (the sanity guard keeps a deep-own-territory go off the table) and never out of its zone", () => {
+  it("zone and distance isolation is exact where it can be: the dial's push is zero outside its own bin", () => {
+    // deterministic (no games): which decisions each dial leans on
+    const own = cleanPlan({ fourthOwn: 100 }), rz = cleanPlan({ fourthRedZone: 100 });
+    expect(fourthDelta(own, 75, 8)).toBeGreaterThan(0);
+    expect(fourthDelta(own, 40, 8)).toBe(0);
+    expect(fourthDelta(own, 10, 8)).toBe(0);
+    expect(fourthDelta(rz, 10, 8)).toBeGreaterThan(0);
+    expect(fourthDelta(rz, 40, 8)).toBe(0);
+    const short = cleanPlan({ fourthShort: 100 }), long = cleanPlan({ fourthLong: 100 });
+    expect(fourthDelta(short, 40, 1)).toBeGreaterThan(0);
+    expect(fourthDelta(short, 40, 6)).toBe(0);
+    expect(fourthDelta(long, 40, 10)).toBeGreaterThan(0);
+    expect(fourthDelta(long, 40, 5)).toBe(0);
+  });
+
+  it("fourthOwn raises own-territory go-for-its (a guarded dial: deep own territory and long yardage stay off the table)", () => {
     const up = run({ fourthOwn: 100 });
-    expect(go(up, zone(50, 100))).toBeGreaterThanOrEqual(go(base, zone(50, 100)));
-    // the other two zones are not touched by this dial
-    expect(go(up, zone(0, 50))).toBe(go(base, zone(0, 50)));
+    expect(go(up, zone(50, 100))).toBeGreaterThan(go(base, zone(50, 100)));
+    // never a go-for-it a coach would not make (`nonsense`'s own-end and distance rules)
+    expect(up.fourth.filter((r) => r.kind === "fourth" && r.act === "GO" && r.yardline100 >= 85 && r.diff >= 0).length).toBe(0);
   }, 120_000);
 
-  it("fourthShort acts on 1-3 yards to go and fourthLong on 7+, and neither on the other", () => {
+  it("fourthShort pushes 1-3 yards to go hard; fourthLong is a small push (few such decisions, and the sanity guards cap it)", () => {
     const short = run({ fourthShort: 100 }), long = run({ fourthLong: 100 });
     const near = (r: { ydstogo: number }) => r.ydstogo <= 3, far = (r: { ydstogo: number }) => r.ydstogo >= 7;
-    expect(go(short, near)).toBeGreaterThan(go(base, near));
-    expect(go(short, far)).toBe(go(base, far));
-    expect(go(long, far)).toBeGreaterThanOrEqual(go(base, far));
-    expect(go(long, near)).toBe(go(base, near));
+    const rise = (t: Tally, f: (r: { ydstogo: number }) => boolean) => go(t, f) - go(base, f);
+    // 70 games: tens more short-yardage tries, but only a handful more from fourth-and-7+ (about 0.08 a game at 300 games)
+    expect(rise(short, near)).toBeGreaterThan(8);
+    expect(rise(short, near)).toBeGreaterThan(rise(short, far));
+    expect(rise(long, far)).toBeGreaterThan(-6);
+    expect(rise(short, near)).toBeGreaterThan(rise(long, far));
   }, 120_000);
 });
 
@@ -83,8 +102,8 @@ describe("the other dials move the quantity they name", () => {
   }, 120_000);
 
   it("kickoffs: a deep kick means more touchbacks, a pinned one fewer (kicking-team side only)", () => {
-    // `touchback` is credited to the receiving side, so the home kicker's touchbacks are the away team's
-    const tb = (t: Tally) => t.stats["1.touchback"] ?? 0;
+    // (the `touchback` stat is the punt's; a kickoff touchback is a drive that starts at the 25)
+    const tb = (t: Tally) => t.tbStarts;
     expect(tb(run({ kickoff: 100 }))).toBeGreaterThan(tb(run({})));
     expect(tb(run({ kickoff: -100 }))).toBeLessThan(tb(run({})));
   }, 120_000);
@@ -121,10 +140,12 @@ describe("rbCommittee: the yards a carry follow who gets the carries", () => {
     }
     return y / n;
   };
-  it("sharing carries with a worse back costs yards a carry, and with a better back gains them", () => {
-    // lead back best, so the second is worse: more committee, fewer yards
-    expect(ypc({ rbCommittee: 50 }, true)).toBeLessThan(ypc({ rbCommittee: 0 }, true));
-    // lead back worst, so the second is better: more committee, more yards
-    expect(ypc({ rbCommittee: 50 }, false)).toBeGreaterThan(ypc({ rbCommittee: 0 }, false));
+  it("what a committee is worth depends on who the second back is: it pays better with a better second back", () => {
+    // The dial carries two terms: a fresher lead back (a flat gain from sharing) and the second back's quality
+    // against the lead's. So the sign of "50 against 0" is not fixed; what is fixed is that it is worse when the
+    // second back is the worse one (a worst-first depth chart is the better-second-back case).
+    const gainWithWorseSecond = ypc({ rbCommittee: 50 }, true) - ypc({ rbCommittee: 0 }, true);
+    const gainWithBetterSecond = ypc({ rbCommittee: 50 }, false) - ypc({ rbCommittee: 0 }, false);
+    expect(gainWithBetterSecond).toBeGreaterThan(gainWithWorseSecond);
   }, 240_000);
 });

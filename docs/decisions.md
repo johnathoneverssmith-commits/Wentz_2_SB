@@ -1416,10 +1416,51 @@ is near 94% / 9% in the strong / weak cells, so read margin, not win%.
 - Committee 0 / 50: within +/-0.6. Pass-heavy and run-heavy AI plans are inside noise at this n.
 Nothing is a universal best; the largest effects are fit-dependent. No balance constant was changed.
 
-**Open.** Heavy sets and a run lean never show a positive payoff even on run-built rosters at this sample
-size (SE about 0.7 a cell); a 3,000-game follow-up on `p12/p13` and `passRate<0` is needed before touching
-`personnelQuality` / `leanDelta`. Fourth-down and committee dials are close to cosmetic. The offline mock
-fallback ignores plans.
+**Targeted follow-up** (same harness; strength-matched cells so the baseline sits near 50%; paired seeds; all
+intervals are 95% normal-approximation confidence intervals on the mean paired difference, 1.96 x SE).
+Sample sizes came from the observed paired spread: sd of a game's margin difference is 13-15 points for
+lean/personnel plans and 6-7 for fourth-down plans (most games are unaffected), sd of a win difference 0.6 and
+0.4. The smallest effect worth detecting was about 1 point of margin (~3 points of win probability); n=1000
+gives +-0.9 points / +-3.7 pp for lean and personnel, n=400-800 gives +-0.5-0.7 points for fourth-down.
+*Exploratory* (seed 910000, talent 1.5 unless stated), then *confirmatory* on fresh seeds (5100000) for the two
+plans that looked like they mattered.
+
+| plan, cell | win prob (pp) | margin (pts) | mechanism |
+|---|---|---|---|
+| heavy 40/40/20, even / run-built soft / stout (exploratory) | +1.9 / +0.9 / -0.5 (+-3.7) | -0.4 / -0.3 / +0.1 (+-0.9) | carries +1.8, yds/carry +0.1-0.24, dropbacks -1.4-1.8, yds/dropback -0.07-0.27, comp% -1-2 pp: wired, and the gains and costs cancel |
+| pass rate -15, run-built vs soft front (confirmatory, n=1500) | **+4.0 (+-3.3)** | +0.74 (+-0.75) | pass share 58->46%, carries +5.4, yds/carry 4.98->5.35, plays -4.2 (shorter game) |
+| pass rate -15, run-built vs stout front (confirmatory) | +2.6 (+-3.4) | +0.91 (+-0.81) | yds/carry 4.50->4.95 |
+| pass rate -15, pass-built (control, confirmatory) | **-3.5 (+-3.3)** | **-1.39 (+-0.73)** | yds/carry flat (4.70->4.81), nothing to buy the lost passes |
+| pass rate -15, even teams (confirmatory) | **-4.6 (+-3.1)** | -0.98 (+-0.80) | yds/carry flat |
+| pass rate -15, run-built, realistic talent 1.0 (confirmatory) | +2.8 (+-3.3) | +0.51 (+-0.77) | same shape as 1.5, smaller |
+| pass rate +15, even / pass-built soft / stout (exploratory) | -1.4 / +1.3 / +1.5 (+-3.9) | -1.08 / +0.95 / +0.80 (+-1.0) | comp% -2 to -4, yds/dropback -0.3 |
+| aggressive fourth down (redzone+opp+short +100), pass-built (confirmatory, n=800) | **+4.8 (+-2.6)** | **+1.38 (+-0.58)** | go-for-its 1.2 -> 1.8 a game |
+| same, even teams (confirmatory) | +1.3 (+-2.6) | +0.14 (+-0.59) | 1.5 -> 2.1 a game |
+| same, weak passing rosters / strong (confirmatory, n=800) | +3.4 (+-2.2) / +2.3 (+-2.5) | +0.62 / +0.89 (+-0.66) | 2.0 -> 2.5 / 1.2 -> 1.8 |
+| committee 0 / 50, even and run-built (exploratory, n=800) | -0.9 to +1.3 (+-2.1-3.3) | -0.44 to +0.14 (+-0.5-0.7) | ypc moves by at most 0.13 |
+| AI run-heavy plan (-8, 46/38/16, committee 20), three cells | +2.9 / +1.1 / +2.9 (+-4) | -0.5 / +0.2 / +0.9 (+-1) | a style that breaks even |
+
+**What the follow-up settled.** (1) A run lean is *not* ineffective: it pays on run-built rosters (a back and a
+line that turn extra carries into yards a carry) and costs on pass-built and average ones, which is the
+intended trade; the earlier "never pays" read came from picking run-built teams by rating averages against
+random opponents. (2) Heavy personnel is wired and does what it says, but its extra carry yardage is paid for
+by the passing yards it gives up, so it is a style, not an edge (|effect| under about 1 point on these cells).
+(3) Fourth-down dials are *opportunity-limited*, not weak: per team-game there are about 1.2 red-zone, 2.0
+opponent-territory, 3.6 own-territory fourth downs and 1.9 of 1-3 yards; each dial lifts the go rate in its bin
+by 4-18 pp, which is 0.1-0.35 extra tries a game. Fourth-and-long is the smallest (0.08 a game: a 6% base rate
+and the sanity guards). (4) Committee is wired (it moves the yards a carry by at most ~0.1) but is worth under
+half a point either way at any roster we tried. None of these was changed.
+
+**Claims and limits.** "No plan dominates" is true of the configurations tested: the run lean (-15), pass lean
+(+15), heavy sets, committee and the AI run-heavy plan. The aggressive fourth-down bundle is the exception to
+watch: it was non-negative in all five cells (+0.1 to +1.4 points, +1 to +5 pp) and clearly positive for
+pass-built rosters; the benefit is the engine's own conversion odds meeting a conservative league baseline, and
+it is the only plan found with no tested cost. Not tested: weak-offence rosters at talent 1.0, fourth-down
+dials one zone at a time on the targeted cells, and opponents on non-standard plans. The pass-built cells ran
+at 64-70% baseline win rate (pass-built rosters beat their strength index), and the fit cells at 19% (weak passers) and 73% (strong), so only the even and run-built cells are near 50%.
+Confirmatory comparisons were chosen after the exploratory run and are two of about a dozen looked at, so a
+single interval excluding zero is weak evidence on its own; the consistent signs across cells and talent levels
+are the stronger evidence.
 
 ## GM identity, CPU GMs and the staff (2026-10)
 

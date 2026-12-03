@@ -42,6 +42,8 @@ const TALENT = Number(arg("talent", "1.5"));
 const SEED0 = Number(arg("seed", "700000"));
 const CELLS = arg("cells", "even,strong,weak,fitTop,fitBot").split(",");
 const SPECS = arg("plans", "passRate=15").split(";").filter(Boolean);
+/** `--fit pass|run|blitz` names the roster strength fitTop/fitBot rank on when the plan does not imply one (fourth-down plans). */
+const FIT_OVERRIDE = arg("fit", "");
 
 const teams = teamList();
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
@@ -66,7 +68,7 @@ function parse(spec: string): { label: string; plan: GamePlan; fit: string } {
   const fit = keys.some((k) => k === "blitz") ? "blitz"
     : keys.some((k) => ["p12", "p13", "rbCommittee"].includes(k)) || (partial.passRate ?? 0) < 0 ? "run"
     : keys.some((k) => k === "passRate" || k === "p11") ? "pass" : "";
-  return { label: spec, plan, fit };
+  return { label: spec, plan, fit: FIT_OVERRIDE || fit };
 }
 
 interface Pair { focal: string; opp: string; home: boolean }
