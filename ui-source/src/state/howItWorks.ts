@@ -406,6 +406,13 @@ export const HOW_IT_WORKS: HowTopic[] = [
           `${NEUTRAL_COACH_OVERALL} is neutral. Within ${COACH_TUNING.INNER_POINTS} points every point above or below moves growth and decline by ${pctOf(COACH_TUNING.INNER_SWING_PER_OVR)} (less beyond that), and recovery time by 1%, the same distance either way, so a bad hire costs what a good one gains. The head coach adds a smaller ${pctOf(COACH_TUNING.HEAD_COACH_SWING_PER_OVR)} a point to every position group. Small effects are rounded by a seeded draw, so they show up over a roster even when one player's move is a whole number. Nothing a coach does changes when a career turns.`,
         ],
       },
+      {
+        heading: "Every offseason",
+        body: [
+          "Staffs carry over from year to year, and turn over. Every coach is a year older: from 63 a coach may retire, and one who sits out two offseasons unsigned often does too. Computer-run teams also fire a head coach after four wins or fewer, or a coordinator whose unit ranked in the league's bottom eighth on a team that won six or fewer, and let expiring coaches on losing teams walk. Your own staff is never fired for you.",
+          "After free agency the coaching market opens. New coaches arrive, including some retired players, and anyone out of work can be hired for any open job; hiring over an incumbent lets him go. When every GM has checked in or the deadline passes, the market closes: an expiring coach of yours is re-signed for two years, an empty job of yours is filled with the best coach your staff suggests, and the computer-run teams fill theirs, best record first. A coach a team just fired does not return to it that year. Humans choose before the computer teams do.",
+        ],
+      },
     ],
   },
   {

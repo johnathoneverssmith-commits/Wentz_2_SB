@@ -493,6 +493,8 @@ export interface LeagueState {
   awards?: import("@/state/seasonAwards").SeasonAward[];
   /** CPU coaching changes, the last three offseasons (`coachingCarousel.ts`). */
   coachingChanges?: import("@/state/coachingCarousel").CoachingChange[];
+  /** This offseason's coaching market (`state/coachingMarket.ts`). Absent in an older save = no market this year. */
+  coachingMarket?: import("@/state/coachingMarket").CoachingMarketState | null;
   /** Hooded Figure catch-up mechanic state. Null until first needed. */
   hoodedFigure: HoodedFigureLeagueState | null;
   /** Job security for each human GM after the season just played (`state/hotSeat.ts`). */

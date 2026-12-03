@@ -13,6 +13,7 @@ import { TEAMS_BY_CODE } from "@/data/teams";
 import type { Coach, CoachRole, DefenseScheme, OffenseScheme } from "@/domain";
 import { COACH_POSITION_GROUPS, COACH_ROLES, COACH_ROLE_LABEL, DEVELOPMENT_ROLES, SCHEME_LABEL } from "@/domain";
 import { HybridSimulationService } from "@/sim/HybridSimulationService";
+import { expiringCoaches } from "@/state/coachingMarket";
 import { useStore } from "@/state/store";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
 import { millions, posLabel } from "@/util/format";
@@ -69,7 +70,7 @@ function NormalHub({ code }: { code: string | undefined }) {
   const openCoaches = useMemo(
     () =>
       Object.values(s.coaches)
-        .filter((c) => c.team === null)
+        .filter((c) => c.team === null && c.status !== "retired")
         // by role, then each role's own headline rating: head coaches used to
         // be ranked by the coordinators' play-calling number
         .sort(
@@ -78,6 +79,9 @@ function NormalHub({ code }: { code: string | undefined }) {
         ),
     [s.coaches],
   );
+  const market = s.coachingMarket ?? null;
+  const expiring = market?.status === "open" && code ? expiringCoaches(s, code) : [];
+  const mine = market && code ? market.departures.filter((d) => d.team === code && d.departed) : [];
   const avgFit = fitRows.length ? Math.round(fitRows.reduce((n, r) => n + r.fit, 0) / fitRows.length) : 0;
 
   if (!code) {
@@ -212,6 +216,19 @@ function NormalHub({ code }: { code: string | undefined }) {
         </table>
       </Panel>
       <Panel id="market" open={active === "market"}>
+        {market && (
+          <div className="notice" role="status" data-testid="coaching-market-notice">
+            <strong>
+              {market.status === "open" ? "Offseason coaching market is open." : "This offseason's coaching market has closed."}
+            </strong>{" "}
+            {market.departures.length} coaches left jobs around the league (fired, retired or out of contract).
+            {market.status === "open" &&
+              " Hire any available coach now. When the window closes — everyone checked in, or the deadline — an expiring coach of yours is re-signed for two years, any job still empty is filled for you with the best coach the staff suggests, and the CPU teams fill theirs."}
+            {expiring.length > 0 &&
+              ` Contracts up: ${expiring.map((c) => `${c.name} (${c.role})`).join(", ")} — hire a replacement to let one go.`}
+            {mine.length > 0 && ` Left your staff: ${mine.map((d) => `${d.departed} (${d.role}, ${d.reason})`).join(", ")}.`}
+          </div>
+        )}
         {hiringClosed && (
           <div className="notice" role="status">
             Hiring is closed while this stretch of the season plays out — its games are already
@@ -222,7 +239,9 @@ function NormalHub({ code }: { code: string | undefined }) {
           Coaches without a job. Hiring one replaces whoever holds that role on your staff, and
           sends him back to this list.{" "}
           {/* it said "do it whenever" directly under "hiring is closed" */}
-          {actions.online
+          {market?.status === "open"
+            ? "The offseason window closes when every GM checks in or the deadline passes."
+            : actions.online
             ? "Any break between stretches of games will do — there's no deadline."
             : "There is no window and no deadline — do it whenever."}
         </p>
@@ -243,6 +262,8 @@ function NormalHub({ code }: { code: string | undefined }) {
                 </p>
                 <p className="lobby-sub">
                   {ROLE_LABEL[c.role]}
+                  {c.age ? ` · age ${c.age}` : ""}
+                  {c.origin === "retiredPlayer" ? " · former player" : ""}
                   {c.scheme ? ` · ${schemeLabel(c.scheme)}` : ""}
                   {c.role === "HC"
                     ? ` · game mgmt ${c.gameManagement ?? "—"}, discipline ${c.discipline ?? "—"}`

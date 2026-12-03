@@ -18,6 +18,7 @@
  * idempotent and takes the same row lock the action endpoints do, so running
  * it twice, or while somebody is mid-action, is safe.
  */
+import { closeCoachingMarket, coachingMarketOpen, seedCoachingMarket } from "@/state/coachingMarket.ts";
 import { checkTrade,
   signUnresolvedHumanPicks,
 } from "@/state/rules.ts";
@@ -510,6 +511,16 @@ export function onStageEntered(state: LeagueState, from?: string): void {
       });
     }
     recomputeTeamRatings(state);
+  }
+
+  // the offseason coaching market: candidates arrive as the window opens, and
+  // it closes (humans' fallbacks, CPU hires) however the league leaves it
+  if (state.stage === "coachingHiring") seedCoachingMarket(state);
+  if (from === "coachingHiring" || state.stage === "trainingCamp" || state.stage === "preseason") {
+    if (coachingMarketOpen(state)) {
+      closeCoachingMarket(state);
+      recomputeTeamRatings(state);
+    }
   }
 
   if (state.stage === "fantasyDraft" && state.draft?.mode !== "fantasy") {

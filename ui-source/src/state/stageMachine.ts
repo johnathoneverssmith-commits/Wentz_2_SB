@@ -7,6 +7,7 @@
  * the sim and routes to the Game Day screen, and Game Day's "continue" button
  * calls `advanceAfterGameDay` which is what moves the week / round / stage.
  */
+import { coachingMarketOpen } from "./coachingMarket.ts";
 import type { LeagueState, Stage } from "@/domain";
 
 import { NFL_SEASON_SHAPE, seasonShape } from "./leagueFormat";
@@ -77,7 +78,7 @@ export const STAGE_READY_LABEL: Record<Stage, string> = {
   trainingCamp: "Advance to End of Training Camp",
   trainingCampResults: "Advance",
   hoodedFigureEncounter: "Advance to Re-order Depth Chart",
-  coachingHiring: "Ready to advance to the preseason",
+  coachingHiring: "Staff set — on to training camp",
   preseason: "Ready for Game Day",
   leagueDevelopments: "Continue",
   regularSeason: "Ready for Game Day",
@@ -187,7 +188,8 @@ export function resolveTransition(
     case "freeAgency":
       return { stage: "freeAgencySummary", week: 0 };
     case "freeAgencySummary":
-      return { stage: "trainingCamp", week: 0 };
+      // the offseason coaching market, when this season's turnover opened one
+      return coachingMarketOpen(state) ? { stage: "coachingHiring", week: 0 } : { stage: "trainingCamp", week: 0 };
     case "trainingCamp":
       return { stage: "trainingCampResults", week: 0 };
     case "trainingCampResults":
@@ -205,10 +207,10 @@ export function resolveTransition(
     // before preseason simulation, per the mechanic's own timing rule.
     case "hoodedFigureEncounter":
       return { stage: "offseasonDepthChart", week: 0 };
-    // Kept only so a league that was already sitting in the old timed hiring
-    // window when this shipped has somewhere to go. Nothing routes into it.
+    // The offseason coaching market (`coachingMarket.ts`). A league that was
+    // already sitting in the old timed window has no market: straight on, as before.
     case "coachingHiring":
-      return { stage: "preseason", week: 1 };
+      return state.coachingMarket ? { stage: "trainingCamp", week: 0 } : { stage: "preseason", week: 1 };
 
     case "preseason":
       return week < seasonShape(state).preseasonWeeks

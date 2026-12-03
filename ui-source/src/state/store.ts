@@ -1,3 +1,4 @@
+import { closeCoachingMarket, coachingMarketOpen, seedCoachingMarket } from "./coachingMarket.ts";
 import { beginSetupCreation } from "./setupCreationStatus";
 /**
  * The one league store: LeagueState + actions. immer-backed.
@@ -633,6 +634,16 @@ function applyStageEntry(s: LeagueState, from: string, to: string): void {
   if (from === "offseasonHotSeat") {
     placeUnemployed(s);
     recomputeTeamRatings(s);
+  }
+
+  // the offseason coaching market: candidates arrive as the window opens, and
+  // it closes (humans' fallbacks, CPU hires) however the league leaves it
+  if (to === "coachingHiring") seedCoachingMarket(s);
+  if (from === "coachingHiring" || to === "trainingCamp" || to === "preseason") {
+    if (coachingMarketOpen(s)) {
+      closeCoachingMarket(s);
+      recomputeTeamRatings(s);
+    }
   }
 
   // training camp: this season's camp, and every CPU team runs theirs as it

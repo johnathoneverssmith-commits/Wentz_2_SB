@@ -1,3 +1,4 @@
+import { ensureCoachLifecycle } from "./coachingMarket.ts";
 import type { LeagueState } from "@/domain";
 import { ensureDraftPicks, forgetSpentPicks, pickKey } from "./draftPicks.ts";
 
@@ -59,6 +60,9 @@ export function migrateLeagueSave(persisted: unknown, version: number): LeagueSt
  * Each fix here must be safe to apply to a league that already has it.
  */
 export function upgradeLeagueState(st: LeagueState): void {
+  // coaches gain lifecycle fields (age, status); nobody moves
+  ensureCoachLifecycle(st);
+
   // No OLB slot exists on any depth chart; the pool's two OLBs (Frankie
   // Luvu, Isaiah Simmons — off-ball backers) sat unplayable, and "best fit"
   // still recommended signing them.
