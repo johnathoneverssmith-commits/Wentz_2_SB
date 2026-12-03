@@ -36,3 +36,12 @@ describe("stripOthersGamePlans", () => {
     expect(s.games.filter((g) => g.plans).map((g) => g.id)).toEqual(["CCC-DDD"]);
   });
 });
+
+describe("the preview lab", () => {
+  it("assumes the standard plan for another person's team and the real one for a CPU team", async () => {
+    const { opponentPlan } = await import("../src/planPreview.js");
+    const s = league() as LeagueState;
+    expect(opponentPlan(s, "BBB", plans.home)).toEqual(cleanPlan({}));
+    expect(opponentPlan(s, "CCC", plans.home)).toEqual(plans.home);
+  });
+});

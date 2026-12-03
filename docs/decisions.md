@@ -1392,6 +1392,35 @@ Rookies +100 cost -0.49 now (what you pay for development). Fourth and short
 engine, as it is in the league. Two-point tries, fourth and long, returns and
 the kickoff overalls are inside the noise.
 
+### Game plan audit (2026-12)
+
+**Wiring.** All 16 dials reach `simulateGame` from single-player (adapter `week`/`game`/`playoffs`) and
+online (`blocks`, `simulate`); `test/engine-gameplan-wiring.test.ts` fails if a dial goes inert, and checks
+that a replay with the stored plans is the played game. Plans are read at the checkpoint that simulates a
+block and stored on each result, so a later edit cannot change a played game. The offline mock fallback
+ignores plans (the How It Works text already says so).
+
+**Fixed.** (1) A pull carried `GameResult.plans` for every revealed game, handing a person's private plan to
+every other GM; `stripOthersGamePlans` removes them. (2) The preseason lab used another person's saved plan
+for the opposing side; it now assumes the standard plan for a person and the real one for a CPU
+(`opponentPlan`). (3) Text said plans lapse in the last two minutes of *each half*; the engine exempts only
+the last two minutes of the game.
+
+**Evidence** (`analysis/44_game_plan_audit.ts`; talent 1.5; 500 paired games a cell, same seed, rosters and
+venue, opponent on the standard plan; margin is points a game, bracket is 95% half-width). Baseline win rate
+is near 94% / 9% in the strong / weak cells, so read margin, not win%.
+- Blitz +100: +2.6 (1.2) on the best front-seven rosters, -1.5 (1.0) on the worst, +1.9 / -1.9 strong / weak. Blitz -100 mirrors it (+2.4 on the worst). A real fit trade-off.
+- Pass rate +15: +0.9 (1.4) on the best pass rosters, -2.5 (1.5) on the worst, -3.6 (1.5) for a weak team (turnovers +0.3 a game). Pass rate -15 is -1.4 to -2.4 nearly everywhere and about break-even (-0.1) even on the best run rosters.
+- Fourth down (redzone, opponent territory, own, +/-100): all within +/-0.8, mostly inside noise (+/-0.4-0.6). Small, no free lunch.
+- Personnel (heavy 40/40/20): -0.3 to -0.8 everywhere, inside noise. Spread (85/12/3): about 0 on average, +1.6 (1.3) on the worst run rosters.
+- Committee 0 / 50: within +/-0.6. Pass-heavy and run-heavy AI plans are inside noise at this n.
+Nothing is a universal best; the largest effects are fit-dependent. No balance constant was changed.
+
+**Open.** Heavy sets and a run lean never show a positive payoff even on run-built rosters at this sample
+size (SE about 0.7 a cell); a 3,000-game follow-up on `p12/p13` and `passRate<0` is needed before touching
+`personnelQuality` / `leanDelta`. Fourth-down and committee dials are close to cosmetic. The offline mock
+fallback ignores plans.
+
 ## GM identity, CPU GMs and the staff (2026-10)
 
 **A strategy belongs to a GM.** It used to be a hash of team and season, so a
