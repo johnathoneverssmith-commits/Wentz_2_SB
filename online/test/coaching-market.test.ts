@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { COACH_ROLES } from "@/domain";
-import type { LeagueState } from "@/state/../domain";
-import { auditCoachOwnership, openCoachingMarket } from "@/state/coachingMarket.ts";
+import type { LeagueState } from "@/domain";
+import { auditCoachOwnership, coachingMarketOnTheClock, coachingTurnToken, openCoachingMarket } from "@/state/coachingMarket.ts";
 import { createLeague, DEFAULT_CONFIG } from "@/state/seed.ts";
-import { decideCoachHire, type Actor } from "../src/decide.js";
-import { advanceStage, onStageEntered } from "../src/phases.js";
+import { decideCoachHire, decideCoachingMarketTurn, runPendingCpuTurns, type Actor } from "../src/decide.js";
+import { advanceStage, autopilotAbsent, isTurnStage, turnKey } from "../src/phases.js";
 
-function marketLeague(): { s: LeagueState; kc: Actor; buf: Actor } {
+function marketLeague(): { s: LeagueState; act: Record<string, Actor> } {
   const s = createLeague(33, { ...DEFAULT_CONFIG, fantasyDraft: false, humanGmCount: 2, draftHumanRounds: 1 });
   s.gms[0]!.teamCode = "KC";
   s.gms[1]!.teamCode = "BUF";
@@ -17,38 +17,67 @@ function marketLeague(): { s: LeagueState; kc: Actor; buf: Actor } {
     t.wins = 9;
     t.losses = 8;
   }
+  // the coaching draft has run: all twelve jobs filled
+  for (const t of Object.keys(s.teams)) {
+    for (const r of COACH_ROLES) {
+      if (Object.values(s.coaches).some((c) => c.team === t && c.role === r)) continue;
+      const c = Object.values(s.coaches).filter((x) => x.team === null && x.role === r).sort((a, b) => a.id.localeCompare(b.id))[0]!;
+      c.team = t;
+      c.contract = { yearsRemaining: 2, annualValue: 3 };
+    }
+  }
   s.teams.NYJ!.wins = 2;
   openCoachingMarket(s);
   s.stage = "freeAgencySummary";
-  advanceStage(s); // -> coachingHiring (the market is open)
+  advanceStage(s); // -> coachingHiring: the board opens and CPU teams ahead of the first human act
   const actor = (i: number, teamCode: string): Actor => ({ userId: `u${i}`, leagueId: "L", teamCode, gmId: s.gms[i]!.id });
-  return { s, kc: actor(0, "KC"), buf: actor(1, "BUF") };
+  return { s, act: { KC: actor(0, "KC"), BUF: actor(1, "BUF") } };
 }
+const spare = (s: LeagueState, role: string) => Object.values(s.coaches).find((c) => c.team === null && c.status !== "retired" && c.role === role)!;
 
 describe("online coaching market", () => {
-  it("opens the window with candidates, and two GMs after one coach: one wins, one is refused", () => {
-    const { s, kc, buf } = marketLeague();
+  it("is a turn stage: the board opens with the CPU teams ahead of the first human already played", () => {
+    const { s } = marketLeague();
     expect(s.stage).toBe("coachingHiring");
-    expect(s.coachingMarket!.seeded).toBe(true);
-    const open = Object.values(s.coaches).find((c) => c.team === null && c.role === "OC" && c.status !== "retired")!;
-    decideCoachHire(s, kc, open.id);
-    expect(open.team).toBe("KC");
-    expect(() => decideCoachHire(s, buf, open.id)).toThrow(/under contract/);
+    expect(isTurnStage(s.stage)).toBe(true);
+    const clock = coachingMarketOnTheClock(s)!;
+    expect(["KC", "BUF"]).toContain(clock);
+    expect(s.coachingMarket!.hiring!.moves.length).toBeGreaterThan(0);
+  });
+
+  it("only the team on the clock may act; a wrong turn changes nothing", () => {
+    const { s, act } = marketLeague();
+    const clock = coachingMarketOnTheClock(s)!;
+    const other = clock === "KC" ? "BUF" : "KC";
+    const coach = spare(s, "OC");
+    expect(() => decideCoachingMarketTurn(s, act[other]!, { coachId: coach.id })).toThrow(/turn/);
+    expect(() => decideCoachingMarketTurn(s, act[clock]!, { coachId: coach.id, turn: "0.0" })).toThrow(/earlier turn/);
+    expect(coach.team).toBeNull();
+    // the standing hire is closed while the market is open
+    expect(() => decideCoachHire(s, act[clock]!, coach.id)).toThrow(/market is open/);
+  });
+
+  it("a hire uses the turn, the CPU plays on to the next person, and a repeat of the same click is refused", () => {
+    const { s, act } = marketLeague();
+    const clock = coachingMarketOnTheClock(s)!;
+    const coach = spare(s, "OC");
+    const token = coachingTurnToken(s);
+    decideCoachingMarketTurn(s, act[clock]!, { coachId: coach.id, turn: token });
+    expect(coach.team).toBe(clock);
+    expect(coachingTurnToken(s)).not.toBe(token);
+    expect(() => decideCoachingMarketTurn(s, act[clock]!, { coachId: coach.id, turn: token })).toThrow();
     expect(auditCoachOwnership(s)).toEqual([]);
   });
 
-  it("refuses a retired coach", () => {
-    const { s, kc } = marketLeague();
-    const r = Object.values(s.coaches).find((c) => c.status === "retired");
-    if (!r) return; // none retired in this seed: covered in the unit test
-    expect(() => decideCoachHire(s, kc, r.id)).toThrow(/retired/);
-  });
-
-  it("a missed deadline still leaves every team with a full, legal staff", () => {
+  it("a timed-out GM's staff takes the turn (AI takeover), and the market always finishes with full staffs", () => {
     const { s } = marketLeague();
-    // nobody hires; the stage is pushed on
-    const out = advanceStage(s);
-    expect(out.moved).toBe(true);
+    const k0 = turnKey(s);
+    let guard = 0;
+    while (s.stage === "coachingHiring" && guard++ < 200) {
+      const played = autopilotAbsent(s);
+      expect(played.length).toBeGreaterThan(0); // never a stall: someone's turn was taken
+      expect(turnKey(s)).not.toBe(k0);
+    }
     expect(s.stage).toBe("trainingCamp");
     expect(s.coachingMarket!.status).toBe("closed");
     for (const t of Object.keys(s.teams)) {
@@ -57,7 +86,23 @@ describe("online coaching market", () => {
       }
     }
     expect(auditCoachOwnership(s)).toEqual([]);
-    // closing again changes nothing
-    onStageEntered(s, "coachingHiring");
+  });
+
+  it("a commissioner pushing the stage on plays out the rest, then the safety fills any gap", () => {
+    const { s } = marketLeague();
+    const out = advanceStage(s);
+    expect(out.moved).toBe(true);
+    expect(s.stage).toBe("trainingCamp");
+    expect(s.coachingMarket!.status).toBe("closed");
+    expect(auditCoachOwnership(s)).toEqual([]);
+    expect(runPendingCpuTurns(s)).toBe(false);
+  });
+
+  it("a seat reopened on the clock is a CPU turn nothing else would prompt", () => {
+    const { s } = marketLeague();
+    const clock = coachingMarketOnTheClock(s)!;
+    s.gms.find((g) => g.teamCode === clock)!.isHuman = false;
+    runPendingCpuTurns(s);
+    expect(coachingMarketOnTheClock(s)).not.toBe(clock);
   });
 });

@@ -7,6 +7,7 @@
  * that, and nothing here is a summary of what the league is doing without
  * them — that's the event feed's job.
  */
+import { coachingMarketOnTheClock } from "@/state/coachingMarket.ts";
 import type { LeagueState } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { andList } from "@/util/format";
@@ -66,7 +67,7 @@ export interface InboxFacts {
   rosterCount: number;
   stage: string;
   /** Your turn in a turn-based event, if it is one — the inbox only knew the player draft. */
-  turn: "freeAgency" | "coachingDraft" | "tradeDeadline" | null;
+  turn: "freeAgency" | "coachingDraft" | "coachingHiring" | "tradeDeadline" | null;
 }
 
 const WATCH_STAGES = new Set(["preseason", "regularSeason", "playoffs"]);
@@ -92,7 +93,7 @@ const STAGE_TODO: Record<string, string> = {
   offseasonDepthChart: "Set your depth chart, then check in.",
   midseasonDepthChart: "Set your depth chart, then check in.",
 };
-const TURN_STAGES = new Set(["freeAgency", "midseasonFreeAgency", "coachingDraft", "tradeDeadline", "fantasyDraft", "offseasonDraft"]);
+const TURN_STAGES = new Set(["freeAgency", "midseasonFreeAgency", "coachingDraft", "coachingHiring", "tradeDeadline", "fantasyDraft", "offseasonDraft"]);
 
 /** The same facts, taken from a state already in hand. Keeps the rules honest. */
 export function factsFromState(
@@ -114,7 +115,9 @@ export function factsFromState(
       ? ("freeAgency" as const)
       : state.stage === "coachingDraft" && cd && cd.pickOrder[cd.currentPickIndex] === teamCode
         ? ("coachingDraft" as const)
-        : state.stage === "tradeDeadline" &&
+        : state.stage === "coachingHiring" && coachingMarketOnTheClock(state) === teamCode
+          ? ("coachingHiring" as const)
+          : state.stage === "tradeDeadline" &&
             td &&
             !td.done &&
             (td.active
@@ -213,6 +216,15 @@ export async function inboxFacts(
               AND s.state->'coachingDraft' <> 'null'::jsonb
               AND s.state->'coachingDraft'->'pickOrder'->>((s.state->'coachingDraft'->>'currentPickIndex')::int) = $2
            THEN 'coachingDraft'
+         WHEN s.state->>'stage' = 'coachingHiring'
+              AND s.state->'coachingMarket'->>'status' = 'open'
+              AND s.state->'coachingMarket'->'hiring' IS NOT NULL
+              AND NOT COALESCE((s.state->'coachingMarket'->'hiring'->>'complete')::boolean, false)
+              AND CASE WHEN (s.state->'coachingMarket'->'hiring'->>'round')::int % 2 = 1
+                       THEN s.state->'coachingMarket'->'hiring'->'order'->>((s.state->'coachingMarket'->'hiring'->>'turnIndex')::int)
+                       ELSE s.state->'coachingMarket'->'hiring'->'order'->>(jsonb_array_length(s.state->'coachingMarket'->'hiring'->'order') - 1 - (s.state->'coachingMarket'->'hiring'->>'turnIndex')::int)
+                  END = $2
+           THEN 'coachingHiring'
          WHEN s.state->>'stage' = 'tradeDeadline'
               AND s.state->'tradeDeadline' IS NOT NULL
               AND s.state->'tradeDeadline' <> 'null'::jsonb
@@ -270,7 +282,7 @@ function itemsFor(facts: InboxFacts): InboxItem[] {
 
   // the other turn-based events: miss your turn and your staff takes it
   if (facts.turn) {
-    const where = { freeAgency: "free agency", coachingDraft: "the coaching draft", tradeDeadline: "the trade deadline" }[facts.turn];
+    const where = { freeAgency: "free agency", coachingDraft: "the coaching draft", coachingHiring: "the coaching market", tradeDeadline: "the trade deadline" }[facts.turn];
     items.push({
       kind: "draft",
       title: `It's your turn in ${where}.`,

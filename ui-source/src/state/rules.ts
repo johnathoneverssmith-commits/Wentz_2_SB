@@ -1871,6 +1871,10 @@ export function checkCoachHire(
 ): { ok: boolean; reason?: string } {
   const coach = s.coaches[coachId];
   if (!coach) return { ok: false, reason: "No such coach." };
+  // while the offseason market is open every hire is a turn on its board
+  if (s.coachingMarket?.status === "open") {
+    return { ok: false, reason: "The offseason coaching market is open — hire on your turn there." };
+  }
   if (coach.team === teamCode) return { ok: false, reason: "He already works for you." };
   if (coach.status === "retired") return { ok: false, reason: `${coach.name} has retired.` };
   if (coach.team) return { ok: false, reason: `${coach.name} is under contract at ${coach.team}.` };

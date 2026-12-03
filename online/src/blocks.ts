@@ -1,6 +1,6 @@
 import { broadcastGame } from "../../src/engine/broadcast.js";
 import { talentScaleOf } from "@/state/talentImpact.ts";
-import { planPairOf, staffPairOf } from "./staffs.js";
+import { planPairOf, replayStaffPair, staffPairOf, staffRecordOf } from "./staffs.js";
 import { boxScoreOf, trimStoredBoxScores } from "./boxscore.js";
 import { simulateGame } from "../../src/engine/sim.js";
 import { describeWeather, weatherFor } from "../../src/engine/weather.js";
@@ -141,6 +141,7 @@ export function simulateBlock(
       });
       results.push({
         plans: planPairOf(state, g.homeTeam, g.awayTeam).record,
+        staffs: staffRecordOf(state, g.homeTeam, g.awayTeam),
         id,
         week,
         phase,
@@ -217,7 +218,8 @@ export function regenerateBroadcast(state: LeagueState, gameId: string) {
     mustDecide: game.phase !== "REG" && game.phase !== "PRE",
     neutralSite: game.phase === "SB",
     weather: weatherFor(toEngine(game.homeTeam), game.phase, game.week, seed, game.phase === "SB"),
-        ...staffPairOf(state, game.homeTeam, game.awayTeam),
+    // the staffs it was played with, not whoever coaches now (older results: today's)
+    ...replayStaffPair(state, game),
     // the plans it was played with, not whatever they have been set to since
     homePlan: (game.plans ?? planPairOf(state, game.homeTeam, game.awayTeam).record).home,
     awayPlan: (game.plans ?? planPairOf(state, game.homeTeam, game.awayTeam).record).away,
@@ -319,6 +321,7 @@ export function simulatePlayoffBlock(state: LeagueState, maxRounds = Number.POSI
       m.winner = hs > as ? home : away;
       results.push({
         plans: planPairOf(state, home, away).record,
+        staffs: staffRecordOf(state, home, away),
         id,
         week: 0,
         phase: round,

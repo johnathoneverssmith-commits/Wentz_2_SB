@@ -5,7 +5,8 @@ import { MockSimulationService } from "@/sim/MockSimulationService";
 import { emptyReveal, revealedRounds, visibleGames } from "@/state/reveal.ts";
 import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "@/state/seed.ts";
 import { FIRST_BLOCK_LAST_WEEK, PRESEASON_WEEKS, REGULAR_SEASON_WEEKS } from "@/state/stageMachine.ts";
-import { decideReveal, decideRevealRound } from "../src/decide.js";
+import { coachingMarketOnTheClock } from "@/state/coachingMarket.ts";
+import { decideCoachingMarketTurn, decideReveal, decideRevealRound } from "../src/decide.js";
 import { readyUpLocal } from "../src/phases.js";
 
 /**
@@ -239,6 +240,7 @@ describe("the offseason, driven by the buttons", () => {
     expect(s.stage).toBe("endOfSeasonConsolation");
 
     const route: Stage[] = [];
+    let sawCoachingMarket = false;
     for (let i = 0; i < 20 && s.stage !== "preseason"; i++) {
       // the turn-based events end when their own state says so; the gate is
       // what releases the GMs afterwards, which is what is under test here
@@ -248,6 +250,17 @@ describe("the offseason, driven by the buttons", () => {
       }
       if (s.freeAgencyEvent) s.freeAgencyEvent.complete = true;
       const before = s.stage;
+      if (before === "coachingHiring") sawCoachingMarket = true;
+      // the coaching market is turns, not a check-in: each GM passes when on the clock
+      if (s.stage === "coachingHiring") {
+        for (let k = 0; k < 500 && s.stage === "coachingHiring"; k++) {
+          const on = coachingMarketOnTheClock(s)!;
+          const gm = s.gms.find((g) => g.isHuman && g.teamCode === on)!;
+          decideCoachingMarketTurn(s, { leagueId: "test", gmId: gm.id, teamCode: on, userId: gm.id }, { pass: true });
+        }
+        route.push(s.stage);
+        continue;
+      }
       const moved = everyoneReady(s);
       expect(moved, `stuck in ${before}`).toBe(true);
       route.push(s.stage);
@@ -260,6 +273,7 @@ describe("the offseason, driven by the buttons", () => {
     expect(route).toContain("offseasonDraftSummary");
     expect(route).toContain("freeAgency");
     expect(route).toContain("trainingCamp");
+    expect(sawCoachingMarket).toBe(true);
     expect(route).toContain("offseasonDepthChart");
     // a year has passed and the new season is the one after the one played
     expect(s.season).toBe(seasonPlayed + 1);

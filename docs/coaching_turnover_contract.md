@@ -41,57 +41,72 @@ closes (`market.barred[coachId] === team`).
 ## 3. Annual market storage
 
 `LeagueState.coachingMarket?: CoachingMarketState | null` (absent in old saves
-= no market this year).
+= no market this year). One market per offseason; the next replaces it.
 
 ```ts
 interface CoachingMarketState {
   season: number;                    // the season that just ended
   status: "open" | "closed";
   seeded: boolean;                   // candidate sources have run
-  barred: Record<string, string>;    // coachId -> team that let him go
+  barred: Record<string, string>;    // coachId -> team that let him go (fired, or released by a hire-over)
   departures: CoachingChange[];      // fired / expired / retired
-  hires: CoachingChange[];           // filled at close
+  hires: CoachingChange[];           // filled by the board
   entrants: string[];                // ids that joined the pool this year
+  hiring?: {                         // the round-and-turn board
+    round: number; maxRounds: number;          // 6
+    order: string[];                           // round-1 order; even rounds run it backwards
+    turnIndex: number; actedThisRound: string[]; hiresThisRound: number;
+    moves: { round; team; kind: "hire" | "pass"; coachId?; role?; replaced?; by?: "staff" | "fallback" }[];
+    complete: boolean; endedBy?: "quiet" | "limit" | "empty";
+    fallback: { team; role; coachId }[];       // jobs the final safety filled
+  };
 }
 ```
 
-A new market replaces the previous one each offseason. Candidates are ordinary
-entries in `LeagueState.coaches` — there is no second pool.
+Candidates are ordinary entries in `LeagueState.coaches` — there is no second pool.
 
-## 4. The hook
+## 4. The hook, and when candidates enter
 
 ```ts
-// coachingMarket.ts
 export interface CoachSourceContext {
-  season: number;                 // the season that just ended
-  need: Record<CoachRole, number>; // open slots to cover, per role, incl. buffer
-  seed: number;                   // deterministic stream seed for this market
+  season: number;                  // the season that just ended
+  need: Record<CoachRole, number>; // slots to cover per role (at least 2, more if the pool is short)
+  seed: number;                    // deterministic stream seed for this market
 }
 export type CoachCandidateSource = (s: Readonly<LeagueState>, ctx: CoachSourceContext) => Coach[];
 export const COACH_CANDIDATE_SOURCES: CoachCandidateSource[];   // Agent 4 appends one entry
 ```
 
-When it runs: once, on entering the `coachingHiring` stage (after the
-retirement stage has committed, so `player.retired === true` is final), before
-any GM can hire. `seedCoachingMarket(s)` is idempotent (`market.seeded`).
-Registered sources run first; generated coaches then fill whatever per-role
-shortfall remains, so candidates from Agent 4 displace generated ones.
+**Timing.** `seedCoachingMarket` runs exactly once per market, inside
+`beginCoachingHiring`, when the `coachingHiring` stage opens (after the
+rookie-draft retirements have committed, so `player.retired === true` is
+final) and **before any team is on the clock**. Everyone the sources add is in
+`LeagueState.coaches` for round 1. Nothing is generated or added in later
+rounds, and a reload or second server cannot re-run it (`market.seeded`).
+Registered sources run first; generated coaches fill any per-role shortfall
+afterwards, so Agent 4's candidates displace generated ones.
 
-Source rules:
+Source rules are unchanged: pure and deterministic from `(s, ctx)`; return new
+`Coach` objects with `team: null`, `contract: null`, `status: "active"`,
+`origin: "retiredPlayer"`, `sourcePlayerId`, `age`, `id: "cp_" + playerId`;
+role-appropriate ratings (HC: `discipline`/`gameManagement`/`aggressiveness`;
+OC/DC: `scheme`/`playCallIq`/tendency; development roles: `overall`); at most
+`sum(ctx.need)`; the market drops duplicates by `id` and `sourcePlayerId`.
 
-* **Pure and deterministic** from `(s, ctx)`: no `Math.random`, no `Date`, no
-  mutation of `s`. Derive any randomness from `ctx.seed` + `playerId`.
-* Return fresh `Coach` objects: `team: null`, `contract: null`,
-  `status: "active"`, `origin: "retiredPlayer"`, `sourcePlayerId`, `age`,
-  `id: "cp_" + playerId`. Name = the player's name.
-* Rating fields per role exactly as elsewhere: HC → `discipline`,
-  `gameManagement`, `aggressiveness`; OC/DC → `scheme`, `playCallIq`,
-  `tendencyPassRate`/`tendencyBlitzRate`; the nine development roles →
-  `overall`. All 0–99 (HC/OC/DC on the UI scale, see `coachScale.ts`).
-* Return at most `sum(ctx.need)` coaches; the market dedupes by `id` and by
-  `sourcePlayerId` and drops any with a role/field problem.
-* A player may only become a coach if `player.retired` and no `cp_<id>` already
-  exists in `s.coaches` (the market also enforces this).
+## 4b. The hiring rounds (what a coach is entering)
+
+* Order: reverse of the rookie draft's first round (best record first), the
+  coaching draft's convention; each round snakes. No humans-first slot.
+* A turn is one hire or a pass, only by the team on the clock. Hiring over an
+  incumbent uses the turn, releases him to the pool and bars him from that
+  team this market. Everyone acts before the next round.
+* The market ends after a round with no hire, after round 6, or when no coach
+  is available. A timed-out GM's staff fills their most important vacancy or
+  passes. Only after the board ends does the final safety fill any empty job
+  (round-1 order, head coach first, best available, generated if none).
+* Retired coaches (`status: "retired"`) are never available and are dropped
+  three seasons after retiring. A `cp_` coach is therefore not regenerated for
+  the same player while he is still in the pool.
 
 ## 5. Save compatibility and determinism
 

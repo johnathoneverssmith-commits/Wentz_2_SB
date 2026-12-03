@@ -222,8 +222,8 @@ export function suggestedCoachingPick(s: LeagueState, teamCode: string): Coach |
   return best;
 }
 
-export function bestCoachingPick(s: LeagueState, teamCode: string, onlyRole?: CoachRole): string | null {
-  const vacancies = new Set(vacantRoles(s, teamCode).filter((r) => !onlyRole || r === onlyRole));
+export function bestCoachingPick(s: LeagueState, teamCode: string, onlyRole?: CoachRole, filledToo = false): string | null {
+  const vacancies = new Set((filledToo ? [...COACH_ROLES] : vacantRoles(s, teamCode)).filter((r) => !onlyRole || r === onlyRole));
   // a coach this team just let go does not come straight back (`coachingMarket`)
   const barred = s.coachingMarket?.barred ?? {};
   // AI GM season strategy (§6): a bounded role preference on top of the same

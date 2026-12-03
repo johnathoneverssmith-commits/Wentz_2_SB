@@ -21,6 +21,7 @@
     "commissioner-away.test.ts",
     "commissioner-recovery.test.ts",
     "commissioner-transfer.test.ts",
+    "coaching-market-db.test.ts",
     "concurrency.test.ts",
     "hooded-figure-availability.test.ts",
     "hot-seat.test.ts",
