@@ -43,6 +43,10 @@ describe("online league universe", () => {
       return stateOf(r.leagueId);
     };
     const unspecified = await mk("Default league", {});
+    // an older client's payload: an era and no roster source is the fictional era league it always was
+    const eraOnly = await mk("Era only", { leagueEra: "2000" });
+    expect(eraOnly.config.playerPool).toBe("fictional");
+    expect(eraOnly.dna?.eraTarget).toBe("2000");
     const legacy = await mk("Legacy league", { playerPool: "legacy" });
     const fiction = await mk("Fiction league", { playerPool: "fictional" });
     const era = await mk("Era league", { playerPool: "fictional", leagueEra: "2011" });
@@ -60,8 +64,8 @@ describe("online league universe", () => {
   it.skipIf(!url)("rejects an unknown era and an era on a legacy league", async () => {
     if (!reachable) return;
     await expect(createOnlineLeague(userId, { name: "Bad era", config: { leagueEra: "1066" } })).rejects.toThrow();
-    // an era alone is no longer a fictional league by omission: the default is real players
-    await expect(createOnlineLeague(userId, { name: "Era without fiction", config: { leagueEra: "2011" } })).rejects.toThrow();
+    // an explicit real-player source with an era stays a contradiction
+    await expect(createOnlineLeague(userId, { name: "Era on real", config: { playerPool: "legacy", leagueEra: "2011" } })).rejects.toThrow();
     await expect(createOnlineLeague(userId, { name: "Bad combo", config: { playerPool: "legacy", leagueEra: "2011" } })).rejects.toThrow();
   });
 });

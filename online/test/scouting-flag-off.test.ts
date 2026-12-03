@@ -18,7 +18,7 @@ const GOLDEN: Record<number, string> = {
 };
 
 function draft(seed: number, scouting?: boolean): LeagueState {
-  const s = createLeague(seed, { ...DEFAULT_CONFIG, humanGmCount: 1, ...(scouting === undefined ? {} : { scouting }) } as any);
+  const s = createLeague(seed, { ...DEFAULT_CONFIG, humanGmCount: 1, playerPool: "fictional", ...(scouting === undefined ? {} : { scouting }) } as any);
   for (const g of s.gms) g.isHuman = false;
   fillRosterGaps(s);
   recomputeTeamRatings(s);

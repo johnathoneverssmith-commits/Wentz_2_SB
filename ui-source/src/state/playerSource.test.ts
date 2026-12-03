@@ -104,14 +104,43 @@ describe("validation and wording", () => {
     expect(cleanConfigPatch(setup, { playerPool: "legacy" }, { creating: true }).ok).toBe(true);
     expect(cleanConfigPatch(setup, { playerPool: "fictional" }).ok).toBe(false);
   });
-  it("an era needs the fictional source; under the real-player default it is refused", () => {
-    expect(cleanConfigPatch(setup, { leagueEra: "2011" }, { creating: true }).ok).toBe(false);
+  it("an era needs the fictional source: alone it is read as fictional, with an explicit real source it is refused", () => {
+    const alone = cleanConfigPatch(setup, { leagueEra: "2011" }, { creating: true });
+    expect(alone.ok && alone.patch).toMatchObject({ playerPool: "fictional", leagueEra: "2011" });
     expect(cleanConfigPatch(setup, { playerPool: "fictional", leagueEra: "2011" }, { creating: true }).ok).toBe(true);
+    expect(cleanConfigPatch(setup, { playerPool: "legacy", leagueEra: "2011" }, { creating: true }).ok).toBe(false);
+    // an era-only change to an existing league is still refused, and neither field means real players
+    expect(cleanConfigPatch(setup, { leagueEra: "2011" }).ok).toBe(false);
+    const neither = cleanConfigPatch(setup, { talentImpact: "realistic" }, { creating: true });
+    expect(neither.ok && "playerPool" in neither.patch).toBe(false);
   });
   it("labels the choice plainly and describes the real pool's snapshot and generated depth", () => {
     expect(UNIVERSE_LABEL.legacy).toBe("Real NFL players");
     expect(UNIVERSE_LABEL.fictional).toBe("Fictional players");
     expect(UNIVERSE_HINT.legacy).toMatch(/2025/);
     expect(UNIVERSE_HINT.legacy).toMatch(/invented depth/);
+  });
+});
+
+describe("an older fictional league stays fictional through the store", () => {
+  it("restoring or fetching a whole save over a store holding a real-player config keeps the save's own config", async () => {
+    const { useStore } = await import("./store.ts");
+    const old = JSON.parse(JSON.stringify(createLeague(9, { ...base, playerPool: "fictional" })));
+    delete old.config.playerPool; // saved before the field was written
+    useStore.setState(old); // a restored backup / online fetch merges a whole league over the store
+    const held = useStore.getState();
+    expect(held.config.playerPool).toBeUndefined();
+    expect(playerPoolOf(held)).toBe("fictional");
+    expect(describeUniverse(held)).toBe("Fictional players");
+  });
+  it("changing the human count in setup leaves an older fictional league's players and source alone", async () => {
+    const { useStore } = await import("./store.ts");
+    const old = JSON.parse(JSON.stringify(createLeague(9, { ...base, humanGmCount: 2, playerPool: "fictional" })));
+    delete old.config.playerPool;
+    useStore.setState(old);
+    const players = JSON.stringify(useStore.getState().players);
+    useStore.getState().setConfig({ humanGmCount: 3 });
+    expect(JSON.stringify(useStore.getState().players)).toBe(players);
+    expect(playerPoolOf(useStore.getState())).toBe("fictional");
   });
 });

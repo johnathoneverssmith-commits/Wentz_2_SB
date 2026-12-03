@@ -16,7 +16,7 @@ import { staffPairOf } from "../src/staffs.js";
  * No database needed.
  */
 function league(schemeFit: "derived" | "legacy-absent"): LeagueState {
-  const s = createLeague(2718, { ...DEFAULT_CONFIG, humanGmCount: 2 });
+  const s = createLeague(2718, { ...DEFAULT_CONFIG, humanGmCount: 2, playerPool: "fictional" });
   fillRosterGaps(s);
   if (schemeFit === "legacy-absent") delete s.config.schemeFit;
   s.gms[0]!.teamCode = "KC";
