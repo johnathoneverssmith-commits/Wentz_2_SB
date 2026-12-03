@@ -159,7 +159,7 @@ export function GamePlanScreen() {
           />
         </Group>
 
-        <Group title="Fourth down" blurb="Going for it, by where the ball is. None of these applies in the last two minutes.">
+        <Group title="Fourth down" blurb="Going for it, by where the ball is. None of these applies in the last two minutes of the game.">
           <Dial
             label="Opponent's red zone"
             value={plan.fourthRedZone}
@@ -271,7 +271,7 @@ export function GamePlanScreen() {
           ))}
         </Group>
 
-        <Group title="Special teams" blurb="Kickoffs and returns. Neither applies in the last two minutes.">
+        <Group title="Special teams" blurb="Kickoffs and returns. Neither applies in the last two minutes of the game.">
           <Dial
             label="Kickoffs"
             value={plan.kickoff}
