@@ -51,7 +51,7 @@ test.describe('UI-5 first franchise through real controls',()=>{
   page.once('dialog',async d=>{expect(d.message()).toContain('Create a new solo setup');await d.accept();});
   await page.getByRole('button',{name:'Create league with this universe',exact:true}).click();await expect.poll(async()=>(await saved(page)).seed).toBe(8724);
   await page.getByRole('textbox',{name:/^Manual picks each/}).fill('1');
-  await page.getByRole('tab',{name:'Lobby',exact:true}).click();await expect(page.getByRole('region',{name:'League profile',exact:true})).toBeVisible();await page.getByRole('button',{name:/^Baltimore Ravens.*available$/}).click();
+  await page.getByRole('tab',{name:'Lobby',exact:true}).click();{const s=await saved(page);expect(s.config.playerPool,'a new league plays real NFL players unless fictional is chosen').toBe('legacy');expect(s.dna).toBeUndefined();}await page.getByRole('button',{name:/^Baltimore Ravens.*available$/}).click();
   await capture(page,'setup-desktop.png');await page.getByRole('button',{name:"I'm ready to begin",exact:true}).click();
   await expect(page).toHaveURL(/#\/draft$/);await page.getByRole('dialog').filter({hasText:'on the clock'}).click();
   const row=page.locator('.draft-avail tbody tr').first();const id=(await row.getAttribute('data-player-id'))!;await row.getByRole('button',{name:/^Draft /}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm pick',exact:true}).click();

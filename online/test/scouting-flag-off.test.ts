@@ -17,8 +17,10 @@ const GOLDEN: Record<number, string> = {
   9903: "44aaf8445d54ac8cbb00f1680aed8a85a158a40a4dd1cc29f56503f00c1c1e27",
 };
 
-function draft(seed: number, scouting?: boolean): LeagueState {
-  const s = createLeague(seed, { ...DEFAULT_CONFIG, humanGmCount: 1, playerPool: "fictional", ...(scouting === undefined ? {} : { scouting }) } as any);
+// The golden hashes were measured on the fictional pool (the default when they were taken), so that is what they pin.
+// The default league (real NFL players) is checked for the same property below without a golden.
+function draft(seed: number, scouting?: boolean, playerPool: "fictional" | "legacy" = "fictional"): LeagueState {
+  const s = createLeague(seed, { ...DEFAULT_CONFIG, humanGmCount: 1, playerPool, ...(scouting === undefined ? {} : { scouting }) } as any);
   for (const g of s.gms) g.isHuman = false;
   fillRosterGaps(s);
   recomputeTeamRatings(s);
@@ -45,6 +47,20 @@ describe("scouting pilot: flag off", () => {
   }
   it("config.scouting = false is the same draft as absent", () => {
     expect(hash(draft(9901, false))).toBe(GOLDEN[9901]);
+  });
+  it("on the default real-player league, absent and false are the same draft, and the flag is still wired", () => {
+    // Compared by who was picked and who ended up where, not by id: the invented depth a real roster is topped up with
+    // takes its ids from a module-level counter, so a second league in one process numbers its depth differently.
+    const shape = (s: LeagueState) =>
+      JSON.stringify({
+        picks: s.draft!.results.map((r: any) => [r.teamCode, r.name]),
+        rosters: Object.values(s.players).filter((p) => p.nfl_team).map((p) => `${p.nfl_team}:${p.name}`).sort(),
+      });
+    const absent = draft(9901, undefined, "legacy");
+    expect(absent.dna).toBeUndefined();
+    expect(absent.scouting).toBeUndefined();
+    expect(shape(draft(9901, false, "legacy"))).toBe(shape(absent));
+    expect(shape(draft(9901, true, "legacy"))).not.toBe(shape(absent));
   });
   it("turning it on changes the draft (the flag is wired) and the ledger is cleared once the draft is signed", () => {
     const s = draft(9901, true);
