@@ -53,3 +53,25 @@ export async function readMarket(page: Page): Promise<SavedMarket | null> {
     };
   }, stored);
 }
+
+/**
+ * The offseason coaching market (`coachingHiring`) sits between free agency's summary and training camp, one
+ * turn per team like free agency. A spec that is about something else just plays its own turns by passing — the
+ * CPU teams hire around it, and the market ends after a round with no hire (at most six rounds).
+ */
+export async function passThroughCoachingMarket(page: Page): Promise<void> {
+  const pass = page.getByRole("button", { name: "Pass this turn" });
+  const stage = async (): Promise<string | undefined> => (await readMarket(page))?.stage;
+  for (let i = 0; i < 80; i++) {
+    const now = await stage();
+    if (now !== "coachingHiring") return;
+    if (!(await pass.count())) {
+      // the board lives on the Available tab
+      const tab = page.getByText(/Available \(/).first();
+      if (await tab.count()) await tab.click().catch(() => {});
+    }
+    if ((await pass.count()) && (await pass.first().isEnabled())) await pass.first().click();
+    await page.waitForTimeout(400);
+  }
+  throw new Error(`the coaching market did not end: still ${await stage()}`);
+}

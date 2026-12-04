@@ -20,6 +20,7 @@ import {
   rosterOf,
   stable,
 } from "../support/offseason.ts";
+import { passThroughCoachingMarket } from "../support/market.ts";
 import { expectSeasonConsistent, readSeason, scheduledIn, teamIdentity } from "../support/season.ts";
 import { expect, test } from "../support/test.ts";
 
@@ -231,6 +232,8 @@ test.describe("the offseason", () => {
     expectRetirements(fixed, drafting);
     await reloadChangesNothing(page, /#\/free-agency-summary$/, "after the roster fix (nobody released twice)");
     await lastRole(page, "Advance to Training Camp").click();
+    // the offseason coaching market sits in between; this spec is about the rest, so it only passes its own turns
+    await passThroughCoachingMarket(page);
 
     // ---- training camp: players develop; the league year has not turned
     const camp = await stageIs(page, "trainingCamp");
