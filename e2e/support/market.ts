@@ -71,7 +71,12 @@ export async function passThroughCoachingMarket(page: Page): Promise<{ turnsPass
     }, stored);
   };
   // the market must really be entered: only the pass button (a supported action) and the CPU's own turns move it
-  const first = await read();
+  // (the save follows the click by a moment, so give it a bounded time to show the stage)
+  let first = await read();
+  for (let i = 0; i < 40 && first?.stage !== "coachingHiring"; i++) {
+    await page.waitForTimeout(250);
+    first = await read();
+  }
   if (first?.stage !== "coachingHiring") throw new Error(`expected the coaching market to open, but the stage is ${JSON.stringify(first)}`);
   let turnsPassed = 0;
   for (let i = 0; i < 120; i++) {
