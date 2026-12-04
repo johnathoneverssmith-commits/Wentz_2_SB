@@ -1420,12 +1420,12 @@ Nothing is a universal best; the largest effects are fit-dependent. No balance c
 intervals are 95% normal-approximation confidence intervals on the mean paired difference, 1.96 x SE).
 Sample sizes came from the observed paired spread: sd of a game's margin difference is 13-15 points for
 lean/personnel plans and 6-7 for fourth-down plans (most games are unaffected), sd of a win difference 0.6 and
-0.4. The smallest effect worth detecting was about 1 point of margin (~3 points of win probability); n=1000
+0.4. The smallest effect worth detecting was about 1 point of margin (~3 points of expected win credit); n=1000
 gives +-0.9 points / +-3.7 pp for lean and personnel, n=400-800 gives +-0.5-0.7 points for fourth-down.
 *Exploratory* (seed 910000, talent 1.5 unless stated), then *confirmatory* on fresh seeds (5100000) for the two
 plans that looked like they mattered.
 
-| plan, cell | win prob (pp) | margin (pts) | mechanism |
+| plan, cell | expected win credit (pp) | margin (pts) | mechanism |
 |---|---|---|---|
 | heavy 40/40/20, even / run-built soft / stout (exploratory) | +1.9 / +0.9 / -0.5 (+-3.7) | -0.4 / -0.3 / +0.1 (+-0.9) | carries +1.8, yds/carry +0.1-0.24, dropbacks -1.4-1.8, yds/dropback -0.07-0.27, comp% -1-2 pp: wired, and the gains and costs cancel |
 | pass rate -15, run-built vs soft front (confirmatory, n=1500) | **+4.0 (+-3.3)** | +0.74 (+-0.75) | pass share 58->46%, carries +5.4, yds/carry 4.98->5.35, plays -4.2 (shorter game) |
@@ -1452,8 +1452,8 @@ and the sanity guards). (4) Committee is wired (it moves the yards a carry by at
 half a point either way at any roster we tried. None of these was changed.
 
 **How to read the intervals.** Each game is simulated twice with the same seed, rosters, venue and (no) staff,
-once on the standard plan and once on the plan. A win counts 1, a tie 0.5 (regular-season overtime can end
-tied), a loss 0, and the number reported is the mean of (plan result minus standard result) over games, with a
+once on the standard plan and once on the plan. The outcome metric is *expected win credit* (a win counts 1, a tie 0.5, a loss 0; regular-season overtime can end
+tied, and the tie rate was not recorded, so outright win probability is not reported separately), and the number reported is the mean of (plan credit minus standard credit) over games, with a
 95% normal-approximation interval of 1.96 x the standard error of those per-game differences. The two runs
 share their random stream only until the first decision the plan changes, so the pairing helps modestly for lean
 and personnel plans (paired sd of the margin difference 13-15 points against about 18.7 for two independent games)
@@ -1464,10 +1464,10 @@ replications. The confirmatory seeds (5100000) differ from the exploratory ones 
 pairings are the same, so confirmation is a fresh-seed repeat on the same teams, not a new sample of teams.
 About thirty intervals were examined, so one or two excluding zero would be expected by chance alone.
 
-**Which intervals exclude zero** (win probability in pp; margin in points):
-- Excludes zero, win probability: run lean on run-built vs soft fronts +4.0 (0.7 to 7.3); run lean on pass-built -3.5 (-6.8 to -0.2) and on even teams -4.6 (-7.7 to -1.5); aggressive fourth down on pass-built +4.8 (2.2 to 7.4) and on weak-passing rosters +3.4 (1.2 to 5.6).
+**Which intervals exclude zero** (expected win credit in pp; margin in points):
+- Excludes zero, expected win credit: run lean on run-built vs soft fronts +4.0 (0.7 to 7.3); run lean on pass-built -3.5 (-6.8 to -0.2) and on even teams -4.6 (-7.7 to -1.5); aggressive fourth down on pass-built +4.8 (2.2 to 7.4) and on weak-passing rosters +3.4 (1.2 to 5.6).
 - Excludes zero, margin: run lean on pass-built -1.39 (-2.12 to -0.66), even -0.98 (-1.78 to -0.18), run-built vs stout +0.91 (0.10 to 1.72); aggressive fourth down on pass-built +1.38 (0.80 to 1.96) and strong-passing +0.89 (0.23 to 1.55).
-- Inconclusive (interval includes zero): run lean on run-built vs soft fronts in margin (+0.74, -0.01 to 1.49), run-built vs stout in win probability, the talent 1.0 run-built cell in both, aggressive fourth down on even teams in both talents (and strong-passing rosters in win probability, weak-passing in margin), heavy personnel everywhere, committee everywhere, pass lean +15 in win probability everywhere (its margin on even teams, -1.08 +-1.04, only just excludes zero; exploratory).
+- Inconclusive (interval includes zero): run lean on run-built vs soft fronts in margin (+0.74, -0.01 to 1.49), run-built vs stout in expected win credit, the talent 1.0 run-built cell in both, aggressive fourth down on even teams in both talents (and strong-passing rosters in expected win credit, weak-passing in margin), heavy personnel everywhere, committee everywhere, pass lean +15 in expected win credit everywhere (its margin on even teams, -1.08 +-1.04, only just excludes zero; exploratory).
 
 **Claims, narrowed.** Within the configurations tested (run lean -15, pass lean +15, heavy 40/40/20, committee 0 and
 50, the AI run-heavy bundle, and the aggressive fourth-down bundle, on the cells named above) no plan produced a
@@ -1476,25 +1476,37 @@ help on others. That does not extend to other plan settings, to opponents on non
 fourth-down bundle, which was non-negative everywhere it was measured and is assessed below. The pass-built cells
 ran at 64-70% baseline win rate and the fit cells at 19% and 73%; only the even and run-built cells are near 50%.
 
-**Aggressive fourth down: strategy against a conservative baseline, not a defect (assessed 2026-12).**
-M01's go-for-it base rate is fitted to 2023-25 league decisions (n=11,644), so the standard plan is the league's
-real conservatism. A go is played by the same scrimmage models as any other down, with no separate conversion
-chance; a failed try gives the ball to the opponent at the dead-ball spot (`turnover`, spot = where the play ended);
-a try replaces a kick in proportion (the dial moves only the go logit). Over 400 games (descriptive, no interval)
-the standard plan converts 54.0% of its tries and the aggressive bundle 54.5% (1.26 -> 1.76 tries a game), so the
-extra tries are not being made easier; the cost shows where it should: 0.33 fewer field goals (0.28 fewer made, about
-0.8 points), 0.3 fewer punts, and the opponent starts failed-try drives 2.7 yards closer to the line on average.
-The guards (`fourthSane`, the 62-yard field-goal limit) only remove pushes into long or deep-own-end tries and
-create none of the benefit. The measured edge is therefore what the engine's own conversion odds say about a
-league that kicks and punts more than it needs to, which is also what public fourth-down analysis finds. Limits:
-the committed validation table (`simulation_validation.json`, section 22) has no fourth-down conversion or attempt
-metric, so the by-distance conversion odds are not checked against the league's by distance (only the 54% overall
-looks right); a defence does not change its look on fourth and short; and a person can set a dial far past
-anything a CPU plays (the AI plans use +15 to +30, coach aggression is about +-0.4 logit), so the choice is not
-symmetric between a person and a CPU team. Recommendation: no engine change; add fourth-down attempt and
-conversion by distance to the validation table first; if the CPU asymmetry is wanted gone, put a situational
-fourth-down floor into every CPU plan and test it with `analysis/42_strategy_tournament.ts`, as a separate,
-approved change.
+**Aggressive fourth down: assessment (2026-12).** No defect was identified in the inspected decision and turnover paths;
+conversion calibration by distance remains unverified.
+What was inspected: M01's go-for-it base rate is fitted to 2023-25 league decisions (n=11,644), so the standard plan
+carries the league's actual choices. A go is played by the same scrimmage models as any other down, with no separate
+conversion chance. A failed try gives the ball to the opponent at the dead-ball spot (`turnover`, spot = where the
+play ended). The dial moves only the go logit, so a try replaces kicks in proportion. `fourthSane` and the 62-yard
+field-goal limit only remove pushes into long or deep-own-end tries.
+What one 400-game run showed (descriptive; one run, same seeds both ways, no interval, so not a causal estimate):
+the standard plan converted 54.0% of its tries and the aggressive bundle 54.5% (1.26 -> 1.76 tries a game); field
+goals fell 1.78 -> 1.45 a game, of which 1.53 -> 1.25 made, and punts 3.73 -> 3.43. The "about 0.8 points of forgone
+kicks" earlier quoted is the 0.28 fewer made field goals times 3: a gross, one-sided figure that leaves out what the
+extra tries earned (drives kept alive, touchdowns instead of field goals) and what the drives that no longer kick
+went on to do, so it is not a net cost. The net difference in that same run was +0.98 points for and +0.47 against,
+about +0.5 of margin, with no interval. Field position after a failed try: `startYl` is yards to the end zone the
+possessing team attacks, so it is larger the farther the ball is from scoring. The opponent's drive after a failed
+try began at an average of 62.5 (its own 37.5) under the standard plan and 65.2 (its own 34.8) under the aggressive
+one, i.e. 2.7 yards *farther* from scoring, not closer. That comparison mixes different tries (the extra ones are in
+the opponent's half and short, so they fail where the opponent is deeper in its own end), so it describes the mix of
+failures, not the cost of a failure.
+What the benefit is, and is not: the confirmatory cells above (a positive margin on pass-built and strong-passing
+rosters, inconclusive on even teams) are consistent with a league that kicks and punts more than the engine's own
+conversion odds favour; that is a reading, not a demonstrated cause, and no outside conversion data was compared.
+Not verified: fourth-down attempt and conversion rates by distance and situation (the committed validation table,
+`simulation_validation.json`, has no such metric; the 54% overall was not checked against the training data here);
+a defence does not change its look on fourth and short.
+CPU access: CPU plans use a narrower range of fourth-down settings (the AI strategies set +5 to +30 on the zone dials
+and +15 to +30 on fourth and short, one sets -15 on its own territory; head-coach aggression is about +-0.4 logit)
+than a person can choose (-100 to +100). Whether that is an advantage against CPU teams was not tested (every
+opponent in these runs played the standard plan), and no exploit is claimed.
+Recommendation: no engine or CPU change from this audit. Follow-ups, in the PR description: validate fourth-down
+conversion by distance and situation; evaluate CPU game-plan competitiveness.
 
 ## GM identity, CPU GMs and the staff (2026-10)
 
