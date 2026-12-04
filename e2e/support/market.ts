@@ -59,19 +59,34 @@ export async function readMarket(page: Page): Promise<SavedMarket | null> {
  * turn per team like free agency. A spec that is about something else just plays its own turns by passing — the
  * CPU teams hire around it, and the market ends after a round with no hire (at most six rounds).
  */
-export async function passThroughCoachingMarket(page: Page): Promise<void> {
+export async function passThroughCoachingMarket(page: Page): Promise<{ turnsPassed: number }> {
   const pass = page.getByRole("button", { name: "Pass this turn" });
-  const stage = async (): Promise<string | undefined> => (await readMarket(page))?.stage;
-  for (let i = 0; i < 80; i++) {
-    const now = await stage();
-    if (now !== "coachingHiring") return;
-    if (!(await pass.count())) {
-      // the board lives on the Available tab
-      const tab = page.getByText(/Available \(/).first();
-      if (await tab.count()) await tab.click().catch(() => {});
+  const read = async () => {
+    const stored = await readSaveText(page, SAVE_KEY);
+    if (stored == null) return null;
+    return page.evaluate((raw) => {
+      const s = (JSON.parse(raw) as { state: Record<string, any> }).state;
+      const h = s.coachingMarket?.hiring;
+      return { stage: s.stage as string, status: s.coachingMarket?.status as string | undefined, round: h?.round as number | undefined, complete: h?.complete as boolean | undefined, clock: h ? (h.round % 2 === 1 ? h.order : [...h.order].reverse())[h.turnIndex] as string : undefined };
+    }, stored);
+  };
+  // the market must really be entered: only the pass button (a supported action) and the CPU's own turns move it
+  const first = await read();
+  if (first?.stage !== "coachingHiring") throw new Error(`expected the coaching market to open, but the stage is ${JSON.stringify(first)}`);
+  let turnsPassed = 0;
+  for (let i = 0; i < 120; i++) {
+    const now = await read();
+    if (now?.stage !== "coachingHiring") break;
+    if (!(await pass.count())) await page.getByText(/Available \(/).first().click(); // the board lives on this tab
+    if ((await pass.count()) && (await pass.first().isEnabled())) {
+      await pass.first().click();
+      turnsPassed++;
     }
-    if ((await pass.count()) && (await pass.first().isEnabled())) await pass.first().click();
     await page.waitForTimeout(400);
   }
-  throw new Error(`the coaching market did not end: still ${await stage()}`);
+  const done = await read();
+  if (done?.stage !== "trainingCamp") throw new Error(`the coaching market did not end in training camp after ${turnsPassed} passes: ${JSON.stringify(done)}`);
+  if (done.status !== "closed" || done.complete !== true) throw new Error(`training camp opened with the market unfinished: ${JSON.stringify(done)}`);
+  if (turnsPassed < 1) throw new Error("the market finished without this GM ever taking a turn");
+  return { turnsPassed };
 }

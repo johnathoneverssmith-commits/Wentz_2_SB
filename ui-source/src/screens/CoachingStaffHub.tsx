@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { STAGE_HOME } from "@/state/stageMachine";
 
 import { RatingBar } from "@/components/ExpandableRow";
 import { useLeagueActions } from "@/state/useLeagueActions";
@@ -68,6 +69,16 @@ function NormalHub({ code }: { code: string | undefined }) {
   // the server's own rule (`refuseDuringBlock`): a block's games are played
   const hiringClosed = actions.online && (s.stage === "preseason" || s.stage === "regularSeason");
   const marketLive = s.coachingMarket?.status === "open";
+  // the market ends on someone's turn (often this GM's own pass) and the league moves on: take them along,
+  // as every other turn-based event's screen does when it is over
+  const inMarket = useRef(s.stage === "coachingHiring");
+  useEffect(() => {
+    if (s.stage === "coachingHiring") inMarket.current = true;
+    else if (inMarket.current) {
+      inMarket.current = false;
+      nav(STAGE_HOME[s.stage]);
+    }
+  }, [s.stage, nav]);
   const yourTurn = marketLive && !!code && coachingMarketOnTheClock(s) === code;
   const turn = coachingTurnToken(s);
   const [hiring, setHiring] = useState(false);

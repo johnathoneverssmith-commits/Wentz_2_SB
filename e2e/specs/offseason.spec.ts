@@ -233,7 +233,8 @@ test.describe("the offseason", () => {
     await reloadChangesNothing(page, /#\/free-agency-summary$/, "after the roster fix (nobody released twice)");
     await lastRole(page, "Advance to Training Camp").click();
     // the offseason coaching market sits in between; this spec is about the rest, so it only passes its own turns
-    await passThroughCoachingMarket(page);
+    const marketRun = await passThroughCoachingMarket(page);
+    expect(marketRun.turnsPassed, "the coaching market was entered and completed before training camp").toBeGreaterThan(0);
 
     // ---- training camp: players develop; the league year has not turned
     const camp = await stageIs(page, "trainingCamp");
