@@ -182,7 +182,11 @@ export function openCoachingMarket(s: LeagueState): void {
   if (s.coachingMarket?.season === s.season) return;
   ensureCoachLifecycle(s);
   // a coach retired three seasons ago is forgotten, so a save does not carry them forever
+  // ...unless a record the game still shows names him by id (the coaching draft's
+  // pick list), so history never degrades to a bare id
+  const named = new Set((s.coachingDraft?.results ?? []).map((r) => r.coachId));
   for (const [id, c] of Object.entries(s.coaches)) {
+    if (named.has(id)) continue;
     if (c.status === "retired" && c.team === null && (c.retiredSeason ?? s.season) <= s.season - 3) delete s.coaches[id];
   }
   const humans = humanTeams(s);
@@ -291,10 +295,14 @@ export function seedCoachingMarket(s: LeagueState): void {
   const need = Object.fromEntries(COACH_ROLES.map((r) => [r, Math.max(short[r], 2)])) as Record<CoachRole, number>;
   const take = (c: Coach): boolean => {
     if (s.coaches[c.id]) return false;
+    // a player becomes a coach once, ever: the ledger outlives the coach record
+    // (retired coaches are pruned after three seasons) so a pruned coach cannot be re-minted
+    if (c.sourcePlayerId && (s.coachSourcePlayerIds ?? []).includes(c.sourcePlayerId)) return false;
     if (c.sourcePlayerId && Object.values(s.coaches).some((x) => x.sourcePlayerId === c.sourcePlayerId)) return false;
     if (!COACH_ROLES.includes(c.role) || need[c.role] <= 0) return false;
     s.coaches[c.id] = { ...c, team: null, contract: null, status: "active", enteredSeason: s.season, age: c.age ?? 45 };
     m.entrants.push(c.id);
+    if (c.sourcePlayerId) s.coachSourcePlayerIds = [...(s.coachSourcePlayerIds ?? []), c.sourcePlayerId];
     need[c.role] -= 1;
     return true;
   };
@@ -361,10 +369,16 @@ export function coachingMarketOnTheClock(s: Pick<LeagueState, "coachingMarket">)
   return roundOrder(h, h.round)[h.turnIndex];
 }
 
-/** The turn as one string a client can send back to say which turn it meant to act in. */
+/**
+ * The turn as one string a client can send back to say which turn it meant to
+ * act in. It starts with the market's own season, so a request captured in one
+ * offseason can never match a turn of a later market, whatever the round,
+ * turn index, team and coach happen to be.
+ */
 export function coachingTurnToken(s: Pick<LeagueState, "coachingMarket">): string {
-  const h = s.coachingMarket?.hiring;
-  return h ? `${h.round}.${h.turnIndex}` : "";
+  const m = s.coachingMarket;
+  const h = m?.hiring;
+  return m && h ? `m${m.season}.${h.round}.${h.turnIndex}` : "";
 }
 
 export interface CoachingHireCheck {

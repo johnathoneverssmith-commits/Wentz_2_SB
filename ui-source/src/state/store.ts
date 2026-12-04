@@ -1636,7 +1636,7 @@ export const useStore = create<Store>()(
         if (!code) return { ok: false, reason: "You don't have a team." };
         if (st.stage !== "coachingHiring") return { ok: false, reason: "The coaching market isn't running." };
         if (coachingMarketOnTheClock(st) !== code) return { ok: false, reason: "It isn't your turn." };
-        if (move.turn !== undefined && move.turn !== coachingTurnToken(st)) return { ok: false, reason: "That was for an earlier turn." };
+        if (move.turn !== coachingTurnToken(st)) return { ok: false, reason: "That was for an earlier turn." };
         if (!move.pass && move.coachId) {
           const check = checkCoachingMarketHire(st, code, move.coachId);
           if (!check.ok) return check;

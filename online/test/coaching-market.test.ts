@@ -57,6 +57,25 @@ describe("online coaching market", () => {
     expect(() => decideCoachHire(s, act[clock]!, coach.id)).toThrow(/market is open/);
   });
 
+  it("a turn token is scoped to its market: a request from an earlier offseason is refused even when team, coach, round and turn match", () => {
+    const { s, act } = marketLeague();
+    const clock = coachingMarketOnTheClock(s)!;
+    const coach = spare(s, "OC");
+    const lastYears = coachingTurnToken(s);
+    expect(lastYears).toMatch(/^m\d+\.\d+\.\d+$/);
+    // the next offseason's market, in the identical position (same round, turn index, team on the clock)
+    s.coachingMarket!.season += 1;
+    const h = s.coachingMarket!.hiring!;
+    expect(`${h.round}.${h.turnIndex}`).toBe(lastYears.split(".").slice(1).join("."));
+    expect(coachingMarketOnTheClock(s)).toBe(clock);
+    expect(() => decideCoachingMarketTurn(s, act[clock]!, { coachId: coach.id, turn: lastYears })).toThrow(/earlier turn/);
+    expect(() => decideCoachingMarketTurn(s, act[clock]!, { pass: true, turn: lastYears })).toThrow(/earlier turn/);
+    expect(() => decideCoachingMarketTurn(s, act[clock]!, { coachId: coach.id })).toThrow(/earlier turn/); // no token at all
+    expect(coach.team).toBeNull();
+    decideCoachingMarketTurn(s, act[clock]!, { coachId: coach.id, turn: coachingTurnToken(s) });
+    expect(coach.team).toBe(clock);
+  });
+
   it("a hire uses the turn, the CPU plays on to the next person, and a repeat of the same click is refused", () => {
     const { s, act } = marketLeague();
     const clock = coachingMarketOnTheClock(s)!;

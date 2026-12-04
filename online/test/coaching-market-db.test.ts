@@ -146,9 +146,10 @@ describe("coaching market, simultaneous requests", () => {
   maybe("both GMs after the same coach at once: the clock decides, he has one owner", async () => {
     const s = await reset();
     const coach = spareOf(s, "HC");
+    const turn = coachingTurnToken(s);
     const out = await Promise.allSettled([
-      coachingMarketTurn(actorOf[second]!, { coachId: coach.id }),
-      coachingMarketTurn(actorOf[first]!, { coachId: coach.id }),
+      coachingMarketTurn(actorOf[second]!, { coachId: coach.id, turn }),
+      coachingMarketTurn(actorOf[first]!, { coachId: coach.id, turn }),
     ]);
     const after = await load();
     // the team on the clock got him; the other was refused (not its turn, or he was gone)

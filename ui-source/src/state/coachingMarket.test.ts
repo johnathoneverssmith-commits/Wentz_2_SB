@@ -12,6 +12,7 @@ import {
   closeCoachingMarket,
   coachingMarketOnTheClock,
   coachingMarketOrder,
+  coachingTurnToken,
   COACHING_MARKET_ROUNDS,
   roundOrder,
   runCoachingCpuTurns,
@@ -23,7 +24,7 @@ import {
   openCoachingMarket,
   seedCoachingMarket,
 } from "./coachingMarket.ts";
-import { checkCoachHire } from "./rules.ts";
+import { beginDraft, checkCoachHire } from "./rules.ts";
 import { createLeague, DEFAULT_CONFIG } from "./seed.ts";
 import { resolveTransition } from "./stageMachine.ts";
 
@@ -342,3 +343,171 @@ describe("coaching market turns", () => {
     expect(s.coachingMarket!.seeded).toBe(true);
   });
 });
+
+describe("coaching market bounds and identity", () => {
+  it("a player who became a coach is never offered again once the coach is pruned", () => {
+    const s = league();
+    const src = (): Coach[] => [
+      { id: "cp_p9", name: "Retired Ron", role: "HC", team: null, contract: null, origin: "retiredPlayer", sourcePlayerId: "p9", discipline: 70, gameManagement: 70, aggressiveness: 60 },
+    ];
+    COACH_CANDIDATE_SOURCES.push(src);
+    try {
+      openCoachingMarket(s);
+      seedCoachingMarket(s);
+      expect(s.coaches.cp_p9).toBeDefined();
+      expect(s.coachSourcePlayerIds).toContain("p9");
+      closeCoachingMarket(s);
+      // he coaches, retires, is forgotten three seasons on
+      s.coaches.cp_p9!.status = "retired";
+      s.coaches.cp_p9!.team = null;
+      s.coaches.cp_p9!.retiredSeason = s.season;
+      for (let i = 0; i < 4; i++) {
+        s.season += 1;
+        openCoachingMarket(s);
+        closeCoachingMarket(s);
+      }
+      expect(s.coaches.cp_p9).toBeUndefined(); // pruned
+      s.season += 1;
+      openCoachingMarket(s);
+      seedCoachingMarket(s);
+      expect(s.coaches.cp_p9).toBeUndefined(); // the same retired player is not minted again
+      expect(Object.values(s.coaches).filter((c) => c.sourcePlayerId === "p9")).toHaveLength(0);
+    } finally {
+      COACH_CANDIDATE_SOURCES.pop();
+    }
+  });
+
+  it("pruning spares a coach the coaching draft's pick list still names", () => {
+    const s = league();
+    const c = Object.values(s.coaches).find((x) => x.team === null)!;
+    c.status = "retired";
+    c.retiredSeason = s.season - 5;
+    s.coachingDraft = { pickOrder: [], currentPickIndex: 0, results: [{ teamCode: "GB", coachId: c.id, role: c.role, round: 1 }] } as unknown as LeagueState["coachingDraft"];
+    openCoachingMarket(s);
+    expect(s.coaches[c.id]).toBeDefined();
+  });
+
+  it("a team that needs more than six hires: the rounds give it at most one a turn, the safety fills the rest one job per team per pass", () => {
+    const s = league();
+    s.teams.NYJ!.wins = 3;
+    s.teams.KC!.wins = 14;
+    // two teams lose their whole staff (twelve jobs each)
+    for (const c of Object.values(s.coaches)) if (c.team === "NYJ" || c.team === "BUF") { c.team = null; c.contract = null; }
+    openCoachingMarket(s);
+    s.stage = "coachingHiring";
+    beginCoachingHiring(s);
+    const h = s.coachingMarket!.hiring!;
+    const humans = humansOf(s);
+    for (let g = 0; !h.complete && g < 5000; g++) {
+      runCoachingCpuTurns(s, humans);
+      if (h.complete) break;
+      takeStaffTurn(s, coachingMarketOnTheClock(s)!);
+    }
+    const heldBy = (t: string) => h.moves.filter((m) => m.kind === "hire" && m.team === t).length;
+    expect(heldBy("NYJ")).toBeLessThanOrEqual(COACHING_MARKET_ROUNDS);
+    expect(heldBy("BUF")).toBeLessThanOrEqual(COACHING_MARKET_ROUNDS);
+    closeCoachingMarket(s);
+    full(s);
+    expect(auditCoachOwnership(s)).toEqual([]);
+    for (const t of ["NYJ", "BUF"]) {
+      const filled = h.fallback.filter((f) => f.team === t).length;
+      expect(heldBy(t) + filled).toBe(COACH_ROLES.length);
+    }
+    // fairness: in the fallback list, no team is more than one job ahead of any other still short
+    const counts: Record<string, number> = {};
+    const lacking = new Set(h.fallback.map((f) => f.team));
+    for (const f of h.fallback) {
+      counts[f.team] = (counts[f.team] ?? 0) + 1;
+      const vals = [...lacking].map((t) => counts[t] ?? 0);
+      const stillShort = [...lacking].filter((t) => (counts[t] ?? 0) < h.fallback.filter((x) => x.team === t).length);
+      if (stillShort.length) expect(Math.max(...vals) - Math.min(...stillShort.map((t) => counts[t] ?? 0))).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("with every competitive turn passed, the safety fills two empty staffs alternately, round-1 order, head coach first", () => {
+    const s = league();
+    s.teams.KC!.wins = 14;
+    for (const c of Object.values(s.coaches)) if (c.team === "NYJ" || c.team === "BUF") { c.team = null; c.contract = null; }
+    openCoachingMarket(s);
+    s.stage = "coachingHiring";
+    beginCoachingHiring(s);
+    const h = s.coachingMarket!.hiring!;
+    // everyone passes: the market ends quiet in round 1 with both staffs empty
+    for (let g = 0; !h.complete && g < 5000; g++) applyCoachingMarketPass(s, coachingMarketOnTheClock(s)!);
+    expect(h.endedBy).toBe("quiet");
+    closeCoachingMarket(s);
+    full(s);
+    // (a few other teams may also have had a retirement or firing of their own)
+    const teams = h.fallback.map((f) => f.team).filter((t) => t === "NYJ" || t === "BUF");
+    expect(new Set(teams)).toEqual(new Set(["NYJ", "BUF"]));
+    const [a, b] = h.order.filter((t) => t === "NYJ" || t === "BUF");
+    expect(teams.slice(0, 4)).toEqual([a, b, a, b]);
+    expect(h.fallback.find((f) => f.team === a)!.role).toBe("HC");
+    // one job per team per pass: the whole list is passes of the teams still short, in round-1 order
+    const firstPass = h.fallback.slice(0, new Set(h.fallback.map((f) => f.team)).size).map((f) => f.team);
+    expect(firstPass).toEqual(h.order.filter((t) => firstPass.includes(t)));
+    expect(new Set(firstPass).size).toBe(firstPass.length);
+    expect(h.fallback.filter((f) => f.team === "NYJ")).toHaveLength(COACH_ROLES.length);
+    expect(h.fallback.filter((f) => f.team === "BUF")).toHaveLength(COACH_ROLES.length);
+  });
+
+  it("a human's replaced incumbent is back in the pool, owned by nobody, and cannot return to that team this market", () => {
+    const s = board();
+    toHuman(s);
+    const old = Object.values(s.coaches).find((c) => c.team === "GB" && c.role === "DC")!;
+    const better = Object.values(s.coaches).find((c) => c.team === null && c.status !== "retired" && c.role === "DC")!;
+    applyCoachingMarketHire(s, "GB", better.id);
+    expect(old.team).toBeNull();
+    expect(old.contract).toBeNull();
+    expect(isOwnedOnce(s, old.id)).toBe(true);
+    // play on until GB is on the clock again (a later round), still barred
+    const h = s.coachingMarket!.hiring!;
+    for (let g = 0; g < 500 && !h.complete && !(h.round > 1 && coachingMarketOnTheClock(s) === "GB"); g++) {
+      toHuman(s);
+      if (h.complete) break;
+      const t = coachingMarketOnTheClock(s)!;
+      applyCoachingMarketPass(s, t);
+    }
+    if (!h.complete && coachingMarketOnTheClock(s) === "GB") expect(checkCoachingMarketHire(s, "GB", old.id).ok).toBe(false);
+    closeCoachingMarket(s);
+    expect(s.coaches[old.id]!.team).not.toBe("GB");
+    expect(auditCoachOwnership(s)).toEqual([]);
+  });
+
+  it("the order is the reverse of the completed season's rookie draft round 1 (best record first), taken from the real draft", () => {
+    const s = league();
+    const codes = Object.keys(s.teams);
+    codes.forEach((c, i) => {
+      s.teams[c]!.wins = 1 + (i % 16);
+      s.teams[c]!.losses = 17 - s.teams[c]!.wins;
+    });
+    beginDraft(s, "rookie");
+    openCoachingMarket(s);
+    s.stage = "coachingHiring";
+    beginCoachingHiring(s);
+    const r1 = s.draft!.pickOrder.slice(0, codes.length);
+    expect(s.coachingMarket!.season).toBe(s.season);
+    expect(s.coachingMarket!.hiring!.order).toEqual([...r1].reverse());
+    const wins = (t: string) => s.teams[t]!.wins;
+    // the worst record drafts first, so hires last; the best hires first
+    expect(wins(s.coachingMarket!.hiring!.order[0]!)).toBe(Math.max(...codes.map(wins)));
+    expect(wins(s.coachingMarket!.hiring!.order.at(-1)!)).toBe(Math.min(...codes.map(wins)));
+  });
+
+  it("a saved league keeps the market's identity, order, round and turn exactly", () => {
+    const a = board();
+    toHuman(a);
+    const b = JSON.parse(JSON.stringify(a)) as LeagueState;
+    const idOf = (s: LeagueState) => {
+      const m = s.coachingMarket!;
+      const h = m.hiring!;
+      return { season: m.season, status: m.status, order: h.order, round: h.round, turnIndex: h.turnIndex, clock: coachingMarketOnTheClock(s), token: coachingTurnToken(s) };
+    };
+    expect(idOf(b)).toEqual(idOf(a));
+    expect(idOf(b).token).toBe(`m${a.coachingMarket!.season}.${a.coachingMarket!.hiring!.round}.${a.coachingMarket!.hiring!.turnIndex}`);
+  });
+});
+
+function isOwnedOnce(s: LeagueState, id: string): boolean {
+  return Object.values(s.coaches).filter((c) => c.id === id).length === 1 && auditCoachOwnership(s).length === 0;
+}

@@ -5,7 +5,7 @@ import { MockSimulationService } from "@/sim/MockSimulationService";
 import { emptyReveal, revealedRounds, visibleGames } from "@/state/reveal.ts";
 import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "@/state/seed.ts";
 import { FIRST_BLOCK_LAST_WEEK, PRESEASON_WEEKS, REGULAR_SEASON_WEEKS } from "@/state/stageMachine.ts";
-import { coachingMarketOnTheClock } from "@/state/coachingMarket.ts";
+import { coachingMarketOnTheClock, coachingTurnToken } from "@/state/coachingMarket.ts";
 import { decideCoachingMarketTurn, decideReveal, decideRevealRound } from "../src/decide.js";
 import { readyUpLocal } from "../src/phases.js";
 
@@ -256,7 +256,7 @@ describe("the offseason, driven by the buttons", () => {
         for (let k = 0; k < 500 && s.stage === "coachingHiring"; k++) {
           const on = coachingMarketOnTheClock(s)!;
           const gm = s.gms.find((g) => g.isHuman && g.teamCode === on)!;
-          decideCoachingMarketTurn(s, { leagueId: "test", gmId: gm.id, teamCode: on, userId: gm.id }, { pass: true });
+          decideCoachingMarketTurn(s, { leagueId: "test", gmId: gm.id, teamCode: on, userId: gm.id }, { pass: true, turn: coachingTurnToken(s) });
         }
         route.push(s.stage);
         continue;

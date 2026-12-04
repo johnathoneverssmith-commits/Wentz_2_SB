@@ -662,7 +662,9 @@ export function decideCoachingMarketTurn(
     throw new ActionError("The coaching market isn't running.", 409);
   }
   if (coachingMarketOnTheClock(state) !== actor.teamCode) throw new ActionError("It isn't your turn.", 409);
-  if (move.turn !== undefined && move.turn !== coachingTurnToken(state)) {
+  // A person's request must name the turn it meant (market season + round + turn);
+  // only the server's own staff turn is exempt.
+  if (!move.staff && move.turn !== coachingTurnToken(state)) {
     throw new ActionError("That was for an earlier turn — the market has moved on.", 409);
   }
   const roundBefore = h.round;
