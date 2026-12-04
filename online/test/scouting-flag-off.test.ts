@@ -49,18 +49,14 @@ describe("scouting pilot: flag off", () => {
     expect(hash(draft(9901, false))).toBe(GOLDEN[9901]);
   });
   it("on the default real-player league, absent and false are the same draft, and the flag is still wired", () => {
-    // Compared by who was picked and who ended up where, not by id: the invented depth a real roster is topped up with
-    // takes its ids from a module-level counter, so a second league in one process numbers its depth differently.
-    const shape = (s: LeagueState) =>
-      JSON.stringify({
-        picks: s.draft!.results.map((r: any) => [r.teamCode, r.name]),
-        rosters: Object.values(s.players).filter((p) => p.nfl_team).map((p) => `${p.nfl_team}:${p.name}`).sort(),
-      });
+    // The whole draft, ids included: depth players now take their ids from the seed's own count, so two builds of one
+    // seed in one process are identical and nothing has to be left out of the comparison.
     const absent = draft(9901, undefined, "legacy");
     expect(absent.dna).toBeUndefined();
     expect(absent.scouting).toBeUndefined();
-    expect(shape(draft(9901, false, "legacy"))).toBe(shape(absent));
-    expect(shape(draft(9901, true, "legacy"))).not.toBe(shape(absent));
+    expect(hash(draft(9901, false, "legacy"))).toBe(hash(absent));
+    expect(hash(draft(9901, undefined, "legacy"))).toBe(hash(absent)); // same seed, again: reproducible
+    expect(hash(draft(9901, true, "legacy"))).not.toBe(hash(absent));
   });
   it("turning it on changes the draft (the flag is wired) and the ledger is cleared once the draft is signed", () => {
     const s = draft(9901, true);

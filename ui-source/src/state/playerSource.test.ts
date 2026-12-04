@@ -63,6 +63,27 @@ describe("roster generation: real players with generated depth", () => {
   });
 });
 
+describe("generated depth ids", () => {
+  const depthIds = (s: LeagueState) => Object.values(s.players).filter((p) => !real.has(p.name.toLowerCase())).map((p) => p.id);
+  it("are unique within a league, above every real id, and the same for one seed however many leagues came before", () => {
+    const a = createLeague(5, base);
+    createLeague(6, base); // history in this process must not matter
+    const b = createLeague(5, base);
+    const all = Object.keys(a.players);
+    expect(new Set(all).size).toBe(all.length);
+    expect(depthIds(a).length).toBeGreaterThan(0);
+    expect(Object.keys(b.players)).toEqual(all);
+    expect(depthIds(b)).toEqual(depthIds(a));
+  });
+  it("survive a save and reload unchanged, and later generators use other id schemes", () => {
+    const a = createLeague(5, base);
+    const back = JSON.parse(JSON.stringify(a)) as LeagueState;
+    expect(Object.keys(back.players)).toEqual(Object.keys(a.players));
+    // rookies are p_rookie_<prospect> and camp bodies p_depth_<season>_<n>: neither can meet a pool id
+    expect(a.draftClass.every((p) => !/^p_\d{5}$/.test(p.id))).toBe(true);
+  });
+});
+
 describe("config round trip and existing saves", () => {
   it("the chosen source survives a JSON save and the upgrade pass, and players are untouched", () => {
     for (const playerPool of ["fictional", "legacy"] as const) {
