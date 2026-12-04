@@ -954,7 +954,7 @@ function CreateLeague({
       live = false;
     };
   }, [client]);
-  const [universe, setUniverse] = useState<UniverseKind>("fictional");
+  const [universe, setUniverse] = useState<UniverseKind>("legacy");
   const [eraId, setEraId] = useState<string>(DEFAULT_ERA_ID);
 
   return (
@@ -996,9 +996,9 @@ function CreateLeague({
           <input type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
         </label>
         <label>
-          <span>Player universe</span>
+          <span>Players</span>
           <select value={universe} onChange={(e) => setUniverse(e.target.value as UniverseKind)} aria-describedby="online-universe-hint">
-            {(["fictional", "era", "legacy"] as UniverseKind[]).map((k) => (
+            {(["legacy", "fictional", "era"] as UniverseKind[]).map((k) => (
               <option key={k} value={k}>{UNIVERSE_LABEL[k]}</option>
             ))}
           </select>

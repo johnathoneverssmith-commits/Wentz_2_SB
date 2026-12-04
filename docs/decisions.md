@@ -2114,3 +2114,19 @@ The engine adapter's `/playoffs/round` is a stateless stepper that replayed ever
 **A replacement league does not inherit the dynasty's engine fields** (Codex finding on #138, extended at the owner's request). A whole league handed to `useStore.setState` (a restored backup, a kept-dynasty swap, an online league) merges over the one in the store, so a key it does not name used to be silently kept from that dynasty. `withLeagueEngineFields`, beside `withLeagueCapFields`, now names both engine fields as unset when the incoming league lacks them: no `simEngineVersion` means none, and no `simEngine` means the established legacy default, `engineOf`'s inference from the save's own games (weather on a played game: the engine; played games without weather: the Mock; nothing played: undecided, which asks before it plays), exactly as when such a save is loaded. A save that names them keeps them. Tests restore an unversioned legacy save over a browser-engine dynasty (both inferences) and a versioned engine save over a Mock dynasty, and compare the schedule and results with the backup's. (This also fixes a restored save without `simEngine` inheriting the previous dynasty's simulator, which predates this change.)
 
 **Accepted by the owner (2026-11-21):** an engine dynasty with no recorded build is stamped with the current build on its first move without a question; and a held fast-forward or "finish the week" needs another press of that button after the upgrade is confirmed, with the explanatory notice as it is.
+
+## Real NFL players are the default roster source (2026-12)
+
+New leagues, solo and online, start from the shipped real-player pool; **Fictional players** (League DNA, optionally
+era-leaned) is an explicit choice at creation. The stored value for the real pool stays `playerPool: "legacy"` so existing
+saves and online leagues read unchanged; the UI calls it "Real NFL players". `DEFAULT_CONFIG.playerPool = "legacy"`.
+
+- **Existing leagues.** A config with no `playerPool` predates the field. It is read, never rewritten: a DNA record means
+  fictional, none means real (`playerPoolOf`, `universeOf(config, hasDna)`). `createLeague` reads the field only at
+  creation, so no load, restore or setup change regenerates players.
+- **Era-only requests.** `{ leagueEra }` with no roster source was a valid fictional league before this change, so
+  creating still reads it as fictional. An explicit `legacy` with an era is refused. Neither field means real players.
+- **Pool freshness.** `pool-2026.json` has no season field. It is a hand-reviewed pass over the generated 2025 pool
+  (2026-09-08 entry above): 2025 rookies at zero years, no 2026 draftees, Parsons on GB. It is a 2025-season snapshot, not a
+  current roster; a current-player refresh is an outstanding requirement (authored ratings must be edited through
+  `pool:export-csv` / `pool:import-csv`, never regenerated). Pinned by `poolProvenance.test.ts`.
