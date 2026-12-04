@@ -28,7 +28,7 @@ export type RepairCheckpoint = "freeAgencySummary" | "midseasonFreeAgencySummary
 
 /** The stage the league is in while it is at the checkpoint, or has just left it. */
 const WINDOW: Record<RepairCheckpoint, readonly string[]> = {
-  freeAgencySummary: ["freeAgencySummary", "trainingCamp"],
+  freeAgencySummary: ["freeAgencySummary", "coachingHiring", "trainingCamp"],
   midseasonFreeAgencySummary: ["midseasonFreeAgencySummary", "midseasonDepthChart"],
 };
 

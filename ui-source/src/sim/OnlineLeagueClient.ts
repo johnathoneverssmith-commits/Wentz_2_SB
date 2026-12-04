@@ -293,6 +293,9 @@ export class OnlineLeagueClient {
   delegateCoaching = (leagueId: string) =>
     this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/coach-draft/delegate`, {});
 
+  coachingMarketTurn = (leagueId: string, move: { coachId?: string; pass?: boolean; turn?: string }, version: string) =>
+    this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/coaching-market`, { ...move, version });
+
   hireCoach = (leagueId: string, coachId: string, version: string) =>
     this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/coach`, {
       coachId,

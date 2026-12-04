@@ -47,7 +47,7 @@ import {
   franchiseTag,
   franchiseTagPrice,
 } from "./contracts";
-import { runCoachingCarousel } from "./coachingCarousel";
+import { openCoachingMarket } from "./coachingMarket";
 import { accrueCareers, awardSeason, inductHallOfFame, recordSeason, scoringCommittee } from "./seasonAwards";
 import { OFFSEASON_ROSTER_SIZE, ROSTER_SIZE } from "@/sim/roster-template.ts";
 import { coachPriorities, playerPriorities } from "@/sim/priorities";
@@ -1871,7 +1871,12 @@ export function checkCoachHire(
 ): { ok: boolean; reason?: string } {
   const coach = s.coaches[coachId];
   if (!coach) return { ok: false, reason: "No such coach." };
+  // while the offseason market is open every hire is a turn on its board
+  if (s.coachingMarket?.status === "open") {
+    return { ok: false, reason: "The offseason coaching market is open — hire on your turn there." };
+  }
   if (coach.team === teamCode) return { ok: false, reason: "He already works for you." };
+  if (coach.status === "retired") return { ok: false, reason: `${coach.name} has retired.` };
   if (coach.team) return { ok: false, reason: `${coach.name} is under contract at ${coach.team}.` };
   if (!s.teams[teamCode]) return { ok: false, reason: "Unknown team." };
   return { ok: true };
@@ -1889,6 +1894,7 @@ export function applyCoachHire(s: LeagueState, coachId: string, teamCode: string
     }
   }
   coach.team = teamCode;
+  coach.idleSeasons = 0;
   coach.contract ??= { yearsRemaining: 3, annualValue: 5 };
 }
 
@@ -2163,8 +2169,9 @@ export function finalizeSeason(s: LeagueState): void {
   // last offseason's free-agent losses earn next draft's compensatory picks,
   // before this year's expiries are marked
   awardCompensatoryPicks(s);
-  // and turn over the staffs that failed
-  runCoachingCarousel(s);
+  // and turn over the staffs: retirements, firings, expiring deals — the
+  // vacancies are filled in the offseason coaching market, humans first
+  openCoachingMarket(s);
   // the year has been played, so every contract is a year shorter — and the
   // ones that just ran out hit the market in time for this offseason's window
   expireContracts(s);
