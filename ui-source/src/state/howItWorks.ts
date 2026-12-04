@@ -281,7 +281,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "Players act by the unit they play in. A great unit with one weak starter plays closer to that starter, two units that work together (a quarterback and his receivers, a line and its back) are worth more than their ratings add up to, and the pass rush against the protection decides sacks.",
           "Home field is worth about a 54% win rate to the home team (none at the Super Bowl), weather changes throws, kicks and fumbles, and coaching nudges a few decisions.",
-          "The last two minutes of each half run on the clock: game plans never apply there. Overtime follows the NFL rule, and playoff games always finish with a winner.",
+          "The last two minutes of each half run on the clock, and game plans never apply in the last two minutes of the game. Overtime follows the NFL rule, and playoff games always finish with a winner.",
         ],
       },
       {
@@ -315,7 +315,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Limits",
         body: [
-          "Sanity guards stop nonsense (going for it on fourth and 20 from your own end, kicking field goals from beyond the range of any kicker), and the last two minutes of each half ignore the plan.",
+          "Sanity guards stop nonsense (going for it on fourth and 20 from your own end, kicking field goals from beyond the range of any kicker), and the final two minutes of the game ignore the plan (the end of the first half still plays it).",
           "Your plan is saved on your team and applies to every game simulated from then on. Online, each playoff round is a checkpoint: set the plan for the next opponent, check in, and the round is played with the plan saved then. CPU teams play the plan that matches their GM's strategy.",
         ],
       },
@@ -323,7 +323,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "The preseason lab",
         body: [
           "The Franchise Command Center automatically compares unsaved pass and blitz preferences against your saved plan during preseason. Save explicitly to use the plan; changing the preview never saves it. Other playbook settings stay intact. The lab requires the engine adapter in solo mode or the league server online. The standalone offline model does not simulate game-plan effects.",
-          "In the preseason, \"Test this plan\" plays your next game 160 times with the standard plan and 160 with yours, on the same random streams, and reports both win chances, the points per game it moves, and how sure that is. A difference inside the noise reads \"too close to call\". From Week 1 on there is no answer key.",
+          "In the preseason, \"Test this plan\" plays your next game 160 times with the standard plan and 160 with yours, on the same random streams, and reports both win chances, the points per game it moves, and how sure that is. Against another person's team the lab assumes they play the standard plan (their saved plan is private); against a CPU team it uses the plan that GM really plays. A difference inside the noise reads \"too close to call\". From Week 1 on there is no answer key.",
         ],
       },
     ],

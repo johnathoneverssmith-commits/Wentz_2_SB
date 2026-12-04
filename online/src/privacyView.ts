@@ -26,3 +26,19 @@ export function maskUnsettledProspects(state: LeagueState): void {
     state.rookieOutcomes?.[pr.id] ? pr : { ...pr, trueOverall: 0 },
   );
 }
+
+/**
+ * A person's game plan is theirs (`gamePlans` is already cut down to the viewer's own), but every
+ * result also keeps the plans it was played with, for the replay (`GameResult.plans`), and a pull
+ * carried those for every revealed game: another GM's plan, week by week, to anyone with the
+ * developer tools open. The server replays from its own copy, and no screen reads the field, so it
+ * leaves a result whenever either side is another person's team. A CPU team's plan is its GM's
+ * public philosophy, so a game between CPU teams (or one the viewer's own team played against one)
+ * keeps it.
+ */
+export function stripOthersGamePlans(state: LeagueState, viewerTeam: string | undefined): void {
+  const hidden = (code: string): boolean => code !== viewerTeam && state.teams[code]?.controlledBy.kind === "human";
+  for (const g of state.games) {
+    if (g.plans && (hidden(g.homeTeam) || hidden(g.awayTeam))) delete g.plans;
+  }
+}

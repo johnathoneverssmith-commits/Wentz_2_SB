@@ -10,7 +10,7 @@
  * Run it with `npm run online` (and `npm run online:migrate` once).
  */
 import { redactTrainingCamp } from "./campView.js";
-import { maskUnsettledProspects, stripPrivatePlayerFields } from "./privacyView.js";
+import { maskUnsettledProspects, stripOthersGamePlans, stripPrivatePlayerFields } from "./privacyView.js";
 import { applyScoutingView, onlineScoutingAllowed } from "./scouting.js";
 import { deferBlockJobs } from "./blockJobs.js";
 import { createServer } from "node:http";
@@ -411,6 +411,7 @@ get("/leagues/:id", async (ctx) => {
   }
   delete state.injuryLedger;
   state.games = redactedGames(state, franchise?.gmId ?? "");
+  stripOthersGamePlans(state, franchise?.teamCode);
   // past seasons' games, only the ones this GM had revealed (`visibleArchive`)
   if (state.gameArchive) state.gameArchive = visibleArchive(state.gameArchive, franchise?.gmId ?? "");
   if (state.bracket) state.bracket = visibleBracket(state.bracket, state, franchise?.gmId ?? "");

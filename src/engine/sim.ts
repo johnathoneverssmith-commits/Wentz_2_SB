@@ -1602,6 +1602,7 @@ export class Game {
     }
     this.audit?.push({
       kind: "fourth",
+      team: this.pos as 0 | 1,
       act: act === "FIELD_GOAL" ? "FG" : act === "PUNT" ? "PUNT" : "GO",
       ydstogo: this.ydstogo,
       yardline100: this.yardline100,
