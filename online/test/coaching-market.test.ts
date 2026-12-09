@@ -57,6 +57,17 @@ describe("online coaching market", () => {
     expect(() => decideCoachHire(s, act[clock]!, coach.id)).toThrow(/market is open/);
   });
 
+  it("a request that names neither a coach nor a pass is refused and does not spend the turn", () => {
+    const { s, act } = marketLeague();
+    const clock = coachingMarketOnTheClock(s)!;
+    const token = coachingTurnToken(s);
+    const movesBefore = s.coachingMarket!.hiring!.moves.length;
+    expect(() => decideCoachingMarketTurn(s, act[clock]!, { turn: token })).toThrow(/which coach|pass/i);
+    expect(() => decideCoachingMarketTurn(s, act[clock]!, { pass: false, turn: token })).toThrow(/which coach|pass/i);
+    expect(s.coachingMarket!.hiring!.moves.length).toBe(movesBefore);
+    expect(coachingTurnToken(s)).toBe(token);
+  });
+
   it("a turn token is scoped to its market: a request from an earlier offseason is refused even when team, coach, round and turn match", () => {
     const { s, act } = marketLeague();
     const clock = coachingMarketOnTheClock(s)!;

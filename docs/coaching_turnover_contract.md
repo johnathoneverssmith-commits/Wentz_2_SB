@@ -124,7 +124,8 @@ OC/DC: `scheme`/`playCallIq`/tendency; development roles: `overall`); at most
   pick list, which keeps history readable. A `cp_` coach is never regenerated
   for the same player, pool or no pool (the ledger above).
 * The order is "best record first" because it is the reverse of the rookie
-  draft's round 1, exactly the coaching draft's existing convention (the draft
+  draft's round 1 (when a traded first-round pick leaves the owner-resolved list
+  unusable, the reverse of the slots the teams earned — never a plain wins sort), exactly the coaching draft's existing convention (the draft
   is built from the completed season's standings before the rollover resets
   them). It is a deliberate carry-over, not a new design choice; changing it
   would change both.
@@ -161,7 +162,7 @@ Implement one `CoachCandidateSource` and append it to `COACH_CANDIDATE_SOURCES`
 in `ui-source/src/state/coachingMarket.ts`. Touch no other lifecycle code.
 
 * **Signature:** `(s: Readonly<LeagueState>, ctx: {season; need: Record<CoachRole, number>; seed}) => Coach[]` — pure, deterministic from `(s, ctx)`, no wall clock, no mutation of `s`.
-* **Input to read:** players with `retired === true` whose retirement is new this season and whose id is not in `s.coachSourcePlayerIds`.
+* **Who qualifies is Agent 4's rule, not the market's.** The market assumes nothing about *when* a player becomes eligible: an earlier draft of this handoff said "retired this season", which is superseded — a source that offers a player 3–5 seasons after retirement (from retained retirement evidence) is compatible as is. The market only requires: the player is not in `s.coachSourcePlayerIds` (skipped silently if he is), the output is a pure function of `(s, ctx)` so a re-run offers the same people, and the player's retirement record is still readable *when the source runs* — the league drops old retirees (`forgetOldRetirees`, `compactRetired`) so any retained evidence has to live outside what those delete.
 * **Output per coach:** `id: "cp_" + playerId` (permanent, one per player ever), `team: null`, `contract: null`, `status: "active"`, `origin: "retiredPlayer"`, `sourcePlayerId: playerId`, `age`, `role`, and role-appropriate ratings (HC `discipline`/`gameManagement`/`aggressiveness`; OC/DC `scheme`/`playCallIq` + `tendencyPassRate` (OC) or `tendencyBlitzRate` (DC); development roles `overall`). Return at most `sum(ctx.need)`; the market keeps at most `ctx.need[role]` per role and drops duplicates.
 * **When it runs:** exactly once per market, inside `beginCoachingHiring`, as the `coachingHiring` stage opens — after the rookie draft's retirements are final and before any team is on the clock. Never in later rounds, never on reload (`market.seeded`). Newly added coaches are in `LeagueState.coaches` for round 1.
 * **Pruning/dedup:** do not keep your own coach store. Retired coaches are pruned after three seasons; `coachSourcePlayerIds` stops the same player returning. Do not read `coachingMarket` from outside the hook.

@@ -167,6 +167,26 @@ describe("coaching market, simultaneous requests", () => {
     await expect(coachingMarketTurn(actorOf[first]!, { pass: true, turn: stale })).rejects.toBeInstanceOf(ActionError);
   });
 
+  maybe("a token captured in an earlier offseason is refused in a later market at the same round and turn, through the real path", async () => {
+    const s = await reset();
+    const old = coachingTurnToken(s);
+    const coach = spareOf(s, "OC");
+    // the next year's market, in the identical position: same round, turn, team on the clock, same coach available
+    s.coachingMarket!.season += 1;
+    await pool.query(`UPDATE league_state SET state = $2 WHERE league_id = $1`, [leagueId, s]);
+    await expect(coachingMarketTurn(actorOf[first]!, { coachId: coach.id, turn: old })).rejects.toThrow(/earlier turn/);
+    await expect(coachingMarketTurn(actorOf[first]!, { pass: true, turn: old })).rejects.toThrow(/earlier turn/);
+    await expect(coachingMarketTurn(actorOf[first]!, { pass: true })).rejects.toThrow(/earlier turn/);
+    const mid = await load();
+    expect(mid.coaches[coach.id]!.team).toBeNull();
+    expect(mid.coachingMarket!.hiring!.moves.length).toBe(s.coachingMarket!.hiring!.moves.length);
+    // the current token still works, once
+    const now = coachingTurnToken(mid);
+    expect(now).not.toBe(old);
+    await coachingMarketTurn(actorOf[first]!, { coachId: coach.id, turn: now });
+    expect((await load()).coaches[coach.id]!.team).toBe(first);
+  });
+
   maybe("a team that is not on the clock, or whose seat is someone else's, is refused", async () => {
     await reset();
     await expect(coachingMarketTurn(actorOf[second]!, { pass: true })).rejects.toThrow(/turn|seat/i);

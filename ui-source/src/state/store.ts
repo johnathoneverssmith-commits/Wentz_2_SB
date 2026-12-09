@@ -1637,13 +1637,14 @@ export const useStore = create<Store>()(
         if (st.stage !== "coachingHiring") return { ok: false, reason: "The coaching market isn't running." };
         if (coachingMarketOnTheClock(st) !== code) return { ok: false, reason: "It isn't your turn." };
         if (move.turn !== coachingTurnToken(st)) return { ok: false, reason: "That was for an earlier turn." };
+        if (!move.pass && !move.coachId) return { ok: false, reason: "Say which coach to hire, or pass." };
         if (!move.pass && move.coachId) {
           const check = checkCoachingMarketHire(st, code, move.coachId);
           if (!check.ok) return check;
         }
         set((s) => {
-          if (move.pass || !move.coachId) applyCoachingMarketPass(s, code);
-          else applyCoachingMarketHire(s, code, move.coachId);
+          if (move.pass) applyCoachingMarketPass(s, code);
+          else applyCoachingMarketHire(s, code, move.coachId!);
           runCoachingCpuTurns(s, humanTeamsOf(s));
           recomputeTeamRatings(s);
           if (s.coachingMarket?.hiring?.complete) {

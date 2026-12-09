@@ -22,7 +22,7 @@ const CONTENT: Record<Stage,Instructions> = {
  trainingCamp:{next:'Choose one offensive and one defensive focus, then run training camp.',why:'Your coordinators boost the chosen groups. Repeating a focus weakens its effect. Submitting runs camp once and cannot be undone.'},
  trainingCampResults:campResults,
  hoodedFigureEncounter:{next:'Read your personal offer and decide before preparing the depth chart.',why:'Use the terms on this screen; this is an individual decision before preseason.'},
- coachingHiring:{next:'Review staff vacancies and finish this hiring window before preseason.',why:'This is an older league hiring window. The screen shows its remaining requirements.'},
+ coachingHiring:{next:'Hire a coach or pass when you are on the clock, round by round, until the market ends.',why:'The offseason coaching market runs in rounds, one turn per team, the order snaking each round. It ends after a round with no hire (or round six); staff jobs still empty are then filled for you before training camp.'},
  preseason:{next:'Review your lineup and game plan, then use the game controls to reveal or simulate the preseason.',why:'Online, results reveal at your own pace. Finish the block before checking in for the next checkpoint.'},
  leagueDevelopments:{next:'Review the league developments, then check in for the regular season.',why:'These are the developments available to your franchise now; no later results are revealed here.'},
  regularSeason:{next:'Review your lineup, view Game Day results and continue through the current block.',why:'The season pauses at the trade deadline before the final run to the playoffs. Game recaps and play-by-play are available from completed results.'},

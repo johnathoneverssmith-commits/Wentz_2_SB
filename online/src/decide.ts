@@ -673,10 +673,13 @@ export function decideCoachingMarketTurn(
     takeStaffTurn(state, actor.teamCode);
     const last = h.moves[h.moves.length - 1]!;
     summary = last.kind === "hire" ? `${city(actor.teamCode)}'s staff hired ${state.coaches[last.coachId!]?.name}.` : `${city(actor.teamCode)}'s staff passed.`;
-  } else if (move.pass || !move.coachId) {
+  } else if (move.pass) {
     applyCoachingMarketPass(state, actor.teamCode);
     summary = `${city(actor.teamCode)} passed.`;
   } else {
+    // a hire names its coach; a request that names neither a coach nor a pass is malformed and must
+    // not quietly spend the turn as a pass
+    if (!move.coachId) throw new ActionError("Say which coach to hire, or pass.", 400);
     const check = checkCoachingMarketHire(state, actor.teamCode, move.coachId);
     if (!check.ok) throw new ActionError(check.reason ?? "You can't hire him.", 409);
     const coach = state.coaches[move.coachId]!;
