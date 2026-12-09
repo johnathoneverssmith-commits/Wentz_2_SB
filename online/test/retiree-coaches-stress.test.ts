@@ -1,10 +1,11 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import type { Coach, LeagueState } from "@/domain";
+import type { Coach, CoachRole, LeagueState } from "@/domain";
 import { MockSimulationService } from "@/sim/MockSimulationService";
 import { ratingOf } from "@/state/coachingDraft.ts";
-import { ELIGIBLE_GAP, type RetireeEvidence } from "@/state/retireeCoaches.ts";
+import { COACH_CANDIDATE_SOURCES } from "@/state/coachingMarket.ts";
+import { ELIGIBLE_GAP, ENTRY_BASE, type RetireeEvidence } from "@/state/retireeCoaches.ts";
 import { beginDraft, completeDraft } from "@/state/rules.ts";
 import { createLeague, DEFAULT_CONFIG, fillRosterGaps, recomputeTeamRatings } from "@/state/seed.ts";
 
@@ -76,6 +77,12 @@ describe.skipIf(!ON)("retired-player coaches, multi-season", () => {
       const prunedIds = new Set<string>();
       const hiredEver = new Set<string>();
       const rows: Record<string, unknown>[] = [];
+      const markets = new Map<number, Record<CoachRole, number>>();
+      const spy = (_s: Readonly<LeagueState>, ctx: { season: number; need: Record<CoachRole, number> }): Coach[] => {
+        markets.set(ctx.season, { ...ctx.need });
+        return [];
+      };
+      COACH_CANDIDATE_SOURCES.unshift(spy);
       let retiredSeen = 0;
       for (let y = 0; y < SEASONS; y++) {
         const seasonBefore = s.season;
@@ -121,6 +128,9 @@ describe.skipIf(!ON)("retired-player coaches, multi-season", () => {
         const unhired = rc.filter((c) => c.team === null && c.status !== "retired");
         const roles: Record<string, number> = {};
         for (const c of entrants) roles[c.role] = (roles[c.role] ?? 0) + 1;
+        const taken = new Set([...(s.coachSourcePlayerIds ?? [])]);
+        const eligible = [...evidenceById.values()].filter((e) => seasonBefore - e.retiredSeason >= ELIGIBLE_GAP.min && seasonBefore - e.retiredSeason <= ELIGIBLE_GAP.max && !taken.has(e.playerId) || (entrants.some((c) => c.sourcePlayerId === e.playerId)));
+        const expectedEntrants = eligible.reduce((a, e) => a + (ENTRY_BASE[seasonBefore - e.retiredSeason] ?? 0) * (0.8 + (0.4 * e.legacy) / 100), 0);
         const retiredNow = Object.values(s.players).filter((p) => p.retired && p.retired_season === seasonBefore).length;
         retiredSeen += retiredNow;
         rows.push({
@@ -128,6 +138,9 @@ describe.skipIf(!ON)("retired-player coaches, multi-season", () => {
           evidence: (s.retireeEvidence ?? []).length,
           retiredOnFile: retiredNow,
           entrants: entrants.length,
+          eligible: eligible.length,
+          expectedEntrants: Math.round(expectedEntrants * 100) / 100,
+          marketNeed: markets.get(seasonBefore),
           entrantRoles: roles,
           entrantRatings: entrants.map(ratingOf),
           entrantLegacy: entrants.map((c) => evidenceById.get(c.sourcePlayerId!)!.legacy),
@@ -139,9 +152,54 @@ describe.skipIf(!ON)("retired-player coaches, multi-season", () => {
           coachesTotal: Object.keys(s.coaches).length,
         });
       }
-      out[String(seed)] = { rows, retiredSeen, hiredEver: hiredEver.size, pruned: prunedIds.size };
+      COACH_CANDIDATE_SOURCES.shift();
+      out[String(seed)] = { evidenceAll: [...evidenceById.values()].map((e) => ({ retiredSeason: e.retiredSeason, legacy: e.legacy, position: e.position, hallOfFame: e.hallOfFame })), rows, retiredSeen, hiredEver: hiredEver.size, pruned: prunedIds.size };
     }
     if (process.env.RETIREE_OUT) writeFileSync(process.env.RETIREE_OUT, JSON.stringify(out, null, 1));
     expect(Object.keys(out).length).toBe(SEEDS.length);
+  });
+
+  it("a controlled group retiring in season S first enters at the market of season S+3, not before", { timeout: 1_800_000 }, () => {
+    const s = league(7101);
+    const S = s.season;
+    const heroes = Object.values(s.players)
+      .filter((p) => !p.retired && s.teams[p.nfl_team] && ["QB", "RB", "WR", "OT", "EDGE", "ILB", "CB", "S"].includes(p.position))
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .slice(0, 60);
+    expect(heroes.length).toBe(60);
+    for (const [i, p] of heroes.entries()) {
+      s.allPro = [...(s.allPro ?? []), ...[1, 2, 3].map((n) => ({ season: S - n, playerId: p.id, name: p.name, position: p.position, team: p.nfl_team }))] as never;
+      p.retired = true;
+      p.retirement_status = "retiring";
+      p.retired_season = S;
+      p.contract = null;
+      p.career = { ...(p.career ?? {}), seasons: 14, peak: 95 } as never;
+      if (i % 5 === 0) s.hallOfFame = [...(s.hallOfFame ?? []), { season: S, playerId: p.id, name: p.name, position: p.position } as never];
+    }
+    const ids = new Set(heroes.map((p) => p.id));
+    const marketSeasons: number[] = [];
+    const spy = (_s: Readonly<LeagueState>, ctx: { season: number }): Coach[] => {
+      marketSeasons.push(ctx.season);
+      return [];
+    };
+    COACH_CANDIDATE_SOURCES.unshift(spy);
+    const firstEntry: Record<number, string[]> = {};
+    try {
+      for (let y = 0; y < 5; y++) {
+        const before = s.season;
+        rollOver(s);
+        const got = retireeCoaches(s).filter((c) => ids.has(c.sourcePlayerId!) && c.enteredSeason === before);
+        if (got.length) firstEntry[before] = got.map((c) => `${c.sourcePlayerId}:${s.season - 1 - c.sourceRetiredSeason!}`);
+      }
+    } finally {
+      COACH_CANDIDATE_SOURCES.shift();
+    }
+    const seasons = Object.keys(firstEntry).map(Number).sort();
+    expect(seasons.length, "the group produced entrants").toBeGreaterThan(0);
+    expect(seasons[0], "first entry is the first market three seasons on").toBe(S + 3);
+    expect(marketSeasons).toContain(S + 3);
+    for (const [yr, list] of Object.entries(firstEntry)) for (const e of list) expect(Number(yr) - S, e).toBeGreaterThanOrEqual(3);
+    // eslint-disable-next-line no-console
+    console.log("controlled entries", JSON.stringify({ S, firstEntry }));
   });
 });

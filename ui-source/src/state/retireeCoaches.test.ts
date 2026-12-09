@@ -468,3 +468,81 @@ describe("permanent identity and shared supply", () => {
     expect(Object.values(s.coaches).filter((c) => c.origin === "retiredPlayer" && c.role === "LB")).toEqual([]);
   });
 });
+
+describe("role opportunity: the source's own probabilities, apart from the market's vacancies", () => {
+  /** Large deterministic sample: the share of drawn candidates by role, for one position and legacy class. */
+  const shares = (position: string, legacy: number, hallOfFame: boolean, need = needAll()) => {
+    const counts: Record<string, number> = {};
+    let n = 0;
+    for (let seed = 1; seed <= 6000; seed++) {
+      const s = bare(seed);
+      s.retireeEvidence = [evidence(1, { position, legacy, hallOfFame })];
+      for (const c of retiredPlayerSource(s, ctxFor(SEASON, seed, need))) {
+        counts[c.role] = (counts[c.role] ?? 0) + 1;
+        n++;
+      }
+    }
+    return { counts, n };
+  };
+  it("a position coach by default, a coordinator at the stated rate, whatever the position", () => {
+    const qb = shares("QB", 60, false);
+    expect(qb.n).toBeGreaterThan(500);
+    expect(qb.counts.OC! / qb.n).toBeGreaterThan(0.02);
+    expect(qb.counts.OC! / qb.n).toBeLessThan(0.09);
+    expect(qb.counts.QB! / qb.n).toBeGreaterThan(0.9);
+    const hof = shares("EDGE", 90, true);
+    expect(hof.counts.DC! / hof.n).toBeGreaterThan(0.2);
+    expect(hof.counts.DC! / hof.n).toBeLessThan(0.4);
+    expect(hof.counts.DL! / hof.n).toBeGreaterThan(0.6);
+    for (const [pos, role] of [["RB", "RB"], ["WR", "WR"], ["TE", "WR"], ["OT", "OL"], ["CB", "DB"], ["S", "DB"], ["ILB", "LB"], ["K", "ST"], ["P", "ST"]] as const) {
+      const r = shares(pos, 60, false);
+      expect(r.n, pos).toBeGreaterThan(300);
+      expect(Object.keys(r.counts).every((k) => k === role || k === "OC" || k === "DC"), pos).toBe(true);
+      expect(r.counts[role]! / r.n, pos).toBeGreaterThan(0.9);
+    }
+    // special teams can never be a coordinator
+    expect(Object.keys(shares("K", 90, true).counts)).toEqual(["ST"]);
+  });
+  it("nothing in the source blocks a role while the market asks for the usual two or more", () => {
+    // every role reachable from some position
+    const reached = new Set<string>();
+    for (const pos of ["QB", "RB", "WR", "OT", "EDGE", "ILB", "CB", "K"]) for (const k of Object.keys(shares(pos, 95, true).counts)) reached.add(k);
+    expect([...reached].sort()).toEqual(["DB", "DC", "DL", "LB", "OC", "OL", "QB", "RB", "ST", "WR"]);
+    expect(reached.has("HC")).toBe(false);
+    expect(reached.has("MED")).toBe(false);
+  });
+});
+
+describe("a crowded pool: cap, recovery and expiring eligibility", () => {
+  const crowded = (unhired: number) => {
+    const s = bare();
+    s.retireeEvidence = Array.from({ length: 150 }, (_, i) => evidence(i, { position: "ILB", legacy: 95, hallOfFame: true, retiredSeason: SEASON - 5 }));
+    for (let i = 0; i < unhired; i++) {
+      s.coaches[`cp_u${i}`] = { id: `cp_u${i}`, name: "u", role: "LB", team: null, contract: null, status: "active", origin: "retiredPlayer", sourcePlayerId: `u${i}`, enteredSeason: SEASON - 1 } as Coach;
+    }
+    return s;
+  };
+  it("at the cap nobody enters, one below it one may, and hires free the room again", () => {
+    expect(sourced(crowded(MAX_UNHIRED_RETIREES)).length).toBe(0);
+    expect(sourced(crowded(MAX_UNHIRED_RETIREES + 3)).length).toBe(0);
+    expect(sourced(crowded(MAX_UNHIRED_RETIREES - 1)).length).toBe(1);
+    const s = crowded(MAX_UNHIRED_RETIREES);
+    expect(sourced(s).length).toBe(0);
+    Object.values(s.coaches).slice(0, 5).forEach((c) => (c.team = "KC")); // five get jobs
+    expect(sourced(s).length).toBe(Math.min(MAX_ENTRANTS_PER_SEASON, 5));
+    for (const c of Object.values(s.coaches)) c.team = "KC";
+    expect(sourced(s).length).toBe(MAX_ENTRANTS_PER_SEASON);
+  });
+  it("a retired (aged-out) coach does not hold a slot", () => {
+    const s = crowded(MAX_UNHIRED_RETIREES);
+    Object.values(s.coaches).slice(0, 4).forEach((c) => (c.status = "retired"));
+    expect(sourced(s).length).toBeGreaterThan(0);
+  });
+  it("eligibility expires on schedule: a player held out by the cap in year five is gone in year six", () => {
+    const s = crowded(MAX_UNHIRED_RETIREES);
+    expect(sourced(s)).toEqual([]);
+    const next = { ...s, season: SEASON + 1 } as LeagueState;
+    for (const c of Object.values(next.coaches)) c.team = "KC"; // room is free by then
+    expect(retiredPlayerSource(next, ctxFor(SEASON + 1, 11))).toEqual([]);
+  });
+});

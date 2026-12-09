@@ -160,12 +160,12 @@ missing id; the coaching draft's pick list is protected from pruning.
 
 ## 7. Handoff for Agent 4 (self-contained)
 
-Implement one `CoachCandidateSource` and append it to `COACH_CANDIDATE_SOURCES`
-in `ui-source/src/state/coachingMarket.ts`. Touch no other lifecycle code.
+The retired-player source is implemented (`retireeCoaches.ts`) and registered in
+`COACH_CANDIDATE_SOURCES`; the notes below are its contract. It touches no other lifecycle code.
 
 * **Signature:** `(s: Readonly<LeagueState>, ctx: {season; need: Record<CoachRole, number>; seed}) => Coach[]` — pure, deterministic from `(s, ctx)`, no wall clock, no mutation of `s`.
 * **Who qualifies is Agent 4's rule, not the market's.** The market assumes nothing about *when* a player becomes eligible: an earlier draft of this handoff said "retired this season", which is superseded — a source that offers a player 3–5 seasons after retirement (from retained retirement evidence) is compatible as is. The market only requires: the player is not in `s.coachSourcePlayerIds` (skipped silently if he is), the output is a pure function of `(s, ctx)` so a re-run offers the same people, and the player's retirement record is still readable *when the source runs* — the league drops old retirees (`forgetOldRetirees`, `compactRetired`) so any retained evidence has to live outside what those delete.
-* **Input to read:** `s.retireeEvidence` (see §8) — elite retirees whose `ctx.season - retiredSeason` is 3, 4 or 5 and whose id is not in `s.coachSourcePlayerIds`. Not `players`: a retiree's record is deleted a season after retirement, so the delay is only possible from the evidence. (An earlier draft of this contract said "retired this season"; the requirement is the delay, and this replaces it.)
+* **Input to read:** `s.retireeEvidence` (see §8) — elite retirees whose `ctx.season - retiredSeason` is 3, 4 or 5 and whose id is not in `s.coachSourcePlayerIds`. Not `players`: a retiree's record is deleted a season after retirement, so the delay is only possible from the evidence.
 * **Output per coach:** `id: "cp_" + playerId` (permanent, one per player ever), `team: null`, `contract: null`, `status: "active"`, `origin: "retiredPlayer"`, `sourcePlayerId: playerId`, `age`, `role`, and role-appropriate ratings (HC `discipline`/`gameManagement`/`aggressiveness`; OC/DC `scheme`/`playCallIq` + `tendencyPassRate` (OC) or `tendencyBlitzRate` (DC); development roles `overall`). Return at most `sum(ctx.need)`; the market keeps at most `ctx.need[role]` per role and drops duplicates.
 * **When it runs:** exactly once per market, inside `beginCoachingHiring`, as the `coachingHiring` stage opens — after the rookie draft's retirements are final and before any team is on the clock. Never in later rounds, never on reload (`market.seeded`). Newly added coaches are in `LeagueState.coaches` for round 1.
 * **Pruning/dedup:** do not keep your own coach store. Retired coaches are pruned after three seasons; `coachSourcePlayerIds` stops the same player returning. Do not read `coachingMarket` from outside the hook.
