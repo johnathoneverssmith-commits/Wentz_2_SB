@@ -368,7 +368,44 @@ test.describe("the offseason", () => {
       if (week < 3) await stageIs(page, "preseason");
     }
     const opener = await stageIs(page, "regularSeason");
-    await account(opener);
+    await account(opener, { repair: true });
+    await test.step("the repair window accepts only a recorded, priced repair signing, and nothing else", async () => {
+      const repaired = Object.values(opener.players).find((p) => !p.fa && next.players[p.id]?.fa && opener.repairs.some((r) => r.team === p.team && r.signed.some((x) => x.id === p.id)));
+      expect(repaired, "the journey exercises at least one staff repair signing").toBeTruthy();
+      const rec = opener.repairs.find((r) => r.team === repaired!.team && r.signed.some((x) => x.id === repaired!.id))!;
+      const unexplained = new RegExp(repaired!.id + ": unexplained ownership change");
+      // outside the boundary the same signing is refused
+      expect(() => expectContractContinuity(next, opener), "no repair window").toThrow(unexplained);
+      // a signing with no record
+      const unrecorded = structuredClone(opener);
+      unrecorded.repairs = unrecorded.repairs.map((r) => ({ ...r, signed: r.signed.filter((x) => x.id !== repaired!.id) }));
+      expect(() => expectContractContinuity(next, unrecorded, { repair: true }), "no record").toThrow(unexplained);
+      // a record that names him at a club with no hole: the incumbent is healthy and still there
+      const noHole = structuredClone(opener);
+      for (const q of Object.values(next.players)) if (q.team === repaired!.team && q.position === repaired!.position && !q.fa && noHole.players[q.id]) Object.assign(noHole.players[q.id]!, { out: 0, team: q.team });
+      expect(() => expectContractContinuity(next, noHole, { repair: true }), "no hole").toThrow(unexplained);
+      // an unrelated replacement: the record belongs to another club
+      const elsewhere = structuredClone(opener);
+      const other = elsewhere.teamCodes.find((c) => c !== repaired!.team && !elsewhere.humanTeams.includes(c))!;
+      Object.assign(elsewhere.players[repaired!.id]!, { team: other, contract: { ...repaired!.contract!, team_id: other } });
+      expect(() => expectContractContinuity(next, elsewhere, { repair: true }), "another club").toThrow(unexplained);
+      // a deal that is not the one the record priced (dearer, longer, or guaranteed)
+      for (const change of ["salary", "years", "guarantee"] as const) {
+        const bad = structuredClone(opener);
+        const c = bad.players[repaired!.id]!.contract!;
+        if (change === "salary") { c.cap_hit_by_year[0]! += 1; c.total_value += 1; }
+        if (change === "years") { c.years_remaining = 2; c.cap_hit_by_year.push(c.cap_hit_by_year[0]!); c.total_value *= 2; }
+        if (change === "guarantee") c.guaranteed = 1;
+        expect(() => expectContractContinuity(next, bad, { repair: true }), change).toThrow(/exactly the recorded one-year deal/);
+      }
+      // the priced deal is one year at no less than the league minimum
+      expect(rec.signed.find((x) => x.id === repaired!.id)!.salary).toBeGreaterThanOrEqual(minDealOf(opener));
+      // and a release is never part of it: an unrelated veteran cut in the same weeks
+      const victim = Object.values(next.players).find((p) => !p.fa && !p.retired && !p.team.startsWith("PS:") && opener.players[p.id]?.team === p.team)!;
+      const cut = structuredClone(opener);
+      Object.assign(cut.players[victim.id]!, { team: "FA", fa: true, contract: null, years: -1, hit: 0, hits: 0 });
+      expect(() => expectContractContinuity(next, cut, { repair: true }), "a release").toThrow(victim.id + ": release requires a reconciliation boundary");
+    });
     expect(opener).toMatchObject({ season: S + 1, week: 1 });
     expect(opener.gameCounts.REG, "preseason games do not count").toBe(0);
     for (const code of opener.teamCodes) expect(opener.teams[code], `${code} is 0-0`).toMatchObject({ w: 0, l: 0, t: 0 });

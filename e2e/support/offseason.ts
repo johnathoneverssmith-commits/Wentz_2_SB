@@ -34,6 +34,8 @@ export interface PlayerRow {
   hit: number;
   hits: number;
   overall: number;
+  /** Weeks the injury report gives for the earliest return (0 when healthy); six or more is injured reserve. */
+  out: number;
 }
 
 export interface Pick {
@@ -67,6 +69,8 @@ export interface League {
   players: Record<string, PlayerRow>;
   draft: null | { mode: string; pickOrder: string[]; current: number; results: Pick[] };
   signings: Array<{ playerId: string; teamCode: string; salary: number; years: number; round: number }>;
+  /** The staff's emergency roster repairs (`rosterRepairs`): who each club signed into a position hole and who it released for room. */
+  repairs: Array<{ team: string; season: number; stage: string; signed: Array<{ id: string; salary: number }>; released: string[] }>;
   schedule: Array<{ week: number; phase: string; home: string; away: string }>;
   gameCounts: { PRE: number; REG: number; other: number };
 }
@@ -83,7 +87,7 @@ export async function readLeague(page: Page): Promise<League> {
     const capScale = typeof s.capScale === "number" && s.capScale > 0 ? (s.capScale as number) : 1;
     const players: League["players"] = {};
     for (const [id, p] of Object.entries(s.players as Record<string, any>)) {
-      players[id] = { id, storedId: p.id, holdout: p.holdout ?? null, position: p.position, yearsPro: p.years_pro, contract: p.contract ?? null, draftInfo: p.draft_info ?? null, retiredSeason: p.retired_season ?? null, age: p.age, team: p.nfl_team ?? "", fa: Boolean(p.free_agent), retired: Boolean(p.retired), years: p.contract ? p.contract.years_remaining : -1, hit: p.contract?.cap_hit_by_year?.[0] ?? 0, hits: p.contract?.cap_hit_by_year?.length ?? 0, overall: p.overall };
+      players[id] = { id, storedId: p.id, holdout: p.holdout ?? null, position: p.position, yearsPro: p.years_pro, contract: p.contract ?? null, draftInfo: p.draft_info ?? null, retiredSeason: p.retired_season ?? null, age: p.age, team: p.nfl_team ?? "", fa: Boolean(p.free_agent), retired: Boolean(p.retired), years: p.contract ? p.contract.years_remaining : -1, hit: p.contract?.cap_hit_by_year?.[0] ?? 0, hits: p.contract?.cap_hit_by_year?.length ?? 0, overall: p.overall, out: p.injury_status?.weeks_out_est?.[0] ?? 0 };
     }
     const games = s.games as Array<{ phase: string }>;
     const d = s.draft as null | { mode: string; pickOrder: string[]; currentPickIndex: number; results: Array<{ pickNumber: number; round: number; teamCode: string; selectedId: string | null; selectedName: string | null }> };
@@ -106,6 +110,7 @@ export async function readLeague(page: Page): Promise<League> {
       playoffGames: s.bracket ? (s.bracket.matchups as Array<{ round: string; highSeed: { code: string } | null; lowSeed: { code: string } | null; winner: string | null }>).map((m) => ({ round: m.round, teams: [m.highSeed?.code, m.lowSeed?.code].filter((c): c is string => !!c), winner: m.winner })) : null,
       players,
       draft: d ? { mode: d.mode, pickOrder: d.pickOrder, current: d.currentPickIndex, results: d.results.map((r) => ({ n: r.pickNumber, round: r.round, team: r.teamCode, id: r.selectedId, name: r.selectedName })) } : null,
+      repairs: ((s.rosterRepairs ?? []) as any[]).map((r) => ({ team: r.team, season: r.season, stage: r.stage, signed: (r.signed ?? []).map((x: any) => ({ id: x.playerId, salary: x.salary })), released: (r.released ?? []).map((x: any) => x.playerId) })),
       signings: (s.freeAgencyEvent?.signed ?? []).map((x: any) => ({ playerId: x.playerId, teamCode: x.teamCode, salary: x.salary, years: x.years, round: x.round })),
       schedule: (s.schedule as Array<{ week: number; phase: string; homeTeam: string; awayTeam: string }>).map((g) => ({ week: g.week, phase: g.phase, home: g.homeTeam, away: g.awayTeam })),
       gameCounts: { PRE: games.filter((g) => g.phase === "PRE").length, REG: games.filter((g) => g.phase === "REG").length, other: games.filter((g) => g.phase !== "PRE" && g.phase !== "REG").length },
@@ -337,6 +342,13 @@ export interface OffseasonWindow {
   /** Roster reconciliation can cut or stash players; it cannot transfer active players. */
   reconcile?: boolean;
   retirement?: boolean;
+  /**
+   * The staff's repair of a position hole, which runs on entering each preseason week (`runRepairCheckpoint`). It accepts
+   * a free agent joining a club only when a repair record new since the last snapshot names him (`repairSigned`), the
+   * club's earlier player at his position is now on injured reserve or gone, and his deal is the one the record priced.
+   * It never accepts a release: a repair that needs room records its own cut (`released`).
+   */
+  repair?: boolean;
   /** The preseason gate can sign players previously observed on the market. */
   fill?: boolean;
   fillQuotes?: ExtensionQuotes;
@@ -376,6 +388,19 @@ export function expectRookieAccounting(picks: Pick[], before: League, after: Lea
   }
 }
 
+/**
+ * The repair that signed `p`, or null: a record new since `before`, at his new club, naming him, for a position where
+ * that club's earlier player is now on injured reserve (six or more weeks out) or no longer on the roster.
+ */
+function repairSigned(p: PlayerRow, before: League, after: League): { id: string; salary: number } | null {
+  const named = (l: League) => l.repairs.filter(r => r.team === p.team).flatMap(r => r.signed).find(x => x.id === p.id);
+  const hit = named(after);
+  if (!hit || named(before)) return null;
+  const hole = Object.values(before.players).some(q => q.team === p.team && q.position === p.position && !q.fa && !q.retired &&
+    (after.players[q.id]?.team !== p.team || (after.players[q.id]?.out ?? 0) > 0));
+  return hole ? hit : null;
+}
+
 /** No transfers are inferred from a destination alone. Record or observed market state required. */
 function expectOwnershipTransition(was: PlayerRow, p: PlayerRow, before: League, after: League, window: OffseasonWindow): void {
   const label = p.id + ": ";
@@ -411,7 +436,8 @@ function expectOwnershipTransition(was: PlayerRow, p: PlayerRow, before: League,
   }
   const signing = after.signings.find(x => x.playerId === p.id && x.teamCode === p.team &&
     !before.signings.some(old => JSON.stringify(old) === JSON.stringify(x)));
-  expect(Boolean(signing) || (was.fa && window.fill), label + "unexplained ownership change").toBe(true);
+  const repaired = Boolean(window.repair) && was.fa && repairSigned(p, before, after) !== null;
+  expect(Boolean(signing) || repaired || (was.fa && window.fill), label + "unexplained ownership change").toBe(true);
   expect(after.teamCodes).toContain(p.team);
 }
 
@@ -433,6 +459,14 @@ export function expectContractContinuity(before: League, after: League, window: 
     }
     expectOwnershipTransition(was, p, before, after, window);
     if (p.fa) continue;
+    const repair = window.repair && was.fa ? repairSigned(p, before, after) : null;
+    if (repair) {
+      // the emergency deal as the record priced it (never under the league minimum): one year, nothing guaranteed, no bonus
+      expect(repair.salary, id + ": a repair price is at least the league minimum").toBeGreaterThanOrEqual(minDealOf(after));
+      expect(p.contract, id + ": a repair signing is exactly the recorded one-year deal").toEqual({
+        team_id: p.team, years_remaining: 1, total_value: repair.salary, guaranteed: 0, cap_hit_by_year: [repair.salary], signing_bonus: 0 });
+      continue;
+    }
     const recorded = after.signings.find(x => x.playerId === id && x.teamCode === p.team && !before.signings.some(old => JSON.stringify(old) === JSON.stringify(x)));
     if (was.fa || recorded) {
       const signing = recorded;

@@ -683,7 +683,12 @@ function applyStageEntry(s: LeagueState, from: string, to: string): void {
   // Hard stop before the season: free agency is optional, so a team can
   // reach this point still short. Nobody takes the field without a full,
   // position-legal roster.
-  if (to === "preseason") {
+  // Once, on the way in: the gate is the last chance to field a legal roster before camp ends, not a weekly chore.
+  // Online runs it the same way (`onStageEntered`: `from !== "preseason"`); stepping from one preseason week to the
+  // next re-entered it here, after the previous week's injuries, and cut an injured-reserve player as "surplus" the
+  // moment the staff had signed his replacement (repair counts injured reserve as no spot and no body, this trim
+  // counted him as both). The staff's own weekly repair (`runRepairCheckpoint`, below) still runs on every entry.
+  if (to === "preseason" && from !== "preseason") {
     campCuts(s);
     fillRosterGaps(s, { lateMarket: true });
   }

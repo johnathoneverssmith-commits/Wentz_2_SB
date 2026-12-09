@@ -26,7 +26,7 @@ describe("universe choices", () => {
     expect(legacy.dna).toBeUndefined();
     expect(fict.dna).toBeDefined();
     expect(fict.dna?.eraTarget).toBeUndefined();
-    expect(describeUniverse(legacy)).toMatch(/Legacy/);
+    expect(describeUniverse(legacy)).toMatch(/Real NFL players/);
   });
 
   it("an era league records its target, is reproducible, and differs from the plain league", () => {
