@@ -2,44 +2,46 @@ import type { Coach, CoachRole, LeagueState, Player } from "@/domain";
 import { DEFENSE_SCHEMES, OFFENSE_SCHEMES, coachRoleForPosition } from "@/domain";
 import { Rng } from "@/sim/rng";
 import { hash32 } from "@/sim/leagueDna/streams";
+import type { CoachCandidateSource } from "./coachingMarket.ts";
 
 /**
- * Retired players who come back as coaches.
+ * Retired players who come back as coaches — the candidate source the coaching
+ * market (`coachingMarket.ts`) calls once per offseason.
  *
- * Each offseason a few elite players who retired three to five seasons ago
- * take a first coaching job. They enter the open coach market
- * (`state.coaches`, `team: null`) and nothing here assigns them to a team:
- * hiring, contracts and the carousel stay where they were.
+ * Two separate jobs, deliberately apart:
  *
- * ## The history problem
- * `forgetOldRetirees` deletes a retiree from `state.players` a season after he
- * leaves, so the league cannot look three to five seasons back at players. A
- * small durable `retireeLedger` fixes that: `recordRetirements` copies a
- * retiree's career evidence into it the offseason he is still on file. It
- * never invents history. A save from before this feature has an empty ledger;
- * it records whoever is still on file at the first call and the window fills
- * as seasons pass.
+ * 1. **Evidence capture** (`recordRetireeEvidence`, mutating). `forgetOldRetirees`
+ *    deletes a retiree's record a season after he leaves, so three-to-five seasons
+ *    later the league could not say who he was. Just before that compaction
+ *    (`compactRetired` / `forgetOldRetirees`, solo and online alike) the few facts
+ *    needed are copied into `LeagueState.retireeEvidence`. Only elite retirees are
+ *    kept, only what is really on file is recorded — an older save starts empty and
+ *    fills as seasons pass; nothing is invented.
+ * 2. **Candidate generation** (`retiredPlayerSource`, pure). Reads the evidence, the
+ *    coaches and the permanent `coachSourcePlayerIds` ledger and returns `Coach`
+ *    objects. It mutates nothing; the market owns insertion, the ledger,
+ *    de-duplication and pruning. The ledger is the only "has he coached" memory:
+ *    evidence is never flagged "entered".
  *
- * ## Eligibility (gap = state.season - retiredSeason, at the call)
- * - the retiree was elite: Hall of Famer, or a MVP/OPOY/DPOY, or two All-Pro
- *   nods, or legacy score >= 55 (see `legacyScore`; not the rating he retired
- *   at, which is the diminished one);
- * - 3 <= gap <= 5. Three years is the gap year(s) a player takes before
- *   coaching; five is the last chance, after which he stays a retiree;
- * - his position maps to a coaching role (`roleForRetiree`);
- * - he has not entered before, and has not been considered this season.
+ * ## Timing (the delay is deliberate)
+ * The market runs once per offseason with `ctx.season` = the season that just
+ * ended. A player who retired at the end of season R is eligible when
+ * `3 <= ctx.season - R <= 5`: three seasons off is the earliest he coaches, five
+ * the last chance. (The first draft of the contract said "retired this season";
+ * the requirement is the delay, and the contract now says so.) Solo and online
+ * run the same market stage, so they agree by construction.
  *
- * Eligible is not entered: each candidate rolls once per season, on his own
- * seeded stream (`ENTRY_BASE`, a little higher for greater legacies), then the
- * league-wide caps apply (`MAX_ENTRANTS_PER_SEASON`, `MAX_UNHIRED_RETIREES`).
+ * ## Eligibility is not entry
+ * Elite = Hall of Famer, or a MVP/OPOY/DPOY, or two All-Pro nods, or legacy
+ * >= 55 — career evidence, not the diminished rating he retired at. Each eligible
+ * retiree rolls once per market on his own stream (`ENTRY_BASE` by gap, nudged up
+ * by legacy), then the caps apply: `ctx.need` per role (the market's requested
+ * supply), `MAX_ENTRANTS_PER_SEASON`, `MAX_UNHIRED_RETIREES`.
  *
  * ## Quality
- * `ability = 74 + 4.5 * z(legacy) + 13 * noise` — about r = 0.33 between a
- * player's legacy and his coaching rating, with the same spread as the
- * generated market (sd ~14). Legacy shifts the mean by about +/-7 points across
- * the elite range; noise decides the rest, so a Hall of Famer can be a 55 and
- * a 55-legacy player an 88. The coach model has one rating (no potential), so
- * none is invented.
+ * `ability = 74 + 4.5 * z(legacy) + 13 * noise`, clamped 35..99 — measured on the
+ * real generated ratings in the tests. The coach model has one rating per role
+ * and no potential, so none is invented.
  */
 
 export const ELIGIBLE_GAP = { min: 3, max: 5 } as const;
@@ -49,43 +51,24 @@ export const MAX_ENTRANTS_PER_SEASON = 3;
 /** Retiree-origin coaches on the market at once; entry pauses above this. */
 export const MAX_UNHIRED_RETIREES = 8;
 export const ELITE_LEGACY = 55;
-/** How long a ledger entry is kept (one season past the last eligible year). */
-export const LEDGER_KEEP_SEASONS = ELIGIBLE_GAP.max + 1;
+/** How long evidence is kept (one season past the last eligible year). */
+export const EVIDENCE_KEEP_SEASONS = ELIGIBLE_GAP.max + 1;
 
 export const QUALITY_MODEL = { mean: 74, legacySlope: 4.5, noiseSd: 13, legacyCentre: 75, legacySd: 10 } as const;
 
-/** One retiree's career evidence, kept after his player record is forgotten. */
-export interface RetireeRecord {
+/** What survives of a retiree once his player record is compacted away. */
+export interface RetireeEvidence {
   playerId: string;
   name: string;
   position: string;
+  /** The season he retired (`Player.retired_season`). */
   retiredSeason: number;
+  /** His age when the evidence was captured: the last age on file. */
+  age: number;
+  /** 0-100 career strength at capture (`legacyScore`). */
   legacy: number;
-  elite: boolean;
   hallOfFame: boolean;
-  /** The season he was considered last; stops a repeat call re-rolling. */
-  consideredSeason?: number;
-  /** Set once he becomes a coach; never generated twice. */
-  enteredSeason?: number;
 }
-
-/** Stored on `Coach.origin`: who he was and when he came back. */
-export interface CoachOrigin {
-  kind: "retired_player";
-  playerId: string;
-  playingPosition: string;
-  retiredSeason: number;
-  enteredSeason: number;
-  legacy: number;
-}
-
-/**
- * Until the shared schemas gain these fields (proposed in the contract), they
- * ride on the existing objects as optional extras: JSON saves keep them and
- * every existing reader ignores them.
- */
-export type RetireeCoach = Coach & { origin?: CoachOrigin };
-export type LeagueWithLedger = LeagueState & { retireeLedger?: RetireeRecord[] };
 
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n));
 
@@ -112,90 +95,84 @@ export function legacyScore(s: LeagueState, p: Player): { legacy: number; elite:
 }
 
 /**
- * Copies this offseason's retirees' evidence into the ledger and drops
- * entries past their window. Call before `forgetOldRetirees`. Idempotent.
- * Only elite retirees are kept: nobody else can ever be eligible.
+ * Evidence capture. Copies elite retirees still on file into
+ * `state.retireeEvidence` and drops entries past their window. Idempotent: a
+ * player already recorded is skipped (first capture wins). Call before
+ * `compactRetired` / `forgetOldRetirees`; it reads only real player records, so
+ * a save with no retirees on file simply records nothing.
  */
-export function recordRetirements(state: LeagueState): void {
-  const s = state as LeagueWithLedger;
-  const ledger = (s.retireeLedger ??= []);
-  const known = new Set(ledger.map((r) => r.playerId));
+export function recordRetireeEvidence(s: LeagueState): void {
+  const have = s.retireeEvidence ?? [];
+  const known = new Set(have.map((r) => r.playerId));
   const fresh = Object.values(s.players)
     .filter((p) => p.retired && p.retired_season != null && !known.has(p.id))
     .sort((a, b) => a.id.localeCompare(b.id));
+  const out = [...have];
   for (const p of fresh) {
     const { legacy, elite, hallOfFame } = legacyScore(s, p);
     if (!elite) continue;
-    ledger.push({
-      playerId: p.id,
-      name: p.name,
-      position: p.position,
-      retiredSeason: p.retired_season!,
-      legacy,
-      elite,
-      hallOfFame,
-    });
+    out.push({ playerId: p.id, name: p.name, position: p.position, retiredSeason: p.retired_season!, age: p.age, legacy, hallOfFame });
   }
-  s.retireeLedger = ledger.filter((r) => s.season - r.retiredSeason <= LEDGER_KEEP_SEASONS);
+  const kept = out.filter((r) => s.season - r.retiredSeason <= EVIDENCE_KEEP_SEASONS);
+  if (kept.length || s.retireeEvidence) s.retireeEvidence = kept;
 }
 
 /**
- * A retiree's first coaching job, by playing position.
+ * A retiree's first coaching job, by playing position, best first.
  *
- * Every mapping uses roles the game already hires and simulates. He starts as
- * the position coach for his group (`COACH_POSITION_GROUPS`); a QB, RB, WR,
- * TE or lineman can instead start as offensive coordinator, a defender as
- * defensive coordinator, with a chance that grows with legacy. Kickers and
- * punters only ever coach special teams. Nobody starts as head coach or in
- * the medical staff.
+ * Every role is one the game already hires and simulates. He starts as the
+ * position coach for his group (`COACH_POSITION_GROUPS`); a QB, RB, WR, TE or
+ * lineman may instead start as offensive coordinator, a defender as defensive
+ * coordinator, with a chance that grows with legacy. Kickers and punters only
+ * ever coach special teams. Nobody starts as head coach or in the medical
+ * staff. A coordinator pick falls back to the position role when the market
+ * wants no more coordinators.
  */
-export function roleForRetiree(rec: Pick<RetireeRecord, "position" | "legacy" | "hallOfFame">, roll: number): CoachRole | null {
+export function rolesForRetiree(rec: Pick<RetireeEvidence, "position" | "legacy" | "hallOfFame">, roll: number): CoachRole[] {
   const group = coachRoleForPosition(rec.position);
-  if (!group) return null;
-  if (group === "ST") return "ST";
+  if (!group) return [];
+  if (group === "ST") return ["ST"];
   const coordP = rec.hallOfFame ? 0.3 : rec.legacy >= 70 ? 0.15 : 0.05;
-  if (roll < coordP) return ["QB", "RB", "OL", "WR"].includes(group) ? "OC" : "DC";
-  return group;
-}
-
-/** Retiree-origin coaches nobody has hired. */
-export function unhiredRetireeCoaches(s: LeagueState): Coach[] {
-  return (Object.values(s.coaches) as RetireeCoach[]).filter((c) => c.origin?.kind === "retired_player" && c.team === null);
+  if (roll < coordP) return [["QB", "RB", "OL", "WR"].includes(group) ? "OC" : "DC", group];
+  return [group];
 }
 
 const pick = <T>(rng: Rng, list: readonly T[]): T => list[rng.int(0, list.length - 1)]!;
+const unhired = (c: Coach): boolean => c.origin === "retiredPlayer" && c.team === null && c.status !== "retired";
 
-function buildCoach(s: LeagueState, rec: RetireeRecord, role: CoachRole): RetireeCoach {
-  const rng = new Rng(hash32("retiree-coach-ratings", s.seed ?? 0, rec.playerId, s.season));
-  const z = clamp((rec.legacy - QUALITY_MODEL.legacyCentre) / QUALITY_MODEL.legacySd, -2.5, 2.5);
-  const ability = clamp(
-    Math.round(QUALITY_MODEL.mean + QUALITY_MODEL.legacySlope * z + QUALITY_MODEL.noiseSd * rng.normal(0, 1)),
-    35,
-    99,
-  );
-  const coach: RetireeCoach = {
-    id: `rc_${rec.playerId}`,
+/** `ratingOf`-compatible ability for a retiree: legacy-shaped mean, large independent spread. */
+export function retireeAbility(legacy: number, noise: number): number {
+  const z = clamp((legacy - QUALITY_MODEL.legacyCentre) / QUALITY_MODEL.legacySd, -2.5, 2.5);
+  return clamp(Math.round(QUALITY_MODEL.mean + QUALITY_MODEL.legacySlope * z + QUALITY_MODEL.noiseSd * noise), 35, 99);
+}
+
+export const retiredCoachId = (playerId: string): string => `cp_${playerId}`;
+
+function buildCoach(ctx: { season: number; seed: number }, rec: RetireeEvidence, role: CoachRole): Coach {
+  const rng = new Rng(hash32("retiree-coach-ratings", ctx.seed, rec.playerId, ctx.season));
+  const ability = retireeAbility(rec.legacy, rng.normal(0, 1));
+  const coach: Coach = {
+    id: retiredCoachId(rec.playerId),
     name: rec.name,
     role,
     team: null,
     contract: null,
-    origin: {
-      kind: "retired_player",
-      playerId: rec.playerId,
-      playingPosition: rec.position,
-      retiredSeason: rec.retiredSeason,
-      enteredSeason: s.season,
-      legacy: rec.legacy,
-    },
+    status: "active",
+    origin: "retiredPlayer",
+    sourcePlayerId: rec.playerId,
+    sourcePosition: rec.position,
+    sourceRetiredSeason: rec.retiredSeason,
+    enteredSeason: ctx.season,
+    age: clamp(rec.age + (ctx.season - rec.retiredSeason), 33, 62),
   };
   if (role === "OC") {
     coach.playCallIq = ability;
     coach.scheme = pick(rng, OFFENSE_SCHEMES);
-    coach.tendencyPassRate = rng.int(40, 70);
+    coach.tendencyPassRate = rng.int(48, 68);
   } else if (role === "DC") {
     coach.playCallIq = ability;
     coach.scheme = pick(rng, DEFENSE_SCHEMES);
-    coach.tendencyBlitzRate = rng.int(15, 45);
+    coach.tendencyBlitzRate = rng.int(18, 42);
   } else {
     coach.overall = ability;
   }
@@ -203,54 +180,41 @@ function buildCoach(s: LeagueState, rec: RetireeRecord, role: CoachRole): Retire
 }
 
 /**
- * Generates this season's retiree coaches into the open market.
- *
- * Deterministic: a candidate's roll depends only on the league seed, his id
- * and the season, so ordering, repeated calls and save/load change nothing.
- * Idempotent per season. Returns the coaches added.
+ * The market's candidate source. Pure and deterministic from `(s, ctx)`: no
+ * mutation, no clock, no dependence on iteration order (every draw is keyed by
+ * seed, player id and season; ties break on id).
  */
-export function generateRetireeCoaches(state: LeagueState): Coach[] {
-  const s = state as LeagueWithLedger;
-  const ledger = s.retireeLedger ?? [];
-  const room = Math.min(
-    MAX_ENTRANTS_PER_SEASON - (Object.values(s.coaches) as RetireeCoach[]).filter((c) => c.origin?.enteredSeason === s.season).length,
-    MAX_UNHIRED_RETIREES - unhiredRetireeCoaches(s).length,
+export const retiredPlayerSource: CoachCandidateSource = (s, ctx) => {
+  const evidence = s.retireeEvidence ?? [];
+  if (!evidence.length) return [];
+  const coaches = Object.values(s.coaches);
+  const taken = new Set(s.coachSourcePlayerIds ?? []);
+  for (const c of coaches) if (c.sourcePlayerId) taken.add(c.sourcePlayerId);
+  const need = { ...ctx.need };
+  let room = Math.min(
+    MAX_ENTRANTS_PER_SEASON - coaches.filter((c) => c.origin === "retiredPlayer" && c.enteredSeason === ctx.season).length,
+    MAX_UNHIRED_RETIREES - coaches.filter(unhired).length,
   );
-  const entrants: { rec: RetireeRecord; score: number; roll: number }[] = [];
-  for (const rec of ledger) {
-    const gap = s.season - rec.retiredSeason;
+  const drawn: { rec: RetireeEvidence; score: number; roll: number }[] = [];
+  for (const rec of evidence) {
+    const gap = ctx.season - rec.retiredSeason;
     if (gap < ELIGIBLE_GAP.min || gap > ELIGIBLE_GAP.max) continue;
-    if (rec.enteredSeason != null || rec.consideredSeason === s.season) continue;
-    if (s.coaches[`rc_${rec.playerId}`]) continue;
-    const rng = new Rng(hash32("retiree-coach-entry", s.seed ?? 0, rec.playerId, s.season));
+    if (taken.has(rec.playerId) || s.coaches[retiredCoachId(rec.playerId)]) continue;
+    const rng = new Rng(hash32("retiree-coach-entry", ctx.seed, rec.playerId, ctx.season));
     const p = (ENTRY_BASE[gap] ?? 0) * (0.8 + (0.4 * rec.legacy) / 100);
     const u = rng.random();
     const roll = rng.random();
-    rec.consideredSeason = s.season;
-    if (u < p) entrants.push({ rec, score: u / p, roll });
+    if (u < p) drawn.push({ rec, score: u / p, roll });
   }
-  entrants.sort((a, b) => a.score - b.score || a.rec.playerId.localeCompare(b.rec.playerId));
-  const added: Coach[] = [];
-  for (const e of entrants) {
-    if (added.length >= Math.max(0, room)) {
-      e.rec.consideredSeason = undefined; // capped out, not rejected: he may be drawn again when there is room
-      continue;
-    }
-    const role = roleForRetiree(e.rec, e.roll);
-    if (!role) continue;
-    const coach = buildCoach(s, e.rec, role);
-    s.coaches[coach.id] = coach;
-    e.rec.enteredSeason = s.season;
-    added.push(coach);
+  drawn.sort((a, b) => a.score - b.score || a.rec.playerId.localeCompare(b.rec.playerId));
+  const out: Coach[] = [];
+  for (const d of drawn) {
+    if (room <= 0) break;
+    const role = rolesForRetiree(d.rec, d.roll).find((r) => (need[r] ?? 0) > 0);
+    if (!role) continue; // the market wants no coach of his kind this year; he may roll again next season
+    need[role] -= 1;
+    room -= 1;
+    out.push(buildCoach(ctx, d.rec, role));
   }
-  return added;
-}
-
-/**
- * The one call for the rollover: record this season's retirees, then
- * generate. Place it after `commitRetirements` and before `forgetOldRetirees`.
- */
-export function runRetireeCoachEntry(s: LeagueState): Coach[] {
-  recordRetirements(s);
-  return generateRetireeCoaches(s);
-}
+  return out;
+};

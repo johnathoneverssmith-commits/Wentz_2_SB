@@ -2,8 +2,9 @@
 
 Agent 3 owns the coach lifecycle, the annual market and the offseason
 orchestration (`ui-source/src/state/coachingMarket.ts`). Agent 4 owns
-**retired-player coach candidates** only: turning players who just retired into
-`Coach` records the market can offer. Nothing else in this file needs Agent 4 to
+**retired-player coach candidates** only: turning elite players who retired
+**three to five seasons earlier** into `Coach` records the market can offer
+(`ui-source/src/state/retireeCoaches.ts`). Nothing else in this file needs Agent 4 to
 touch it.
 
 ## 1. Stable identity and role
@@ -30,6 +31,7 @@ deterministically, staffs untouched):
 | `status` | `"active"` (default when absent) or `"retired"` |
 | `origin` | `"league"` \| `"generated"` \| `"retiredPlayer"` |
 | `sourcePlayerId` | set only for `retiredPlayer` coaches |
+| `sourcePosition`, `sourceRetiredSeason` | `retiredPlayer` coaches: the position played and the season retired (with `enteredSeason`, the full provenance) |
 | `enteredSeason` | season the coach first joined the pool |
 | `idleSeasons` | consecutive offseasons unsigned |
 | `retiredSeason` | set when `status` becomes `"retired"` |
@@ -161,8 +163,17 @@ Implement one `CoachCandidateSource` and append it to `COACH_CANDIDATE_SOURCES`
 in `ui-source/src/state/coachingMarket.ts`. Touch no other lifecycle code.
 
 * **Signature:** `(s: Readonly<LeagueState>, ctx: {season; need: Record<CoachRole, number>; seed}) => Coach[]` — pure, deterministic from `(s, ctx)`, no wall clock, no mutation of `s`.
-* **Input to read:** players with `retired === true` whose retirement is new this season and whose id is not in `s.coachSourcePlayerIds`.
+* **Input to read:** `s.retireeEvidence` (see §8) — elite retirees whose `ctx.season - retiredSeason` is 3, 4 or 5 and whose id is not in `s.coachSourcePlayerIds`. Not `players`: a retiree's record is deleted a season after retirement, so the delay is only possible from the evidence. (An earlier draft of this contract said "retired this season"; the requirement is the delay, and this replaces it.)
 * **Output per coach:** `id: "cp_" + playerId` (permanent, one per player ever), `team: null`, `contract: null`, `status: "active"`, `origin: "retiredPlayer"`, `sourcePlayerId: playerId`, `age`, `role`, and role-appropriate ratings (HC `discipline`/`gameManagement`/`aggressiveness`; OC/DC `scheme`/`playCallIq` + `tendencyPassRate` (OC) or `tendencyBlitzRate` (DC); development roles `overall`). Return at most `sum(ctx.need)`; the market keeps at most `ctx.need[role]` per role and drops duplicates.
 * **When it runs:** exactly once per market, inside `beginCoachingHiring`, as the `coachingHiring` stage opens — after the rookie draft's retirements are final and before any team is on the clock. Never in later rounds, never on reload (`market.seeded`). Newly added coaches are in `LeagueState.coaches` for round 1.
 * **Pruning/dedup:** do not keep your own coach store. Retired coaches are pruned after three seasons; `coachSourcePlayerIds` stops the same player returning. Do not read `coachingMarket` from outside the hook.
 * **Files:** `ui-source/src/state/coachingMarket.ts` (hook, seeding, ledger), `ui-source/src/domain/coach.ts` (fields), `ui-source/src/domain/league.ts` (`coachSourcePlayerIds`), tests in `ui-source/src/state/coachingMarket.test.ts` ("registered sources…", "a player who became a coach is never offered again…").
+
+## 8. Retired-player coaches as built (`retireeCoaches.ts`)
+
+* **Canonical representation:** `origin: "retiredPlayer"` + `sourcePlayerId` + `sourcePosition` + `sourceRetiredSeason` (+ `enteredSeason`) on `Coach`; id `cp_<playerId>`. No object-valued origin.
+* **Two stores, two jobs.** `LeagueState.retireeEvidence?: RetireeEvidence[]` is *evidence only* (id, name, position, retired season, last age, legacy score, Hall-of-Fame flag), captured by `recordRetireeEvidence` at the top of `compactRetired` and `forgetOldRetirees` — the rollover's first compaction, shared by solo (`store.ts`) and online (`phases.ts`) — and pruned six seasons after retirement. Only elite retirees really on file are recorded: an older save starts empty and fills as seasons pass; nothing is invented. `coachSourcePlayerIds` stays the only permanent "has been a coach" memory; evidence is never flagged.
+* **The source is pure** (`retiredPlayerSource`): each candidate's entry roll and ratings are keyed by `(ctx.seed, playerId, season)`, ties break on id, nothing is mutated. The market inserts, ledgers and de-duplicates.
+* **Eligible is not entry:** per-market entry chance 18% / 14% / 10% at 3 / 4 / 5 seasons (scaled 0.8–1.2 by legacy); at most 3 a market, at most 8 unhired retiree-coaches, at most `ctx.need[role]` per role. A role with no slot is skipped (the player may roll again next year); a coordinator pick whose slot is closed falls back to the position role.
+* **Roles:** position coach for the group (`COACH_POSITION_GROUPS`), K/P to ST, QB/RB/OL/WR group to OC and defenders to DC with 5% (30% for a Hall of Famer, 15% at legacy 70+). Never HC or MED.
+* **Quality:** `74 + 4.5·z(legacy) + 13·noise`, clamped 35–99 on `overall` / `playCallIq`. No potential field exists, so none is invented.

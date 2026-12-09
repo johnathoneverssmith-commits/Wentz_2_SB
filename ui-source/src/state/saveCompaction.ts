@@ -1,4 +1,5 @@
 import type { GameResult, LeagueState } from "@/domain";
+import { recordRetireeEvidence } from "./retireeCoaches.ts";
 
 /**
  * Keeping a long dynasty inside the browser's storage.
@@ -41,6 +42,7 @@ export const INJURY_HISTORY_KEPT = 12;
  * eight hundred retirees carrying them were a sixth of the save.
  */
 export function compactRetired(s: LeagueState): void {
+  recordRetireeEvidence(s); // what a future coach market needs, before the record is stripped
   for (const p of Object.values(s.players)) {
     if (!p.retired) continue;
     if (Object.keys(p.attributes).length) p.attributes = {};

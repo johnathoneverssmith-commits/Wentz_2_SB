@@ -146,6 +146,9 @@ export interface Coach {
   origin?: "league" | "generated" | "retiredPlayer";
   /** Only for `retiredPlayer` coaches: the player this coach used to be. */
   sourcePlayerId?: string;
+  /** `retiredPlayer` coaches: the position he played, and the season he retired. */
+  sourcePosition?: string;
+  sourceRetiredSeason?: number;
   enteredSeason?: number;
   /** Consecutive offseasons spent unsigned. */
   idleSeasons?: number;
