@@ -127,6 +127,7 @@ export interface LeagueActions {
   /** Hand this team's remaining coaching-draft picks to the staff. */
   delegateCoaching: () => Promise<ActionResult>;
   hireCoach: (coachId: string) => Promise<ActionResult>;
+  coachingMarketTurn: (move: { coachId?: string; pass?: boolean; turn?: string }) => Promise<ActionResult>;
   readyUp: (ready: boolean) => Promise<ActionResult>;
   /**
    * Commissioner override: move the league on now, whoever is or isn't here.
@@ -348,6 +349,7 @@ export function useLeagueActions(): LeagueActions {
         draftCoach: async (coachId) => store.draftCoach(coachId),
         delegateCoaching: async () => store.delegateCoaching(),
         hireCoach: async (coachId) => store.hireCoach(coachId),
+        coachingMarketTurn: async (move) => store.coachingMarketTurn(move),
         readyUp: async (ready) => {
           store.setReady(store.viewerGmId, ready);
           return { ok: true };
@@ -478,6 +480,8 @@ export function useLeagueActions(): LeagueActions {
         attempt(() => send((s) => s.client.draftCoach(s.leagueId, coachId, s.version))).then(after),
       delegateCoaching: () =>
         attempt(() => send((s) => s.client.delegateCoaching(s.leagueId))).then(after),
+      coachingMarketTurn: (move) =>
+        attempt(() => send((s) => s.client.coachingMarketTurn(s.leagueId, move, s.version))).then(after),
       hireCoach: (coachId) =>
         attempt(() => send((s) => s.client.hireCoach(s.leagueId, coachId, s.version))).then(after),
       readyUp: (ready) => {

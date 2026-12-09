@@ -12,7 +12,7 @@
  * only who calls it and where the answer goes.
  */
 import { talentScaleOf } from "@/state/talentImpact.ts";
-import { planPairOf, staffPairOf } from "./staffs.js";
+import { planPairOf, staffPairOf, staffRecordOf } from "./staffs.js";
 import { boxScoreOf, trimStoredBoxScores } from "./boxscore.js";
 import { simulateGame } from "../../src/engine/sim.js";
 import { describeWeather, weatherFor } from "../../src/engine/weather.js";
@@ -179,6 +179,7 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
       const watched = humanTeams.has(g.homeTeam) || humanTeams.has(g.awayTeam);
       results.push({
         plans: planPairOf(state, g.homeTeam, g.awayTeam).record,
+        staffs: staffRecordOf(state, g.homeTeam, g.awayTeam),
         id: `${state.season}-${phase}-${state.week}-${g.homeTeam}-${g.awayTeam}`,
         week: state.week,
         phase,

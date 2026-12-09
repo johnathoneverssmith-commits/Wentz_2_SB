@@ -51,6 +51,16 @@ import {
   runCpuTurns,
 } from "@/state/freeAgencyEvent.ts";
 import {
+  beginCoachingHiring,
+  applyCoachingMarketHire,
+  applyCoachingMarketPass,
+  checkCoachingMarketHire,
+  coachingMarketOnTheClock,
+  coachingTurnToken,
+  runCoachingCpuTurns,
+  takeStaffTurn,
+} from "@/state/coachingMarket.ts";
+import {
   applyCoachingPick,
   checkCoachingPick,
   checkDelegation,
@@ -628,6 +638,72 @@ export function decideReveal(
   };
 }
 
+/**
+ * One turn in the offseason coaching market: a hire, or a pass.
+ *
+ * Everything is checked here, under the league lock `withLeague` holds for the
+ * whole request (a `SELECT ... FOR UPDATE` on the league's state row, after an
+ * in-process queue): the stage, that the actor's team is on the clock, that the
+ * request was meant for *this* turn (`turn`, so a repeated or delayed click from
+ * an earlier turn of the same team cannot spend its next one), and — in
+ * `checkCoachingMarketHire` — that the coach is available and the job eligible.
+ * The turn ends either way and the CPU teams behind it play on to the next
+ * person, like free agency. `staff: true` is the server taking a timed-out GM's
+ * turn, never reachable from a request.
+ */
+export function decideCoachingMarketTurn(
+  state: LeagueState,
+  actor: Actor,
+  move: { coachId?: string | undefined; pass?: boolean | undefined; turn?: string | undefined; staff?: boolean | undefined },
+): Decision {
+  const m = state.coachingMarket;
+  const h = m?.hiring;
+  if (state.stage !== "coachingHiring" || !m || m.status !== "open" || !h || h.complete) {
+    throw new ActionError("The coaching market isn't running.", 409);
+  }
+  if (coachingMarketOnTheClock(state) !== actor.teamCode) throw new ActionError("It isn't your turn.", 409);
+  // A person's request must name the turn it meant (market season + round + turn);
+  // only the server's own staff turn is exempt.
+  if (!move.staff && move.turn !== coachingTurnToken(state)) {
+    throw new ActionError("That was for an earlier turn — the market has moved on.", 409);
+  }
+  const roundBefore = h.round;
+  let summary: string;
+  if (move.staff) {
+    takeStaffTurn(state, actor.teamCode);
+    const last = h.moves[h.moves.length - 1]!;
+    summary = last.kind === "hire" ? `${city(actor.teamCode)}'s staff hired ${state.coaches[last.coachId!]?.name}.` : `${city(actor.teamCode)}'s staff passed.`;
+  } else if (move.pass) {
+    applyCoachingMarketPass(state, actor.teamCode);
+    summary = `${city(actor.teamCode)} passed.`;
+  } else {
+    // a hire names its coach; a request that names neither a coach nor a pass is malformed and must
+    // not quietly spend the turn as a pass
+    if (!move.coachId) throw new ActionError("Say which coach to hire, or pass.", 400);
+    const check = checkCoachingMarketHire(state, actor.teamCode, move.coachId);
+    if (!check.ok) throw new ActionError(check.reason ?? "You can't hire him.", 409);
+    const coach = state.coaches[move.coachId]!;
+    applyCoachingMarketHire(state, actor.teamCode, move.coachId);
+    const replaced = h.moves[h.moves.length - 1]?.replaced;
+    summary = `${city(actor.teamCode)} hired ${coach.name} as ${COACH_ROLE_LABEL[coach.role] ?? coach.role}${replaced ? `, replacing ${replaced}` : ""}.`;
+  }
+  const humans = new Set(state.gms.filter((g) => g.isHuman && g.teamCode).map((g) => g.teamCode));
+  runCoachingCpuTurns(state, humans);
+  if (state.coachingMarket!.hiring!.complete) {
+    const t = resolveTransition(state, {});
+    state.stage = t.stage;
+    state.week = t.week;
+    onStageEntered(state, "coachingHiring");
+    clearReadinessOnline(state);
+  }
+  return {
+    events: [
+      { teamCode: actor.teamCode, kind: "coach.market.turn", summary },
+      ...(h.round !== roundBefore ? [{ kind: "coach.market.round", summary: `Coaching market round ${roundBefore} is over.` }] : []),
+    ],
+  };
+}
+
 /** Hiring a coach, online: same ruling, applied by the server. */
 export function decideCoachHire(state: LeagueState, actor: Actor, coachId: string): Decision {
   // the staff shapes games that are already played this block
@@ -1024,6 +1100,15 @@ export function runPendingCpuTurns(state: LeagueState): boolean {
   if (stage === "coachingDraft" && state.coachingDraft) {
     runAiCoachingPicks(state, humans);
     if (coachingDraftComplete(state)) {
+      finish(stage);
+      return true;
+    }
+    return false;
+  }
+  if (stage === "coachingHiring" && state.coachingMarket?.status === "open") {
+    beginCoachingHiring(state); // a market saved without its board gets one (idempotent)
+    if (!state.coachingMarket.hiring!.complete) runCoachingCpuTurns(state, humans);
+    if (state.coachingMarket.hiring!.complete) {
       finish(stage);
       return true;
     }

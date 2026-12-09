@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { STAGE_HOME } from "@/state/stageMachine";
 
 import { RatingBar } from "@/components/ExpandableRow";
 import { useLeagueActions } from "@/state/useLeagueActions";
@@ -13,6 +14,10 @@ import { TEAMS_BY_CODE } from "@/data/teams";
 import type { Coach, CoachRole, DefenseScheme, OffenseScheme } from "@/domain";
 import { COACH_POSITION_GROUPS, COACH_ROLES, COACH_ROLE_LABEL, DEVELOPMENT_ROLES, SCHEME_LABEL } from "@/domain";
 import { HybridSimulationService } from "@/sim/HybridSimulationService";
+import { coachingMarketOnTheClock, coachingTurnToken, expiringCoaches, roundOrder } from "@/state/coachingMarket";
+import type { CoachingChange } from "@/state/coachingCarousel";
+import type { CoachingMarketState } from "@/state/coachingMarket";
+import { TurnClock } from "@/components/TurnClock";
 import { useStore } from "@/state/store";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
 import { millions, posLabel } from "@/util/format";
@@ -54,7 +59,7 @@ function useStaff(code: string | undefined) {
 function NormalHub({ code }: { code: string | undefined }) {
   const nav = useNavigate();
   const s = useStore();
-  const { active, setActive } = useTabs("current");
+  const { active, setActive } = useTabs(s.stage === "coachingHiring" ? "market" : "current");
   const staff = useStaff(code);
   const roster = code ? teamRoster(s, code) : [];
   const oc = staff.OC ?? null;
@@ -63,13 +68,26 @@ function NormalHub({ code }: { code: string | undefined }) {
   const actions = useLeagueActions();
   // the server's own rule (`refuseDuringBlock`): a block's games are played
   const hiringClosed = actions.online && (s.stage === "preseason" || s.stage === "regularSeason");
+  const marketLive = s.coachingMarket?.status === "open";
+  // the market ends on someone's turn (often this GM's own pass) and the league moves on: take them along,
+  // as every other turn-based event's screen does when it is over
+  const inMarket = useRef(s.stage === "coachingHiring");
+  useEffect(() => {
+    if (s.stage === "coachingHiring") inMarket.current = true;
+    else if (inMarket.current) {
+      inMarket.current = false;
+      nav(STAGE_HOME[s.stage]);
+    }
+  }, [s.stage, nav]);
+  const yourTurn = marketLive && !!code && coachingMarketOnTheClock(s) === code;
+  const turn = coachingTurnToken(s);
   const [hiring, setHiring] = useState(false);
   const hiringRef = useRef(false);
   const [hireError, setHireError] = useState<string | null>(null);
   const openCoaches = useMemo(
     () =>
       Object.values(s.coaches)
-        .filter((c) => c.team === null)
+        .filter((c) => c.team === null && c.status !== "retired")
         // by role, then each role's own headline rating: head coaches used to
         // be ranked by the coordinators' play-calling number
         .sort(
@@ -78,6 +96,9 @@ function NormalHub({ code }: { code: string | undefined }) {
         ),
     [s.coaches],
   );
+  const market = s.coachingMarket ?? null;
+  const expiring = market?.status === "open" && code ? expiringCoaches(s, code) : [];
+  const mine = market && code ? market.departures.filter((d) => d.team === code && d.departed) : [];
   const avgFit = fitRows.length ? Math.round(fitRows.reduce((n, r) => n + r.fit, 0) / fitRows.length) : 0;
 
   if (!code) {
@@ -212,6 +233,7 @@ function NormalHub({ code }: { code: string | undefined }) {
         </table>
       </Panel>
       <Panel id="market" open={active === "market"}>
+        {market && <MarketBoard market={market} code={code} expiring={expiring} mine={mine} />}
         {hiringClosed && (
           <div className="notice" role="status">
             Hiring is closed while this stretch of the season plays out — its games are already
@@ -222,7 +244,9 @@ function NormalHub({ code }: { code: string | undefined }) {
           Coaches without a job. Hiring one replaces whoever holds that role on your staff, and
           sends him back to this list.{" "}
           {/* it said "do it whenever" directly under "hiring is closed" */}
-          {actions.online
+          {market?.status === "open"
+            ? "Hiring is by turn while the offseason market runs — see the board above."
+            : actions.online
             ? "Any break between stretches of games will do — there's no deadline."
             : "There is no window and no deadline — do it whenever."}
         </p>
@@ -243,6 +267,8 @@ function NormalHub({ code }: { code: string | undefined }) {
                 </p>
                 <p className="lobby-sub">
                   {ROLE_LABEL[c.role]}
+                  {c.age ? ` · age ${c.age}` : ""}
+                  {c.origin === "retiredPlayer" ? " · former player" : ""}
                   {c.scheme ? ` · ${schemeLabel(c.scheme)}` : ""}
                   {c.role === "HC"
                     ? ` · game mgmt ${c.gameManagement ?? "—"}, discipline ${c.discipline ?? "—"}`
@@ -266,8 +292,14 @@ function NormalHub({ code }: { code: string | undefined }) {
                   type="button"
                   className="btn-primary"
                   // closed buttons used to ask "let him go?" and then be refused
-                  disabled={hiring || hiringClosed}
-                  title={hiringClosed ? "Hiring opens again at the next break." : undefined}
+                  disabled={hiring || hiringClosed || (marketLive && !yourTurn)}
+                  title={
+                    hiringClosed
+                      ? "Hiring opens again at the next break."
+                      : marketLive && !yourTurn
+                        ? "You can hire only on your turn."
+                        : undefined
+                  }
                   onClick={() => {
                     if (hiringRef.current) return;
                     // it fires whoever holds the job, on the spot
@@ -276,8 +308,7 @@ function NormalHub({ code }: { code: string | undefined }) {
                     hiringRef.current = true;
                     setHiring(true);
                     setHireError(null);
-                    void actions
-                      .hireCoach(c.id)
+                    void (marketLive ? actions.coachingMarketTurn({ coachId: c.id, turn }) : actions.hireCoach(c.id))
                       .then((res) => {
                         if (!res.ok) setHireError(res.reason ?? "That hire didn't go through.");
                       })
@@ -287,7 +318,7 @@ function NormalHub({ code }: { code: string | undefined }) {
                       });
                   }}
                 >
-                  Hire as {c.role}
+                  {marketLive && staff[c.role] ? `Replace ${staff[c.role]!.name} (uses your turn)` : `Hire as ${c.role}`}
                 </button>
               </div>
             </div>
@@ -300,5 +331,110 @@ function NormalHub({ code }: { code: string | undefined }) {
         </button>
       </Footer>
     </GdPage>
+  );
+}
+
+/**
+ * The offseason coaching market, as a board: whose turn, in what order, and
+ * what the turn can do. The rules shown here are enforced by the server
+ * (`decideCoachingMarketTurn`); the buttons are disabled to say so, not to
+ * protect anything.
+ */
+function MarketBoard({
+  market,
+  code,
+  expiring,
+  mine,
+}: {
+  market: CoachingMarketState;
+  code: string;
+  expiring: Coach[];
+  mine: CoachingChange[];
+}) {
+  const s = useStore();
+  const actions = useLeagueActions();
+  const h = market.hiring;
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const onClock = coachingMarketOnTheClock(s);
+  const open = market.status === "open";
+  const yours = open && onClock === code;
+  const order = h ? roundOrder(h, h.round) : [];
+  const label = (t: string) => TEAMS_BY_CODE[t]?.abbr ?? t;
+  const last = h?.moves.slice(-6).reverse() ?? [];
+  return (
+    <div className="notice" role="status" data-testid="coaching-market-board">
+      <strong>
+        {!open
+          ? "This offseason's coaching market has closed."
+          : !h
+            ? "The coaching market opens after free agency."
+            : h.complete
+              ? "The coaching market is over."
+              : `Coaching market — round ${h.round} of ${h.maxRounds}`}
+      </strong>{" "}
+      {market.departures.length} coaches left jobs around the league (fired, retired or out of contract).
+      {mine.length > 0 && ` Left your staff: ${mine.map((d) => `${d.departed} (${d.role}, ${d.reason})`).join(", ")}.`}
+      {expiring.length > 0 && ` Contracts up: ${expiring.map((c) => `${c.name} (${c.role})`).join(", ")}.`}
+      {open && h && !h.complete && (
+        <>
+          <div data-testid="coaching-market-clock">
+            {yours ? "It's your turn." : `${onClock ? label(onClock) : "—"} is on the clock.`}{" "}
+            <TurnClock stage={s.stage} yourTurn={yours} team={onClock ?? null} />
+          </div>
+          <p className="cs-note">
+            Round order ({h.round % 2 === 1 ? "best record first" : "reversed — the snake"}):{" "}
+            {order.map((t, i) => (
+              <span key={t} style={{ fontWeight: i === h.turnIndex ? 700 : 400, opacity: i < h.turnIndex ? 0.5 : 1 }}>
+                {label(t)}
+                {i < order.length - 1 ? " · " : ""}
+              </span>
+            ))}
+          </p>
+          <p className="cs-note">
+            On your turn you may hire one available coach or pass. Hiring over someone on your staff lets him go (he can't
+            come back to you) and uses the turn. Every team acts before the next round starts. The market ends after a
+            round in which nobody hires, after round {h.maxRounds}, or when no coach is left; coaches released on the way
+            go back into the pool for later turns. If you run out of time, your staff takes your turn: it fills your most
+            important open job, or passes. A job still empty when the market ends is filled for you in the same order as
+            round 1, head coach first. An expiring coach you don't replace is re-signed for two years.
+          </p>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!yours || busy}
+            onClick={() => {
+              setBusy(true);
+              setErr(null);
+              void actions
+                .coachingMarketTurn({ pass: true, turn: coachingTurnToken(s) })
+                .then((r) => !r.ok && setErr(r.reason ?? "That didn't go through."))
+                .finally(() => setBusy(false));
+            }}
+          >
+            Pass this turn
+          </button>
+          {err && <div className="notice bad">{err}</div>}
+          {last.length > 0 && (
+            <p className="cs-note">
+              Latest:{" "}
+              {last
+                .map((m) =>
+                  m.kind === "pass"
+                    ? `${label(m.team)} passed`
+                    : `${label(m.team)} hired ${s.coaches[m.coachId!]?.name ?? "a coach"} (${m.role})${m.replaced ? `, replacing ${m.replaced}` : ""}`,
+                )
+                .join(" · ")}
+            </p>
+          )}
+        </>
+      )}
+      {h?.complete && (
+        <p className="cs-note">
+          Ended {h.endedBy === "quiet" ? "after a round with no hires" : h.endedBy === "limit" ? "at the round limit" : "with nobody left to hire"}
+          {h.fallback.length > 0 ? `; ${h.fallback.length} empty job${h.fallback.length === 1 ? "" : "s"} filled by the final safety` : ""}.
+        </p>
+      )}
+    </div>
   );
 }
