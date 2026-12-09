@@ -144,7 +144,7 @@ export function GamePlanScreen() {
             display={signed(plan.passRate, " pts")}
             low="more runs"
             high="more passes"
-            note="Points added to or taken off the share of plays that are passes. More throws means more yards a play and more sacks and interceptions; more runs shortens the game and keeps the defense honest."
+            note="Points added to or taken off the share of plays that are passes. More throws means more yards a play and more sacks and interceptions; more runs shortens the game, and pays only if the back and line turn the extra carries into yards: a running style costs on a roster built to pass."
           />
           <Dial
             label="Quarterback runs"
@@ -159,7 +159,7 @@ export function GamePlanScreen() {
           />
         </Group>
 
-        <Group title="Fourth down" blurb="Going for it, by where the ball is. None of these applies in the last two minutes.">
+        <Group title="Fourth down" blurb="Going for it, by where the ball is. None of these applies in the last two minutes of the game.">
           <Dial
             label="Opponent's red zone"
             value={plan.fourthRedZone}
@@ -271,7 +271,7 @@ export function GamePlanScreen() {
           ))}
         </Group>
 
-        <Group title="Special teams" blurb="Kickoffs and returns. Neither applies in the last two minutes.">
+        <Group title="Special teams" blurb="Kickoffs and returns. Neither applies in the last two minutes of the game.">
           <Dial
             label="Kickoffs"
             value={plan.kickoff}
