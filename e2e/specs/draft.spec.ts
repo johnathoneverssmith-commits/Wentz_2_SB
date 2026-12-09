@@ -37,10 +37,9 @@ test.describe("fantasy draft", () => {
     await expect(onTheClock).toBeVisible();
     await dismissOnTheClock(page);
 
-    // a League DNA league opens its fantasy draft with a broad, number-free scouting read of the league
-    const brief = page.getByTestId("scouting-brief");
-    await expect(brief).toContainText("League Profile:");
-    await expect(brief).not.toContainText(/\d{2,}\s*(OVR|overall)|optimal|best strateg/i);
+    // the fixture is a default league, which is real NFL players: it carries no League DNA, so there is no league profile
+    // to show (the number-free profile brief belongs to fictional leagues only)
+    await expect(page.getByTestId("scouting-brief")).toHaveCount(0);
 
     // the draft the browser built is the draft the Node build derived: same order, from the same seed and salt
     const opening = (await readSave(page))!;

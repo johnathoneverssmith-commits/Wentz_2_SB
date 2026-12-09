@@ -2465,8 +2465,12 @@ export function cleanConfigPatch(
     else if (k === "leagueFormat" && oneOf(v, ["nfl", "humansOnly"] as const)) out.leagueFormat = v;
     else return { ok: false, reason: `"${k}" can't be set to that.` };
   }
+  // Before real players became the default, a request naming only an era was a valid fictional league (the field it
+  // leaves out meant fictional). Keep that payload working when creating: an era supplied without any roster source is
+  // read as fictional. An explicit "legacy" with an era is still a contradiction, and no era and no source is real.
+  if (opts.creating && out.leagueEra && !("playerPool" in patch)) out.playerPool = "fictional";
   // an era only shapes a fictional league
-  if (out.leagueEra && (out.playerPool ?? "fictional") === "legacy") return { ok: false, reason: "A historical era applies to fictional leagues only." };
+  if (out.leagueEra && (out.playerPool ?? s.config.playerPool ?? "legacy") !== "fictional") return { ok: false, reason: "A historical era applies to fictional leagues only. Choose Fictional players to use one." };
   // a humans-only league always drafts: it has no NFL rosters to inherit
   if ((out.leagueFormat ?? s.config.leagueFormat) === "humansOnly") out.fantasyDraft = true;
   return { ok: true, patch: out };

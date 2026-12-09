@@ -113,11 +113,15 @@ export interface LeagueConfig {
    */
   schemeFit?: "legacy" | "derived";
   /**
-   * Where the opening players come from. Absent or "fictional": Seeded League
-   * DNA (`sim/leagueDna`), original players unique to the league's seed.
-   * "legacy": the shipped real-player pool, kept for tests and tools that
-   * need it. A league's choice is fixed at creation; loading a save never
-   * changes its players.
+   * Where the opening players come from. Absent or "legacy": the shipped real
+   * NFL player pool (authored ratings, real teams) topped up with generated
+   * depth where a real roster is short; "legacy" is the stored name for it.
+   * "fictional": Seeded League DNA (`sim/leagueDna`), original players unique
+   * to the league's seed. New leagues default to "legacy". Leagues saved
+   * before the field was set have no value: read those through
+   * `playerPoolOf` (`state/universe.ts`), which falls back to whether the
+   * league carries a DNA record. A league's choice is fixed at creation;
+   * loading a save never changes its players.
    */
   playerPool?: "fictional" | "legacy";
   /**
