@@ -411,9 +411,9 @@ get("/leagues/:id", async (ctx) => {
   }
   delete state.injuryLedger;
   state.games = redactedGames(state, franchise?.gmId ?? "");
-  stripOthersGamePlans(state, franchise?.teamCode);
   // past seasons' games, only the ones this GM had revealed (`visibleArchive`)
   if (state.gameArchive) state.gameArchive = visibleArchive(state.gameArchive, franchise?.gmId ?? "");
+  stripOthersGamePlans(state); // after the archive is filtered: archive entries carry plans too
   if (state.bracket) state.bracket = visibleBracket(state.bracket, state, franchise?.gmId ?? "");
   // Standings and stats as of what this GM has watched. Team records and
   // season stats are written when a block is simulated, whole, before anyone

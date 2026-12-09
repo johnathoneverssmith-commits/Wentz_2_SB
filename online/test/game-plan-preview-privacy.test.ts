@@ -108,7 +108,7 @@ describe("replay and sanitisation", () => {
 
     // a pull sanitises a copy; the authoritative result keeps its plans
     const pulled = structuredClone(s);
-    stripOthersGamePlans(pulled, "KC");
+    stripOthersGamePlans(pulled);
     expect(pulled.games.find((g) => g.id === game.id)!.plans).toBeUndefined();
     expect(JSON.stringify(s.games.find((g) => g.id === game.id)!.plans)).toBe(stored);
 
@@ -122,16 +122,16 @@ describe("replay and sanitisation", () => {
     expect(JSON.stringify(regenerateBroadcast(forgotten, game.id))).not.toBe(played);
   }, 300_000);
 
-  it("a spectator (no team) sees no person's plan; a member sees only their own", () => {
+  it("no viewer receives a stored plan, in this season's games or the archive", () => {
     const { s, opp } = withOpponent("human");
     s.gamePlans = { KC: TRY, [opp]: WILD };
     simulateBlock(s, "PRE", 1, 1);
-    const spectator = structuredClone(s);
-    stripOthersGamePlans(spectator, undefined);
-    expect(spectator.games.filter((g) => g.plans && [g.homeTeam, g.awayTeam].some((t) => s.teams[t]?.controlledBy.kind === "human"))).toEqual([]);
-    const member = structuredClone(s);
-    stripOthersGamePlans(member, "KC");
-    // KC's game against the other person is gone too: it holds that person's plan
-    expect(member.games.filter((g) => g.plans && [g.homeTeam, g.awayTeam].includes(opp))).toEqual([]);
+    s.gameArchive = s.games.filter((g) => g.played).map((g) => ({ ...g, season: s.season - 1 }));
+    expect(s.gameArchive.some((g) => g.plans)).toBe(true);
+    const pulled = structuredClone(s);
+    stripOthersGamePlans(pulled);
+    expect(pulled.games.filter((g) => g.plans)).toEqual([]);
+    expect((pulled.gameArchive ?? []).filter((g) => g.plans)).toEqual([]);
+    expect(s.gameArchive.some((g) => g.plans)).toBe(true); // the authoritative copy is untouched
   }, 300_000);
 });

@@ -112,6 +112,29 @@ describe("game plans over the routes", () => {
     expect((await readLeague(leagueId))!.state.gamePlans![teamB]).toEqual(B_PLAN_2);
   });
 
+  maybe("no pull carries a stored game's plans, whoever asks and whatever the teams' control is now", async () => {
+    const plans = { home: A_PLAN, away: B_PLAN };
+    const past = (id: string, home: string, away: string) =>
+      ({ id, week: 1, phase: "REG", homeTeam: home, awayTeam: away, played: true, homeScore: 3, awayScore: 0, plans, season: 2025 }) as never;
+    await withLeague(leagueId, async (loaded) => {
+      const state = loaded.state as LeagueState;
+      // last season's games, visible to everyone: the two people, and two CPU teams
+      state.gameArchive = [past("old-ab", teamA, teamB), past("old-cpu", "BUF", "MIA")];
+      return { result: null, state };
+    });
+    for (const u of [users.a, users.b, users.comm]) {
+      const res = await pull(u);
+      if (res.status !== 200) continue; // a commissioner with no team may be refused (asserted above)
+      const { state } = (await res.json()) as { state: LeagueState };
+      const archive = state.gameArchive ?? [];
+      expect(archive.map((g) => g.id).sort()).toEqual(["old-ab", "old-cpu"]); // the games are there, so an absent plan means something
+      expect(archive.filter((g) => g.plans)).toEqual([]);
+      expect(state.games.filter((g) => g.plans)).toEqual([]);
+    }
+    // the stored league keeps them: the replay needs them
+    expect((await readLeague(leagueId))!.state.gameArchive!.every((g) => g.plans)).toBe(true);
+  });
+
   maybe("a person's own plan stays theirs to read and rewrite after others have changed theirs", async () => {
     expect(await plansIn(users.a)).toEqual({ [teamA]: A_PLAN });
     expect(await plansIn(users.b)).toEqual({ [teamB]: B_PLAN_2 });

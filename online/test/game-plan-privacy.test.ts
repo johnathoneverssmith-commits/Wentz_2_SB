@@ -20,20 +20,19 @@ const league = (): Pick<LeagueState, "teams" | "games"> =>
   }) as never;
 
 describe("stripOthersGamePlans", () => {
-  it("drops the plans of any game that involves another person's team", () => {
+  it("drops every stored plan, whoever controls either team now (a person may have left, a team changed hands)", () => {
     const s = league() as LeagueState;
-    stripOthersGamePlans(s, "AAA");
-    const byId = Object.fromEntries(s.games.map((g) => [g.id, g]));
-    expect(byId["AAA-BBB"]!.plans).toBeUndefined(); // the other person's plan
-    expect(byId["BBB-CCC"]!.plans).toBeUndefined();
-    expect(byId["AAA-CCC"]!.plans).toEqual(plans); // my game against the CPU
-    expect(byId["CCC-DDD"]!.plans).toEqual(plans); // a CPU plan is public
+    s.gameArchive = [{ ...game("AAA", "BBB"), season: 2025 }, { ...game("CCC", "DDD"), season: 2025 }];
+    stripOthersGamePlans(s);
+    expect(s.games.filter((g) => g.plans)).toEqual([]);
+    expect((s.gameArchive ?? []).filter((g) => g.plans)).toEqual([]);
   });
 
-  it("a viewer with no team sees no person's plan", () => {
+  it("a team a person has since left (now CPU) no longer exposes the plans they played", () => {
     const s = league() as LeagueState;
-    stripOthersGamePlans(s, undefined);
-    expect(s.games.filter((g) => g.plans).map((g) => g.id)).toEqual(["CCC-DDD"]);
+    s.teams.BBB!.controlledBy = { kind: "ai" } as never; // their GM left; the plans were theirs
+    stripOthersGamePlans(s);
+    expect(s.games.find((g) => g.id === "AAA-BBB")!.plans).toBeUndefined();
   });
 });
 

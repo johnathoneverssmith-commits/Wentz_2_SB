@@ -95,3 +95,19 @@ describe("replay uses the plans the game was played with", () => {
     expect(differ).toBeGreaterThan(8);
   });
 });
+
+describe("the decision audit is observation only", () => {
+  it("recording decisions leaves the whole game identical (score, stats, drives, trace), with and without a plan", () => {
+    const plan = cleanPlan({ fourthOpp: 100, fourthRedZone: 100, fourthShort: 100, twoPoint: 100, returns: 100 });
+    for (const [i, p] of [undefined, plan].entries()) {
+      const run = (audit?: unknown[]) => {
+        const g = simulateGame(88000 + i, "KC", "BUF", { homeRoster: roster("KC"), awayRoster: roster("BUF"), overtime: "nfl", injuries: true, talentScale: 1.5, trace: true, ...(p ? { homePlan: p, awayPlan: p } : {}), ...(audit ? { audit: audit as never } : {}) } as never);
+        const { audit: _recorded, ...rest } = g as unknown as Record<string, unknown>; // the result holds the recording array itself
+        return JSON.stringify(rest);
+      };
+      const records: unknown[] = [];
+      expect(run(records)).toBe(run());
+      expect(records.length).toBeGreaterThan(0); // it did record
+    }
+  }, 120_000);
+});
