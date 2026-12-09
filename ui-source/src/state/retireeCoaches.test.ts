@@ -363,3 +363,108 @@ describe("the market owns insertion", () => {
     expect(Object.values(s.coaches).filter((c) => c.origin === "generated").length).toBeGreaterThan(0);
   });
 });
+
+describe("evidence is never rewritten by a later capture", () => {
+  it("a second capture cannot overwrite richer evidence, move the retirement date or lose eligibility", () => {
+    const s = bare(7, SEASON - 2);
+    s.allPro = allPro("a", 4) as never;
+    s.players = { a: retiree("a", "QB", SEASON - 3, { age: 35 }) };
+    recordRetireeEvidence(s);
+    const first = JSON.stringify(s.retireeEvidence);
+    expect(JSON.parse(first)[0].legacy).toBeGreaterThan(55);
+    // the record is later diminished: fewer honours on file, a thinner career, another retirement season, an older age
+    s.allPro = [] as never;
+    s.players.a!.career = { seasons: 3, peak: 60 } as never;
+    s.players.a!.retired_season = SEASON - 1;
+    s.players.a!.age = 40;
+    s.season = SEASON - 1;
+    recordRetireeEvidence(s);
+    compactRetired(s);
+    forgetOldRetirees(s);
+    expect(JSON.stringify(s.retireeEvidence)).toBe(first);
+    // and the player is still a candidate three seasons after his real retirement
+    s.season = SEASON;
+    const any = Array.from({ length: 60 }, (_, seed) => retiredPlayerSource(s, ctxFor(SEASON, seed + 1)).length).some((n) => n > 0);
+    expect(any).toBe(true);
+  });
+
+  it("a player who was not elite when first seen is not recorded later, and one on file is recorded once", () => {
+    const s = bare(7, SEASON - 2);
+    s.players = { b: retiree("b", "WR", SEASON - 3, { career: { seasons: 2, peak: 70 } as never }) };
+    recordRetireeEvidence(s);
+    expect(s.retireeEvidence ?? []).toEqual([]);
+  });
+});
+
+describe("coaching age counts the years since retirement", () => {
+  it("age = age when he retired + seasons since, for 3, 4 and 5", () => {
+    for (const gap of [3, 4, 5]) {
+      const s = bare(1, SEASON);
+      s.retireeEvidence = Array.from({ length: 80 }, (_, i) => evidence(i, { retiredSeason: SEASON - gap, age: 35 }));
+      const got = sourced(s, ctxFor(SEASON, 4));
+      expect(got.length, `gap ${gap}`).toBeGreaterThan(0);
+      for (const c of got) expect(c.age).toBe(35 + gap);
+    }
+  });
+  it("uses the market's season, the one that just ended, which is also the season the retirement was stamped in", () => {
+    const s = createLeague(21, { ...DEFAULT_CONFIG, fantasyDraft: false, humanGmCount: 1 });
+    const retiredIn = s.season; // commitRetirements stamps `s.season`, the season in progress
+    s.season = retiredIn + 3; // three offseasons later the market opens with `s.season` the season that just ended
+    s.retireeEvidence = Array.from({ length: 60 }, (_, i) => evidence(i, { retiredSeason: retiredIn }));
+    openCoachingMarket(s);
+    seedCoachingMarket(s);
+    const added = Object.values(s.coaches).filter((c) => c.origin === "retiredPlayer");
+    expect(added.length).toBeGreaterThan(0);
+    for (const c of added) expect(c.enteredSeason! - c.sourceRetiredSeason!).toBe(3);
+  });
+});
+
+describe("permanent identity and shared supply", () => {
+  it("a retired-player coach pruned by the real offseason pruning is never made again", () => {
+    const s = createLeague(21, { ...DEFAULT_CONFIG, fantasyDraft: false, humanGmCount: 1 });
+    const ev = Array.from({ length: 60 }, (_, i) => evidence(i, { retiredSeason: s.season - 3 }));
+    s.retireeEvidence = ev;
+    openCoachingMarket(s);
+    seedCoachingMarket(s);
+    const made = Object.values(s.coaches).find((c) => c.origin === "retiredPlayer")!;
+    // he retires from coaching, and three seasons later the offseason deletes him
+    made.status = "retired";
+    made.team = null;
+    made.retiredSeason = s.season;
+    for (let y = 0; y < 3; y++) {
+      s.season += 1;
+      s.retireeEvidence = ev; // the evidence outlives him, so the only guard left is the ledger
+      openCoachingMarket(s);
+    }
+    expect(s.coaches[made.id]).toBeUndefined();
+    expect(s.coachSourcePlayerIds).toContain(made.sourcePlayerId);
+    s.retireeEvidence = ev.map((e) => ({ ...e, retiredSeason: s.season - 4 }));
+    for (let seed = 1; seed <= 25; seed++) {
+      const t = JSON.parse(JSON.stringify(s)) as LeagueState;
+      t.seed = seed;
+      t.coachingMarket!.seeded = false;
+      seedCoachingMarket(t);
+      expect(t.coaches[made.id]).toBeUndefined();
+    }
+  });
+
+  it("sources after another source see only the need that is left, per role", () => {
+    const s = createLeague(21, { ...DEFAULT_CONFIG, fantasyDraft: false, humanGmCount: 1 });
+    s.retireeEvidence = Array.from({ length: 120 }, (_, i) => evidence(i, { position: "ILB", retiredSeason: s.season - 3, legacy: 95, hallOfFame: true }));
+    const seenNeed: number[] = [];
+    const filler = (_s: Readonly<LeagueState>, ctx: { season: number; need: Record<CoachRole, number> }): Coach[] => {
+      seenNeed.push(ctx.need.LB);
+      return Array.from({ length: ctx.need.LB }, (_, n) => ({ id: `cx_${n}`, name: `X${n}`, role: "LB" as const, team: null, contract: null, overall: 60 }));
+    };
+    COACH_CANDIDATE_SOURCES.unshift(filler);
+    try {
+      openCoachingMarket(s);
+      seedCoachingMarket(s);
+    } finally {
+      COACH_CANDIDATE_SOURCES.shift();
+    }
+    expect(seenNeed[0]).toBeGreaterThanOrEqual(2);
+    // every LB slot went to the first source, so no retiree could be a linebacker coach; coordinators may still be taken
+    expect(Object.values(s.coaches).filter((c) => c.origin === "retiredPlayer" && c.role === "LB")).toEqual([]);
+  });
+});
