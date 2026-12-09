@@ -31,6 +31,7 @@
     "password-reset.test.ts",
     "poll-unchanged.test.ts",
     "potential-privacy.test.ts",
+    "pull-staff-snapshots.test.ts",
     "reliability-audit.test.ts",
     "reliability-mp1.test.ts",
     "reliability-mp3.test.ts",
