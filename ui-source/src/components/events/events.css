@@ -1,0 +1,10 @@
+.rev-pop { background: var(--gd-card, #fff); border: 1px solid var(--gd-rule, #ccc); padding: 16px; margin: 12px 0; }
+.rev-head { display: flex; justify-content: space-between; align-items: center; }
+.rev-list { list-style: none; padding: 0; display: grid; gap: 8px; }
+.rev-card { width: 100%; text-align: left; display: grid; gap: 4px; padding: 10px; border: 1px solid var(--gd-rule, #ccc); background: var(--gd-soft, #f4f4f4); cursor: pointer; transition: background 0.5s, box-shadow 0.5s; }
+.rev-good { background: #eef7ff; box-shadow: 0 0 16px #8cc4ff inset; }
+.rev-bad { background: #fff0ea; box-shadow: 0 0 16px #ff8a5c inset; }
+.rev-major.rev-good { box-shadow: 0 0 36px #6ab4ff inset; }
+.rev-major.rev-bad { box-shadow: 0 0 36px #ff5a2a inset; }
+.rev-effect { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .rev-card { transition: none; } }

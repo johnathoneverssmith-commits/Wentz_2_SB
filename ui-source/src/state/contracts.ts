@@ -6,6 +6,7 @@
  * player) and no way at all to keep someone they wanted. Real cap management
  * is mostly these two.
  */
+import { eventCapPendingFor } from "./randomEvents.ts";
 import type { LeagueState, Player } from "@/domain";
 import { contractValueFor } from "@/sim/MockSimulationService";
 import { playerPriorities } from "@/sim/priorities";
@@ -225,6 +226,8 @@ export function nextYearCommitments(state: LeagueState, teamCode: string): numbe
     if (x.nfl_team !== teamCode || x.retired || x.free_agent || !x.contract) continue;
     if ((x.contract.years_remaining ?? 0) >= 2) n += x.contract.cap_hit_by_year[1] ?? 0;
   }
+  // cap news from random events that lands when the league year turns (costs positive, relief negative)
+  n += eventCapPendingFor(state, teamCode);
   return Math.round(n * 10) / 10;
 }
 
@@ -449,7 +452,7 @@ export function startHoldouts(state: LeagueState, humanTeams: Set<string>): Play
     if (v === undefined) {
       v = Object.values(state.players)
         .filter((x) => x.nfl_team === team && !x.retired && (x.contract?.years_remaining ?? 0) >= 2)
-        .reduce((n, x) => n + (x.contract!.cap_hit_by_year[1] ?? 0), 0);
+        .reduce((n, x) => n + (x.contract!.cap_hit_by_year[1] ?? 0), eventCapPendingFor(state, team));
       committed.set(team, v);
     }
     return v;

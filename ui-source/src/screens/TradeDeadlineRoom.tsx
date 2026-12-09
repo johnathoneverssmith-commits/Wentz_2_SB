@@ -1,3 +1,4 @@
+import { RandomEventsPanel } from "@/components/events/RandomEventsPanel";
 import { counterSelectionForViewer } from "@/components/decisions/decision-view";
 import { DecisionFrame, DecisionHeading, DecisionError } from "@/components/decisions/DecisionWorkspace";
 import { AssetNavigation, AssetSummary, type AssetStep } from "@/components/decisions/TradeAssets";
@@ -98,6 +99,7 @@ export function TradeDeadlineRoom() {
   return (
     <DecisionFrame kind="trade" code={code}><Card maxWidth={1440}>
       <DecisionHeading code={code} title="Trade Deadline" subtitle={`Round ${Math.min(d.round,TRADE_DEADLINE_ROUNDS)} of ${TRADE_DEADLINE_ROUNDS}`}/>
+      <RandomEventsPanel />
       <Ticker
         stats={[
           { label: "Round", value: `${Math.min(d.round, TRADE_DEADLINE_ROUNDS)}/${TRADE_DEADLINE_ROUNDS}` },

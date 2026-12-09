@@ -35,6 +35,7 @@
  * between seasons and cannot drift.
  */
 import { runAiFirings, syncAiGms } from "./aiGms.ts";
+import { reputationPoints } from "./randomEvents.ts";
 import type { LeagueState, SeasonOutcome } from "@/domain";
 
 export type SecurityLevel = "secure" | "warm" | "hot" | "fired";
@@ -64,6 +65,8 @@ export interface HotSeatEntry {
   drought: number;
   /** what the drought took off the score (0 until the third season of it) */
   droughtPenalty: number;
+  /** what owner and fan standing (random events) added to, or took off, the score */
+  reputation: number;
   /** teams a fired GM may take over, worst first */
   options: string[];
   /** the team a fired GM has taken */
@@ -129,7 +132,7 @@ export type Security = Omit<HotSeatEntry, "options" | "chosen" | "gmId" | "teamC
  * Where a GM stands from their seasons with one team, oldest first. The same
  * rule for a person and for a CPU GM (`aiGms.ts`): one score, one firing line.
  */
-export function securityOfTenure(tenure: SeasonOutcome[]): Security | null {
+export function securityOfTenure(tenure: SeasonOutcome[], reputation = 0): Security | null {
   if (tenure.length === 0) return null;
   const counted = tenure.slice(-WINDOW).map(seasonDelta);
   // consecutive latest seasons with no playoff win, over the whole tenure
@@ -137,18 +140,19 @@ export function securityOfTenure(tenure: SeasonOutcome[]): Security | null {
   let drought = 0;
   for (let i = tenure.length - 1; i >= 0 && seasonDelta(tenure[i]!).roundsWon === 0 && !tenure[i]!.wonSuperBowl; i--) drought++;
   const droughtPenalty = tenure.length >= MIN_TENURE_TO_FIRE && drought >= DROUGHT_FROM ? DROUGHT_STEP * (drought - DROUGHT_FROM + 1) : 0;
-  const score = Math.max(0, Math.min(100, Math.round(START + counted.reduce((n, x) => n + x.delta, 0) - droughtPenalty)));
+  // owner and fan standing (random events) moves the score; it cannot fire anyone before the third season
+  const score = Math.max(0, Math.min(100, Math.round(START + counted.reduce((n, x) => n + x.delta, 0) - droughtPenalty + reputation)));
   let level = levelFor(score);
   // a new hire gets three seasons
   if (level === "fired" && tenure.length < MIN_TENURE_TO_FIRE) level = "hot";
-  return { score, level, seasons: counted, tenure: tenure.length, drought, droughtPenalty };
+  return { score, level, seasons: counted, tenure: tenure.length, drought, droughtPenalty, reputation };
 }
 
 /** Where one human GM stands, as of the seasons in `history`. */
 export function jobSecurity(s: LeagueState, gmId: string): Omit<HotSeatEntry, "options" | "chosen"> | null {
   const gm = s.gms.find((g) => g.id === gmId);
   if (!gm || !gm.isHuman || !gm.teamCode) return null;
-  const sec = securityOfTenure(tenureOf(s, gmId, gm.teamCode));
+  const sec = securityOfTenure(tenureOf(s, gmId, gm.teamCode), reputationPoints(s, gm.teamCode));
   return sec ? { gmId, teamCode: gm.teamCode, ...sec } : null;
 }
 

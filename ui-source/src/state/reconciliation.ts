@@ -1,4 +1,5 @@
 import { minSalaryM } from "./capEconomy.ts";
+import { eventCapReliefFor } from "./randomEvents.ts";
 import type { LeagueState, Player } from "@/domain";
 import { onInjuredReserve } from "./injuries";
 import { releasePenalty, releaseToMarket } from "./seed";
@@ -44,7 +45,8 @@ export function rosterOf(s: LeagueState, teamCode: string): Player[] {
 export function capUsed(s: LeagueState, teamCode: string): number {
   return (
     Math.round(
-      rosterOf(s, teamCode).reduce((n, p) => n + (p.contract?.cap_hit_by_year[0] ?? 0), 0) * 10,
+      // room a random event handed back this year counts for the team, as it does on the cap screen
+      (rosterOf(s, teamCode).reduce((n, p) => n + (p.contract?.cap_hit_by_year[0] ?? 0), 0) - eventCapReliefFor(s, teamCode)) * 10,
     ) / 10
   );
 }
@@ -69,7 +71,7 @@ export function reconciliationIssues(s: LeagueState, teamCode: string): Reconcil
   const team = s.teams[teamCode];
 
   if (team) {
-    const used = Math.round(everyone.reduce((n, p) => n + (p.contract?.cap_hit_by_year[0] ?? 0), 0) * 10) / 10;
+    const used = Math.round((everyone.reduce((n, p) => n + (p.contract?.cap_hit_by_year[0] ?? 0), 0) - eventCapReliefFor(s, teamCode)) * 10) / 10;
     if (used > team.cap.total) {
       issues.push({
         kind: "cap",

@@ -64,7 +64,7 @@ import {
   type RawConferenceSeeding,
   type SchemeFitBaseline,
 } from "./HttpSimulationService.ts";
-import { availableRoster } from "@/state/injuries.ts";
+import { squadForGame, type RatingPhase } from "@/state/randomEvents.ts";
 import { filterHoodedFigureAvailable } from "@/state/hoodedFigure.ts";
 
 import { type DraftClassTilt, type DnaClassInput, generateDevelopmentCoaches, MockSimulationService } from "./MockSimulationService.ts";
@@ -109,16 +109,20 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
  * Shared by the regular season and the playoffs; the playoffs used to send
  * no rosters at all, so the engine played them with real-life NFL teams.
  */
-function leagueRosters(state: LeagueState, week: number): Record<string, Player[]> {
+function leagueRosters(state: LeagueState, week: number, phase: RatingPhase): Record<string, Player[]> {
   const rosters: Record<string, Player[]> = {};
   for (const t of TEAMS.filter((x) => state.teams[x.code])) {
-    rosters[t.code] = availableRoster(
+    // injuries, then whoever a random event has sat for this game, and the ratings events have shifted
+    rosters[t.code] = squadForGame(
+      state,
       filterHoodedFigureAvailable(
         state,
         Object.values(state.players).filter((p) => p.nfl_team === t.code && !p.retired),
         week,
       ),
-    );
+      phase,
+      week,
+    ).squad;
   }
   return rosters;
 }
@@ -369,7 +373,7 @@ export class HybridSimulationService implements SimulationService {
     const slate = state.schedule.filter((g) => g.week === week && g.phase === phase);
     if (slate.length === 0) return [];
     return this.viaAdapter(async () => {
-      const rosters = leagueRosters(state, week);
+      const rosters = leagueRosters(state, week, phase);
       const viewerTeam = state.gms.find((g) => g.id === state.viewerGmId)?.teamCode;
       const viewerGame = slate.find((g) => g.homeTeam === viewerTeam || g.awayTeam === viewerTeam);
       return await this.http.simulateWeek(
@@ -399,7 +403,7 @@ export class HybridSimulationService implements SimulationService {
     const next = previewOpponent(state, team, revealedWeek(state, state.viewerGmId, "PRE"));
     if (!next) return null;
     const [homeTeam, awayTeam] = next.home ? [team, next.opponent] : [next.opponent, team];
-    const rosters = leagueRosters(state, next.week);
+    const rosters = leagueRosters(state, next.week, next.phase === "PRE" ? "PRE" : "REG");
     const out = await this.http.previewPlan({
       seed: state.season * 1_000_003 + next.week,
       phase: next.phase,
@@ -448,7 +452,7 @@ export class HybridSimulationService implements SimulationService {
       if (engineOf(state) === "mock") return this.mock.simulatePlayoffRound(state, round);
       throw new Error("The playoff bracket hasn't been set up for this season, so the round can't be played. Reload and continue from the end of the regular season.");
     }
-    const rosters = leagueRosters(state, playoffWeek(state));
+    const rosters = leagueRosters(state, playoffWeek(state) + Math.max(0, ROUND_ORDER.indexOf(round)), "POST");
     const depth = state.depthChart ?? {};
     const viewerTeam = state.gms.find((g) => g.id === state.viewerGmId)?.teamCode ?? null;
     // A playoff game is stored like any other: same id format, the engine's

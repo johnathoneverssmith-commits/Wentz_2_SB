@@ -31,6 +31,7 @@ import { fullPersonName } from "@/sim/names.ts";
 import { careerShape } from "@/sim/careerShape.ts";
 import { applyCoachToDelta, coachModifiersFor, developmentRoll } from "./coachEffects.ts";
 import { ensureDraftPicks } from "./draftPicks.ts";
+import { eventCapReliefFor } from "./randomEvents.ts";
 import { Rng } from "@/sim/rng.ts";
 import {
   OFFSEASON_ROSTER_SIZE,
@@ -71,6 +72,7 @@ export const DEFAULT_CONFIG: LeagueConfig = {
   // new leagues default to rosters mattering more than real football allows;
   // Realistic is one setting away (see `talentImpact.ts`)
   talentImpact: "amplified",
+  eventFrequency: "medium",
   // new leagues read a player's scheme fit off his attributes; saves without
   // the field keep the legacy fit (see `schemeTags.ts`)
   schemeFit: "derived",
@@ -638,6 +640,8 @@ export function capUsedOf(state: LeagueState, teamCode: string): number {
     if (!p.retired && p.nfl_team === teamCode) used += capHitOf(p);
   }
   for (const p of practiceSquad(state, teamCode)) used += capHitOf(p);
+  // a random event's good news: room handed back for this season
+  used -= eventCapReliefFor(state, teamCode);
   return Math.round(used * 10) / 10;
 }
 
@@ -746,7 +750,7 @@ function trimToLegalRoster(
   const MIN_SALARY_M = minSalaryM(state);
   const CAP_WORKING_ROOM = BASE_CAP_WORKING_ROOM * priceScale;
   // a CPU team's dead money is on its books, so it counts against the room the cuts are making
-  let used = roster.reduce((n, p) => n + capHitOf(p), 0) + (cpu ? (state.teams[teamCode]?.cap.dead ?? 0) : 0);
+  let used = roster.reduce((n, p) => n + capHitOf(p), 0) + (cpu ? (state.teams[teamCode]?.cap.dead ?? 0) : 0) - eventCapReliefFor(state, teamCode);
   let released = 0;
   /** Whether a CPU team's cut of him is a practice-squad move (`drop` does it whenever it can), which leaves no dead money. */
   const squadMove = (p: Player): boolean => cpu && practiceSquadEligible(p, priceScale) && checkToPracticeSquad(state, p).ok;
@@ -1331,7 +1335,7 @@ export function recomputeTeamRatings(state: LeagueState): void {
     const squadHits = practiceSquad(state, code).reduce((s, p) => s + (p.contract?.cap_hit_by_year[0] ?? 0), 0);
     team.cap.used =
       Math.round(
-        (fullRoster.reduce((s, p) => s + (p.contract?.cap_hit_by_year[0] ?? 0), 0) + squadHits + (team.cap.dead ?? 0)) * 10,
+        (fullRoster.reduce((s, p) => s + (p.contract?.cap_hit_by_year[0] ?? 0), 0) + squadHits + (team.cap.dead ?? 0) - eventCapReliefFor(state, code)) * 10,
       ) / 10;
   }
 

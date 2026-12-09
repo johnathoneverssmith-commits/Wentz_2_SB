@@ -21,7 +21,7 @@ import { Roster } from "../../src/engine/roster.js";
 import type { Player as EnginePlayer } from "../../src/schema/player.js";
 
 import { type GameResult, type LeagueState } from "@/domain";
-import { availableRoster } from "@/state/injuries.ts";
+import { squadForGame } from "@/state/randomEvents.ts";
 import { humanGate, isInSeason } from "@/state/rules.ts";
 
 import { ActionError, withLeague, type Applied } from "./db.js";
@@ -87,10 +87,13 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
       } satisfies { result: WeekOutcome } & Applied;
     }
 
-    const squads = new Map<string, ReturnType<typeof availableRoster>>();
+    const squads = new Map<string, ReturnType<typeof squadForGame>["squad"]>();
     const rosterFor = (code: string): Roster => {
-      const squad = availableRoster(
+      const { squad } = squadForGame(
+        state,
         Object.values(state.players).filter((p) => p.nfl_team === code && !p.retired && !p.free_agent),
+        phase === "PRE" ? "PRE" : "REG",
+        state.week,
       );
       squads.set(code, squad);
       return new Roster(

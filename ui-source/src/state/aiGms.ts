@@ -25,6 +25,7 @@ import type { AiGm, AiGmMove, Difficulty, LeagueState, SeasonOutcome } from "@/d
 import { type AiDifficultyProfile, difficultyProfile, difficultyProfileAt, levelIndex } from "./aiDifficulty.ts";
 import { AI_SEASON_STRATEGIES, type AiSeasonStrategy, strategyFor } from "./aiStrategy.ts";
 import { securityOfTenure } from "./hotSeat.ts";
+import { reputationPoints } from "./randomEvents.ts";
 import { seasonOutcomeFor } from "./seasonOutcome.ts";
 
 function hash(s: string): number {
@@ -275,8 +276,8 @@ function tenureOfAi(g: AiGm): SeasonOutcome[] {
 }
 
 /** Where a CPU GM stands, by the same score a person's job is judged on. */
-export function aiSecurity(g: AiGm) {
-  return securityOfTenure(tenureOfAi(g));
+export function aiSecurity(g: AiGm, s?: LeagueState) {
+  return securityOfTenure(tenureOfAi(g), s && g.teamCode ? reputationPoints(s, g.teamCode) : 0);
 }
 
 /**
@@ -290,7 +291,7 @@ export function runAiFirings(s: LeagueState): AiGmMove[] {
   const moves: AiGmMove[] = [];
   const firedNow = new Set<string>();
   const out = employed(s)
-    .filter((g) => aiSecurity(g)?.level === "fired")
+    .filter((g) => aiSecurity(g, s)?.level === "fired")
     .sort((a, b) => a.id.localeCompare(b.id));
   const jobs: { code: string; gm: AiGm }[] = [];
   for (const g of out) {

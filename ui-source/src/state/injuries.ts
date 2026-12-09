@@ -36,7 +36,7 @@ function weeksFor(ev: InjuryEvent): [number, number] {
 }
 
 /** The status word the hub colours by, from how long he's out. */
-function statusFor(weeks: number): Player["injury_status"] extends null ? never : "questionable" | "doubtful" | "out" {
+export function statusFor(weeks: number): Player["injury_status"] extends null ? never : "questionable" | "doubtful" | "out" {
   if (weeks <= 1) return "questionable";
   if (weeks <= 2) return "doubtful";
   return "out";
@@ -119,10 +119,11 @@ export function clearInjuries(state: LeagueState): void {
  * its depth chart from whatever it is given, and a team with no quarterback
  * on the sheet is a crash, not a hardship.
  */
-export function availableRoster(roster: Player[]): Player[] {
-  // a holdout isn't hurt, but he isn't playing either
+export function availableRoster(roster: Player[], alsoOut?: ReadonlySet<string>): Player[] {
+  // a holdout isn't hurt, but he isn't playing either; `alsoOut` is who a random
+  // event has sat for this game, and counts as hurt (a stripped position still fields its least-hurt man)
   const healthy = roster.filter(
-    (p) => (!p.injury_status || p.injury_status.status !== "out") && p.holdout !== p.nfl_team,
+    (p) => (!p.injury_status || p.injury_status.status !== "out") && p.holdout !== p.nfl_team && !alsoOut?.has(p.id),
   );
   const covered = new Set(healthy.map((p) => p.position));
   const playingHurt = roster.filter((p) => !covered.has(p.position));

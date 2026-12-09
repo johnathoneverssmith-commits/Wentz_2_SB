@@ -103,6 +103,11 @@ export interface GameResult {
    * handful of ids) and the rosters are not (a hundred each).
    */
   sidelined?: { home: string[]; away: string[] };
+  /**
+   * Random-event rating shifts the players had when this game was played, by player id.
+   * A replay reads them from here, never from the events as they stand now.
+   */
+  eventRatings?: Record<string, number>;
 }
 
 export interface ScheduledGame {

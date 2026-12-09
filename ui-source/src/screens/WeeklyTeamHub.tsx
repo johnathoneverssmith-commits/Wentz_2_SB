@@ -4,6 +4,7 @@ import { GdPage } from "@/design/GdPage";
 import "@/design/gameday.css";
 import "@/design/gameday-blocks.css";
 import "@/components/dashboard/dashboard-gameday.css";
+import { RandomEventsPanel } from "@/components/events/RandomEventsPanel";
 import { RosterRepairNotice } from "@/components/RosterRepairNotice";
 import { LeagueWire } from "@/components/LeagueWire";
 import { seasonShape } from "@/state/leagueFormat";
@@ -193,6 +194,7 @@ export function WeeklyTeamHub() {
   return (
     <GdPage code={code} className="hub-gd">
       <RosterRepairNotice state={s} team={code} />
+      <RandomEventsPanel />
       <GameDayMasthead
         code={code}
         title={`Franchise command center, ${displaySeasonFor(s.season, s.stage)} season`}

@@ -126,6 +126,7 @@ import {
 } from "./durableSave.ts";
 import { archiveSeasonGames, withLeagueArchive } from "./gameHistory.ts";
 import { applyInjuries, clearInjuries, healOneWeek } from "./injuries.ts";
+import { rolloverRandomEvents, runCheckpointOnEntry } from "./randomEvents.ts";
 import {
   accrueSeasonStats,
   recomputeStandings,
@@ -617,6 +618,9 @@ function humanTeamsOf(s: LeagueState): Set<string> {
 function applyStageEntry(s: LeagueState, from: string, to: string): void {
   // (runs before `s.stage` changes) a draft leaves with its board full
   finishDraftBoard(s);
+  // random events: a checkpoint is rolled once, as its stage opens and before the games it
+  // affects are played; stored, so entering the stage again reads the same events back
+  runCheckpointOnEntry(s, from, to);
   // whoever the people took, the CPU teams each have a GM
   syncAiGms(s);
   // leaving setup in a humans-only league → the league becomes the GMs' teams
@@ -1080,6 +1084,7 @@ export const useStore = create<Store>()(
               finalizeSeason(s);
               archiveSeasonGames(s); // last season's games stay reachable (tagged with the season they were played in)
               s.season += 1;
+              rolloverRandomEvents(s); // last year's modifiers go, reputation fades a quarter
               s.bracket = null;
               // Last season's deadline has to go with it: the stage machine only
               // opens a deadline when there isn't one, so leaving it here meant

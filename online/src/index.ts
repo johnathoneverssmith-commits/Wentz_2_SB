@@ -98,6 +98,7 @@ import { applyDraftSetting } from "@/state/seed.ts";
 import { visibleArchive } from "@/state/gameHistory.ts";
 import { redactedGames, revealedWeek, visibleBracket, visibleGames } from "@/state/reveal.ts";
 import { redactHoodedFigureFor } from "@/state/hoodedFigure.ts";
+import { redactRandomEventsFor } from "@/state/randomEvents.ts";
 import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
 import { openStream, pruneWatchers } from "./stream.js";
@@ -388,6 +389,8 @@ get("/leagues/:id", async (ctx) => {
   }
   // the figure's hidden price points, and other GMs' bargains before the reveal
   redactHoodedFigureFor(state, franchise?.teamCode ?? null);
+  // events: only the checkpoints this GM has watched up to, and only what they may read
+  redactRandomEventsFor(state, franchise?.gmId ?? "", franchise?.teamCode ?? null, (phase) => revealedWeek(state, franchise?.gmId ?? "", phase));
   if (state.draft?.targetsByGm && franchise) {
     state.draft.targetsByGm = Object.fromEntries(
       Object.entries(state.draft.targetsByGm).filter(([gmId]) => gmId === franchise.gmId),

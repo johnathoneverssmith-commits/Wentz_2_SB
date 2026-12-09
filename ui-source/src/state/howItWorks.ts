@@ -388,6 +388,36 @@ export const HOW_IT_WORKS: HowTopic[] = [
     ],
   },
   {
+    id: "randomEvents",
+    title: "Random events",
+    summary: "Small and large surprises that land on every team at three points in the year.",
+    sections: [
+      {
+        heading: "When and how many",
+        body: [
+          `At the end of the preseason, at the trade deadline and at the end of the regular season, every team rolls a die for how many events it gets. The league's event frequency (Off, Low, Medium, High) sets the base: Low averages about 0 to 2 a checkpoint, Medium 1 to 3, High 2 to 4. Off rolls nothing, and so does a league on the practice (Mock) simulator, which cannot apply the effects. The rolls are made once and saved, so reloading never changes them, and they use their own random stream, separate from the games.`,
+          "Each event is Minor, Moderate or Major (roughly 50, 35 and 15 percent) and is good or bad. Ratings changes are the rarest kind.",
+        ],
+      },
+      {
+        heading: "What an event does",
+        body: [
+          "Availability: a player misses games. Minor is 1 week, Moderate 2 to 3 weeks, Major 4 or more. A bad event never shortens an injury he already has, and good news only shaves games off one. The week-exact sit-out is enforced in every game, and games already played replay exactly as they were.",
+          "Ratings: a player's rating is up or down by 1 (Minor), 2 (Moderate) or 3 (Major) from the next game until the season ends. It is never permanent, never touches his saved rating, and a second event on the same player in a season counts half as much, rounded away from zero. Nothing applies to the preseason games themselves.",
+          "Cap: good news adds cap room (this year, or next if it came at the end of the regular season); bad news becomes dead money on next season's cap.",
+          "Free-agent appeal: a flat bonus or penalty to every offer the team makes in the free-agent market of that period.",
+          "Owner and fans: moves two meters that fade a quarter each offseason and feed the job-security score (the owner half a point per meter point, the fans a quarter). They reset when the GM changes, and nobody is fired before a third season with a team.",
+        ],
+      },
+      {
+        heading: "Who sees what",
+        body: [
+          "Events on a human GM's team are visible to everyone. CPU teams' owner and fan meters are private. Watching the pop-ups never rolls or applies anything again. The Hooded Figure keeps its own rules: a team it has hit this season gets no bad ordinary event, and players it sidelined are never picked.",
+        ],
+      },
+    ],
+  },
+  {
     id: "coachingEffects",
     title: "Coaching",
     summary: "What the three coordinators and nine position coaches do.",
@@ -452,7 +482,8 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/game-plan": ["strategyEffects", "gameSim"],
   "/game-day": ["gameSim"],
   "/bracket": ["playoffOdds", "strategyEffects", "gameSim"],
-  "/hot-seat": ["gmFiring"],
+  "/hot-seat": ["gmFiring", "randomEvents"],
+  "/league-developments": ["randomEvents"],
   "/end-of-season": ["awards"],
   "/season-complete": ["awards", "gmFiring"],
   "/league-stats": ["gameSim", "playoffOdds"],

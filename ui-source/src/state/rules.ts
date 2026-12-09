@@ -13,6 +13,8 @@ import { ERAS } from "@/sim/leagueDna";
  * same `LeagueState` it returns the same answer, on a server or in a tab,
  * which is what lets one set of rules govern both.
  */
+import { eventAppealFor, eventCapPendingFor, turnEventCapYear } from "./randomEvents.ts";
+import { marketOfStage } from "./faValue.ts";
 import { onInjuredReserve } from "./injuries";
 import { buildSchedule } from "./contractStructure.ts";
 import { expectedSalary } from "./freeAgencyValues";
@@ -1243,7 +1245,10 @@ export function offerScore(o: ContractOffer, subject: Subject, subjectId: string
       if (ranked.includes("roster talent")) bonus += (team.ratings.rosterOverall - 75) / 60;
     }
   }
-  return dollar * (1 + clamp(bonus, -0.22, 0.22));
+  // a random event's team appeal (`state/randomEvents.ts`), in the same dollars-equivalent the modern market
+  // scores it in (0.375 of a score point per unit of premium); it sits outside the +-0.22 context swing
+  const appeal = subject === "players" ? eventAppealFor(s, o.teamCode, marketOfStage(s.stage)) / 0.375 : 0;
+  return dollar * (1 + clamp(bonus, -0.22, 0.22) + appeal);
 }
 
 export function bestOfferFor(fa: FreeAgencyState, subject: Subject, id: string, s: LeagueState): ContractOffer | null {
@@ -2168,6 +2173,8 @@ export function finalizeSeason(s: LeagueState): void {
   // the year has been played, so every contract is a year shorter — and the
   // ones that just ran out hit the market in time for this offseason's window
   expireContracts(s);
+  // random events' cap news: this year's relief ends, next year's begins, held-back costs are charged (once)
+  turnEventCapYear(s);
   // the cap rises for the new league year; the contracts and dead money already on the books stay the dollars they were
   growCap(s);
   recomputeTeamRatings(s);
@@ -2210,7 +2217,7 @@ export function planCoreResign(
   // what next season already costs: every deal that runs past this one
   let committed = roster.reduce(
     (n, p) => n + ((p.contract!.years_remaining ?? 0) >= 2 ? (p.contract!.cap_hit_by_year[1] ?? 0) : 0),
-    0,
+    eventCapPendingFor(s, code),
   );
   const rankAt = (p: Player): number => roster.filter((x) => x.position === p.position && x.overall > p.overall).length;
   const expiring = roster
@@ -2266,7 +2273,7 @@ export function resignAiCore(s: LeagueState): number {
     // next year's commitments after the extensions, for the options and the tag below
     let committed = roster.reduce(
       (n, p) => n + ((p.contract!.years_remaining ?? 0) >= 2 ? (p.contract!.cap_hit_by_year[1] ?? 0) : 0),
-      0,
+      eventCapPendingFor(s, code),
     );
     // the first-round rookie deals worth a fifth year, then the one star the
     // money ran out for: tagged rather than lost for nothing
@@ -2460,6 +2467,7 @@ export function cleanConfigPatch(
     else if (k === "draftType" && oneOf(v, ["snake", "linear"] as const)) out.draftType = v;
     else if (k === "draftSimulateAfterPicks" && typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= ROSTER_SIZE)
       out.draftSimulateAfterPicks = v;
+    else if (k === "eventFrequency" && oneOf(v, ["off", "low", "medium", "high"] as const)) out.eventFrequency = v;
     else if (k === "talentImpact" && oneOf(v, ["realistic", "amplified", "extreme"] as const)) out.talentImpact = v;
     else if (k === "difficulty" && oneOf(v, ["casual", "standard", "competitive", "expert", "master"] as const)) out.difficulty = v;
     else if (k === "leagueFormat" && oneOf(v, ["nfl", "humansOnly"] as const)) out.leagueFormat = v;

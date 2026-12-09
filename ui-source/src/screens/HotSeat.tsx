@@ -41,7 +41,7 @@ function CpuGmMoves() {
   const hired = moves.filter((m) => m.kind === "hired");
   const warm = (s.aiGms ?? [])
     .filter((g) => g.teamCode)
-    .map((g) => ({ g, sec: aiSecurity(g) }))
+    .map((g) => ({ g, sec: aiSecurity(g, s) }))
     .filter((x) => x.sec && x.sec.level === "hot")
     .sort((a, b) => a.sec!.score - b.sec!.score);
   return (
