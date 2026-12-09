@@ -67,6 +67,8 @@ export interface League {
   players: Record<string, PlayerRow>;
   draft: null | { mode: string; pickOrder: string[]; current: number; results: Pick[] };
   signings: Array<{ playerId: string; teamCode: string; salary: number; years: number; round: number }>;
+  /** The staff's emergency roster repairs (`rosterRepairs`): who each club signed into a position hole and who it released for room. */
+  repairs: Array<{ team: string; season: number; stage: string; signed: string[]; released: string[] }>;
   schedule: Array<{ week: number; phase: string; home: string; away: string }>;
   gameCounts: { PRE: number; REG: number; other: number };
 }
@@ -106,6 +108,7 @@ export async function readLeague(page: Page): Promise<League> {
       playoffGames: s.bracket ? (s.bracket.matchups as Array<{ round: string; highSeed: { code: string } | null; lowSeed: { code: string } | null; winner: string | null }>).map((m) => ({ round: m.round, teams: [m.highSeed?.code, m.lowSeed?.code].filter((c): c is string => !!c), winner: m.winner })) : null,
       players,
       draft: d ? { mode: d.mode, pickOrder: d.pickOrder, current: d.currentPickIndex, results: d.results.map((r) => ({ n: r.pickNumber, round: r.round, team: r.teamCode, id: r.selectedId, name: r.selectedName })) } : null,
+      repairs: ((s.rosterRepairs ?? []) as any[]).map((r) => ({ team: r.team, season: r.season, stage: r.stage, signed: (r.signed ?? []).map((x: any) => x.playerId), released: (r.released ?? []).map((x: any) => x.playerId) })),
       signings: (s.freeAgencyEvent?.signed ?? []).map((x: any) => ({ playerId: x.playerId, teamCode: x.teamCode, salary: x.salary, years: x.years, round: x.round })),
       schedule: (s.schedule as Array<{ week: number; phase: string; homeTeam: string; awayTeam: string }>).map((g) => ({ week: g.week, phase: g.phase, home: g.homeTeam, away: g.awayTeam })),
       gameCounts: { PRE: games.filter((g) => g.phase === "PRE").length, REG: games.filter((g) => g.phase === "REG").length, other: games.filter((g) => g.phase !== "PRE" && g.phase !== "REG").length },
@@ -337,6 +340,12 @@ export interface OffseasonWindow {
   /** Roster reconciliation can cut or stash players; it cannot transfer active players. */
   reconcile?: boolean;
   retirement?: boolean;
+  /**
+   * Each preseason week re-runs the roster gate for every team: the staff can sign a replacement into a position hole
+   * (a recorded `rosterRepairs` entry) and the roster-limit trim then releases the surplus at that position. A release
+   * is accepted only with that evidence (`gateTrim`): the team ends legal and gained someone at the same position.
+   */
+  gate?: boolean;
   /** The preseason gate can sign players previously observed on the market. */
   fill?: boolean;
   fillQuotes?: ExtensionQuotes;
@@ -376,6 +385,22 @@ export function expectRookieAccounting(picks: Pick[], before: League, after: Lea
   }
 }
 
+/**
+ * A release the preseason gate can explain: it left a club's active roster, that club is now at or under the limit, and
+ * the club gained a different player at the same position since `before` (the replacement the surplus was cut for).
+ */
+function gateTrim(was: PlayerRow, before: League, after: League): boolean {
+  if (was.team === "FA" || was.team.startsWith("PS:")) return false;
+  const roster = Object.values(after.players).filter(x => x.team === was.team && !x.retired && !x.fa);
+  return roster.length <= 53 && roster.some(x => x.position === was.position && before.players[x.id]?.team !== was.team);
+}
+
+/** The staff signed him into a hole at his new club, and that record is new since `before` (`rosterRepairs`). */
+function repairSigned(p: PlayerRow, before: League, after: League): boolean {
+  const has = (l: League) => l.repairs.some(r => r.team === p.team && r.signed.includes(p.id));
+  return has(after) && !has(before);
+}
+
 /** No transfers are inferred from a destination alone. Record or observed market state required. */
 function expectOwnershipTransition(was: PlayerRow, p: PlayerRow, before: League, after: League, window: OffseasonWindow): void {
   const label = p.id + ": ";
@@ -393,7 +418,7 @@ function expectOwnershipTransition(was: PlayerRow, p: PlayerRow, before: League,
   if (p.fa) {
     expect(p.team, label + "released player belongs to the market").toBe("FA");
     expect(p.contract).toBeNull();
-    expect(was.fa || window.reconcile, label + "release requires a reconciliation boundary").toBeTruthy();
+    expect(was.fa || window.reconcile || (window.gate && gateTrim(was, before, after)), label + "release requires a reconciliation boundary").toBeTruthy();
     return;
   }
   if (was.team === p.team && !was.fa) return;
@@ -411,7 +436,8 @@ function expectOwnershipTransition(was: PlayerRow, p: PlayerRow, before: League,
   }
   const signing = after.signings.find(x => x.playerId === p.id && x.teamCode === p.team &&
     !before.signings.some(old => JSON.stringify(old) === JSON.stringify(x)));
-  expect(Boolean(signing) || (was.fa && window.fill), label + "unexplained ownership change").toBe(true);
+  const repaired = Boolean(window.gate) && was.fa && repairSigned(p, before, after);
+  expect(Boolean(signing) || repaired || (was.fa && window.fill), label + "unexplained ownership change").toBe(true);
   expect(after.teamCodes).toContain(p.team);
 }
 
@@ -433,6 +459,12 @@ export function expectContractContinuity(before: League, after: League, window: 
     }
     expectOwnershipTransition(was, p, before, after, window);
     if (p.fa) continue;
+    if (window.gate && was.fa && repairSigned(p, before, after)) {
+      // the staff's emergency deal: one year, never under the league minimum (`rosterRepair.ts`)
+      expect(p.contract?.years_remaining, id + ": a repair signing is a one-year deal").toBe(1);
+      expect(p.contract!.cap_hit_by_year[0]!, id + ": a repair signing pays at least the league minimum").toBeGreaterThanOrEqual(minDealOf(after));
+      continue;
+    }
     const recorded = after.signings.find(x => x.playerId === id && x.teamCode === p.team && !before.signings.some(old => JSON.stringify(old) === JSON.stringify(x)));
     if (was.fa || recorded) {
       const signing = recorded;

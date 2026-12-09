@@ -368,7 +368,22 @@ test.describe("the offseason", () => {
       if (week < 3) await stageIs(page, "preseason");
     }
     const opener = await stageIs(page, "regularSeason");
-    await account(opener);
+    await account(opener, { gate: true });
+    await test.step("the preseason gate's window still refuses unexplained movement", async () => {
+      // a veteran released from a club that gained nobody at his position, and a signing no repair recorded
+      const arrived = (c: string, pos: string) => Object.values(opener.players).some((x) => x.team === c && x.position === pos && next.players[x.id]?.team !== c);
+      const victim = Object.values(next.players).find((p) => !p.fa && !p.retired && !p.team.startsWith("PS:") && opener.players[p.id]?.team === p.team && !arrived(p.team, p.position))!;
+      const cut = structuredClone(opener);
+      Object.assign(cut.players[victim.id]!, { team: "FA", fa: true, contract: null, years: -1, hit: 0, hits: 0 });
+      expect(() => expectContractContinuity(next, cut, { gate: true }), "a release with no replacement is not a gate trim").toThrow(victim.id + ": release requires a reconciliation boundary");
+      expect(() => expectContractContinuity(next, opener), "without the gate window the real cut is refused too").toThrow(/release requires a reconciliation boundary/);
+      const repaired = Object.values(opener.players).find((p) => !p.fa && next.players[p.id]?.fa && opener.repairs.some((r) => r.team === p.team && r.signed.includes(p.id)));
+      if (repaired) {
+        const unrecorded = structuredClone(opener);
+        unrecorded.repairs = unrecorded.repairs.map((r) => ({ ...r, signed: r.signed.filter((id) => id !== repaired.id) }));
+        expect(() => expectContractContinuity(next, unrecorded, { gate: true }), "a signing the staff did not record is not explained").toThrow(repaired.id + ": unexplained ownership change");
+      }
+    });
     expect(opener).toMatchObject({ season: S + 1, week: 1 });
     expect(opener.gameCounts.REG, "preseason games do not count").toBe(0);
     for (const code of opener.teamCodes) expect(opener.teams[code], `${code} is 0-0`).toMatchObject({ w: 0, l: 0, t: 0 });
