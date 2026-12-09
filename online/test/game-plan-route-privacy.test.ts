@@ -8,6 +8,7 @@ import { MockSimulationService } from "@/sim/MockSimulationService";
 import { emptyReveal } from "@/state/reveal.ts";
 
 import { signSession } from "../src/auth.js";
+import { regenerateBroadcast } from "../src/blocks.js";
 import { pool, readLeague, withLeague } from "../src/db.js";
 import { server } from "../src/index.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
@@ -91,12 +92,14 @@ describe("game plans over the routes", () => {
     expect(raw.gamePlans).toEqual({ [teamA]: A_PLAN, [teamB]: B_PLAN });
   });
 
-  maybe("a stranger gets nothing, and a commissioner with no team has no plan to read or preview to run", async () => {
+  maybe("a stranger is refused; a commissioner with no team may read the league (with no plans) but has no preview", async () => {
     expect((await pull(users.stranger)).status).toBe(403);
     expect((await preview(users.stranger)).status).toBe(403);
-    const comm = (await pull(users.comm));
-    if (comm.status === 200) expect(((await comm.json()) as { state: LeagueState }).state.gamePlans ?? {}).toEqual({});
-    expect((await preview(users.comm)).status).toBe(403);
+    const comm = await pull(users.comm);
+    expect(comm.status).toBe(200); // `index.ts` lets a commissioner read the league without a franchise
+    const { state } = (await comm.json()) as { state: LeagueState };
+    expect(state.gamePlans ?? {}).toEqual({});
+    expect(await (await preview(users.comm)).status).toBe(403); // the lab needs a claimed franchise
   });
 
   maybe("the preseason lab's answer for A does not move when B rewrites their private plan", async () => {
@@ -112,27 +115,43 @@ describe("game plans over the routes", () => {
     expect((await readLeague(leagueId))!.state.gamePlans![teamB]).toEqual(B_PLAN_2);
   });
 
-  maybe("no pull carries a stored game's plans, whoever asks and whatever the teams' control is now", async () => {
+  maybe("no pull carries a stored game's plans, whoever asks and whatever the teams' control is now; the stored copy and its replay do not change", async () => {
     const plans = { home: A_PLAN, away: B_PLAN };
-    const past = (id: string, home: string, away: string) =>
-      ({ id, week: 1, phase: "REG", homeTeam: home, awayTeam: away, played: true, homeScore: 3, awayScore: 0, plans, season: 2025 }) as never;
+    const past = (id: string, home: string, away: string, extra: object = {}) =>
+      ({ id, week: 1, phase: "REG", homeTeam: home, awayTeam: away, played: true, homeScore: 3, awayScore: 0, plans, ...extra }) as never;
     await withLeague(leagueId, async (loaded) => {
       const state = loaded.state as LeagueState;
-      // last season's games, visible to everyone: the two people, and two CPU teams
-      state.gameArchive = [past("old-ab", teamA, teamB), past("old-cpu", "BUF", "MIA")];
+      // last season's games (visible to everyone): the two people, and two CPU teams; and one current, revealed game
+      state.gameArchive = [past("old-ab", teamA, teamB, { season: 2025 }), past("old-cpu", "BUF", "MIA", { season: 2025 })];
+      state.games = [...state.games, past("now-ab", teamA, teamB)];
+      // both people have watched week 1, so the current game reaches them and its plans are the strip's to remove
+      state.reveal = { ...emptyReveal(), regularWeek: Object.fromEntries(state.gms.filter((g) => g.isHuman).map((g) => [g.id, 1])) };
       return { result: null, state };
     });
+    const stored = async () => {
+      const s = (await readLeague(leagueId))!.state;
+      return JSON.stringify({ g: s.games.filter((g) => g.id === "now-ab"), a: s.gameArchive, plans: s.gamePlans, replay: regenerateBroadcast(s, "now-ab") });
+    };
+    const before = await stored();
+    expect(before).toContain(JSON.stringify(B_PLAN)); // the stored copy really holds plans, so "absent" below means something
+    let archiveSeen = 0;
     for (const u of [users.a, users.b, users.comm]) {
       const res = await pull(u);
-      if (res.status !== 200) continue; // a commissioner with no team may be refused (asserted above)
+      expect(res.status).toBe(200); // all three are authorized to read the league
       const { state } = (await res.json()) as { state: LeagueState };
       const archive = state.gameArchive ?? [];
-      expect(archive.map((g) => g.id).sort()).toEqual(["old-ab", "old-cpu"]); // the games are there, so an absent plan means something
+      archiveSeen += archive.length;
+      expect(archive.map((g) => g.id).sort()).toEqual(["old-ab", "old-cpu"]);
       expect(archive.filter((g) => g.plans)).toEqual([]);
       expect(state.games.filter((g) => g.plans)).toEqual([]);
+      const current = state.games.find((g) => g.id === "now-ab")!;
+      expect(current.played).toBe(u !== users.comm); // revealed to the two people, an unplayed stub for the GM-less commissioner
+      expect(JSON.stringify(state)).not.toContain(JSON.stringify(B_PLAN)); // not under any other field either
     }
-    // the stored league keeps them: the replay needs them
-    expect((await readLeague(leagueId))!.state.gameArchive!.every((g) => g.plans)).toBe(true);
+    expect(archiveSeen).toBe(6);
+    expect((await pull(users.stranger)).status).toBe(403);
+    // sanitising was of the response copy: stored plans, archive and the replay are exactly as they were
+    expect(await stored()).toBe(before);
   });
 
   maybe("a person's own plan stays theirs to read and rewrite after others have changed theirs", async () => {

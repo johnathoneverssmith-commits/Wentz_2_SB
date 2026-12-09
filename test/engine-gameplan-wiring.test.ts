@@ -103,6 +103,8 @@ describe("the decision audit is observation only", () => {
       const run = (audit?: unknown[]) => {
         const g = simulateGame(88000 + i, "KC", "BUF", { homeRoster: roster("KC"), awayRoster: roster("BUF"), overtime: "nfl", injuries: true, talentScale: 1.5, trace: true, ...(p ? { homePlan: p, awayPlan: p } : {}), ...(audit ? { audit: audit as never } : {}) } as never);
         const { audit: _recorded, ...rest } = g as unknown as Record<string, unknown>; // the result holds the recording array itself
+        // the comparison really spans the score, both stat lines, the RNG state, the drives and the play trace
+        for (const k of ["score", "teams", "rng", "drivesLog", "eventLog", "playTrace"]) expect(JSON.stringify(rest[k] ?? null).length, k).toBeGreaterThan(2);
         return JSON.stringify(rest);
       };
       const records: unknown[] = [];
