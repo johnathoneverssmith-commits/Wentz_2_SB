@@ -24,6 +24,7 @@ import {
   openCoachingMarket,
   seedCoachingMarket,
 } from "./coachingMarket.ts";
+import { rookieRoundOrders } from "./draftOrder.ts";
 import { beginDraft, checkCoachHire } from "./rules.ts";
 import { createLeague, DEFAULT_CONFIG } from "./seed.ts";
 import { resolveTransition } from "./stageMachine.ts";
@@ -492,6 +493,21 @@ describe("coaching market bounds and identity", () => {
     // the worst record drafts first, so hires last; the best hires first
     expect(wins(s.coachingMarket!.hiring!.order[0]!)).toBe(Math.max(...codes.map(wins)));
     expect(wins(s.coachingMarket!.hiring!.order.at(-1)!)).toBe(Math.min(...codes.map(wins)));
+  });
+
+  it("a traded first-round pick (a team holding two slots) does not change the rule: the order is still the reverse of the earned slots", () => {
+    const s = league();
+    const codes = Object.keys(s.teams);
+    codes.forEach((c, i) => {
+      s.teams[c]!.wins = 1 + (i % 16);
+      s.teams[c]!.losses = 17 - s.teams[c]!.wins;
+    });
+    beginDraft(s, "rookie");
+    // one team now owns two first-round slots and another none
+    s.draft!.pickOrder[1] = s.draft!.pickOrder[0]!;
+    expect(new Set(s.draft!.pickOrder.slice(0, codes.length)).size).toBeLessThan(codes.length);
+    expect(coachingMarketOrder(s)).toEqual([...rookieRoundOrders(s)(1)].reverse());
+    expect(new Set(coachingMarketOrder(s)).size).toBe(codes.length);
   });
 
   it("a saved league keeps the market's identity, order, round and turn exactly", () => {

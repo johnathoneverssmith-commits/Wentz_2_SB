@@ -5,6 +5,7 @@ import { fullPersonName } from "@/sim/names";
 import { Rng } from "@/sim/rng";
 import { type CoachingChange, runCoachingCarousel } from "./coachingCarousel.ts";
 import { retiredPlayerSource } from "./retireeCoaches.ts";
+import { rookieRoundOrders } from "./draftOrder";
 import { bestCoachingPick, ratingOf, suggestedCoachingPick, vacantRoles } from "./coachingDraft.ts";
 
 /**
@@ -329,7 +330,8 @@ export function seedCoachingMarket(s: LeagueState): void {
  * first, so the best team hires first and the worst last — free agency's order
  * too), and each round after snakes. Nobody's humanity changes their slot.
  * A draft that cannot be read (pick trades can duplicate owners) falls back to
- * last season's record, best first, ties by code.
+ * the slots the teams earned (the draft's own order before pick ownership is
+ * applied), and only without any games played to last season's wins, best first.
  */
 export function coachingMarketOrder(s: LeagueState): string[] {
   const teams = Object.keys(s.teams);
@@ -337,6 +339,14 @@ export function coachingMarketOrder(s: LeagueState): string[] {
   const distinct = new Set(r1);
   if (r1.length === teams.length && distinct.size === teams.length && teams.every((t) => distinct.has(t))) {
     return [...r1].reverse();
+  }
+  // a traded first-round pick (one team holding two slots) makes the owner-resolved list unusable; the slots the
+  // teams *earned* are still a clean order, and are what the draft itself is built from — so fall back to those
+  // (the NFL order: playoff finish and strength of schedule included), not to a plain wins sort
+  const played = teams.some((t) => (s.teams[t]!.wins ?? 0) + (s.teams[t]!.losses ?? 0) + (s.teams[t]!.ties ?? 0) > 0);
+  if (played) {
+    const earned = rookieRoundOrders(s)(1);
+    if (earned.length === teams.length && new Set(earned).size === teams.length) return [...earned].reverse();
   }
   return teams.sort((a, b) => (s.teams[b]!.wins ?? 0) - (s.teams[a]!.wins ?? 0) || a.localeCompare(b));
 }
