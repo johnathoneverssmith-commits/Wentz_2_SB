@@ -136,4 +136,18 @@ export interface Coach {
   /** 0–100: share of pass calls (OC) / blitz rate (DC). */
   tendencyPassRate?: number;
   tendencyBlitzRate?: number;
+
+  // ---- lifecycle (state/coachingMarket.ts). All optional: an older save has
+  // none of them and is backfilled deterministically, staffs untouched.
+  /** Years; +1 each offseason. */
+  age?: number;
+  /** Absent means active. A retired coach is never available and never works. */
+  status?: "active" | "retired";
+  origin?: "league" | "generated" | "retiredPlayer";
+  /** Only for `retiredPlayer` coaches: the player this coach used to be. */
+  sourcePlayerId?: string;
+  enteredSeason?: number;
+  /** Consecutive offseasons spent unsigned. */
+  idleSeasons?: number;
+  retiredSeason?: number;
 }

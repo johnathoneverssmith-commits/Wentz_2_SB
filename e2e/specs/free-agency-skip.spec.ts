@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { readMarket } from "../support/market.ts";
+import { passThroughCoachingMarket, readMarket } from "../support/market.ts";
 import { expect, test } from "../support/test.ts";
 
 /**
@@ -160,6 +160,10 @@ test.describe("the next market", () => {
     await page.getByRole("button", { name: "Fix the roster", exact: true }).click();
     await expect.poll(async () => (await readMarket(page))!.rosterCount, { message: "the roster is legal" }).toBe(53);
     await page.getByRole("button", { name: "Advance to Training Camp" }).click();
+    // the offseason coaching market sits in between: one turn each, and this spec only passes its own
+    await expect.poll(async () => (await readMarket(page))!.stage).toBe("coachingHiring");
+    const marketRun = await passThroughCoachingMarket(page);
+    expect(marketRun.turnsPassed, "the coaching market was entered and completed before training camp").toBeGreaterThan(0);
     await expect(page).toHaveURL(/#\/training-camp$/);
     await expect.poll(async () => (await readMarket(page))!.stage).toBe("trainingCamp");
 

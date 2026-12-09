@@ -9,6 +9,7 @@ export const TURN_STAGES: ReadonlySet<string> = new Set([
   "fantasyDraft",
   "offseasonDraft",
   "coachingDraft",
+  "coachingHiring",
   "freeAgency",
   "midseasonFreeAgency",
   "tradeDeadline",
