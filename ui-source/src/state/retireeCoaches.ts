@@ -54,7 +54,7 @@ export const ELITE_LEGACY = 55;
 /** How long evidence is kept (one season past the last eligible year). */
 export const EVIDENCE_KEEP_SEASONS = ELIGIBLE_GAP.max + 1;
 
-export const QUALITY_MODEL = { mean: 74, legacySlope: 4.5, noiseSd: 13, legacyCentre: 75, legacySd: 10 } as const;
+export const QUALITY_MODEL = { mean: 74, legacySlope: 4.5, noiseSd: 13, legacyCentre: 55, legacySd: 12 } as const;
 
 /** What survives of a retiree once his player record is compacted away. */
 export interface RetireeEvidence {

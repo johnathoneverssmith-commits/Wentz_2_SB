@@ -232,9 +232,9 @@ describe("quality: positively correlated with the player, far from determined by
     let clamped = 0;
     for (let seed = 1; seed <= 2500; seed++) {
       const s = bare(seed);
-      // an elite pool: legacy 55 (the elite cut) .. 100, mixed positions
+      // an elite pool: legacy 35 .. 75, the spread measured on real elite retirees (mean 55, sd 12), mixed positions
       s.retireeEvidence = Array.from({ length: 12 }, (_, i) =>
-        evidence(i, { position: ["QB", "WR", "ILB", "CB", "OT", "S"][i % 6]!, legacy: 55 + ((i * 7 + seed * 13) % 46) }),
+        evidence(i, { position: ["QB", "WR", "ILB", "CB", "OT", "S"][i % 6]!, legacy: 35 + ((i * 7 + seed * 13) % 41) }),
       );
       for (const c of retiredPlayerSource(s, ctxFor(SEASON, seed * 31))) {
         const e = s.retireeEvidence.find((r) => r.playerId === c.sourcePlayerId)!;
@@ -261,11 +261,11 @@ describe("quality: positively correlated with the player, far from determined by
     expect(r).toBeLessThan(0.5);
     expect(clamped / n).toBeLessThan(0.08);
     // elite players can be mediocre coaches, lesser players excellent ones
-    expect(ys.some((y, i) => xs[i]! >= 90 && y < 60)).toBe(true);
-    expect(ys.some((y, i) => xs[i]! <= 62 && y > 85)).toBe(true);
+    expect(ys.some((y, i) => xs[i]! >= 68 && y < 60)).toBe(true);
+    expect(ys.some((y, i) => xs[i]! <= 45 && y > 85)).toBe(true);
     // and on average the greats do coach better
-    const hi = ys.filter((_, i) => xs[i]! >= 85);
-    const lo = ys.filter((_, i) => xs[i]! <= 65);
+    const hi = ys.filter((_, i) => xs[i]! >= 65);
+    const lo = ys.filter((_, i) => xs[i]! <= 45);
     expect(mean(hi)).toBeGreaterThan(mean(lo) + 3);
     expect(mean(hi)).toBeLessThan(mean(lo) + 22);
   });
