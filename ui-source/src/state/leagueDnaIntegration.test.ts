@@ -7,10 +7,11 @@ import { createLeague, DEFAULT_CONFIG } from "./seed.ts";
 import { upgradeLeagueState } from "./saveMigration.ts";
 import { draftClassTilt } from "./draftSupply.ts";
 
-const cfg = { ...DEFAULT_CONFIG, humanGmCount: 0 };
+// fictional leagues are an explicit choice now: the default is the real NFL pool (see universe.test.ts)
+const cfg = { ...DEFAULT_CONFIG, humanGmCount: 0, playerPool: "fictional" as const };
 
 describe("a new league plays original players", () => {
-  it("is fictional by default: DNA record, no real names, ids that do not depend on process history", () => {
+  it("is fictional when chosen: DNA record, no real names, ids that do not depend on process history", () => {
     const a = createLeague(77, cfg);
     const b = createLeague(77, cfg);
     const real = new Set(realPlayerNames().map((n) => n.toLowerCase()));

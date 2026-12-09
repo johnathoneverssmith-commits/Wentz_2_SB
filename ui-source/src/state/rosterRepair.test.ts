@@ -7,7 +7,9 @@ import { applyRelease, rosterOf } from "./reconciliation.ts";
 import * as repair from "./rosterRepair.ts";
 import { emergencyPrice, repairAllRosters, repairBlockedBy, repairRoster, repairsFor, rosterMinimumViolations, runRepairCheckpoint } from "./rosterRepair.ts";
 import { createLeague, DEFAULT_CONFIG, fillRosterGaps, recomputeTeamRatings } from "./seed.ts";
-import { minSalaryM } from "./capEconomy.ts";
+import { IR_WEEKS } from "./injuries.ts";
+import { marketScale, minSalaryM } from "./capEconomy.ts";
+import { expectedSalary } from "./freeAgencyValues.ts";
 
 const cfg = { ...DEFAULT_CONFIG, humanGmCount: 0, playerPool: "legacy" as const };
 
@@ -409,5 +411,30 @@ describe("a person cannot choose or exploit it", () => {
     strip(s, "KC", "K");
     runRepairCheckpoint(s, "regularSeason");
     expect(repairsFor(s, "KC").length).toBe(1);
+  });
+});
+
+describe("the repair contract and what counts as a hole", () => {
+  it("signs exactly one year at the larger of the minimum and half the ask, with no guarantee and no bonus", () => {
+    const s = season();
+    strip(s, "KC", "K");
+    const rec = repairRoster(s, "KC")!;
+    const p = s.players[rec.signed[0]!.playerId]!;
+    const want = Math.max(minSalaryM(s), Math.round(expectedSalary({ ...p, free_agent: true } as Player, marketScale(s)) * 0.5 * 10) / 10);
+    expect(p.contract).toEqual({ team_id: "KC", years_remaining: 1, total_value: want, guaranteed: 0, cap_hit_by_year: [want], signing_bonus: 0 });
+    expect(rec.signed[0]!.salary).toBe(want);
+  });
+
+  it("treats a player out IR_WEEKS+ weeks as no body in season stages, and one out fewer as still a body", () => {
+    for (const [weeks, hole] of [[IR_WEEKS - 1, false], [IR_WEEKS, true]] as const) {
+      const s = season();
+      s.stage = "preseason";
+      const k = rosterOf(s, "KC").filter((x) => x.position === "K");
+      strip(s, "KC", "K", 1);
+      const only = k.sort((a, b) => b.overall - a.overall)[0]!;
+      s.players[only.id]!.injury_status = { status: "out", weeks_out_est: [weeks, weeks + 4] } as never;
+      expect(rosterMinimumViolations(s, "KC").some((v) => v.position === "K"), `out ${weeks}`).toBe(hole);
+      expect(repairRoster(s, "KC") !== null, `repair at ${weeks}`).toBe(hole);
+    }
   });
 });

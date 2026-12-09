@@ -18,7 +18,7 @@ import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
  * still do without it; the route tests call the real league route as a member and as a stranger and compare it with the
  * saved league, so "nothing leaked" cannot just mean "nothing was there". The route tests need a database.
  */
-const fictional = () => createLeague(808, { ...DEFAULT_CONFIG, humanGmCount: 0 });
+const fictional = () => createLeague(808, { ...DEFAULT_CONFIG, humanGmCount: 0, playerPool: "fictional" as const });
 
 describe("stripPrivatePlayerFields", () => {
   it("removes every ceiling and leaves the rest of the player alone", () => {
@@ -84,7 +84,7 @@ describe("the league route", () => {
         [u],
       );
     }
-    leagueId = (await createOnlineLeague(users.member, { name: "Potential Privacy", humanSlots: 2 })).leagueId;
+    leagueId = (await createOnlineLeague(users.member, { name: "Potential Privacy", humanSlots: 2, config: { playerPool: "fictional" } })).leagueId;
     await claimTeam(leagueId, users.member, "GB");
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

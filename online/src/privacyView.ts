@@ -26,3 +26,16 @@ export function maskUnsettledProspects(state: LeagueState): void {
     state.rookieOutcomes?.[pr.id] ? pr : { ...pr, trueOverall: 0 },
   );
 }
+
+/**
+ * Every result keeps the plans it was played with, for the replay (`GameResult.plans`), and an archived
+ * game (`gameArchive`, past seasons) is a copy of one. A pull carried them: another GM's plan, week by
+ * week, to anyone with the developer tools open. No screen reads the field and the server replays from
+ * its own copy, so a client receives none, from any viewer's point of view. It is not decided by who
+ * controls a team *now*: a person who has left (a CPU GM took the team over) or a team that has changed
+ * hands still has plans from when a person played it. Mutates the per-request copy only.
+ */
+export function stripOthersGamePlans(state: LeagueState): void {
+  for (const g of state.games) delete g.plans;
+  for (const g of state.gameArchive ?? []) delete g.plans;
+}
