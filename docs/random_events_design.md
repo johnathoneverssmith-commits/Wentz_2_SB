@@ -132,3 +132,7 @@ humans-only leagues complete a full year; league averages (points per game) unch
 - **Setting.** `eventFrequency` is on solo setup, the online create form and (through the same screen) the commissioner's settings, validated by `cleanConfigPatch`. A league on the Mock simulator keeps its configured level, rolls none, and says so on the setup screen and where the panel would be.
 - **Setbacks.** A setback must leave a position at least one dressed man (not hurt, not sat by the Figure, not holding out). A closed wedge is dropped and the rest renormalised, so counts are unaffected and the category/sign mix shifts only where a wedge has nobody to happen to (good availability needs an injured player).
 - **Provisional (not approved):** owner/fan job-security weights 0.5/0.25; meter bounds +-40; yearly fade x0.75; setbacks count elapsed league weeks (a bye is a week); Major setbacks drawn from 4-6 weeks; positive end-of-regular-season cap events land next season.
+
+## Product approval
+
+Approved by the product owner after the integration round (master `fc1ec3d`): the six choices formerly listed as provisional are now approved as built: owner/fan job-security weights 0.5/0.25; meter bounds +-40; yearly fade x0.75; setbacks count elapsed league weeks (a bye is a week); Major setbacks drawn from 4-6 weeks; positive end-of-regular-season cap events land next season; and Medium as the new-league default frequency. Earlier "provisional" notes above are superseded. Push authorization is separate and has not been given.
