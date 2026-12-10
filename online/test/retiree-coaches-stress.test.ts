@@ -23,6 +23,8 @@ const ON = !!process.env.RETIREE_STRESS;
 const SEEDS = (process.env.RETIREE_SEEDS ?? "7001,7002").split(",").map(Number);
 const SEASONS = Number(process.env.RETIREE_SEASONS ?? 12);
 const sim = new MockSimulationService();
+/** RETIREE_PLAYOFFS=1 plays the postseason through the engine (the default run forces a champion, as the League DNA long run does). */
+const PLAY_PLAYOFFS = !!process.env.RETIREE_PLAYOFFS;
 
 function league(seed: number): LeagueState {
   const s = createLeague(seed, { ...DEFAULT_CONFIG, humanGmCount: 2 });
@@ -48,12 +50,12 @@ function rollOver(s: LeagueState): void {
     if (g++ > 60) throw new Error("never reached the playoffs");
     finishPlayedWeek(s);
   }
-  s.bracket!.champion = "KC";
+  if (!PLAY_PLAYOFFS) s.bracket!.champion = "KC";
   g = 0;
   while (s.season === ending) {
     if (g++ > 60) throw new Error(`stuck in ${s.stage}`);
     for (const x of s.gms) s.readiness[x.id] = true;
-    if (s.stage === "playoffs") finishPlayedWeek(s);
+    if (s.stage === "playoffs" && !PLAY_PLAYOFFS) finishPlayedWeek(s);
     else advanceStage(s);
   }
   g = 0;
