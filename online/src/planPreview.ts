@@ -1,4 +1,4 @@
-import { cleanPlan, type GamePlan } from "../../src/engine/gameplan.js";
+import { cleanPlan, DEFAULT_PLAN, type GamePlan } from "../../src/engine/gameplan.js";
 import { previewPlan, type PlanPreview } from "../../src/engine/plan-preview.js";
 import { Roster } from "../../src/engine/roster.js";
 import { weatherFor } from "../../src/engine/weather.js";
@@ -27,6 +27,11 @@ export interface PreviewInput {
   options: Record<string, unknown>;
 }
 
+
+/** The plan the lab assumes for the opposing side: a person's private plan is not leaked through the win chance. */
+export function opponentPlan(state: LeagueState, team: string, plan: GamePlan): GamePlan {
+  return state.teams[team]?.controlledBy.kind === "human" ? cleanPlan(DEFAULT_PLAN) : plan;
+}
 
 /** The preview's inputs, built the way a block builds a game. */
 export function previewInput(state: LeagueState, team: string, plan: unknown, watchedPre: number, games = 160): { input: PreviewInput; label: string; opponent: string } | null {
@@ -57,9 +62,10 @@ export function previewInput(state: LeagueState, team: string, plan: unknown, wa
         overtime: "nfl",
         weather: weatherFor(toEngine(home), next.phase, next.week, seedBase),
         ...staffPairOf(state, home, away),
-        // the opponent plays the plan it really plays
-        homePlan: pair.homePlan,
-        awayPlan: pair.awayPlan,
+        // a CPU opponent plays the plan it really plays (its GM's philosophy is public); another
+        // person's saved plan is theirs, so the lab measures against the standard plan instead
+        homePlan: next.home ? pair.homePlan : opponentPlan(state, home, pair.homePlan),
+        awayPlan: next.home ? opponentPlan(state, away, pair.awayPlan) : pair.awayPlan,
       },
     },
   };
