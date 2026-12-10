@@ -33,6 +33,7 @@ import { applyCoachToDelta, coachModifiersFor, developmentRoll } from "./coachEf
 import { ensureDraftPicks } from "./draftPicks.ts";
 import { eventCapReliefFor } from "./randomEvents.ts";
 import { Rng } from "@/sim/rng.ts";
+import { recordRetireeEvidence } from "./retireeCoaches.ts";
 import {
   OFFSEASON_ROSTER_SIZE,
   RETIREMENT_AGE,
@@ -604,6 +605,7 @@ export function pruneFreeAgentMarket(state: LeagueState): void {
  * kept so a "who hung it up" view has something to show.
  */
 export function forgetOldRetirees(state: LeagueState): void {
+  recordRetireeEvidence(state); // idempotent; whoever is about to be deleted is recorded first
   for (const [id, p] of Object.entries(state.players)) {
     if (!p.retired) continue;
     if ((p.retired_season ?? 0) >= state.season - 1) continue;
