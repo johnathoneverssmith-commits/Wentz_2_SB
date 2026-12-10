@@ -293,6 +293,12 @@ export const HOW_IT_WORKS: HowTopic[] = [
         ],
       },
       {
+        heading: "Estimated figures on the matchup screen",
+        body: [
+          "Most matchup numbers are counted from the box scores. Two are not. Average separation is an estimate, tagged \"est.\": the game has no player movement, so for each pass it models how open the target was from the throw's depth and the receivers' route running and hands against the coverage, and averages that over targets. It never affects a play. Pressure % is sacks plus quarterback hits per dropback; sacks come from the pass rush against the protection, but hits are rolled at a depth-based rate that does not depend on the line, so it is a rough read of the offensive line, not a direct grade.",
+        ],
+      },
+      {
         heading: "Win probability",
         body: [
           "The win chance on the matchup screen is the standard game plan against the other team's, from the gap in team overall, measured by simulating thousands of games. Home field is included. It is labelled \"with default game strategy\" because the plan you set can move it; in the preseason the Game Plan screen's lab measures exactly how much.",
