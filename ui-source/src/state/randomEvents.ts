@@ -25,6 +25,7 @@ import type {
   EventCheckpoint,
   EventFrequency,
   EventTier,
+  GameResult,
   LeagueState,
   Player,
   RandomEvent,
@@ -39,6 +40,15 @@ import { seasonShape } from "./leagueFormat.ts";
 export const EVENT_CHECKPOINTS: readonly EventCheckpoint[] = ["preseason", "deadline", "season"];
 
 export const EVENT_FREQUENCIES: readonly EventFrequency[] = ["off", "low", "medium", "high"];
+
+export const EVENT_FREQUENCY_LABEL: Record<EventFrequency, string> = { off: "Off", low: "Low", medium: "Medium", high: "High" };
+/** What each level means in play, for the settings screens. */
+export const EVENT_FREQUENCY_HINT: Record<EventFrequency, string> = {
+  off: "No random events. The league plays exactly as it did before they existed.",
+  low: "At the end of the preseason, the trade deadline and the end of the regular season each team gets about 0 to 2 surprises: an injury, a rating swing for the rest of the season, a cap windfall or bill, free-agent appeal, or an owner or fan mood swing. Most are small; ratings changes are the rarest.",
+  medium: "Each team gets about 1 to 3 of those surprises at each of the three checkpoints.",
+  high: "Each team gets about 2 to 4 of those surprises at each of the three checkpoints.",
+};
 
 /** Events the count die's lowest result gives, by setting: Low 0-2, Medium 1-3, High 2-4. */
 const BASE_COUNT: Record<EventFrequency, number> = { off: 0, low: 0, medium: 1, high: 2 };
@@ -276,7 +286,8 @@ function drawEvent(state: LeagueState, season: number, checkpoint: EventCheckpoi
   // and never the last healthy man at his position: a stripped position fields its least-hurt man anyway, so a
   // sole punter "sat out" would still play, and the event would say something the game does not do
   const healthyAt = new Map<string, number>();
-  for (const p of squad) if (leftOut(p) === 0 && !figureHasHim(state, p.id, from)) healthyAt.set(p.position, (healthyAt.get(p.position) ?? 0) + 1);
+  // counted from the men who would actually dress: not hurt, not sat by the Figure, not holding out
+  for (const p of free) if (leftOut(p) === 0) healthyAt.set(p.position, (healthyAt.get(p.position) ?? 0) + 1);
   const fit = free.filter((p) => leftOut(p) === 0 && (healthyAt.get(p.position) ?? 0) >= 2);
   // can take a rating change: not already out for good
   const usable = free.filter((p) => leftOut(p) < 3);
@@ -657,6 +668,23 @@ export function redactRandomEventsFor(state: LeagueState, gmId: string, teamCode
     }
   }
   const hidden = (id: string): boolean => hiddenPrefixes.some((p) => id.startsWith(p));
+  // the sit-outs of a checkpoint not yet reached: an event injury is the one the report shows as "undisclosed"
+  // (an engine injury always names itself), so the report must not carry it ahead of the pop-up
+  const hiddenAbsent = new Set(re.absences.filter((a) => hidden(a.eventId)).map((a) => a.playerId));
+  for (const id of hiddenAbsent) {
+    const p = state.players[id];
+    if (p?.injury_status?.description === "undisclosed") p.injury_status = null;
+  }
+  // the shifts a game was played with belong to its checkpoint: a game does not tell what it has not been
+  // told to the viewer yet. Past seasons are history, so only this season's games are ever affected.
+  const hiddenShift = (g: GameResult): boolean => {
+    if (g.phase === "PRE") return false;
+    const seen = (cp: EventCheckpoint) => !hiddenPrefixes.includes(`${state.season}|${cp}|`);
+    const shape = seasonShape(state);
+    if (g.phase !== "REG" || g.week > shape.regularSeasonWeeks) return !seen("season") || !seen("deadline") || !seen("preseason");
+    return !seen("preseason") || (g.week > shape.deadlineWeek && !seen("deadline"));
+  };
+  for (const g of state.games) if (g.eventRatings && hiddenShift(g)) delete g.eventRatings;
   re.ratingMods = re.ratingMods.filter((m) => !hidden(m.eventId));
   re.absences = re.absences.filter((a) => !hidden(a.eventId));
   re.capEntries = re.capEntries.filter((c) => !hidden(c.eventId));

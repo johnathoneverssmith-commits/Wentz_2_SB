@@ -8,3 +8,6 @@
 .rev-major.rev-bad { box-shadow: 0 0 36px #ff5a2a inset; }
 .rev-effect { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .rev-card { transition: none; } }
+.rev-rest { margin: 8px 0; }
+.rev-rest summary { cursor: pointer; font-weight: 600; padding: 6px 0; color: #111; }
+.rev-rest .rev-list { max-height: 360px; overflow: auto; }

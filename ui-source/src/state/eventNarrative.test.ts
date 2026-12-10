@@ -26,3 +26,20 @@ describe("event narrative", () => {
     expect(visibleEvents(mk("ratings"), 2026, "deadline", "DAL")).toHaveLength(1);
   });
 });
+
+describe("grammar with plural team names", () => {
+  it("never writes 'Ravens is', 'Ravens's' or 'Ravens owes'", () => {
+    const s = { players: { p: { name: "Dallas Turner" } } };
+    for (const category of ["cap", "appeal", "owner", "fans", "ratings", "availability"] as const) {
+      for (const sign of [1, -1] as const) {
+        for (const tier of ["minor", "major"] as const) {
+          for (let variant = 0; variant < 10; variant++) {
+            const text = eventLine(s, ev({ category, sign, tier, variant, teamCode: "BAL", playerId: "p" }));
+            expect(text, text).not.toMatch(/Ravens (is|has|gets|takes|owes|sells|puts|opens|announces|discovers|pays|signs|wins|hires|settles|clears|loses|finds)\b/);
+            expect(text, text).not.toMatch(/Ravens's/);
+          }
+        }
+      }
+    }
+  });
+});

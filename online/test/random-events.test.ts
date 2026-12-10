@@ -17,7 +17,7 @@ import {
   rolloverRandomEvents,
 } from "@/state/randomEvents.ts";
 import { onStageEntered } from "../src/phases.js";
-import { regenerateBroadcast, simulateBlock } from "../src/blocks.js";
+import { regenerateBroadcast, simulateBlock, simulatePlayoffBlock } from "../src/blocks.js";
 
 /**
  * Random events on the production paths: the stage entry that rolls a
@@ -253,4 +253,57 @@ describe("what each viewer is sent", () => {
     redactRandomEventsFor(view, "gm", "KC", (phase) => (phase === "PRE" ? 99 : 0));
     expect(view.randomEvents!.reputation["KC"]!.owner).toBe(0);
   });
+});
+
+describe("a replay keeps everything a game was played with, together", () => {
+  function eventful(): LeagueState {
+    const s = league("off");
+    wipePreseason(s);
+    s.stage = "regularSeason";
+    s.randomEvents = { rolls: {}, ratingMods: [], absences: [], capEntries: [], appeal: [], reputation: {} };
+    for (const p of [kc(s, "QB")[0]!, kc(s, "WR")[0]!, kc(s, "RB")[0]!]) applyEvent(s, ev(s, { category: "ratings", sign: 1, amount: 3, playerId: p.id, id: `r|${p.id}` }));
+    applyEvent(s, ev(s, { category: "availability", sign: -1, amount: -1, weeks: 1, playerId: kc(s, "WR")[2]!.id, tier: "minor" }));
+    // a human team's plan, so a plan edit afterwards would show if the replay read it
+    s.gamePlans = { ...(s.gamePlans ?? {}), KC: { ...(s.gamePlans?.["KC"] ?? ({} as never)), tempo: 1 } as never };
+    simulateBlock(s, "REG", 1, 2);
+    return s;
+  }
+  const cast = (s: LeagueState, id: string) => JSON.stringify(regenerateBroadcast(s, id));
+
+  it("is identical after the events expire, the season rolls over, the plan is edited and the coaches are replaced or deleted", () => {
+    const s = eventful();
+    const game = s.games.find((g) => g.phase === "REG" && g.week === 1 && (g.homeTeam === "KC" || g.awayTeam === "KC"))!;
+    expect(game.eventRatings && game.staffs && game.plans).toBeTruthy();
+    const original = cast(s, game.id);
+    // events expire and the year rolls
+    s.randomEvents!.ratingMods = [];
+    s.randomEvents!.absences = [];
+    rolloverRandomEvents(s);
+    expect(cast(s, game.id)).toBe(original);
+    // the GM rewrites the plan
+    s.gamePlans = { ...s.gamePlans, KC: { ...(s.gamePlans!["KC"] as object), tempo: 0, passRate: 0.9 } as never };
+    expect(cast(s, game.id)).toBe(original);
+    // coaches are moved around, then every coach is deleted
+    const staffed = Object.values(s.coaches).filter((c) => c.team);
+    const teams = staffed.map((c) => c.team);
+    staffed.forEach((c, i) => { c.team = teams[(i + 5) % teams.length]!; });
+    expect(cast(s, game.id)).toBe(original);
+    for (const id of Object.keys(s.coaches)) delete s.coaches[id];
+    expect(cast(s, game.id)).toBe(original);
+  }, 600_000);
+
+  it("keeps the same record on playoff games, and in the archive", () => {
+    const s = eventful();
+    s.stage = "playoffs";
+    s.bracket = new MockSimulationService().seedBracket(s);
+    // a team that is actually in the first round, so the event reaches a playoff game
+    const team = s.bracket.matchups.find((m) => m.round === "WC" && m.highSeed && m.lowSeed)!.highSeed!.code;
+    const qb = Object.values(s.players).filter((p) => p.nfl_team === team && !p.retired && p.position === "QB").sort((a, b) => b.overall - a.overall)[0]!;
+    applyEvent(s, ev(s, { category: "ratings", sign: -1, amount: -2, playerId: qb.id, id: "post|qb", checkpoint: "season", teamCode: team }));
+    simulatePlayoffBlock(s, 1);
+    const post = s.games.filter((g) => g.phase !== "REG" && g.phase !== "PRE" && g.played);
+    expect(post.length).toBeGreaterThan(0);
+    for (const g of post) expect(g.staffs && g.plans, `${g.id}`).toBeTruthy();
+    expect(post.some((g) => g.eventRatings)).toBe(true);
+  }, 600_000);
 });

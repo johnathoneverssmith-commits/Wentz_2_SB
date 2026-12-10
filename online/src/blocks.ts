@@ -17,7 +17,7 @@ import { makeEmergencyPlayer, positionalMinimums } from "@/state/reconciliation.
 import { accrueSeasonStats, recomputeStandings } from "@/state/standings.ts";
 
 /** The rating shifts two squads played a game with, as the field a game records (nothing when there were none). */
-function eventRatingsField(a: Record<string, number>, b: Record<string, number>): { eventRatings?: Record<string, number> } {
+export function eventRatingsField(a: Record<string, number>, b: Record<string, number>): { eventRatings?: Record<string, number> } {
   const merged = { ...a, ...b };
   return Object.keys(merged).length ? { eventRatings: merged } : {};
 }

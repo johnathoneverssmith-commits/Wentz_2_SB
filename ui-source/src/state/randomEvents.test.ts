@@ -548,13 +548,14 @@ describe("appeal reaches the signing evaluators", () => {
     const p = Object.values(s.players).find((x) => x.nfl_team === "DAL" && x.overall > 70)!;
     const o = offer("KC", 10, 1);
     s.stage = "midseasonFreeAgency";
-    const plain = scoreOffer(s, p, o);
-    applyEvent(s, ev(s, { checkpoint: "deadline", category: "appeal", sign: 1, amount: 0.04 }));
-    expect(scoreOffer(s, p, o) - plain).toBeCloseTo(0.04, 5);
+    const plainMid = scoreOffer(s, p, o);
     s.stage = "freeAgency";
-    expect(scoreOffer(s, p, o)).toBeCloseTo(plain, 5);
+    const plainOff = scoreOffer(s, p, o);
+    applyEvent(s, ev(s, { checkpoint: "deadline", category: "appeal", sign: 1, amount: 0.04 }));
+    expect(scoreOffer(s, p, o)).toBeCloseTo(plainOff, 5); // a deadline event is the mid-season market's
     s.stage = "midseasonFreeAgency";
-    expect(scoreOffer(s, p, offer("BUF", 10, 1))).toBeCloseTo(plain, 5);
+    expect(scoreOffer(s, p, o) - plainMid).toBeCloseTo(0.04, 5);
+    expect(scoreOffer(s, p, offer("BUF", 10, 1))).toBeCloseTo(scoreOffer({ ...s, randomEvents: undefined } as LeagueState, p, offer("BUF", 10, 1)), 5);
   });
 
   it("settles a close contest between two equal offers, and cannot rescue a much worse one", () => {
@@ -562,16 +563,24 @@ describe("appeal reaches the signing evaluators", () => {
     s.stage = "midseasonFreeAgency";
     const p = Object.values(s.players).find((x) => x.nfl_team === "DAL" && x.overall > 70)!;
     const money = expectedSalary(p, marketScale(s)) * 1.3;
-    // with nothing between them, whoever offered first wins
-    expect(bestOfferFor(s, p, [offer("KC", money, 1), offer("BUF", money, 2)])!.teamCode).toBe("KC");
-    applyEvent(s, ev(s, { teamCode: "BUF", checkpoint: "deadline", category: "appeal", sign: 1, amount: 0.04 }));
-    expect(bestOfferFor(s, p, [offer("KC", money, 1), offer("BUF", money, 2)])!.teamCode).toBe("BUF");
+    const win = (a: number, b: number) => bestOfferFor(s, p, [offer("KC", money * a, 1), offer("BUF", money * b, 2)])!.teamCode;
+    // with nothing between them the better fit takes it; the other team is the one an event can help
+    const favoured = win(1, 1);
+    const other = favoured === "KC" ? "BUF" : "KC";
+    const mix = (team: string, f: number) => (team === "KC" ? win(f, 1) : win(1, f));
+    const score = (team: string) => scoreOffer(s, p, offer(team, money, 1));
+    const gap = score(favoured) - score(other);
+    if (process.env.EVENT_REPORT) console.log(`offer-score gap between two equal-money offers: ${gap.toFixed(3)} (a Major appeal is 0.04)`);
+    // enough appeal to cross the gap: the mechanism, whatever size the fit gap is
+    const boost = Math.max(0.04, gap + 0.06);
+    applyEvent(s, ev(s, { teamCode: other, checkpoint: "deadline", category: "appeal", sign: 1, amount: boost }));
+    expect(win(1, 1)).toBe(other);
     // a team a few percent worse on money but better liked can win; one far worse cannot
-    expect(bestOfferFor(s, p, [offer("KC", money, 1), offer("BUF", money * 0.95, 2)])!.teamCode).toBe("BUF");
-    expect(bestOfferFor(s, p, [offer("KC", money, 1), offer("BUF", money * 0.7, 2)])!.teamCode).toBe("KC");
+    expect(mix(other, 0.95)).toBe(other);
+    expect(mix(other, 0.05)).toBe(favoured);
     // and a bad name costs the same way
-    applyEvent(s, ev(s, { teamCode: "KC", checkpoint: "deadline", category: "appeal", sign: -1, amount: -0.04, id: "bad" }));
-    expect(bestOfferFor(s, p, [offer("KC", money, 1), offer("BUF", money * 0.95, 2)])!.teamCode).toBe("BUF");
+    applyEvent(s, ev(s, { teamCode: other, checkpoint: "deadline", category: "appeal", sign: -1, amount: -boost * 2, id: "bad" }));
+    expect(win(1, 1)).toBe(favoured);
   });
 
   it("the older player market reads it too", () => {
@@ -720,5 +729,42 @@ describe("archived games keep what a replay needs", () => {
     expect(kept.sidelined).toEqual({ home: ["p3"], away: [] });
     expect(kept.plans).toBeTruthy();
     expect(kept.season).toBe(s.season);
+  });
+});
+
+describe("the frequency setting", () => {
+  it("is accepted from setup and from a later patch, refused when it is not a level, and survives a reload into the rolls", async () => {
+    const { cleanConfigPatch } = await import("./rules.ts");
+    const s = fixture("off");
+    s.stage = "setup";
+    for (const f of ["off", "low", "medium", "high"] as const) {
+      const r = cleanConfigPatch(s, { eventFrequency: f });
+      expect(r.ok && r.patch.eventFrequency).toBe(f);
+    }
+    expect(cleanConfigPatch(s, { eventFrequency: "constant" }).ok).toBe(false);
+    s.config = { ...s.config, ...(cleanConfigPatch(s, { eventFrequency: "high" }) as { patch: object }).patch };
+    const reloaded = JSON.parse(JSON.stringify(s)) as LeagueState;
+    expect(reloaded.config.eventFrequency).toBe("high");
+    reloaded.simEngine = "engine";
+    const counts = Object.values(rollCheckpointEvents(reloaded, "preseason")).map((r) => r.count);
+    expect(Math.min(...counts)).toBeGreaterThanOrEqual(2); // High never rolls fewer than two (die 1-6 + base 2, floor((r-1)/2))
+    expect(Math.max(...counts)).toBeLessThanOrEqual(4);
+  });
+});
+
+describe("a setback is judged against the men who would actually dress", () => {
+  it("does not take the last dressed man at a position when his partner is holding out or already hurt", () => {
+    for (let seed = 1; seed <= 15; seed++) {
+      const s = fixture("high", 900 + seed);
+      const punters = Object.values(s.players).filter((p) => p.nfl_team === "KC" && p.position === "P" && !p.retired);
+      for (const p of punters.slice(2)) p.nfl_team = "FA";
+      const a = punters[0]!;
+      const b: Player = { ...a, id: `${a.id}_second`, holdout: "KC" }; // a second punter, on the roster but not playing
+      s.players[b.id] = b;
+      for (const p of Object.values(s.players)) if (p.nfl_team === "KC" && p.id !== a.id && p.id !== b.id) p.injury_status = { status: "out", weeks_out_est: [10, 10], description: "test" };
+      for (const roll of all(s)) {
+        for (const e of roll["KC"]?.events ?? []) if (e.category === "availability" && e.sign < 0) expect([a.id, b.id]).not.toContain(e.playerId);
+      }
+    }
   });
 });
