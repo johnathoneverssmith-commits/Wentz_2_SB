@@ -32,6 +32,8 @@ import {
   decideCoachingMarketTurn,
   decideCoachingPick,
   decideDelegateCoaching,
+  decideDelegateMarket,
+  decideResumeMarket,
   decideFreeAgencyTurn,
   decideHoodedFigurePayment,
   decideTrainingCamp,
@@ -204,6 +206,8 @@ export const draftCoach = (actor: Actor, coachId: string, expectedVersion?: stri
 export const delegateCoaching = (actor: Actor) =>
   run(actor, undefined, (s) => decideDelegateCoaching(s, actor));
 
+export const delegateMarket = (actor: Actor) => run(actor, undefined, (s) => decideDelegateMarket(s, actor));
+export const resumeMarket = (actor: Actor) => run(actor, undefined, (s) => decideResumeMarket(s, actor));
 export const coachingMarketTurn = (
   actor: Actor,
   move: { coachId?: string | undefined; pass?: boolean | undefined; turn?: string | undefined },

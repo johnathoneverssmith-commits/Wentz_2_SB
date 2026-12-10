@@ -127,6 +127,8 @@ export interface LeagueActions {
   /** Hand this team's remaining coaching-draft picks to the staff. */
   delegateCoaching: () => Promise<ActionResult>;
   hireCoach: (coachId: string) => Promise<ActionResult>;
+  delegateMarket: () => Promise<ActionResult>;
+  resumeMarket: () => Promise<ActionResult>;
   coachingMarketTurn: (move: { coachId?: string; pass?: boolean; turn?: string }) => Promise<ActionResult>;
   readyUp: (ready: boolean) => Promise<ActionResult>;
   /**
@@ -349,6 +351,8 @@ export function useLeagueActions(): LeagueActions {
         draftCoach: async (coachId) => store.draftCoach(coachId),
         delegateCoaching: async () => store.delegateCoaching(),
         hireCoach: async (coachId) => store.hireCoach(coachId),
+        delegateMarket: async () => store.delegateMarket(),
+        resumeMarket: async () => store.resumeMarket(),
         coachingMarketTurn: async (move) => store.coachingMarketTurn(move),
         readyUp: async (ready) => {
           store.setReady(store.viewerGmId, ready);
@@ -480,6 +484,10 @@ export function useLeagueActions(): LeagueActions {
         attempt(() => send((s) => s.client.draftCoach(s.leagueId, coachId, s.version))).then(after),
       delegateCoaching: () =>
         attempt(() => send((s) => s.client.delegateCoaching(s.leagueId))).then(after),
+      delegateMarket: () =>
+        attempt(() => send((s) => s.client.delegateMarket(s.leagueId))).then(after),
+      resumeMarket: () =>
+        attempt(() => send((s) => s.client.resumeMarket(s.leagueId))).then(after),
       coachingMarketTurn: (move) =>
         attempt(() => send((s) => s.client.coachingMarketTurn(s.leagueId, move, s.version))).then(after),
       hireCoach: (coachId) =>
