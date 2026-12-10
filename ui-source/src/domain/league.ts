@@ -501,6 +501,8 @@ export interface LeagueState {
   coachingMarket?: import("@/state/coachingMarket").CoachingMarketState | null;
   /** player ids already turned into a coach (`cp_<id>`); outlives the coach record, so pruning cannot let one come back */
   coachSourcePlayerIds?: string[];
+  /** Career evidence of elite retirees, kept after their player record is compacted (`state/retireeCoaches.ts`). Separate from the permanent `coachSourcePlayerIds`. Absent in an older save = nothing recorded yet. */
+  retireeEvidence?: import("@/state/retireeCoaches").RetireeEvidence[];
   /** Hooded Figure catch-up mechanic state. Null until first needed. */
   hoodedFigure: HoodedFigureLeagueState | null;
   /** Job security for each human GM after the season just played (`state/hotSeat.ts`). */

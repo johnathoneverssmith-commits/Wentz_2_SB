@@ -4,6 +4,7 @@ import { coachPriorities } from "@/sim/priorities";
 import { fullPersonName } from "@/sim/names";
 import { Rng } from "@/sim/rng";
 import { type CoachingChange, runCoachingCarousel } from "./coachingCarousel.ts";
+import { retiredPlayerSource } from "./retireeCoaches.ts";
 import { rookieRoundOrders } from "./draftOrder";
 import { bestCoachingPick, ratingOf, suggestedCoachingPick, vacantRoles } from "./coachingDraft.ts";
 
@@ -114,8 +115,8 @@ export interface CoachSourceContext {
   seed: number;
 }
 export type CoachCandidateSource = (s: Readonly<LeagueState>, ctx: CoachSourceContext) => Coach[];
-/** Agent 4 (retired players) appends one source here. See docs/coaching_turnover_contract.md. */
-export const COACH_CANDIDATE_SOURCES: CoachCandidateSource[] = [];
+/** Registered candidate sources: retired players (`retireeCoaches.ts`). See docs/coaching_turnover_contract.md. */
+export const COACH_CANDIDATE_SOURCES: CoachCandidateSource[] = [retiredPlayerSource];
 
 /** Spare candidates per role beyond the vacancies, so a GM has a real choice. */
 const BUFFER: Record<CoachRole, number> = Object.fromEntries(
