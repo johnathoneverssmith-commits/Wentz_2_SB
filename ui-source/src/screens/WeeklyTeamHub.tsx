@@ -19,7 +19,7 @@ import { CommandCenterGamePlan } from "@/components/gamePlanning/CommandCenterGa
 import { MatchupBoard, type SubMetric } from "@/components/MatchupBoard";
 import { WaitingStakes } from "@/components/WaitingStakes";
 import { productionRanks } from "@/state/productionRanks";
-import { BETTER, type StatKey, teamProduction } from "@/state/teamProduction";
+import { BETTER, MODELED, type StatKey, teamProduction } from "@/state/teamProduction";
 import { LeagueRoster } from "@/components/LeagueRoster";
 import { ReadinessGate } from "@/components/ReadinessGate";
 import { TEAMS_BY_CODE, teamFullName } from "@/data/teams";
@@ -411,8 +411,8 @@ export function WeeklyTeamHub() {
                   ["rushYds", "Rushing yards per game", f1, "average per game"],
                   ["passYds", "Passing yards per game", f1, "average per game"],
                   ["compPct", "Completion %", pct, "completions per attempt"],
-                  ["separation", "Avg. separation", yd, "Yards of separation on targets. A modelled estimate of the receivers' route running and hands against the coverage; the game doesn't measure it."],
-                  ["pressure", "Pressure % allowed", pct, "Sacks plus quarterback hits per dropback: the offensive line's grade. Lower is better."],
+                  ["separation", "Avg. separation (est.)", yd, MODELED.separation!.note],
+                  ["pressure", "Pressure % allowed (rough)", pct, MODELED.pressure!.note],
                   ["possession", "Avg. time of possession", clock, "average per game"],
                 ]),
                 rank: true,

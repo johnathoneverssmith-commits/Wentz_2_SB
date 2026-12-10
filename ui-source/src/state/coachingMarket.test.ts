@@ -96,6 +96,25 @@ describe("coaching market lifecycle", () => {
     expect(checkCoachHire(s, hc.id, "GB").ok).toBe(false);
   });
 
+  it("a coach a GM let go in the market cannot be rehired once the market has closed", () => {
+    const s = league();
+    openCoachingMarket(s);
+    seedCoachingMarket(s);
+    beginCoachingHiring(s);
+    // put GB on the clock and replace its head coach with the best free one
+    s.coachingMarket!.hiring!.order = ["GB"];
+    s.coachingMarket!.hiring!.turnIndex = 0;
+    const old = Object.values(s.coaches).find((c) => c.team === "GB" && c.role === "HC")!;
+    const pick = Object.values(s.coaches).find((c) => c.team === null && c.role === "HC" && c.status !== "retired")!;
+    expect(checkCoachingMarketHire(s, "GB", pick.id).ok).toBe(true);
+    applyCoachingMarketHire(s, "GB", pick.id);
+    expect(s.coaches[old.id]!.team).toBeNull();
+    s.coachingMarket!.status = "closed";
+    expect(checkCoachHire(s, old.id, "GB").ok).toBe(false);
+    // everyone else can still hire him
+    expect(checkCoachHire(s, old.id, "KC").reason ?? "").not.toMatch(/let .* go/);
+  });
+
   it("seeds deterministically and closes with every staff full and no duplicate jobs", () => {
     const run = () => {
       const s = league();
