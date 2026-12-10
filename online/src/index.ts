@@ -10,7 +10,7 @@
  * Run it with `npm run online` (and `npm run online:migrate` once).
  */
 import { redactTrainingCamp } from "./campView.js";
-import { maskUnsettledProspects, stripPrivatePlayerFields } from "./privacyView.js";
+import { maskUnsettledProspects, stripOthersGamePlans, stripPrivatePlayerFields } from "./privacyView.js";
 import { applyScoutingView, onlineScoutingAllowed } from "./scouting.js";
 import { deferBlockJobs } from "./blockJobs.js";
 import { createServer } from "node:http";
@@ -28,6 +28,7 @@ import {
   submitTrainingCamp,
   revealThrough,
   hireCoach,
+  coachingMarketTurn,
   settleRookie,
   settleRookies,
   makeDraftPick,
@@ -416,6 +417,7 @@ get("/leagues/:id", async (ctx) => {
   state.games = redactedGames(state, franchise?.gmId ?? "");
   // past seasons' games, only the ones this GM had revealed (`visibleArchive`)
   if (state.gameArchive) state.gameArchive = visibleArchive(state.gameArchive, franchise?.gmId ?? "");
+  stripOthersGamePlans(state); // after the archive is filtered: archive entries carry plans too
   if (state.bracket) state.bracket = visibleBracket(state.bracket, state, franchise?.gmId ?? "");
   // Standings and stats as of what this GM has watched. Team records and
   // season stats are written when a block is simulated, whole, before anyone
@@ -709,6 +711,14 @@ post("/leagues/:id/actions/coach-draft", async (ctx) =>
 );
 
 post("/leagues/:id/actions/coach-draft/delegate", async (ctx) => delegateCoaching(await actor(ctx)));
+
+post("/leagues/:id/actions/coaching-market", async (ctx) =>
+  coachingMarketTurn(await actor(ctx), {
+    coachId: optional<string>(ctx, "coachId"),
+    pass: optional<boolean>(ctx, "pass") === true,
+    turn: optional<string>(ctx, "turn"),
+  }),
+);
 
 post("/leagues/:id/actions/coach", async (ctx) =>
   hireCoach(await actor(ctx), field(ctx, "coachId", "string"), version(ctx)),

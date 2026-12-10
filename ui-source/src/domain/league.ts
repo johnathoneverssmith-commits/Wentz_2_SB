@@ -119,11 +119,15 @@ export interface LeagueConfig {
    */
   schemeFit?: "legacy" | "derived";
   /**
-   * Where the opening players come from. Absent or "fictional": Seeded League
-   * DNA (`sim/leagueDna`), original players unique to the league's seed.
-   * "legacy": the shipped real-player pool, kept for tests and tools that
-   * need it. A league's choice is fixed at creation; loading a save never
-   * changes its players.
+   * Where the opening players come from. Absent or "legacy": the shipped real
+   * NFL player pool (authored ratings, real teams) topped up with generated
+   * depth where a real roster is short; "legacy" is the stored name for it.
+   * "fictional": Seeded League DNA (`sim/leagueDna`), original players unique
+   * to the league's seed. New leagues default to "legacy". Leagues saved
+   * before the field was set have no value: read those through
+   * `playerPoolOf` (`state/universe.ts`), which falls back to whether the
+   * league carries a DNA record. A league's choice is fixed at creation;
+   * loading a save never changes its players.
    */
   playerPool?: "fictional" | "legacy";
   /**
@@ -501,6 +505,10 @@ export interface LeagueState {
   coachingChanges?: import("@/state/coachingCarousel").CoachingChange[];
   /** Random events: rolls, expiring modifiers and reputation (`state/randomEvents.ts`). */
   randomEvents?: RandomEventsState;
+  /** This offseason's coaching market (`state/coachingMarket.ts`). Absent in an older save = no market this year. */
+  coachingMarket?: import("@/state/coachingMarket").CoachingMarketState | null;
+  /** player ids already turned into a coach (`cp_<id>`); outlives the coach record, so pruning cannot let one come back */
+  coachSourcePlayerIds?: string[];
   /** Hooded Figure catch-up mechanic state. Null until first needed. */
   hoodedFigure: HoodedFigureLeagueState | null;
   /** Job security for each human GM after the season just played (`state/hotSeat.ts`). */

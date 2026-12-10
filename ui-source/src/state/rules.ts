@@ -49,7 +49,7 @@ import {
   franchiseTag,
   franchiseTagPrice,
 } from "./contracts";
-import { runCoachingCarousel } from "./coachingCarousel";
+import { openCoachingMarket } from "./coachingMarket";
 import { accrueCareers, awardSeason, inductHallOfFame, recordSeason, scoringCommittee } from "./seasonAwards";
 import { OFFSEASON_ROSTER_SIZE, ROSTER_SIZE } from "@/sim/roster-template.ts";
 import { coachPriorities, playerPriorities } from "@/sim/priorities";
@@ -1876,7 +1876,12 @@ export function checkCoachHire(
 ): { ok: boolean; reason?: string } {
   const coach = s.coaches[coachId];
   if (!coach) return { ok: false, reason: "No such coach." };
+  // while the offseason market is open every hire is a turn on its board
+  if (s.coachingMarket?.status === "open") {
+    return { ok: false, reason: "The offseason coaching market is open — hire on your turn there." };
+  }
   if (coach.team === teamCode) return { ok: false, reason: "He already works for you." };
+  if (coach.status === "retired") return { ok: false, reason: `${coach.name} has retired.` };
   if (coach.team) return { ok: false, reason: `${coach.name} is under contract at ${coach.team}.` };
   if (!s.teams[teamCode]) return { ok: false, reason: "Unknown team." };
   return { ok: true };
@@ -1894,6 +1899,7 @@ export function applyCoachHire(s: LeagueState, coachId: string, teamCode: string
     }
   }
   coach.team = teamCode;
+  coach.idleSeasons = 0;
   coach.contract ??= { yearsRemaining: 3, annualValue: 5 };
 }
 
@@ -2168,8 +2174,9 @@ export function finalizeSeason(s: LeagueState): void {
   // last offseason's free-agent losses earn next draft's compensatory picks,
   // before this year's expiries are marked
   awardCompensatoryPicks(s);
-  // and turn over the staffs that failed
-  runCoachingCarousel(s);
+  // and turn over the staffs: retirements, firings, expiring deals — the
+  // vacancies are filled in the offseason coaching market, humans first
+  openCoachingMarket(s);
   // the year has been played, so every contract is a year shorter — and the
   // ones that just ran out hit the market in time for this offseason's window
   expireContracts(s);
@@ -2473,8 +2480,12 @@ export function cleanConfigPatch(
     else if (k === "leagueFormat" && oneOf(v, ["nfl", "humansOnly"] as const)) out.leagueFormat = v;
     else return { ok: false, reason: `"${k}" can't be set to that.` };
   }
+  // Before real players became the default, a request naming only an era was a valid fictional league (the field it
+  // leaves out meant fictional). Keep that payload working when creating: an era supplied without any roster source is
+  // read as fictional. An explicit "legacy" with an era is still a contradiction, and no era and no source is real.
+  if (opts.creating && out.leagueEra && !("playerPool" in patch)) out.playerPool = "fictional";
   // an era only shapes a fictional league
-  if (out.leagueEra && (out.playerPool ?? "fictional") === "legacy") return { ok: false, reason: "A historical era applies to fictional leagues only." };
+  if (out.leagueEra && (out.playerPool ?? s.config.playerPool ?? "legacy") !== "fictional") return { ok: false, reason: "A historical era applies to fictional leagues only. Choose Fictional players to use one." };
   // a humans-only league always drafts: it has no NFL rosters to inherit
   if ((out.leagueFormat ?? s.config.leagueFormat) === "humansOnly") out.fantasyDraft = true;
   return { ok: true, patch: out };

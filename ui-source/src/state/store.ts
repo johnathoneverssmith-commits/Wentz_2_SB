@@ -1,3 +1,4 @@
+import { applyCoachingMarketHire, applyCoachingMarketPass, checkCoachingMarketHire, coachingMarketOnTheClock, coachingTurnToken, beginCoachingHiring, closeCoachingMarket, coachingMarketOpen, runCoachingCpuTurns } from "./coachingMarket.ts";
 import { beginSetupCreation } from "./setupCreationStatus";
 /**
  * The one league store: LeagueState + actions. immer-backed.
@@ -244,6 +245,8 @@ export interface StoreActions {
   delegateCoaching: () => { ok: boolean; reason?: string };
   /** Hire an out-of-work coach into his role, replacing whoever holds it. */
   hireCoach: (coachId: string) => { ok: boolean; reason?: string };
+  /** One turn of the offseason coaching market: a hire or a pass. `turn` pins the click to the turn it was made in. */
+  coachingMarketTurn: (move: { coachId?: string; pass?: boolean; turn?: string }) => { ok: boolean; reason?: string };
   signRookie: (prospectId: string, teamCode: string) => void;
   releaseRookie: (prospectId: string, teamCode: string) => void;
 
@@ -584,7 +587,8 @@ function settleTurnEvents(s: LeagueState): void {
     const from = s.stage;
     const marketDone = (from === "freeAgency" || from === "midseasonFreeAgency") && !!s.freeAgencyEvent?.complete;
     const deadlineDone = from === "tradeDeadline" && !!s.tradeDeadline?.done;
-    if (!marketDone && !deadlineDone) return;
+    const coachingDone = from === "coachingHiring" && !!s.coachingMarket?.hiring?.complete;
+    if (!marketDone && !deadlineDone && !coachingDone) return;
     const t = resolveTransition(s, {});
     applyStageEntry(s, from, t.stage);
     s.stage = t.stage;
@@ -639,6 +643,19 @@ function applyStageEntry(s: LeagueState, from: string, to: string): void {
     recomputeTeamRatings(s);
   }
 
+  // the offseason coaching market: candidates arrive as the window opens, and
+  // it closes (humans' fallbacks, CPU hires) however the league leaves it
+  if (to === "coachingHiring") {
+    beginCoachingHiring(s);
+    runCoachingCpuTurns(s, humanTeamsOf(s));
+  }
+  if (from === "coachingHiring" || to === "trainingCamp" || to === "preseason") {
+    if (coachingMarketOpen(s)) {
+      closeCoachingMarket(s);
+      recomputeTeamRatings(s);
+    }
+  }
+
   // training camp: this season's camp, and every CPU team runs theirs as it
   // opens (online always did; locally the CPU teams never trained at all)
   if (to === "trainingCamp") openTrainingCamp(s, humanTeamsOf(s));
@@ -687,7 +704,12 @@ function applyStageEntry(s: LeagueState, from: string, to: string): void {
   // Hard stop before the season: free agency is optional, so a team can
   // reach this point still short. Nobody takes the field without a full,
   // position-legal roster.
-  if (to === "preseason") {
+  // Once, on the way in: the gate is the last chance to field a legal roster before camp ends, not a weekly chore.
+  // Online runs it the same way (`onStageEntered`: `from !== "preseason"`); stepping from one preseason week to the
+  // next re-entered it here, after the previous week's injuries, and cut an injured-reserve player as "surplus" the
+  // moment the staff had signed his replacement (repair counts injured reserve as no spot and no body, this trim
+  // counted him as both). The staff's own weekly repair (`runRepairCheckpoint`, below) still runs on every entry.
+  if (to === "preseason" && from !== "preseason") {
     campCuts(s);
     fillRosterGaps(s, { lateMarket: true });
   }
@@ -1608,6 +1630,34 @@ export const useStore = create<Store>()(
           // advances on its own instead of leaving the board sitting there
           // with no way out (playtest finding 3).
           if (coachingDraftComplete(s)) {
+            const t = resolveTransition(s, {});
+            applyStageEntry(s, s.stage, t.stage);
+            s.stage = t.stage;
+            s.week = t.week;
+            clearReadiness(s);
+          }
+        });
+        return { ok: true };
+      },
+
+      coachingMarketTurn: (move) => {
+        const st = get();
+        const code = st.gms.find((g) => g.id === st.viewerGmId)?.teamCode;
+        if (!code) return { ok: false, reason: "You don't have a team." };
+        if (st.stage !== "coachingHiring") return { ok: false, reason: "The coaching market isn't running." };
+        if (coachingMarketOnTheClock(st) !== code) return { ok: false, reason: "It isn't your turn." };
+        if (move.turn !== coachingTurnToken(st)) return { ok: false, reason: "That was for an earlier turn." };
+        if (!move.pass && !move.coachId) return { ok: false, reason: "Say which coach to hire, or pass." };
+        if (!move.pass && move.coachId) {
+          const check = checkCoachingMarketHire(st, code, move.coachId);
+          if (!check.ok) return check;
+        }
+        set((s) => {
+          if (move.pass) applyCoachingMarketPass(s, code);
+          else applyCoachingMarketHire(s, code, move.coachId!);
+          runCoachingCpuTurns(s, humanTeamsOf(s));
+          recomputeTeamRatings(s);
+          if (s.coachingMarket?.hiring?.complete) {
             const t = resolveTransition(s, {});
             applyStageEntry(s, s.stage, t.stage);
             s.stage = t.stage;

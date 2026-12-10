@@ -76,6 +76,8 @@ export interface GameResult {
   id: string;
   /** the game plans it was played with, kept so a replay is the same game (`online/src/staffs.ts`) */
   plans?: { home: import("../../../src/engine/gameplan.js").GamePlan; away: import("../../../src/engine/gameplan.js").GamePlan };
+  /** the HC/OC/DC it was played with, kept for the same reason (`online/src/staffs.ts`); absent on an older result */
+  staffs?: { home: import("@/state/coachScale").EngineStaff; away: import("@/state/coachScale").EngineStaff };
   /** game-day conditions, e.g. "34°F, wind 18 mph, snow" or "Indoors" (`describeWeather`) */
   weather?: string;
   week: number;

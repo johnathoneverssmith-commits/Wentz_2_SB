@@ -74,9 +74,9 @@ export const HOW_IT_WORKS: HowTopic[] = [
         ],
       },
       {
-        heading: "Every league has its own players",
+        heading: "Where a league's players come from",
         body: [
-          "A new league's players are original and made from the league's seed: no two leagues share a player, and each has its own mix of deep and thin positions, standout talents and player types (a pocket passer and a dual-threat quarterback of the same rating play differently). When you create a league you can choose its universe: the original real-player pool, a fully fictional league from a seed, or a fictional league leaned toward a historical NFL era's emphasis (for example a passing boom). The era only tilts which position groups are deep or thin; nobody in it is a real player and no historical rating is reproduced, and later draft classes are generated on their own. The League Profile on the draft room compares the league to an NFL era as an analogy only; it is not a rule and it does not tell you how to draft.",
+          "A new league starts with real NFL players by default: the shipped pool is a snapshot of 2025-season rosters with ratings this game's authors set (it is not a live roster feed and has no 2026 draft class), and where a real roster is too short to field a full lineup the game fills in invented depth players, lower rated and behind the real ones. When you create a league you can instead choose Fictional players: original players made from the league's seed, so no two leagues share a player, each with its own mix of deep and thin positions, standout talents and player types (a pocket passer and a dual-threat quarterback of the same rating play differently), or a fictional league leaned toward a historical NFL era's emphasis (for example a passing boom). The choice is fixed when the league is created and a saved league keeps the players it started with. The era only tilts which position groups are deep or thin; nobody in it is a real player and no historical rating is reproduced, and later draft classes are generated on their own. The League Profile on the draft room compares the league to an NFL era as an analogy only; it is not a rule and it does not tell you how to draft.",
           "Every year's draft class is generated on its own. A league that started deep at quarterback does not get quarterback-rich classes because of it, and the class scouting report describes only that year's class. Leagues made before this existed keep the players they have.",
         ],
       },
@@ -281,7 +281,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "Players act by the unit they play in. A great unit with one weak starter plays closer to that starter, two units that work together (a quarterback and his receivers, a line and its back) are worth more than their ratings add up to, and the pass rush against the protection decides sacks.",
           "Home field is worth about a 54% win rate to the home team (none at the Super Bowl), weather changes throws, kicks and fumbles, and coaching nudges a few decisions.",
-          "The last two minutes of each half run on the clock: game plans never apply there. Overtime follows the NFL rule, and playoff games always finish with a winner.",
+          "The last two minutes of each half run on the clock, and game plans never apply in the last two minutes of the game. Overtime follows the NFL rule, and playoff games always finish with a winner.",
         ],
       },
       {
@@ -315,7 +315,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Limits",
         body: [
-          "Sanity guards stop nonsense (going for it on fourth and 20 from your own end, kicking field goals from beyond the range of any kicker), and the last two minutes of each half ignore the plan.",
+          "Sanity guards stop nonsense (going for it on fourth and 20 from your own end, kicking field goals from beyond the range of any kicker), and the final two minutes of the game ignore the plan (the end of the first half still plays it).",
           "Your plan is saved on your team and applies to every game simulated from then on. Online, each playoff round is a checkpoint: set the plan for the next opponent, check in, and the round is played with the plan saved then. CPU teams play the plan that matches their GM's strategy.",
         ],
       },
@@ -323,7 +323,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "The preseason lab",
         body: [
           "The Franchise Command Center automatically compares unsaved pass and blitz preferences against your saved plan during preseason. Save explicitly to use the plan; changing the preview never saves it. Other playbook settings stay intact. The lab requires the engine adapter in solo mode or the league server online. The standalone offline model does not simulate game-plan effects.",
-          "In the preseason, \"Test this plan\" plays your next game 160 times with the standard plan and 160 with yours, on the same random streams, and reports both win chances, the points per game it moves, and how sure that is. A difference inside the noise reads \"too close to call\". From Week 1 on there is no answer key.",
+          "In the preseason, \"Test this plan\" plays your next game 160 times with the standard plan and 160 with yours, on the same random streams, and reports both win chances, the points per game it moves, and how sure that is. Against another person's team the lab assumes they play the standard plan (their saved plan is private); against a CPU team it uses the plan that GM really plays. A difference inside the noise reads \"too close to call\". From Week 1 on there is no answer key.",
         ],
       },
     ],
@@ -434,6 +434,13 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "The nine position coaches never touch a play. They scale how fast their group's players grow, how fast the older ones fall off, and (the medical staff) how long injuries last.",
           `${NEUTRAL_COACH_OVERALL} is neutral. Within ${COACH_TUNING.INNER_POINTS} points every point above or below moves growth and decline by ${pctOf(COACH_TUNING.INNER_SWING_PER_OVR)} (less beyond that), and recovery time by 1%, the same distance either way, so a bad hire costs what a good one gains. The head coach adds a smaller ${pctOf(COACH_TUNING.HEAD_COACH_SWING_PER_OVR)} a point to every position group. Small effects are rounded by a seeded draw, so they show up over a roster even when one player's move is a whole number. Nothing a coach does changes when a career turns.`,
+        ],
+      },
+      {
+        heading: "Every offseason",
+        body: [
+          "Staffs carry over from year to year, and turn over. Every coach is a year older: from 63 a coach may retire, and one who sits out two offseasons unsigned often does too. Computer-run teams also fire a head coach after four wins or fewer, or a coordinator whose unit ranked in the league's bottom eighth on a team that won six or fewer, and let expiring coaches on losing teams walk. Your own staff is never fired for you.",
+          "After free agency the coaching market opens, run in rounds like the coaching draft. New coaches arrive first, including some retired players, and the pool is fixed before anyone hires. The order is the reverse of the rookie draft's first round — the best record first — and it snakes: round 2 runs it backwards. Every team, person or computer, gets a turn in each round, and only the team on the clock can act. A turn is one hire or a pass. Hiring over someone on your staff lets him go and uses the turn; the coach you released goes back in the pool for the teams still to act, and cannot return to you this offseason. Everyone acts before the next round begins. The market ends after a round in which nobody hires, after round six, or when no coach is left. Computer teams fill empty jobs first and only upgrade a filled one for a clearly better coach, and not after round two. If a GM's clock runs out, their staff takes the turn: it fills the most important open job, or passes. Only when the market is over is any job still empty filled, head coach first, in round-1 order, with the best coach left. An expiring coach of yours that you did not replace is re-signed for two years.",
         ],
       },
     ],

@@ -430,6 +430,11 @@ export class MockSimulationService implements SimulationService {
    * Coaches were already real; the players are the half that wasn't.
    */
   generateInitialPool(seed: number, mode: "fantasyPool" | "realRosters"): Player[] {
+    // The depth players' ids come from a counter that starts above the real pool's highest id. Restart it for every
+    // pool, so one seed numbers its depth the same way whatever else this process has built (a second league in one
+    // session used to continue from the first's last id). Nothing else draws from it: rookies and camp bodies have
+    // their own id schemes, so a league loaded later cannot collide with these.
+    PID = highestRealPid();
     const real = realPool();
     if (real.length === 0) return this.inventPool(seed, mode);
 

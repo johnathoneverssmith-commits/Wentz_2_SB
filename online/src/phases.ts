@@ -18,6 +18,7 @@
  * idempotent and takes the same row lock the action endpoints do, so running
  * it twice, or while somebody is mid-action, is safe.
  */
+import { coachingMarketOnTheClock, coachingTurnToken, beginCoachingHiring, closeCoachingMarket, coachingMarketOpen, runCoachingCpuTurns } from "@/state/coachingMarket.ts";
 import { checkTrade,
   signUnresolvedHumanPicks,
 } from "@/state/rules.ts";
@@ -59,6 +60,7 @@ import { onTheClock as faOnTheClock } from "@/state/freeAgencyEvent.ts";
 import { pendingFor } from "@/state/tradeDeadline.ts";
 import {
   decideCoachingPick,
+  decideCoachingMarketTurn,
   decideDeadlineTurn,
   decideDraftPick,
   decideFreeAgencyTurn,
@@ -110,6 +112,7 @@ export function isTurnStage(stage: string): boolean {
     stage === "fantasyDraft" ||
     stage === "offseasonDraft" ||
     stage === "coachingDraft" ||
+    stage === "coachingHiring" ||
     stage === "freeAgency" ||
     stage === "midseasonFreeAgency" ||
     stage === "tradeDeadline"
@@ -130,6 +133,7 @@ export function turnKey(state: LeagueState): string {
     d ? d.currentPickIndex : "",
     state.coachingDraft ? state.coachingDraft.currentPickIndex : "",
     fa ? `${fa.round}.${fa.turnIndex}` : "",
+    state.stage === "coachingHiring" ? `m${coachingTurnToken(state)}${state.coachingMarket?.hiring?.complete ? "!" : ""}` : "",
     td ? `${td.round}.${td.index}.${td.active?.id ?? ""}.${td.active?.awaiting ?? ""}` : "",
   ].join("|");
 }
@@ -517,6 +521,21 @@ export function onStageEntered(state: LeagueState, from?: string): void {
       });
     }
     recomputeTeamRatings(state);
+  }
+
+  // the offseason coaching market: candidates arrive as the window opens, and
+  // it closes (humans' fallbacks, CPU hires) however the league leaves it
+  if (state.stage === "coachingHiring" && from !== "coachingHiring") {
+    beginCoachingHiring(state);
+    runCoachingCpuTurns(state, humanTeamsOf(state));
+    // a board with nobody to wait for (no coach to hire, every GM seat empty) is over on the spot
+    runPendingCpuTurns(state);
+  }
+  if (from === "coachingHiring" || state.stage === "trainingCamp" || state.stage === "preseason") {
+    if (coachingMarketOpen(state)) {
+      closeCoachingMarket(state);
+      recomputeTeamRatings(state);
+    }
   }
 
   if (state.stage === "fantasyDraft" && state.draft?.mode !== "fantasy") {
@@ -989,11 +1008,25 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
   const onClock =
     state.stage === "coachingDraft"
       ? coachingOnTheClock(state)
-      : state.stage === "freeAgency" || state.stage === "midseasonFreeAgency"
+      : state.stage === "coachingHiring"
+        ? coachingMarketOnTheClock(state)
+        : state.stage === "freeAgency" || state.stage === "midseasonFreeAgency"
         ? faOnTheClock(state)
         : null;
   if (onClock && !actorFor(onClock)) {
     runPendingCpuTurns(state);
+    return played;
+  }
+  // the offseason coaching market: a timed-out GM's staff takes the turn the
+  // way the coaching draft's does — the best-value coach for an open job —
+  // and passes when nothing is open (free agency's convention)
+  if (state.stage === "coachingHiring" && state.coachingMarket?.hiring && !state.coachingMarket.hiring.complete) {
+    const on = coachingMarketOnTheClock(state);
+    const actor = on ? actorFor(on) : null;
+    if (actor && tryTurn(() => decideCoachingMarketTurn(state, actor, { staff: true }))) {
+      played.push(actor.teamCode);
+      tookTurn(actor.teamCode, "took their turn in the coaching market");
+    }
     return played;
   }
   if (state.stage === "coachingDraft") {
