@@ -15,12 +15,21 @@ import { buildUi, startUi, type StartOptions } from "../support/stack.ts";
  */
 test.describe.configure({ mode: "serial" });
 
+// kill(pid, 0) succeeds for a zombie (state Z): a killed process whose parent has not reaped it. After the tree is
+// killed its survivors are reparented to PID 1, which in a container may never reap, so a dead process can stay listed
+// as defunct. A zombie has exited, so it is not a survivor; any other state still is.
 const alive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const state = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0];
+    return state !== "Z" && state !== "X";
+  } catch {
+    return process.platform === "linux" ? false : true; // no /proc off Linux: the signal check is all there is
   }
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
