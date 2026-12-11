@@ -35,10 +35,8 @@ describe("quarterback effect: off", () => {
   it("is the engine as it was, and switching it on and off again leaves no trace", () => {
     setQbEffect(null);
     const before = fingerprint();
-    // recorded with the setting absent from the engine (franchise options, three talent levels).
-    // Re-recorded once, from 4b5c61c3, for the fourth-and-long conversion taper (`fourthLongTaper` in sim.ts,
-    // docs/audit_strategy_fourth_down.md): the only change to the engine with the setting off.
-    expect(before).toBe("71c2a9df");
+    // recorded with the setting absent from the engine (franchise options, three talent levels)
+    expect(before).toBe("4b5c61c3");
     setQbEffect(PROPOSED);
     expect(fingerprint(), "on is a different game").not.toBe(before);
     setQbEffect({ complete: 1, interception: 1, arm: 0 });

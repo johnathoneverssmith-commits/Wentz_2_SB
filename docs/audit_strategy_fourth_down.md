@@ -51,12 +51,11 @@ differ are few and small, no systematic pattern: **call selection is realistic; 
 4-5 51.5/55.6, **6-9 30.7/42.8 (intervals [25.3,36.8] vs [40.2,45.3])**, 10+ 22.8/28.7. Cause: the `thirdDown` completion
 nudge (fitted to third downs overall) rides every snap from the third down on, regardless of distance, which over-converts long fourths.
 
-**Change** (`src/engine/sim.ts`, TS-only; the Python mirror has no such term): on fourth down the nudge is scaled by
+**Change — NOT in this PR; proposed separately** (branch `fix/fourth-and-long-conversion`, because it changes simulation results and needs its own approval) (`src/engine/sim.ts`, TS-only; the Python mirror has no such term): on fourth down the nudge is scaled by
 `fourthLongTaper(ydstogo)` = 1 through 3 yards, falling 0.16 per yard to a floor of 0.2. Third down is untouched.
 
-**Conversion, after** (4,000 games): overall 55.6% vs 54.7% (intervals overlap); 6-9: 36.9 vs 30.7 (intervals just touch),
+**Conversion, after the proposed change** (4,000 games, measured on the separate branch's engine): overall 55.6% vs 54.7% (intervals overlap); 6-9: 36.9 vs 30.7 (intervals just touch),
 10+: 22.4 vs 22.8, 1-5 yd within 2-6 pp (all intervals overlap). Not tuned further, to avoid fitting noise in 244 real attempts.
 
 ## 3. Checks
-Engine typecheck; `test/engine-realism.test.ts`, `engine-gameplan*.test.ts` (57 tests) and `online/test/passing-volume.test.ts`
-(17) pass locally (local, not CI).
+These were run with the proposed change applied; the engine change is not part of this PR, so this PR leaves the engine byte-identical to #143.
