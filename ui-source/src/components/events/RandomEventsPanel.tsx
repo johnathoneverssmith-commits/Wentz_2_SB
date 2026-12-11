@@ -3,8 +3,7 @@ import { useState } from "react";
 import type { RandomEvent } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { eventEffect, eventLine, visibleEvents } from "@/state/eventNarrative";
-import { EVENT_CHECKPOINTS, reputationOf } from "@/state/randomEvents";
-import { engineOf } from "@/sim/engineMode";
+import { EVENT_CHECKPOINTS, eventsUnavailableNotice, reputationOf } from "@/state/randomEvents";
 import { useStore } from "@/state/store";
 import { viewerTeamCode } from "@/state/selectors";
 import "./events.css";
@@ -27,10 +26,11 @@ export function RandomEventsPanel() {
   const [page, setPage] = useState<1 | 2>(1);
   // a league on the simplified simulator cannot apply events, so none are rolled; say so rather than leave a
   // setting that reads "Medium" with nothing to show for it. The configured level is left exactly as it was.
-  if (engineOf(s) === "mock" && (s.config.eventFrequency ?? "off") !== "off") {
+  const unavailable = eventsUnavailableNotice(s);
+  if (unavailable) {
     return (
       <p className="notice rev-mock" role="note">
-        Random events are set to {s.config.eventFrequency}, but this league plays on the simplified simulator, which cannot apply them, so none will happen.
+        {unavailable}
       </p>
     );
   }

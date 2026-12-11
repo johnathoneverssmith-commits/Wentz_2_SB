@@ -11,7 +11,7 @@ import { fetchBroadcast, onlineSession } from "@/state/online";
 import { useStore } from "@/state/store";
 import { viewerTeamCode } from "@/state/selectors";
 
-import { findGame, archivedSeasonOf, describeTrace } from "@/state/gameHistory";
+import { findGame, archivedSeasonOf, archivedGameView, describeTrace } from "@/state/gameHistory";
 import { Gamecast } from "./gamecast/Gamecast";
 import { PlayByPlayLog, ScoringSummary } from "./gamecast/PlayByPlayLog";
 import "./gamecast/gamecast-gameday.css";
@@ -139,6 +139,16 @@ export function WatchGame() {
           </div>
         )}
         {archivedSeason !== null && <p className="wg-season">{archivedSeason} season</p>}
+        {archivedSeason !== null && (
+          <p className="notice" role="note" data-testid="replay-note">
+            {archivedGameView(game).note}
+          </p>
+        )}
+        {archivedSeason !== null && !broadcast && game.totals && (
+          <button type="button" className="btnlink" onClick={() => nav(`/box/${game.id}${back ? `?back=${encodeURIComponent(back)}` : ""}`)}>
+            Full box score
+          </button>
+        )}
         {broadcast && (
           <>
             <Gamecast game={{ ...game, broadcast }} />
