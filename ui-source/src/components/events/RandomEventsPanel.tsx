@@ -3,7 +3,8 @@ import { useState } from "react";
 import type { RandomEvent } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { eventEffect, eventLine, visibleEvents } from "@/state/eventNarrative";
-import { EVENT_CHECKPOINTS, eventsUnavailableNotice, reputationOf } from "@/state/randomEvents";
+import { EVENT_CHECKPOINTS, reputationOf } from "@/state/randomEvents";
+import { engineOf } from "@/sim/engineMode";
 import { useStore } from "@/state/store";
 import { viewerTeamCode } from "@/state/selectors";
 import "./events.css";
@@ -24,16 +25,9 @@ export function RandomEventsPanel() {
   const [closed, setClosed] = useState(() => (typeof sessionStorage !== "undefined" && sessionStorage.getItem(mark) === "1"));
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [page, setPage] = useState<1 | 2>(1);
-  // a league on the simplified simulator cannot apply events, so none are rolled; say so rather than leave a
-  // setting that reads "Medium" with nothing to show for it. The configured level is left exactly as it was.
-  const unavailable = eventsUnavailableNotice(s);
-  if (unavailable) {
-    return (
-      <p className="notice rev-mock" role="note">
-        {unavailable}
-      </p>
-    );
-  }
+  // a league on the simplified simulator rolls none (the setup screen and How It Works say so); there is
+  // nothing to show here, and a standing notice would push the game action down every hub
+  if (engineOf(s) === "mock") return null;
   if (!checkpoint) return null;
   const events = visibleEvents(s, s.season, checkpoint, me);
   if (events.length === 0) return null;
