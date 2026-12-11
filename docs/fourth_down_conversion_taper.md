@@ -1,5 +1,26 @@
 # Fourth-and-long conversion taper
 
+> **STATUS: ON HOLD. Draft experiment, not for the alpha.** The product owner decided not to merge a fourth-down simulation change before alpha. Nothing on this branch is to be tuned or re-recorded as part of the alpha integration; it is preserved so the work can be picked up after playtesting. The audit PR (#144) keeps the analysis; this branch keeps the engine change.
+
+## Where it stands (measured, 3,000 paired games, `docs/fourth_down_taper_measurements.txt`)
+
+| Fourth-down conversion | real | master | this branch |
+|---|---|---|---|
+| 4-5 yd | 51.5% | 54.4% | 52.8% |
+| 6-9 yd | 30.7% [25.3, 36.8] | 42.5% | 38.3% [35.5, 41.1] (still +7.6 pp above real) |
+| 10+ yd | 22.8% | 25.3% | 19.9% [17.6, 22.5] (2.9 pp below real; a 4,000-game run on other seeds read 22.4%) |
+
+## Why the taper has not given a consistent calibration
+Measured facts: it lowers every long bucket, moves 6-9 yd only about a third of the way to the real rate, and overshoots 10+ in this sample. The real 6-9 yd target is itself uncertain (244 attempts, +/-5.5 pp), and the sim's 10+ reading moves by about 2.5 pp between samples.
+Likely reasons (not separately tested): (1) it is a single linear slope applied to one engine-wide nudge, so it cannot fit a 6-9 yd shortfall and a 10+ shortfall at once; (2) the nudge is not the only thing that makes long fourths convert (air-yards and the completion model also depend on distance), so scaling it alone cannot close the gap; (3) the real target is thin for fourth-and-long. A proper fix probably needs a distance-specific fourth-down term fitted on a larger real sample, or a change in the conversion model itself. Do not tune the current slope to this sample.
+
+## Compatibility concerns (kept separate from the statistical correction)
+- Same-seed determinism holds (rerun identical before and after), but **4.5% of games end with a different final score and 0.6% (about 1 in 170) with a different winner.**
+- **In-progress online leagues:** a game's play-by-play is rebuilt from its seed on the running engine, so for about 4.5% of not-yet-archived games the rebuilt broadcast would disagree with the recorded score. Deploying between seasons avoids this.
+- **Historical replay:** past-season games are never re-simulated (the archive lacks the inputs), so they are unaffected. Current-season replays are the exposed ones.
+- **Solo leagues:** a save remembers its engine build and asks before playing on a different one.
+- The re-recorded fingerprint (`4b5c61c3` to `71c2a9df`) is a consequence, not evidence of correctness.
+
 Proposed simulation correction. Needs explicit approval because it changes simulation results. Evidence base: `docs/audit_strategy_fourth_down.md` (on the audit PR) and `analysis/48_fourth_down_audit.ts` (real nflverse 2023-25 regular season, 11,666 fourth-down decisions).
 
 ## The defect
