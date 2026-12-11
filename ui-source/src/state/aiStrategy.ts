@@ -300,7 +300,7 @@ export const AI_STRATEGY_IDENTITY: Record<AiSeasonStrategy, { label: string; hea
   defense_heavy: { label: "Defense first", headline: "Prioritizes the defense" },
   pass_heavy: { label: "Prioritizes the pass", headline: "Prioritizes the pass: quarterback, receivers, protection" },
   run_heavy: { label: "Prioritizes the run", headline: "Prioritizes the run: backs, linemen, tight ends" },
-  high_floor: { label: "High floor", headline: "Prioritizes a high floor: proven, steady, no big swings" },
+  high_floor: { label: "High floor", headline: "Prioritizes proven veterans and filling needs: older, ready-now rosters" },
   high_ceiling: { label: "High ceiling", headline: "Prioritizes upside: stars and young talent, accepts the risk" },
   trenches_first: { label: "Trenches first", headline: "Prioritizes the trenches: both lines before anything else" },
 };
