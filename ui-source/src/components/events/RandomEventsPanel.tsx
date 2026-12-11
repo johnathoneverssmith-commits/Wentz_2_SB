@@ -25,15 +25,9 @@ export function RandomEventsPanel() {
   const [closed, setClosed] = useState(() => (typeof sessionStorage !== "undefined" && sessionStorage.getItem(mark) === "1"));
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [page, setPage] = useState<1 | 2>(1);
-  // a league on the simplified simulator cannot apply events, so none are rolled; say so rather than leave a
-  // setting that reads "Medium" with nothing to show for it. The configured level is left exactly as it was.
-  if (engineOf(s) === "mock" && (s.config.eventFrequency ?? "off") !== "off") {
-    return (
-      <p className="notice rev-mock" role="note">
-        Random events are set to {s.config.eventFrequency}, but this league plays on the simplified simulator, which cannot apply them, so none will happen.
-      </p>
-    );
-  }
+  // a league on the simplified simulator rolls none (the setup screen and How It Works say so); there is
+  // nothing to show here, and a standing notice would push the game action down every hub
+  if (engineOf(s) === "mock") return null;
   if (!checkpoint) return null;
   const events = visibleEvents(s, s.season, checkpoint, me);
   if (events.length === 0) return null;
