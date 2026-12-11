@@ -10,7 +10,7 @@ import { FIRE_BELOW } from "./hotSeat.ts";
  * pinned: every topic the app promises exists with text, every screen's topics
  * resolve, and the figures that are constants are the ones the text states.
  */
-const ALL = ["journey","drafts", "freeAgency", "trades", "tradeValue", "development", "regression", "injuries", "recovery", "gameSim", "strategyEffects", "awards", "unitGrades", "playoffOdds", "gmFiring", "coachingEffects"];
+const ALL = ["journey","drafts", "freeAgency", "trades", "tradeValue", "development", "regression", "injuries", "recovery", "gameSim", "strategyEffects", "awards", "unitGrades", "playoffOdds", "gmFiring", "randomEvents", "coachingEffects"];
 
 describe("how it works", () => {
   it("covers every system the app explains", () => {

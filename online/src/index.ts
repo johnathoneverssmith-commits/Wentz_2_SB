@@ -99,6 +99,7 @@ import { applyDraftSetting } from "@/state/seed.ts";
 import { visibleArchive } from "@/state/gameHistory.ts";
 import { redactedGames, revealedWeek, visibleBracket, visibleGames } from "@/state/reveal.ts";
 import { redactHoodedFigureFor } from "@/state/hoodedFigure.ts";
+import { redactRandomEventsFor } from "@/state/randomEvents.ts";
 import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
 import { openStream, pruneWatchers } from "./stream.js";
@@ -415,6 +416,8 @@ get("/leagues/:id", async (ctx) => {
   // past seasons' games, only the ones this GM had revealed (`visibleArchive`)
   if (state.gameArchive) state.gameArchive = visibleArchive(state.gameArchive, franchise?.gmId ?? "");
   stripOthersGamePlans(state); // after the archive is filtered: archive entries carry plans too
+  // events: only the checkpoints this GM has watched up to, and only what they may read
+  redactRandomEventsFor(state, franchise?.gmId ?? "", franchise?.teamCode ?? null, (phase) => revealedWeek(state, franchise?.gmId ?? "", phase));
   if (state.bracket) state.bracket = visibleBracket(state.bracket, state, franchise?.gmId ?? "");
   // Standings and stats as of what this GM has watched. Team records and
   // season stats are written when a block is simulated, whole, before anyone
@@ -819,6 +822,8 @@ function describeConfigChange(patch: Record<string, unknown>): string {
         return `talent impact to ${cap(v)}`;
       case "difficulty":
         return `AI difficulty to ${cap(v)}`;
+      case "eventFrequency":
+        return `random events to ${cap(v)}`;
       case "leagueFormat":
         return `the format to ${v === "humansOnly" ? "human GMs only" : "the full NFL"}`;
       default:

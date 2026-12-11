@@ -3,6 +3,7 @@ import type { Coach } from "./coach.ts";
 import type { DraftProspect, DraftState, DraftPickAsset } from "./draft.ts";
 import type { ArchivedGame, GameResult, ScheduledGame } from "./game.ts";
 import type { HoodedFigureLeagueState } from "./hoodedFigure.ts";
+import type { EventFrequency, RandomEventsState } from "./randomEvents.ts";
 import type { Player } from "./player.ts";
 import type { PlayerStatLine, Position } from "./player.ts";
 import type { TeamState } from "./team.ts";
@@ -103,6 +104,11 @@ export interface LeagueConfig {
    * (`realistic`, the validated engine).
    */
   talentImpact?: "realistic" | "amplified" | "extreme";
+  /**
+   * How many random events teams get at each checkpoint
+   * (`state/randomEvents.ts`). Absent plays as `off`.
+   */
+  eventFrequency?: EventFrequency;
   /**
    * Scheme fit (`state/schemeTags.ts`, engine `Staff.schemeFit`). Absent or
    * "legacy": a player with no `scheme_tags` counts as fitting nothing, so a
@@ -497,6 +503,8 @@ export interface LeagueState {
   awards?: import("@/state/seasonAwards").SeasonAward[];
   /** CPU coaching changes, the last three offseasons (`coachingCarousel.ts`). */
   coachingChanges?: import("@/state/coachingCarousel").CoachingChange[];
+  /** Random events: rolls, expiring modifiers and reputation (`state/randomEvents.ts`). */
+  randomEvents?: RandomEventsState;
   /** This offseason's coaching market (`state/coachingMarket.ts`). Absent in an older save = no market this year. */
   coachingMarket?: import("@/state/coachingMarket").CoachingMarketState | null;
   /** player ids already turned into a coach (`cp_<id>`); outlives the coach record, so pruning cannot let one come back */

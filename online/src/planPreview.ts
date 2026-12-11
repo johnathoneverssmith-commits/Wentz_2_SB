@@ -5,7 +5,7 @@ import { weatherFor } from "../../src/engine/weather.js";
 import type { Player as EnginePlayer } from "../../src/schema/player.js";
 
 import type { LeagueState } from "@/domain";
-import { availableRoster } from "@/state/injuries.ts";
+import { squadForGame } from "@/state/randomEvents.ts";
 import { previewOpponent } from "@/state/planPreview.ts";
 import { talentScaleOf } from "@/state/talentImpact.ts";
 
@@ -39,7 +39,7 @@ export function previewInput(state: LeagueState, team: string, plan: unknown, wa
   if (!next) return null;
   const [home, away] = next.home ? [team, next.opponent] : [next.opponent, team];
   const squad = (code: string) =>
-    withPlaceholders(state, code, availableRoster(Object.values(state.players).filter((p) => p.nfl_team === code && !p.retired && !p.free_agent)));
+    withPlaceholders(state, code, squadForGame(state, Object.values(state.players).filter((p) => p.nfl_team === code && !p.retired && !p.free_agent), next.phase, next.week).squad);
   const pair = planPairOf(state, home, away);
   const seedBase = [...`${state.season}|${home}|${away}|preview`].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
   return {

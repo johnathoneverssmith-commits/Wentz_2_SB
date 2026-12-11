@@ -10,9 +10,17 @@ import type { Player as EnginePlayer } from "../../src/schema/player.js";
 import { ROUND_ORDER } from "@/domain";
 import type { GameResult, LeagueState, Player as UiPlayer } from "@/domain";
 import { buildNextRound, MockSimulationService } from "@/sim/MockSimulationService";
-import { availableRoster, applyInjuries, healOneWeek, snapshotInjuries } from "@/state/injuries.ts";
+import { applyInjuries, healOneWeek, snapshotInjuries } from "@/state/injuries.ts";
+import { applyRatingDeltas, squadForGame } from "@/state/randomEvents.ts";
+import { seasonShape } from "@/state/leagueFormat.ts";
 import { makeEmergencyPlayer, positionalMinimums } from "@/state/reconciliation.ts";
 import { accrueSeasonStats, recomputeStandings } from "@/state/standings.ts";
+
+/** The rating shifts two squads played a game with, as the field a game records (nothing when there were none). */
+export function eventRatingsField(a: Record<string, number>, b: Record<string, number>): { eventRatings?: Record<string, number> } {
+  const merged = { ...a, ...b };
+  return Object.keys(merged).length ? { eventRatings: merged } : {};
+}
 
 /** The engine spells the Rams "LA"; this UI spells them "LAR". */
 export const toEngine = (code: string): string => (code === "LAR" ? "LA" : code);
@@ -89,15 +97,17 @@ export function simulateBlock(
   fromWeek: number,
   toWeek: number,
 ): number {
-  const squadFor = (code: string) => {
+  const squadFor = (code: string, week: number) => {
     const all = Object.values(state.players).filter(
       (p) => p.nfl_team === code && !p.retired && !p.free_agent,
     );
-    const squad = availableRoster(all);
+    // injuries, whoever a random event has sat for this week, and the ratings events have shifted
+    const { squad, deltas } = squadForGame(state, all, phase, week);
     const dressed = new Set(squad.map((p) => p.id));
     return {
       squad: withPlaceholders(state, code, squad),
       sidelined: all.filter((p) => !dressed.has(p.id)).map((p) => p.id),
+      deltas,
     };
   };
 
@@ -124,8 +134,8 @@ export function simulateBlock(
       const id = `${state.season}-${phase}-${week}-${g.homeTeam}-${g.awayTeam}`;
       if (already.has(id)) continue;
       const seed = gameSeed(state, week, phase, g.homeTeam, g.awayTeam);
-      const home = squadFor(g.homeTeam);
-      const away = squadFor(g.awayTeam);
+      const home = squadFor(g.homeTeam, week);
+      const away = squadFor(g.awayTeam, week);
       const sim = simulateGame(seed, toEngine(g.homeTeam), toEngine(g.awayTeam), {
         homeRoster: rosterOf(g.homeTeam, home.squad),
         awayRoster: rosterOf(g.awayTeam, away.squad),
@@ -153,6 +163,7 @@ export function simulateBlock(
         ...boxScoreOf(sim, g.homeTeam, g.awayTeam, week, { home: home.squad, away: away.squad }),
         injuries: (sim.injuryLog ?? []) as NonNullable<GameResult["injuries"]>,
         sidelined: { home: home.sidelined, away: away.sidelined },
+        ...eventRatingsField(home.deltas, away.deltas),
         weather: describeWeather(sim.weather),
       });
       played++;
@@ -196,8 +207,12 @@ export function regenerateBroadcast(state: LeagueState, gameId: string) {
     const squad = withPlaceholders(
       state,
       code,
-      Object.values(state.players).filter(
-        (p) => p.nfl_team === code && !p.retired && !p.free_agent && !out.has(p.id),
+      // the shifts the game was played with, written on it then: never the events as they stand now
+      applyRatingDeltas(
+        Object.values(state.players).filter(
+          (p) => p.nfl_team === code && !p.retired && !p.free_agent && !out.has(p.id),
+        ),
+        game.eventRatings,
       ),
     );
     return new Roster(
@@ -255,15 +270,19 @@ export function simulatePlayoffBlock(state: LeagueState, maxRounds = Number.POSI
   const bracket = state.bracket;
   if (!bracket || bracket.champion) return 0;
 
-  const squadFor = (code: string) => {
+  // playoff rounds continue the week numbering after the regular season, which is how a
+  // random event's window (an absence, a rating shift) reaches them
+  const roundWeek = (round: string): number => seasonShape(state).regularSeasonWeeks + 1 + Math.max(0, ROUND_ORDER.indexOf(round as (typeof ROUND_ORDER)[number]));
+  const squadFor = (code: string, round: string) => {
     const all = Object.values(state.players).filter(
       (p) => p.nfl_team === code && !p.retired && !p.free_agent,
     );
-    const squad = availableRoster(all);
+    const { squad, deltas } = squadForGame(state, all, "POST", roundWeek(round));
     const dressed = new Set(squad.map((p) => p.id));
     return {
       squad: withPlaceholders(state, code, squad),
       sidelined: all.filter((p) => !dressed.has(p.id)).map((p) => p.id),
+      deltas,
     };
   };
   const rosterOf = (code: string, squad: { id: string }[]): Roster =>
@@ -294,8 +313,8 @@ export function simulatePlayoffBlock(state: LeagueState, maxRounds = Number.POSI
       if (state.games.some((g) => g.id === id)) continue;
 
       const seed = gameSeed(state, 0, `PO-${round}`, home, away);
-      const h = squadFor(home);
-      const a = squadFor(away);
+      const h = squadFor(home, round);
+      const a = squadFor(away, round);
       const sim = simulateGame(seed, toEngine(home), toEngine(away), {
         homeRoster: rosterOf(home, h.squad),
         awayRoster: rosterOf(away, a.squad),
@@ -333,6 +352,7 @@ export function simulatePlayoffBlock(state: LeagueState, maxRounds = Number.POSI
         ...boxScoreOf(sim, home, away, 0, { home: h.squad, away: a.squad }),
         injuries: (sim.injuryLog ?? []) as NonNullable<GameResult["injuries"]>,
         sidelined: { home: h.sidelined, away: a.sidelined },
+        ...eventRatingsField(h.deltas, a.deltas),
         weather: describeWeather(sim.weather),
       });
       played++;

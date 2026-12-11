@@ -20,7 +20,7 @@ import { ReadinessGate } from "@/components/ReadinessGate";
 import { isOnline, lastLeagueId, onlineSession } from "@/state/online";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { DIVISIONS, TEAMS_BY_CODE, teamFullName } from "@/data/teams";
-import type { Difficulty, LeagueConfig } from "@/domain";
+import type { Difficulty, EventFrequency, LeagueConfig } from "@/domain";
 import {
   formatOf,
   humansOnlyLeagueSize,
@@ -29,7 +29,9 @@ import {
 } from "@/state/leagueFormat";
 import { currentScreen, STAGE_LABEL } from "@/state/stageMachine";
 import { stepOf } from "@/state/reveal";
+import { engineOf } from "@/sim/engineMode";
 import { SimulatorStatus } from "@/components/SimulatorStatus";
+import { EVENT_FREQUENCIES, EVENT_FREQUENCY_HINT, EVENT_FREQUENCY_LABEL } from "@/state/randomEvents";
 import { TALENT_IMPACT_HINT, TALENT_IMPACT_LABEL, type TalentImpact } from "@/state/talentImpact";
 import { useStore } from "@/state/store";
 
@@ -42,6 +44,7 @@ export function LeagueSetup() {
   const stage = useStore((s) => s.stage);
   const step = useStore((s) => stepOf(s, s.viewerGmId));
   const config = useStore((s) => s.config);
+  const onMock = useStore((s) => engineOf(s) === "mock");
   const seed = useStore((s) => s.seed);
   const profile = useStore((s) => s.dna?.profile);
   const seedBusy = useSetupCreating();
@@ -441,6 +444,26 @@ export function LeagueSetup() {
             {(["realistic", "amplified", "extreme"] as const).map((v) => (
               <option key={v} value={v}>
                 {TALENT_IMPACT_LABEL[v]}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+        <SettingRow
+          label="Random events"
+          hint={
+            onMock
+              ? `${EVENT_FREQUENCY_HINT[config.eventFrequency ?? "off"]} This league plays on the simplified simulator, which cannot apply random events, so none will happen in it.`
+              : EVENT_FREQUENCY_HINT[config.eventFrequency ?? "off"]
+          }
+        >
+          <select
+            value={config.eventFrequency ?? "off"}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ eventFrequency: e.target.value as EventFrequency })}
+          >
+            {EVENT_FREQUENCIES.map((v) => (
+              <option key={v} value={v}>
+                {EVENT_FREQUENCY_LABEL[v]}
               </option>
             ))}
           </select>

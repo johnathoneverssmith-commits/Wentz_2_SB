@@ -2,6 +2,8 @@ import { ManualPicksInput } from "@/components/ManualPicksInput";
 import { CopyButton, inviteLink } from "@/components/CopyButton";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { displaySeasonFor } from "@/state/stageMachine";
+import type { EventFrequency } from "@/domain";
+import { EVENT_FREQUENCIES, EVENT_FREQUENCY_HINT, EVENT_FREQUENCY_LABEL } from "@/state/randomEvents";
 import { TALENT_IMPACT_HINT, TALENT_IMPACT_LABEL, type TalentImpact } from "@/state/talentImpact";
 import { humansOnlyLeagueSize, playoffFieldSize, seasonShapeFor } from "@/state/leagueFormat";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -943,6 +945,7 @@ function CreateLeague({
   const [faRounds, setFaRounds] = useState<string>("3");
   const [difficulty, setDifficulty] = useState<Difficulty>("standard");
   const [talentImpact, setTalentImpact] = useState<TalentImpact>("amplified");
+  const [eventFrequency, setEventFrequency] = useState<EventFrequency>("medium");
   const gameDayHours: DeadlineChoice = 24;
   // Rookie scouting is offered only where the server has it switched on, and only at creation
   const [scoutingOffered, setScoutingOffered] = useState(false);
@@ -980,6 +983,7 @@ function CreateLeague({
                 faHumanRounds: faRounds === "all" ? null : Number(faRounds),
                 difficulty,
                 talentImpact,
+                eventFrequency,
                 ...(scoutingOffered && scouting ? { scouting: true } : {}),
                 ...universePatch({ kind: universe, eraId }),
                 gameDayDeadlineHours: gameDayHours,
@@ -1162,6 +1166,16 @@ function CreateLeague({
                 {(["realistic", "amplified", "extreme"] as const).map((v) => (
                   <option key={v} value={v}>
                     {TALENT_IMPACT_LABEL[v]}
+                  </option>
+                ))}
+              </select>
+            </OnlineSetting>
+
+            <OnlineSetting label="Random events" hint={EVENT_FREQUENCY_HINT[eventFrequency]}>
+              <select value={eventFrequency} onChange={(e) => setEventFrequency(e.target.value as EventFrequency)}>
+                {EVENT_FREQUENCIES.map((v) => (
+                  <option key={v} value={v}>
+                    {EVENT_FREQUENCY_LABEL[v]}
                   </option>
                 ))}
               </select>
