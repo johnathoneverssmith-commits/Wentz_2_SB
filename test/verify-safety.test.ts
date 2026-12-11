@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -676,13 +676,25 @@ describe("a timed-out check leaves nothing running", () => {
     safeCharacters: policy.SAFE_COMMAND,
     extra: [(c) => (c === "node parent.js" ? { ok: true, kind: "tree", argv: ["node", "parent.js"], cwd: "." } : null)],
   };
-  const alive = (pid: number) => {
+  // kill(pid, 0) succeeds for a zombie (state Z): a killed process whose parent has not reaped it. After the group
+  // kill the grandchild is reparented to PID 1, and in a container PID 1 may never reap, so a dead grandchild can stay
+  // listed as defunct. A zombie has exited (no code, no memory, no sockets), so it is not a survivor; any other state is.
+  const stateOf = (pid: number): string | null => {
     try {
       process.kill(pid, 0);
-      return true;
     } catch {
-      return false;
+      return null;
     }
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0] ?? "?";
+    } catch {
+      return process.platform === "linux" ? null : "?"; // no /proc off Linux: the signal check is all there is
+    }
+  };
+  const alive = (pid: number) => {
+    const s = stateOf(pid);
+    return s !== null && s !== "Z" && s !== "X";
   };
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const setup = () => {
@@ -702,7 +714,7 @@ describe("a timed-out check leaves nothing running", () => {
       pid = Number(execFileSync(process.execPath, ["-e", "process.stdout.write(require('node:fs').readFileSync('pid.txt','utf8'))"], { cwd: dir, encoding: "utf8" }));
       expect(pid).toBeGreaterThan(0);
       await sleep(1200);
-      expect(alive(pid), "the grandchild is still running").toBe(false);
+      expect(alive(pid), `the grandchild is still running (pid ${pid}, state ${stateOf(pid)})`).toBe(false);
       const size = execFileSync(process.execPath, ["-e", "process.stdout.write(String(require('node:fs').statSync('beat.txt').size))"], { cwd: dir, encoding: "utf8" });
       await sleep(600);
       const later = execFileSync(process.execPath, ["-e", "process.stdout.write(String(require('node:fs').statSync('beat.txt').size))"], { cwd: dir, encoding: "utf8" });
