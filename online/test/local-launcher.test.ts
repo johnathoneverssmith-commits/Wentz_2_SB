@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { createServer } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -35,12 +35,37 @@ const problems = (args: string[], env: NodeJS.ProcessEnv): string => {
   expect(r.ok, JSON.stringify(args)).toBe(false);
   return r.ok ? "" : r.problems.join("\n");
 };
-const alive = (pid: number): boolean => {
+/**
+ * Whether a process is still running. kill(pid, 0) succeeds for a zombie (state Z): a killed process whose parent has
+ * not reaped it yet. After the group kill the survivors' parent is gone and they are reparented to PID 1, and in a
+ * container PID 1 is often not an init that reaps, so a dead grandchild can stay listed as defunct indefinitely. A
+ * zombie has already exited (no code, no memory, no sockets), so it is not a survivor; anything else still listed is.
+ */
+const processState = (pid: number): string | null => {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
-    return false;
+    return null; // gone
+  }
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0] ?? "?";
+  } catch {
+    // no /proc (macOS, Windows): the signal check is all there is. On Linux, /proc vanishing means it just went.
+    return process.platform === "linux" ? null : "?";
+  }
+};
+const alive = (pid: number): boolean => {
+  const state = processState(pid);
+  return state !== null && state !== "Z" && state !== "X";
+};
+const describeProcess = (pid: number): string => {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return `pid ${pid} state ${rest[0]} ppid ${rest[1]} cmd ${readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ")}`;
+  } catch {
+    return `pid ${pid} (no /proc entry)`;
   }
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -240,10 +265,9 @@ describe("starting, and refusing to start", { timeout: 120_000 }, () => {
     expect(err).toBeInstanceOf(LauncherError);
     expect((err as Error).message).toMatch(/not ready after 8 s \(listening, but the schema was not applied\); its process tree was ended/);
     expect(Date.now() - t0).toBeLessThan(60_000);
-    const { readFileSync } = await import("node:fs");
     const grandchild = Number(readFileSync(pidFile, "utf8"));
     await sleep(1_500);
-    expect(alive(grandchild), "the server's own child process is still running").toBe(false);
+    expect(alive(grandchild), `the server's own child process is still running: ${describeProcess(grandchild)}`).toBe(false);
     rmSync(pidFile, { force: true });
   });
 
