@@ -25,6 +25,7 @@
  */
 
 import { hush } from "./chants.ts";
+import { coerceStyle, DEFAULT_STYLE, MUSIC_STYLES, type MusicStyle } from "./styleIds.ts";
 
 const STORAGE_KEY = "nfl-sim-ui.audio";
 
@@ -36,9 +37,11 @@ export interface AudioPrefs {
   sfxVolume: number;
   /** A voice shouting over the music (the browser's own speech synthesis). */
   chants: boolean;
+  /** Which arrangement of the score plays. Per device, like the rest. */
+  style: MusicStyle;
 }
 
-const DEFAULTS: AudioPrefs = { enabled: false, musicVolume: 0.34, sfxVolume: 0.6, chants: true };
+const DEFAULTS: AudioPrefs = { enabled: false, musicVolume: 0.34, sfxVolume: 0.6, chants: true, style: DEFAULT_STYLE };
 
 function loadPrefs(): AudioPrefs {
   try {
@@ -50,6 +53,8 @@ function loadPrefs(): AudioPrefs {
       musicVolume: clamp01(saved.musicVolume ?? DEFAULTS.musicVolume),
       sfxVolume: clamp01(saved.sfxVolume ?? DEFAULTS.sfxVolume),
       chants: saved.chants ?? DEFAULTS.chants,
+      // an old save has none, a hand-edited one may have junk: both play the default
+      style: coerceStyle(saved.style),
     };
   } catch {
     // a private window, a full quota, a browser that blocks storage — none of
@@ -177,6 +182,16 @@ export class AudioEngine {
     this.prefs = { ...this.prefs, chants: on };
     this.save();
     if (!on) hush();
+    this.announce();
+  }
+
+  setStyle(style: MusicStyle): void {
+    if (!MUSIC_STYLES.includes(style)) return; // junk is ignored, the current choice stands
+    const next = style;
+    if (next === this.prefs.style) return;
+    this.prefs = { ...this.prefs, style: next };
+    this.save();
+    hush(); // a line half-spoken in the old delivery should not trail into the new style
     this.announce();
   }
 

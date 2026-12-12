@@ -10,6 +10,7 @@
  */
 import { audio } from "./engine.ts";
 import type { MoodName } from "./score.ts";
+import { STYLE_INFO } from "./styleIds.ts";
 
 const LINES: Record<MoodName, string[]> = {
   lobby: [
@@ -60,6 +61,8 @@ const LINES: Record<MoodName, string[]> = {
 };
 
 let spoken = 0;
+/** Bumped by `hush` so a line scheduled before it never speaks after it. */
+let epoch = 0;
 
 /** Shout a line for `mood` after `delayMs`, if chants are on and a voice exists. */
 export function shout(mood: MoodName, bar: number, delayMs: number): void {
@@ -68,21 +71,25 @@ export function shout(mood: MoodName, bar: number, delayMs: number): void {
   const lines = LINES[mood];
   const line = lines[(bar + spoken++) % lines.length];
   if (!line) return;
+  const mine = epoch;
   window.setTimeout(() => {
     // still wanted when the moment arrives
-    if (!audio.settings.enabled || !audio.settings.chants) return;
+    if (mine !== epoch || !audio.settings.enabled || !audio.settings.chants) return;
     const synth = window.speechSynthesis;
     // one voice at a time: a chant on top of a chant is noise
     if (synth.speaking) return;
     const say = new SpeechSynthesisUtterance(line);
-    say.pitch = 0.35;
-    say.rate = 1.15;
-    say.volume = Math.min(1, 0.35 + audio.settings.musicVolume);
+    // same words in every style; only the delivery changes
+    const d = STYLE_INFO[audio.settings.style].delivery;
+    say.pitch = d.pitch;
+    say.rate = d.rate;
+    say.volume = Math.min(1, d.volume + audio.settings.musicVolume);
     synth.speak(say);
   }, delayMs);
 }
 
 /** Stop a line mid-shout, e.g. when the player turns sound off. */
 export function hush(): void {
+  epoch += 1;
   if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
 }

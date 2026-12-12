@@ -369,3 +369,107 @@ export function riser(dest: AudioNode, o: { when: number; dur: number; gain?: nu
   src.start(o.when);
   src.stop(o.when + o.dur + 0.02);
 }
+
+/**
+ * A pipe organ note: additive sines at the octave and fifth partials (the
+ * principal / mixture ranks), a slow-ish attack and a steady sustain. Used
+ * by the organ-chant style; no filter movement, because an organ does not
+ * have any.
+ */
+export function organ(dest: AudioNode, o: VoiceOpts): void {
+  const ctx = dest.context;
+  const g = envelope(ctx, o.when, o.dur, (o.gain ?? 0.2) * 0.4, 0.08, Math.min(o.dur * 0.35, 0.9));
+  g.connect(dest);
+  for (const [mult, level] of [
+    [0.5, 0.6],
+    [1, 1],
+    [2, 0.55],
+    [3, 0.3],
+    [4, 0.22],
+    [6, 0.1],
+  ] as const) {
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.value = o.freq * mult;
+    osc.detune.value = o.detune ?? 0;
+    const lvl = ctx.createGain();
+    lvl.gain.value = level;
+    osc.connect(lvl).connect(g);
+    osc.start(o.when);
+    osc.stop(o.when + o.dur + 0.05);
+  }
+}
+
+/** A grunge guitar: heavier fuzz than `riff`, darker tone, wider chord. */
+export function fuzz(dest: AudioNode, o: VoiceOpts & { power?: boolean }): void {
+  const ctx = dest.context;
+  const g = envelope(ctx, o.when, o.dur, (o.gain ?? 0.22) * 0.5, 0.006, o.dur - 0.006);
+  const clip = ctx.createWaveShaper();
+  clip.curve = distortion();
+  clip.oversample = "2x";
+  const pre = ctx.createGain();
+  pre.gain.value = 1.8;
+  const tone = ctx.createBiquadFilter();
+  tone.type = "lowpass";
+  tone.frequency.value = 2100;
+  pre.connect(clip).connect(tone).connect(g).connect(dest);
+  for (const mult of o.power ? [1, 1.4983, 2] : [1]) {
+    for (const cents of [-12, 0, 12]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.frequency.value = o.freq * mult;
+      osc.detune.value = cents + (o.detune ?? 0);
+      osc.connect(pre);
+      osc.start(o.when);
+      osc.stop(o.when + o.dur + 0.05);
+    }
+  }
+}
+
+/** A twangy country guitar string: a bright saw plucked, filter closing fast. */
+export function twang(dest: AudioNode, o: VoiceOpts): void {
+  const ctx = dest.context;
+  const g = envelope(ctx, o.when, o.dur, (o.gain ?? 0.2) * 0.55, 0.003, o.dur - 0.003);
+  const filter = ctx.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.Q.value = 1.2;
+  filter.frequency.setValueAtTime(Math.min(7000, o.freq * 9), o.when);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(500, o.freq * 2.5), o.when + o.dur);
+  g.connect(filter).connect(dest);
+  for (const mult of [1, 2.003]) {
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.value = o.freq * mult;
+    osc.detune.value = o.detune ?? 0;
+    const lvl = ctx.createGain();
+    lvl.gain.value = mult === 1 ? 1 : 0.4;
+    osc.connect(lvl).connect(g);
+    osc.start(o.when);
+    osc.stop(o.when + o.dur + 0.05);
+  }
+}
+
+/** A fiddle: a bowed saw with vibrato that arrives after the note starts. */
+export function fiddle(dest: AudioNode, o: VoiceOpts): void {
+  const ctx = dest.context;
+  const g = envelope(ctx, o.when, o.dur, (o.gain ?? 0.2) * 0.5, 0.05, o.dur * 0.4);
+  const filter = ctx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = Math.min(5000, o.freq * 5);
+  filter.Q.value = 1.5;
+  g.connect(filter).connect(dest);
+  const osc = ctx.createOscillator();
+  osc.type = "sawtooth";
+  osc.frequency.value = o.freq;
+  const vib = ctx.createOscillator();
+  vib.frequency.value = 5.5;
+  const depth = ctx.createGain();
+  depth.gain.setValueAtTime(0, o.when);
+  depth.gain.linearRampToValueAtTime(o.freq * 0.01, o.when + Math.min(0.25, o.dur * 0.6));
+  vib.connect(depth).connect(osc.frequency);
+  osc.connect(g);
+  osc.start(o.when);
+  vib.start(o.when);
+  osc.stop(o.when + o.dur + 0.05);
+  vib.stop(o.when + o.dur + 0.05);
+}
