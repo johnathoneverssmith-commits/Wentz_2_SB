@@ -10,7 +10,7 @@
  */
 import { audio } from "./engine.ts";
 import type { MoodName } from "./score.ts";
-import { STYLE_INFO } from "./styleIds.ts";
+import { STYLE_INFO, type MusicStyle } from "./styleIds.ts";
 
 const LINES: Record<MoodName, string[]> = {
   lobby: [
@@ -116,6 +116,44 @@ let spoken = 0;
 let epoch = 0;
 
 /** Shout a line for `mood` after `delayMs`, if chants are on and a voice exists. */
+
+export interface SpokenPart {
+  text: string;
+  pitch: number;
+  rate: number;
+  volume: number;
+}
+
+const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
+
+/**
+ * How a line is delivered: the words never change, the delivery does.
+ *
+ * Every line gets its own random pitch and pace around the style's, so it is
+ * never the same flat voice twice. A two-part line ("Third and long? Third
+ * and strong!") is spoken as a setup and a punchline: the setup lower and
+ * slower, the punchline a step up, faster and at full volume.
+ */
+export function planDelivery(line: string, style: MusicStyle, rnd: () => number = Math.random): SpokenPart[] {
+  const d = STYLE_INFO[style].delivery;
+  const jit = (x: number, spread: number): number => x + (rnd() - 0.5) * 2 * spread;
+  const pitch = clamp(jit(d.pitch, 0.14), 0.1, 2);
+  const rate = clamp(jit(d.rate, 0.1), 0.5, 1.6);
+  const m = line.match(/^(.*?[?,])\s+(.+)$/);
+  if (!m) return [{ text: line, pitch, rate, volume: 1 }];
+  return [
+    { text: m[1]!, pitch: clamp(pitch - 0.05, 0.1, 2), rate: clamp(rate * 0.92, 0.5, 1.6), volume: 0.9 },
+    { text: m[2]!, pitch: clamp(pitch + 0.3, 0.1, 2), rate: clamp(rate * 1.12, 0.5, 1.6), volume: 1 },
+  ];
+}
+
+/** A different English voice for each line, where the browser has several. */
+function pickVoice(synth: SpeechSynthesis): SpeechSynthesisVoice | null {
+  const english = synth.getVoices().filter((v) => /^en/i.test(v.lang));
+  return english.length ? english[Math.floor(Math.random() * english.length)]! : null;
+}
+
+/** Shout a line for `mood` after `delayMs`, if chants are on and a voice exists. */
 export function shout(mood: MoodName, bar: number, delayMs: number): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   if (!audio.settings.enabled || !audio.settings.chants) return;
@@ -129,13 +167,22 @@ export function shout(mood: MoodName, bar: number, delayMs: number): void {
     const synth = window.speechSynthesis;
     // one voice at a time: a chant on top of a chant is noise
     if (synth.speaking) return;
-    const say = new SpeechSynthesisUtterance(line);
-    // same words in every style; only the delivery changes
-    const d = STYLE_INFO[audio.settings.style].delivery;
-    say.pitch = d.pitch;
-    say.rate = d.rate;
-    say.volume = Math.min(1, d.volume + audio.settings.musicVolume);
-    synth.speak(say);
+    const parts = planDelivery(line, audio.settings.style);
+    const voice = pickVoice(synth);
+    parts.forEach((part, i) => {
+      const say = new SpeechSynthesisUtterance(part.text);
+      if (voice) say.voice = voice;
+      say.pitch = part.pitch;
+      say.rate = part.rate;
+      say.volume = part.volume;
+      // the music steps back while the voice is speaking, so it can be heard
+      if (i === 0) say.onstart = () => audio.duck(true);
+      if (i === parts.length - 1) {
+        say.onend = () => audio.duck(false);
+        say.onerror = () => audio.duck(false);
+      }
+      synth.speak(say);
+    });
   }, delayMs);
 }
 
@@ -143,4 +190,5 @@ export function shout(mood: MoodName, bar: number, delayMs: number): void {
 export function hush(): void {
   epoch += 1;
   if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  audio.duck(false);
 }

@@ -48,7 +48,7 @@ export const STYLE_INFO: Record<MusicStyle, StyleInfo> = {
     trim: 0.75,
     label: "Organ chant",
     blurb: "A pipe organ in a stone hall: an original major hymn tune over I-IV-V chords, with pedal. No drums.",
-    delivery: { pitch: 0.2, rate: 0.7, volume: 0.4 },
+    delivery: { pitch: 0.3, rate: 0.82, volume: 0.4 },
   },
   grunge: {
     id: "grunge",

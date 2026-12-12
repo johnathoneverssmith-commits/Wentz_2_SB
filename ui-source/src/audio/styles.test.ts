@@ -246,3 +246,50 @@ describe("chant lines", () => {
     }
   });
 });
+
+describe("chant delivery", () => {
+  it("splits a setup/punchline line and delivers the punchline higher, faster and louder", async () => {
+    const { planDelivery } = await import("./chants.ts");
+    const parts = planDelivery("Third and long? Third and strong!", "gym", () => 0.5);
+    expect(parts.map((p) => p.text)).toEqual(["Third and long?", "Third and strong!"]);
+    expect(parts[1]!.pitch).toBeGreaterThan(parts[0]!.pitch);
+    expect(parts[1]!.rate).toBeGreaterThan(parts[0]!.rate);
+    expect(parts[1]!.volume).toBe(1);
+    expect(parts.every((p) => p.volume >= 0.9)).toBe(true);
+  });
+
+  it("keeps the words whole, varies pitch from line to line, and stays in range", async () => {
+    const { planDelivery, CHANT_LINES } = await import("./chants.ts");
+    const all = [...Object.values(CHANT_LINES.LINES).flat(), ...CHANT_LINES.ANYTIME];
+    for (const line of all) for (const style of MUSIC_STYLES) {
+      const parts = planDelivery(line, style);
+      expect(parts.map((p) => p.text).join(" ")).toBe(line);
+      for (const p of parts) {
+        expect(p.pitch).toBeGreaterThanOrEqual(0.1);
+        expect(p.pitch).toBeLessThanOrEqual(2);
+        expect(p.rate).toBeGreaterThanOrEqual(0.5);
+        expect(p.rate).toBeLessThanOrEqual(1.6);
+      }
+    }
+    const pitches = new Set(Array.from({ length: 20 }, () => planDelivery("Pads on, phones off!", "gym")[0]!.pitch));
+    expect(pitches.size).toBeGreaterThan(5);
+  });
+
+  it("ducks the music under a chant and always restores it", () => {
+    stubWindow(JSON.stringify({ enabled: true, musicVolume: 0.5 }));
+    const a = new AudioEngine();
+    const { ctx } = fakeCtx();
+    const gain: any = { gain: { calls: [] as any[], setTargetAtTime(v: number) { this.calls.push(v); } } };
+    (a as any).ctx = ctx;
+    (a as any).musicBus = gain;
+    a.duck(true);
+    expect(gain.gain.calls.at(-1)).toBeCloseTo(0.2);
+    a.duck(false);
+    expect(gain.gain.calls.at(-1)).toBeCloseTo(0.5);
+    a.duck(true);
+    vi.advanceTimersByTime(9000); // the end event never came
+    expect(gain.gain.calls.at(-1)).toBeCloseTo(0.5);
+    a.setMusicVolume(0.8);
+    expect(gain.gain.calls.at(-1)).toBeCloseTo(0.8);
+  });
+});

@@ -72,6 +72,8 @@ export class AudioEngine {
   private sfxBus: GainNode | null = null;
   private prefs: AudioPrefs = loadPrefs();
   private listeners = new Set<() => void>();
+  private ducked = false;
+  private duckTimer: ReturnType<typeof setTimeout> | null = null;
 
   get settings(): Readonly<AudioPrefs> {
     return this.prefs;
@@ -198,10 +200,35 @@ export class AudioEngine {
   setMusicVolume(v: number): void {
     this.prefs = { ...this.prefs, musicVolume: clamp01(v) };
     this.save();
-    if (this.musicBus && this.ctx) {
-      this.musicBus.gain.setTargetAtTime(this.prefs.musicVolume, this.ctx.currentTime, 0.05);
-    }
+    this.applyMusicGain(0.05);
     this.announce();
+  }
+
+  /** The music bus's level: the player's volume, lowered while a chant is being spoken. */
+  private applyMusicGain(tc: number): void {
+    if (!this.musicBus || !this.ctx) return;
+    const target = this.prefs.musicVolume * (this.ducked ? 0.4 : 1);
+    this.musicBus.gain.setTargetAtTime(target, this.ctx.currentTime, tc);
+  }
+
+  /**
+   * Lower the music under a spoken chant and bring it back after. It always
+   * restores: a safety timer covers browsers that never fire the speech
+   * "end" event, and turning sound off or hushing the voice releases it too.
+   */
+  duck(on: boolean): void {
+    if (this.duckTimer) {
+      clearTimeout(this.duckTimer);
+      this.duckTimer = null;
+    }
+    if (on && !this.prefs.enabled) on = false;
+    if (on === this.ducked) {
+      if (on) this.duckTimer = setTimeout(() => this.duck(false), 8000);
+      return;
+    }
+    this.ducked = on;
+    this.applyMusicGain(on ? 0.06 : 0.25);
+    if (on) this.duckTimer = setTimeout(() => this.duck(false), 8000);
   }
 
   setSfxVolume(v: number): void {
