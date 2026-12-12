@@ -389,8 +389,8 @@ export class MusicDirector {
     while (this.nextBarAt < ctx.currentTime + MusicDirector.HORIZON) {
       if (alt) alt.schedule(this.bar, this.nextBarAt, voice);
       else scheduleBar(mood, this.bar, this.nextBarAt, voice);
-      // a shouted line over the top, every other phrase, once the groove is up
-      if (this.bar > 0 && this.bar % (PHRASE * 2) === 2) {
+      // a shouted line over the top, every phrase (four bars), once the groove is up
+      if (this.bar > 0 && this.bar % PHRASE === 2) {
         shout(name, this.bar, Math.max(0, (this.nextBarAt - ctx.currentTime) * 1000));
       }
       this.bar += 1;
