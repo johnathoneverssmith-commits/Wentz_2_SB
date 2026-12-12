@@ -27,6 +27,8 @@ import {
   reputationOf,
   reputationPoints,
   RETURN_WEEKS,
+  eventFrequencyOf,
+  eventsUnavailableNotice,
   rollCheckpointEvents,
   rolloverRandomEvents,
   runCheckpointOnEntry,
@@ -697,6 +699,21 @@ describe("the Mock simulator", () => {
     const e = fixture("high");
     e.simEngine = "engine";
     expect(Object.values(rollCheckpointEvents(e, "preseason")).some((r) => r.events.length > 0)).toBe(true);
+  });
+});
+
+describe("frequency versus behaviour on the Mock simulator", () => {
+  it("says so whenever a non-Off level will not be honoured, and only then", () => {
+    const m = fixture("medium");
+    m.simEngine = "mock";
+    expect(eventFrequencyOf(m)).toBe("off");
+    expect(eventsUnavailableNotice(m)).toMatch(/set to Medium.*simplified simulator.*none will happen/);
+    m.config.eventFrequency = "off";
+    expect(eventsUnavailableNotice(m)).toBeNull();
+    const e = fixture("medium");
+    e.simEngine = "engine";
+    expect(eventFrequencyOf(e)).toBe("medium");
+    expect(eventsUnavailableNotice(e)).toBeNull();
   });
 });
 

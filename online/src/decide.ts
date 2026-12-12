@@ -56,6 +56,10 @@ import {
   applyCoachingMarketPass,
   checkCoachingMarketHire,
   coachingMarketOnTheClock,
+  checkMarketDelegation,
+  delegateMarketTurns,
+  resumeMarketTurns,
+  isMarketDelegated,
   coachingTurnToken,
   runCoachingCpuTurns,
   takeStaffTurn,
@@ -687,6 +691,21 @@ export function decideCoachingMarketTurn(
     const replaced = h.moves[h.moves.length - 1]?.replaced;
     summary = `${city(actor.teamCode)} hired ${coach.name} as ${COACH_ROLE_LABEL[coach.role] ?? coach.role}${replaced ? `, replacing ${replaced}` : ""}.`;
   }
+  playMarketForward(state);
+  return {
+    events: [
+      { teamCode: actor.teamCode, kind: "coach.market.turn", summary },
+      ...(h.round !== roundBefore ? [{ kind: "coach.market.round", summary: `Coaching market round ${roundBefore} is over.` }] : []),
+    ],
+  };
+}
+
+/**
+ * Play every turn that needs no one's click — CPU teams and GMs whose staff
+ * holds their market — and leave the stage if the board ended. Same transaction
+ * as whatever action called it, so a delegated turn is taken exactly once.
+ */
+function playMarketForward(state: LeagueState): void {
   const humans = new Set(state.gms.filter((g) => g.isHuman && g.teamCode).map((g) => g.teamCode));
   runCoachingCpuTurns(state, humans);
   if (state.coachingMarket!.hiring!.complete) {
@@ -696,10 +715,44 @@ export function decideCoachingMarketTurn(
     onStageEntered(state, "coachingHiring");
     clearReadinessOnline(state);
   }
+}
+
+/**
+ * "Let staff handle the market": this GM's staff takes every remaining turn of
+ * the market the way a timed-out turn is taken (fills the most important open
+ * job with the suggested coach that is legal for this team, else passes) — the
+ * same `takeStaffTurn` — so the GM's roster needs, bars and the turn board's
+ * rules apply unchanged. Only this team's turns; reversible with
+ * `decideResumeMarket` while the market is open. If it is the GM's turn now,
+ * the staff plays it now, in this same locked transaction.
+ */
+export function decideDelegateMarket(state: LeagueState, actor: Actor): Decision {
+  if (isMarketDelegated(state, actor.teamCode)) return { events: [], unchanged: true }; // a repeated click
+  const check = checkMarketDelegation(state, actor.teamCode);
+  if (!check.ok) throw new ActionError(check.reason ?? "You can't delegate right now.", 409);
+  delegateMarketTurns(state, actor.teamCode);
+  const before = state.coachingMarket!.hiring!.moves.length;
+  playMarketForward(state);
+  const mine = state.coachingMarket!.hiring!.moves.slice(before).filter((m) => m.team === actor.teamCode).length;
   return {
     events: [
-      { teamCode: actor.teamCode, kind: "coach.market.turn", summary },
-      ...(h.round !== roundBefore ? [{ kind: "coach.market.round", summary: `Coaching market round ${roundBefore} is over.` }] : []),
+      {
+        teamCode: actor.teamCode,
+        kind: "coach.market.delegated",
+        summary: `${city(actor.teamCode)} handed its coaching-market turns to the staff${mine > 0 ? ` (${mine} taken already)` : ""}.`,
+      },
+    ],
+  };
+}
+
+/** Take the market turns back from the staff. The next turn is the GM's own. */
+export function decideResumeMarket(state: LeagueState, actor: Actor): Decision {
+  const check = checkMarketDelegation(state, actor.teamCode);
+  if (!check.ok) throw new ActionError(check.reason ?? "You can't take the market back right now.", 409);
+  if (!resumeMarketTurns(state, actor.teamCode)) return { events: [], unchanged: true };
+  return {
+    events: [
+      { teamCode: actor.teamCode, kind: "coach.market.resumed", summary: `${city(actor.teamCode)} took its coaching-market turns back from the staff.` },
     ],
   };
 }

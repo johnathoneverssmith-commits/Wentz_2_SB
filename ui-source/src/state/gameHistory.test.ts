@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GameResult, LeagueState } from "@/domain";
-import { archiveSeasonGames, ARCHIVE_PRESEASONS_KEPT, ARCHIVE_SEASONS_KEPT, describeTrace, findGame, visibleArchive, withLeagueArchive } from "./gameHistory";
+import { archiveSeasonGames, ARCHIVE_PRESEASONS_KEPT, ARCHIVE_SEASONS_KEPT, archivedGameView, describeTrace, findGame, visibleArchive, withLeagueArchive } from "./gameHistory";
 import { emptyReveal, markRevealed, markRoundRevealed } from "./reveal";
 
 const bc = { home: "BUF", away: "KC", finalScore: [24, 20] as [number, number], drives: [{ team: "BUF", side: "home", quarter: 1, startClock: "15:00", startBallOn: 75, plays: [], ended: "touchdown", points: 7, pointsAgainst: 0 }], scoringDrives: [0], injuries: [] } as unknown as GameResult["broadcast"];
@@ -168,5 +168,28 @@ describe("game history", () => {
     expect(withLeagueArchive(withOne)).toBe(withOne);
     const patch = { week: 3 };
     expect(withLeagueArchive(patch)).toBe(patch); // an ordinary partial update is left alone
+  });
+});
+
+describe("past-season replay", () => {
+  it("never offers a replay for an archived game and says why when no trace was kept", () => {
+    const v = archivedGameView(game("x"));
+    expect(v.canReplay).toBe(false);
+    expect(v.watchLabel).not.toMatch(/replay/i);
+    expect(v.note).toMatch(/Replay is unavailable/);
+    expect(v.note).toMatch(/box score/);
+  });
+  it("shows a kept scoring summary or trace as recorded, not as a replay", () => {
+    const sp = [{ quarter: 1, team: "BUF", description: "TD", homeScore: 7, awayScore: 0 }];
+    expect(archivedGameView(game("s", { scoringPlays: sp })).note).toMatch(/Replay is unavailable.*scoring summary/);
+    const full = archivedGameView(game("f", { broadcast: bc }));
+    expect(full.canReplay).toBe(false);
+    expect(full.note).toMatch(/recorded when the game was played/);
+  });
+  it("keeps the original trace byte-identical in the archive", () => {
+    const s = league([game("a", { broadcast: bc })]);
+    const before = JSON.stringify(bc);
+    archiveSeasonGames(s);
+    expect(JSON.stringify(findGame(s, "a")?.broadcast)).toBe(before);
   });
 });

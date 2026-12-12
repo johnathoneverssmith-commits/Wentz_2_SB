@@ -14,6 +14,7 @@ import * as runner from "../.claude/skills/wentz-verify/run-checks.mjs";
 import * as sel from "../.claude/skills/wentz-verify/select-checks.mjs";
 import * as v from "../.claude/skills/wentz-verify/verdict.mjs";
 import type { Check } from "../.claude/skills/wentz-verify/select-checks.mjs";
+import { alive as aliveProcess, describeStatus } from "./helpers/process-liveness.js";
 
 /**
  * These tests are about what the verification tool must refuse, and what a run must never be allowed to
@@ -676,14 +677,10 @@ describe("a timed-out check leaves nothing running", () => {
     safeCharacters: policy.SAFE_COMMAND,
     extra: [(c) => (c === "node parent.js" ? { ok: true, kind: "tree", argv: ["node", "parent.js"], cwd: "." } : null)],
   };
-  const alive = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  // A zombie (killed, not yet reaped by a PID 1 that may never reap) has exited; gone or exited is not a survivor, and a
+  // process whose state cannot be established is (test/helpers/process-liveness.ts).
+  const stateOf = (pid: number): string => describeStatus(pid);
+  const alive = (pid: number): boolean => aliveProcess(pid);
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const setup = () => {
     const dir = mkdtempSync(join(tmpdir(), "wentz-tree-"));
@@ -702,7 +699,7 @@ describe("a timed-out check leaves nothing running", () => {
       pid = Number(execFileSync(process.execPath, ["-e", "process.stdout.write(require('node:fs').readFileSync('pid.txt','utf8'))"], { cwd: dir, encoding: "utf8" }));
       expect(pid).toBeGreaterThan(0);
       await sleep(1200);
-      expect(alive(pid), "the grandchild is still running").toBe(false);
+      expect(alive(pid), `the grandchild is still running (pid ${pid}, state ${stateOf(pid)})`).toBe(false);
       const size = execFileSync(process.execPath, ["-e", "process.stdout.write(String(require('node:fs').statSync('beat.txt').size))"], { cwd: dir, encoding: "utf8" });
       await sleep(600);
       const later = execFileSync(process.execPath, ["-e", "process.stdout.write(String(require('node:fs').statSync('beat.txt').size))"], { cwd: dir, encoding: "utf8" });

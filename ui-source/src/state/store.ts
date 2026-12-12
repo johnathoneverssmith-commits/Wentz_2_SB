@@ -1,4 +1,4 @@
-import { applyCoachingMarketHire, applyCoachingMarketPass, checkCoachingMarketHire, coachingMarketOnTheClock, coachingTurnToken, beginCoachingHiring, closeCoachingMarket, coachingMarketOpen, runCoachingCpuTurns } from "./coachingMarket.ts";
+import { applyCoachingMarketHire, applyCoachingMarketPass, checkCoachingMarketHire, coachingMarketOnTheClock, coachingTurnToken, beginCoachingHiring, closeCoachingMarket, coachingMarketOpen, runCoachingCpuTurns, isMarketDelegated, checkMarketDelegation, delegateMarketTurns, resumeMarketTurns } from "./coachingMarket.ts";
 import { beginSetupCreation } from "./setupCreationStatus";
 /**
  * The one league store: LeagueState + actions. immer-backed.
@@ -246,6 +246,8 @@ export interface StoreActions {
   /** Hire an out-of-work coach into his role, replacing whoever holds it. */
   hireCoach: (coachId: string) => { ok: boolean; reason?: string };
   /** One turn of the offseason coaching market: a hire or a pass. `turn` pins the click to the turn it was made in. */
+  delegateMarket: () => { ok: boolean; reason?: string };
+  resumeMarket: () => { ok: boolean; reason?: string };
   coachingMarketTurn: (move: { coachId?: string; pass?: boolean; turn?: string }) => { ok: boolean; reason?: string };
   signRookie: (prospectId: string, teamCode: string) => void;
   releaseRookie: (prospectId: string, teamCode: string) => void;
@@ -1636,6 +1638,40 @@ export const useStore = create<Store>()(
             s.week = t.week;
             clearReadiness(s);
           }
+        });
+        return { ok: true };
+      },
+
+      delegateMarket: () => {
+        const st = get();
+        const code = st.gms.find((g) => g.id === st.viewerGmId)?.teamCode;
+        if (!code) return { ok: false, reason: "You don't have a team." };
+        if (isMarketDelegated(st, code)) return { ok: true };
+        const check = checkMarketDelegation(st, code);
+        if (!check.ok) return check;
+        set((s) => {
+          delegateMarketTurns(s, code);
+          runCoachingCpuTurns(s, humanTeamsOf(s));
+          recomputeTeamRatings(s);
+          if (s.coachingMarket?.hiring?.complete) {
+            const t = resolveTransition(s, {});
+            applyStageEntry(s, s.stage, t.stage);
+            s.stage = t.stage;
+            s.week = t.week;
+            clearReadiness(s);
+          }
+        });
+        return { ok: true };
+      },
+
+      resumeMarket: () => {
+        const st = get();
+        const code = st.gms.find((g) => g.id === st.viewerGmId)?.teamCode;
+        if (!code) return { ok: false, reason: "You don't have a team." };
+        const check = checkMarketDelegation(st, code);
+        if (!check.ok) return check;
+        set((s) => {
+          resumeMarketTurns(s, code);
         });
         return { ok: true };
       },

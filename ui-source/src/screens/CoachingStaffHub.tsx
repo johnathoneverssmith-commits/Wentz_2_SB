@@ -14,7 +14,7 @@ import { TEAMS_BY_CODE } from "@/data/teams";
 import type { Coach, CoachRole, DefenseScheme, OffenseScheme } from "@/domain";
 import { COACH_POSITION_GROUPS, COACH_ROLES, COACH_ROLE_LABEL, DEVELOPMENT_ROLES, SCHEME_LABEL } from "@/domain";
 import { HybridSimulationService } from "@/sim/HybridSimulationService";
-import { coachingMarketOnTheClock, coachingTurnToken, expiringCoaches, roundOrder } from "@/state/coachingMarket";
+import { coachingMarketOnTheClock, coachingTurnToken, expiringCoaches, isMarketDelegated, roundOrder } from "@/state/coachingMarket";
 import type { CoachingChange } from "@/state/coachingCarousel";
 import type { CoachingMarketState } from "@/state/coachingMarket";
 import { TurnClock } from "@/components/TurnClock";
@@ -357,6 +357,7 @@ function MarketBoard({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const onClock = coachingMarketOnTheClock(s);
+  const delegated = isMarketDelegated(s, code);
   const open = market.status === "open";
   const yours = open && onClock === code;
   const order = h ? roundOrder(h, h.round) : [];
@@ -399,10 +400,11 @@ function MarketBoard({
             important open job, or passes. A job still empty when the market ends is filled for you in the same order as
             round 1, head coach first. An expiring coach you don't replace is re-signed for two years.
           </p>
+          <MarketDelegation code={code} />
           <button
             type="button"
             className="btn-primary"
-            disabled={!yours || busy}
+            disabled={!yours || busy || delegated}
             onClick={() => {
               setBusy(true);
               setErr(null);
@@ -421,8 +423,8 @@ function MarketBoard({
               {last
                 .map((m) =>
                   m.kind === "pass"
-                    ? `${label(m.team)} passed`
-                    : `${label(m.team)} hired ${s.coaches[m.coachId!]?.name ?? "a coach"} (${m.role})${m.replaced ? `, replacing ${m.replaced}` : ""}`,
+                    ? `${label(m.team)} passed${m.by === "staff" ? " (staff)" : ""}`
+                    : `${label(m.team)}${m.by === "staff" ? "'s staff" : ""} hired ${s.coaches[m.coachId!]?.name ?? "a coach"} (${m.role})${m.replaced ? `, replacing ${m.replaced}` : ""}`,
                 )
                 .join(" · ")}
             </p>
@@ -435,6 +437,65 @@ function MarketBoard({
           {h.fallback.length > 0 ? `; ${h.fallback.length} empty job${h.fallback.length === 1 ? "" : "s"} filled by the final safety` : ""}.
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * "Let staff handle the market" — hand this GM's remaining turns to the staff,
+ * and take them back while the market is open. Two clicks to hand over, one to
+ * take back; the explanation says what the staff will and will not do.
+ */
+function MarketDelegation({ code }: { code: string }) {
+  const s = useStore();
+  const actions = useLeagueActions();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const delegated = isMarketDelegated(s, code);
+  const run = (go: () => Promise<{ ok: boolean; reason?: string }>) => {
+    setBusy(true);
+    setErr(null);
+    void go()
+      .then((r) => {
+        if (!r.ok) setErr(r.reason ?? "That didn't go through.");
+        else setConfirming(false);
+      })
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div data-testid="market-delegation" data-delegated={delegated ? "true" : "false"}>
+      {delegated ? (
+        <>
+          <p role="status">
+            <strong>Your staff is playing your market turns.</strong> Each time it&rsquo;s your turn it fills your most
+            important open job or passes, and you don&rsquo;t wait on a clock.
+          </p>
+          <button type="button" className="btnlink" disabled={busy} onClick={() => run(() => actions.resumeMarket())}>
+            {busy ? "Taking back…" : "Take my turns back"}
+          </button>
+        </>
+      ) : confirming ? (
+        <div className="stage-confirm">
+          <p className="cs-note">
+            Your staff will take each of your remaining turns: it hires the best coach it can find for your most
+            important open job (head coach first) — never one you let go this market, never over a coach you already
+            have — and passes when no job is open. It follows the same rules as your own turns, only your team&rsquo;s
+            turns are taken, and you can take them back any time before the market closes. Hires already made stay.
+          </p>
+          <button type="button" className="btn-primary" disabled={busy} onClick={() => run(() => actions.delegateMarket())}>
+            {busy ? "Handing over…" : "Yes, let staff handle it"}
+          </button>{" "}
+          <button type="button" className="btnlink" disabled={busy} onClick={() => setConfirming(false)}>
+            Keep my turns
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="btnlink" disabled={busy} onClick={() => setConfirming(true)}>
+          Let staff handle the market
+        </button>
+      )}
+      {err && <div className="notice bad">{err}</div>}
     </div>
   );
 }

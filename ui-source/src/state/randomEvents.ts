@@ -102,6 +102,16 @@ export const FAN_WEIGHT = 0.25;
 /** Real rating changes are never fractional once read: half-away rounding, so +0.5 and -0.5 are symmetric. */
 const roundAway = (n: number): number => Math.sign(n) * Math.round(Math.abs(n));
 
+/**
+ * What to tell a player whose chosen frequency is not what the league will do: on the Mock simulator every
+ * level plays as Off. Null when the setting is honoured (or Off already). The configured level is left alone.
+ */
+export function eventsUnavailableNotice(state: LeagueState): string | null {
+  const chosen = state.config.eventFrequency ?? "off";
+  if (engineOf(state) !== "mock" || chosen === "off") return null;
+  return `Random events are set to ${EVENT_FREQUENCY_LABEL[chosen]}, but this league plays on the simplified simulator, which cannot apply them, so none will happen.`;
+}
+
 export function eventFrequencyOf(state: LeagueState): EventFrequency {
   // The Mock simulator applies none of an event's effects (no rating shifts, no week-exact sit-outs), so a
   // league that plays on it rolls none rather than silently showing events its games ignore.

@@ -43,6 +43,8 @@ import {
   setDepthOrders,
   signFreeAgent,
   delegateCoaching,
+  delegateMarket,
+  resumeMarket,
   deadlineTurn,
   revealRound,
   stepForward,
@@ -712,6 +714,8 @@ post("/leagues/:id/actions/coach-draft", async (ctx) =>
 
 post("/leagues/:id/actions/coach-draft/delegate", async (ctx) => delegateCoaching(await actor(ctx)));
 
+post("/leagues/:id/actions/coaching-market/delegate", async (ctx) => delegateMarket(await actor(ctx)));
+post("/leagues/:id/actions/coaching-market/resume", async (ctx) => resumeMarket(await actor(ctx)));
 post("/leagues/:id/actions/coaching-market", async (ctx) =>
   coachingMarketTurn(await actor(ctx), {
     coachId: optional<string>(ctx, "coachId"),
