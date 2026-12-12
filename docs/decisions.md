@@ -2250,7 +2250,7 @@ saves and online leagues read unchanged; the UI calls it "Real NFL players". `DE
 ## Music styles (ui-source/src/audio)
 
 Seven selectable arrangements (gym, major, chant, grunge, country, epic, emo) of the existing synthesized score, all speaking the
-same chant lines (`chants.ts`, one `LINES` table; a style changes only pitch,
+same chant lines (`chants.ts`, one `LINES` table plus an `ANYTIME` pool, drawn from a no-repeat shuffled bag; a style changes only pitch,
 rate and volume of delivery). `gym` is the original workout-rock scheduler,
 unchanged; `major`, `chant` (a four-part organ hymn through a hall reverb), `grunge`, `country` (bluegrass; id kept so saved prefs still match) live in
 `arrangements.ts`. **Default: `chant`, by owner decision** (the old default was

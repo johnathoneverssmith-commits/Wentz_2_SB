@@ -230,3 +230,19 @@ describe("switching", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("chant lines", () => {
+  it("has plenty of distinct lines and no repeats until a mood's whole bag is used", async () => {
+    const { nextLine, CHANT_LINES } = await import("./chants.ts");
+    const all = [...Object.values(CHANT_LINES.LINES).flat(), ...CHANT_LINES.ANYTIME];
+    expect(new Set(all).size).toBe(all.length);
+    for (const mood of MOOD_NAMES) {
+      expect(CHANT_LINES.LINES[mood].length).toBeGreaterThanOrEqual(12);
+      const bag = CHANT_LINES.LINES[mood].length + CHANT_LINES.ANYTIME.length;
+      const seen = Array.from({ length: bag }, () => nextLine(mood));
+      expect(new Set(seen).size).toBe(bag); // every line once before any repeat
+      const more = Array.from({ length: bag * 3 }, () => nextLine(mood));
+      more.slice(1).forEach((l, i) => expect(l).not.toBe(more[i])); // never twice in a row
+    }
+  });
+});
