@@ -530,3 +530,18 @@ export function banjo(dest: AudioNode, o: VoiceOpts): void {
     osc.stop(o.when + o.dur + 0.05);
   }
 }
+
+/** A timpani: a tuned drum head, round and slow to die. */
+export function timpani(dest: AudioNode, o: { when: number; freq: number; gain?: number }): void {
+  const ctx = dest.context;
+  const g = envelope(ctx, o.when, 0.9, o.gain ?? 0.6, 0.004, 0.88);
+  g.connect(dest);
+  const osc = ctx.createOscillator();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(o.freq * 1.35, o.when);
+  osc.frequency.exponentialRampToValueAtTime(o.freq, o.when + 0.12);
+  osc.connect(g);
+  osc.start(o.when);
+  osc.stop(o.when + 0.95);
+  noise(dest, { when: o.when, dur: 0.03, gain: (o.gain ?? 0.6) * 0.15, center: 1800, q: 0.8 });
+}

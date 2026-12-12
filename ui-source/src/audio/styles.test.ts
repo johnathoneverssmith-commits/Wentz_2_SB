@@ -111,15 +111,15 @@ describe("music style preference", () => {
     expect(a.settings).toMatchObject({ enabled: true, musicVolume: 0.7, sfxVolume: 0.1, chants: false, style: "chant" });
   });
 
-  it("lists five styles, each labelled", () => {
-    expect(MUSIC_STYLES).toHaveLength(5);
+  it("lists six styles, each labelled", () => {
+    expect(MUSIC_STYLES).toHaveLength(6);
     for (const s of MUSIC_STYLES) expect(STYLE_INFO[s].label.length).toBeGreaterThan(3);
     expect(coerceStyle(undefined)).toBe("chant");
     expect(coerceStyle("gym")).toBe("gym");
   });
 });
 
-describe("arrangements are different music, not five labels", () => {
+describe("arrangements are different music, not several labels", () => {
   it("each non-default style differs from the others in tempo, instrumentation and rhythm", () => {
     const fingerprint = (style: (typeof MUSIC_STYLES)[number], mood: MoodName) => {
       const a = arrangementFor(style, mood);
@@ -133,7 +133,7 @@ describe("arrangements are different music, not five labels", () => {
     };
     for (const mood of MOOD_NAMES) {
       const prints = MUSIC_STYLES.map((s) => fingerprint(s, mood));
-      expect(new Set(prints).size).toBe(5);
+      expect(new Set(prints).size).toBe(MUSIC_STYLES.length);
     }
   });
 
@@ -166,7 +166,7 @@ describe("the chants keep their words", () => {
     const src = await import("node:fs").then((fs) => fs.readFileSync(new URL("./chants.ts", import.meta.url), "utf8"));
     expect(src.match(/const LINES/g)).toHaveLength(1);
     const deliveries = new Set(MUSIC_STYLES.map((s) => JSON.stringify(STYLE_INFO[s].delivery)));
-    expect(deliveries.size).toBe(5);
+    expect(deliveries.size).toBe(MUSIC_STYLES.length);
   });
 });
 

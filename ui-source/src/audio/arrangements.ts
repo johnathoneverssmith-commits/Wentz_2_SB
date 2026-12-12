@@ -13,12 +13,15 @@
  *   country  bluegrass: rolling banjo, mandolin chop, boom-chuck guitar,
  *            upright bass, fiddle breaks, no drums, ~130-150 bpm
  *
+ *   epic     cinematic orchestra: string pads and ostinato, a brass theme,
+ *            timpani and a riser, eight-bar build from hush to full, ~84-108 bpm
+ *
  * Like the original, every note is composed from a mood's key and progression
  * by oscillators and noise. There are no recordings and no samples.
  */
 import type { MoodName } from "./score.ts";
 import type { MusicStyle } from "./styleIds.ts";
-import { banjo, bass, crash, fiddle, fuzz, hall, horn, hz, kick, lead, noise, organ, pad, pluck, snare, twang } from "./voices.ts";
+import { banjo, bass, crash, fiddle, fuzz, hall, horn, hz, kick, lead, noise, organ, pad, pluck, riser, snare, timpani, twang } from "./voices.ts";
 
 export interface Arrangement {
   bpm: number;
@@ -247,11 +250,62 @@ function country(m: MoodName): Arrangement {
   };
 }
 
+// ----------------------------------------------------------------- epic --
+
+/** i VI III VII, then i VI iv v: the film-trailer climb. */
+const EPIC = [0, 5, 2, 6, 0, 5, 3, 4];
+
+function epic(m: MoodName): Arrangement {
+  const e = ENERGY[m];
+  const scale: Scale = m === "champion" ? MAJOR : MINOR;
+  const root = 38 + [0, -2, 2, 3, 0, -3, 5][MOOD_INDEX[m]]!;
+  const prog = m === "champion" ? [0, 4, 5, 3, 0, 4, 3, 0] : EPIC;
+  const bpm = Math.round(84 + 24 * e);
+  const beat = 60 / bpm;
+  const step = beat / 4;
+  return {
+    bpm,
+    schedule(bar, at, dest) {
+      const hallIn = hall(dest);
+      const d = prog[bar % 8]!;
+      const big = bar % 8 >= 4;
+      const len = beat * 4;
+      const rand = rngFor(bar, root);
+      // strings: a cello/bass root and a stacked triad, swelling in and ringing past the bar line
+      const start = Math.max(0, at - 0.15);
+      const dur = len + 0.9;
+      pad(hallIn, { when: start, freq: hz(note(root, scale, d, -2)), dur, gain: big ? 0.26 : 0.2, cutoff: 700 });
+      for (const t of [0, 2, 4]) pad(hallIn, { when: start, freq: hz(note(root, scale, d + t, 0)), dur, gain: big ? 0.17 : 0.11, cutoff: big ? 3200 : 1800 });
+      pad(hallIn, { when: start, freq: hz(note(root, scale, d + 7, 0)), dur, gain: big ? 0.12 : 0.05, cutoff: 3400 });
+      // string ostinato: running eighths up the chord
+      const arp = [0, 2, 4, 7, 4, 2, 4, 2];
+      arp.forEach((a, i) => pluck(hallIn, { when: at + step * 2 * i, freq: hz(note(root, scale, d + a, 1)), dur: step * 2.6, gain: big ? 0.15 : 0.1 }));
+      // brass: the theme, big bars only: long calls from the chord, with a low horn pedal
+      if (big) {
+        horn(hallIn, { when: at, freq: hz(note(root, scale, d, -1)), dur: len, gain: 0.22 });
+        const calls = [d + 4, d + (rand() < 0.5 ? 6 : 5)];
+        calls.forEach((c, i) => horn(hallIn, { when: at + beat * 2 * i, freq: hz(note(root, scale, c, 0)), dur: beat * 1.9, gain: 0.24 }));
+      } else if (bar % 4 === 2) {
+        horn(hallIn, { when: at + beat * 2, freq: hz(note(root, scale, d + 4, -1)), dur: beat * 1.9, gain: 0.12 });
+      }
+      // timpani: one on the bar in the hush, two on the beat when it opens up, a roll into the next section
+      timpani(dest, { when: at, freq: hz(note(root, scale, d, -3)), gain: big ? 0.7 : 0.45 });
+      if (big) timpani(dest, { when: at + beat * 2, freq: hz(note(root, scale, d, -3)), gain: 0.55 });
+      if (bar % 4 === 3) {
+        for (let s = 8; s < 16; s++) timpani(dest, { when: at + step * s, freq: hz(note(root, scale, d, -3)), gain: 0.18 + 0.04 * (s - 8) });
+        riser(dest, { when: at, dur: len, gain: 0.1 });
+      }
+      if (bar % 8 === 4) crash(dest, { when: at, dur: 2.4, gain: 0.2 });
+    },
+  };
+}
+
 const BUILDERS: Record<Exclude<MusicStyle, "gym">, (m: MoodName) => Arrangement> = {
   major,
   chant: chantStyle,
   grunge,
   country,
+  epic,
 };
 
 const cache = new Map<string, Arrangement>();

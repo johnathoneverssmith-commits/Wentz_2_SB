@@ -8,7 +8,7 @@
  * What a style changes is the arrangement (`arrangements.ts`) and the
  * *delivery* of those same lines: pitch, speed, how loud they sit.
  */
-export const MUSIC_STYLES = ["gym", "major", "chant", "grunge", "country"] as const;
+export const MUSIC_STYLES = ["gym", "major", "chant", "grunge", "country", "epic"] as const;
 export type MusicStyle = (typeof MUSIC_STYLES)[number];
 
 /**
@@ -63,6 +63,13 @@ export const STYLE_INFO: Record<MusicStyle, StyleInfo> = {
     label: "Bluegrass",
     blurb: "Drummerless string band: rolling banjo, mandolin chop, upright bass, fiddle breaks.",
     delivery: { pitch: 0.75, rate: 1.1, volume: 0.3 },
+  },
+  epic: {
+    id: "epic",
+    trim: 1,
+    label: "Epic orchestral",
+    blurb: "Cinematic score: swelling strings, brass theme, timpani and a slow build.",
+    delivery: { pitch: 0.3, rate: 0.9, volume: 0.4 },
   },
 };
 
