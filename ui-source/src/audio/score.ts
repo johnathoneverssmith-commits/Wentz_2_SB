@@ -25,6 +25,8 @@
  */
 import { crash, growl, hz, kick, lead, noise, riff, riser, snare } from "./voices.ts";
 import { shout } from "./chants.ts";
+import { arrangementFor } from "./arrangements.ts";
+import { DEFAULT_STYLE, STYLE_INFO, type MusicStyle } from "./styleIds.ts";
 
 export type MoodName =
   | "lobby"
@@ -294,6 +296,7 @@ export function scheduleBar(mood: Mood, bar: number, at: number, dest: AudioNode
 export class MusicDirector {
   private timer: ReturnType<typeof setInterval> | null = null;
   private current: MoodName | null = null;
+  private style: MusicStyle = DEFAULT_STYLE;
   private bus: GainNode | null = null;
   private voice: GainNode | null = null;
   private nextBarAt = 0;
@@ -308,6 +311,10 @@ export class MusicDirector {
     return this.current;
   }
 
+  get currentStyle(): MusicStyle {
+    return this.style;
+  }
+
   /**
    * Play `mood`, crossfading from whatever is playing.
    *
@@ -315,8 +322,10 @@ export class MusicDirector {
    * because this is driven from React state and will be called on every
    * render that touches the store.
    */
-  play(mood: MoodName, bus: GainNode): void {
-    if (this.current === mood && this.timer) return;
+  play(mood: MoodName, bus: GainNode, style: MusicStyle = DEFAULT_STYLE): void {
+    // a different style is a different arrangement: crossfade to it exactly as
+    // for a different mood, so one track fades out while the other fades in
+    if (this.current === mood && this.style === style && this.timer) return;
     const ctx = bus.context;
     const now = ctx.currentTime;
 
@@ -331,12 +340,13 @@ export class MusicDirector {
 
     const voice = ctx.createGain();
     voice.gain.setValueAtTime(0, now);
-    voice.gain.linearRampToValueAtTime(1, now + MusicDirector.FADE);
+    voice.gain.linearRampToValueAtTime(STYLE_INFO[style]?.trim ?? 1, now + MusicDirector.FADE);
     voice.connect(bus);
 
     this.voice = voice;
     this.bus = bus;
     this.current = mood;
+    this.style = style;
     this.bar = 0;
     this.nextBarAt = now + 0.08;
 
@@ -369,14 +379,16 @@ export class MusicDirector {
     if (!voice || !name) return;
     const ctx = voice.context;
     const mood = MOODS[name];
-    const barLen = (60 / mood.bpm) * 4;
+    const alt = arrangementFor(this.style, name);
+    const barLen = (60 / (alt ? alt.bpm : mood.bpm)) * 4;
 
     // If the tab was backgrounded the clock has run on without us. Don't try
     // to catch up by scheduling a hundred bars at once — just rejoin.
     if (this.nextBarAt < ctx.currentTime - 1) this.nextBarAt = ctx.currentTime + 0.05;
 
     while (this.nextBarAt < ctx.currentTime + MusicDirector.HORIZON) {
-      scheduleBar(mood, this.bar, this.nextBarAt, voice);
+      if (alt) alt.schedule(this.bar, this.nextBarAt, voice);
+      else scheduleBar(mood, this.bar, this.nextBarAt, voice);
       // a shouted line over the top, every other phrase, once the groove is up
       if (this.bar > 0 && this.bar % (PHRASE * 2) === 2) {
         shout(name, this.bar, Math.max(0, (this.nextBarAt - ctx.currentTime) * 1000));

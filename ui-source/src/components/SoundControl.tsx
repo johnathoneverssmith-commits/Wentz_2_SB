@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { audio } from "@/audio/engine";
+import { MUSIC_STYLES, STYLE_INFO, coerceStyle } from "@/audio/styleIds";
 
 /**
  * The switch for the soundtrack.
@@ -16,7 +17,7 @@ import { audio } from "@/audio/engine";
 export function SoundControl() {
   const [, force] = useState(0);
   useEffect(() => audio.onChange(() => force((n) => n + 1)), []);
-  const { enabled, musicVolume, sfxVolume, chants } = audio.settings;
+  const { enabled, musicVolume, sfxVolume, chants, style } = audio.settings;
 
   return (
     <div className={`soundbox${enabled ? " on" : ""}`}>
@@ -27,7 +28,7 @@ export function SoundControl() {
         // the click *is* the gesture that unlocks the context, so this must
         // stay synchronous — see `AudioEngine.unlock`
         onClick={() => audio.setEnabled(!enabled)}
-        title={enabled ? "Turn the soundtrack off" : "Original workout rock, generated as you play"}
+        title={enabled ? "Turn the soundtrack off" : "Original music in five styles, generated as you play"}
       >
         <Speaker on={enabled} />
         <span>{enabled ? "Sound on" : "Sound off"}</span>
@@ -35,6 +36,21 @@ export function SoundControl() {
 
       {enabled && (
         <div className="soundmix">
+          <label className="soundstyle">
+            <span>Style</span>
+            <select
+              value={style}
+              aria-label="Music style"
+              title={STYLE_INFO[style].blurb}
+              onChange={(e) => audio.setStyle(coerceStyle(e.target.value))}
+            >
+              {MUSIC_STYLES.map((id) => (
+                <option key={id} value={id}>
+                  {STYLE_INFO[id].label}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             <span>Music</span>
             <input

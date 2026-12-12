@@ -2246,3 +2246,15 @@ saves and online leagues read unchanged; the UI calls it "Real NFL players". `DE
   (2026-09-08 entry above): 2025 rookies at zero years, no 2026 draftees, Parsons on GB. It is a 2025-season snapshot, not a
   current roster; a current-player refresh is an outstanding requirement (authored ratings must be edited through
   `pool:export-csv` / `pool:import-csv`, never regenerated). Pinned by `poolProvenance.test.ts`.
+
+## Music styles (ui-source/src/audio)
+
+Seven selectable arrangements (gym, major, chant, grunge, country, epic, emo) of the existing synthesized score, all speaking the
+same chant lines (`chants.ts`, one `LINES` table plus an `ANYTIME` pool, drawn from a no-repeat shuffled bag; a style changes only pitch,
+rate and volume of delivery). `gym` is the original workout-rock scheduler,
+unchanged; `major`, `chant` (a four-part organ hymn through a hall reverb), `grunge`, `country` (bluegrass; id kept so saved prefs still match) live in
+`arrangements.ts`. **Default: `chant`, by owner decision** (the old default was
+`gym`'s music). Stored as `style` in the existing per-device `nfl-sim-ui.audio`
+localStorage key, never in a league save; unknown values fall back to the
+default. No audio files, services, credentials or costs. Per-style `trim`
+loudness-matches styles; switching reuses the director's crossfade.
