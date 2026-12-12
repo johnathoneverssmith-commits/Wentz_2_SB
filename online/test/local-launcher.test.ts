@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { baseEnvironment } from "../../.claude/skills/wentz-verify/db-safety.mjs";
 import { killTree } from "../../.claude/skills/wentz-verify/run-checks.mjs";
+import { alive as aliveProcess, describeStatus } from "../../scripts/process-liveness.js";
 import { DEFAULT_PORT, isConnectionVariable, redact, resolveLauncherConfig, validateLeagueApi, type LauncherConfig } from "../dev/launcher-safety.ts";
 import { freePort, LauncherError, portInUse, startLocalServer, type RunningServer } from "../dev/local-launcher.ts";
 
@@ -35,39 +36,8 @@ const problems = (args: string[], env: NodeJS.ProcessEnv): string => {
   expect(r.ok, JSON.stringify(args)).toBe(false);
   return r.ok ? "" : r.problems.join("\n");
 };
-/**
- * Whether a process is still running. kill(pid, 0) succeeds for a zombie (state Z): a killed process whose parent has
- * not reaped it yet. After the group kill the survivors' parent is gone and they are reparented to PID 1, and in a
- * container PID 1 is often not an init that reaps, so a dead grandchild can stay listed as defunct indefinitely. A
- * zombie has already exited (no code, no memory, no sockets), so it is not a survivor; anything else still listed is.
- */
-const processState = (pid: number): string | null => {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return null; // gone
-  }
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0] ?? "?";
-  } catch {
-    // no /proc (macOS, Windows): the signal check is all there is. On Linux, /proc vanishing means it just went.
-    return process.platform === "linux" ? null : "?";
-  }
-};
-const alive = (pid: number): boolean => {
-  const state = processState(pid);
-  return state !== null && state !== "Z" && state !== "X";
-};
-const describeProcess = (pid: number): string => {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    return `pid ${pid} state ${rest[0]} ppid ${rest[1]} cmd ${readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ")}`;
-  } catch {
-    return `pid ${pid} (no /proc entry)`;
-  }
-};
+const alive = (pid: number): boolean => aliveProcess(pid); // gone or exited (zombie) is not a survivor; unknown is
+const describeProcess = (pid: number): string => describeStatus(pid);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("choosing the database", () => {

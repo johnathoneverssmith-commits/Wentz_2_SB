@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { alive as aliveProcess } from "../../scripts/process-liveness.ts";
 import { buildFixtures } from "../support/fixtures-build.ts";
 import { buildUi, startUi, type StartOptions } from "../support/stack.ts";
 
@@ -15,23 +16,9 @@ import { buildUi, startUi, type StartOptions } from "../support/stack.ts";
  */
 test.describe.configure({ mode: "serial" });
 
-// kill(pid, 0) succeeds for a zombie (state Z): a killed process whose parent has not reaped it. After the tree is
-// killed its survivors are reparented to PID 1, which in a container may never reap, so a dead process can stay listed
-// as defunct. A zombie has exited, so it is not a survivor; any other state still is.
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    const state = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0];
-    return state !== "Z" && state !== "X";
-  } catch {
-    return process.platform === "linux" ? false : true; // no /proc off Linux: the signal check is all there is
-  }
-};
+// A zombie (killed, not yet reaped by a PID 1 that may never reap) has exited; gone or exited is not a survivor, and a
+// process whose state cannot be established is (scripts/process-liveness.ts).
+const alive = (pid: number): boolean => aliveProcess(pid);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const leftovers = (): string[] => readdirSync(tmpdir()).filter((n) => n.startsWith("wentz-e2e-")).sort();
 

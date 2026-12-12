@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,7 @@ import * as runner from "../.claude/skills/wentz-verify/run-checks.mjs";
 import * as sel from "../.claude/skills/wentz-verify/select-checks.mjs";
 import * as v from "../.claude/skills/wentz-verify/verdict.mjs";
 import type { Check } from "../.claude/skills/wentz-verify/select-checks.mjs";
+import { alive as aliveProcess, describeStatus } from "../scripts/process-liveness.js";
 
 /**
  * These tests are about what the verification tool must refuse, and what a run must never be allowed to
@@ -676,26 +677,10 @@ describe("a timed-out check leaves nothing running", () => {
     safeCharacters: policy.SAFE_COMMAND,
     extra: [(c) => (c === "node parent.js" ? { ok: true, kind: "tree", argv: ["node", "parent.js"], cwd: "." } : null)],
   };
-  // kill(pid, 0) succeeds for a zombie (state Z): a killed process whose parent has not reaped it. After the group
-  // kill the grandchild is reparented to PID 1, and in a container PID 1 may never reap, so a dead grandchild can stay
-  // listed as defunct. A zombie has exited (no code, no memory, no sockets), so it is not a survivor; any other state is.
-  const stateOf = (pid: number): string | null => {
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return null;
-    }
-    try {
-      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-      return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0] ?? "?";
-    } catch {
-      return process.platform === "linux" ? null : "?"; // no /proc off Linux: the signal check is all there is
-    }
-  };
-  const alive = (pid: number) => {
-    const s = stateOf(pid);
-    return s !== null && s !== "Z" && s !== "X";
-  };
+  // A zombie (killed, not yet reaped by a PID 1 that may never reap) has exited; gone or exited is not a survivor, and a
+  // process whose state cannot be established is (scripts/process-liveness.ts).
+  const stateOf = (pid: number): string => describeStatus(pid);
+  const alive = (pid: number): boolean => aliveProcess(pid);
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const setup = () => {
     const dir = mkdtempSync(join(tmpdir(), "wentz-tree-"));
