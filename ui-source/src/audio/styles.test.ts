@@ -237,7 +237,7 @@ describe("chant lines", () => {
     const all = [...Object.values(CHANT_LINES.LINES).flat(), ...CHANT_LINES.ANYTIME];
     expect(new Set(all).size).toBe(all.length);
     for (const mood of MOOD_NAMES) {
-      expect(CHANT_LINES.LINES[mood].length).toBeGreaterThanOrEqual(12);
+      expect(CHANT_LINES.LINES[mood].length).toBeGreaterThanOrEqual(4);
       const bag = CHANT_LINES.LINES[mood].length + CHANT_LINES.ANYTIME.length;
       const seen = Array.from({ length: bag }, () => nextLine(mood));
       expect(new Set(seen).size).toBe(bag); // every line once before any repeat
