@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 
 import { describe, expect, it } from "vitest";
 
-import { alive, describeStatus, parseStatState, processStatus, type Probes, type StatRead } from "../scripts/process-liveness.js";
+import { alive, describeStatus, parseStatState, processStatus, type Probes, type StatRead } from "./helpers/process-liveness.js";
 
 // The cleanup tests use this to prove a killed tree is gone. It must never call a process "gone" it has not
 // proven gone: zombies (Z) and dead (X/x) are exited; ESRCH is gone; everything else that still exists survives.

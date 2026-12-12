@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { baseEnvironment } from "../../.claude/skills/wentz-verify/db-safety.mjs";
 import { killTree } from "../../.claude/skills/wentz-verify/run-checks.mjs";
-import { alive as aliveProcess, describeStatus } from "../../scripts/process-liveness.js";
+import { alive as aliveProcess, describeStatus } from "../../test/helpers/process-liveness.js";
 import { DEFAULT_PORT, isConnectionVariable, redact, resolveLauncherConfig, validateLeagueApi, type LauncherConfig } from "../dev/launcher-safety.ts";
 import { freePort, LauncherError, portInUse, startLocalServer, type RunningServer } from "../dev/local-launcher.ts";
 

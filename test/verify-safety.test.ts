@@ -14,7 +14,7 @@ import * as runner from "../.claude/skills/wentz-verify/run-checks.mjs";
 import * as sel from "../.claude/skills/wentz-verify/select-checks.mjs";
 import * as v from "../.claude/skills/wentz-verify/verdict.mjs";
 import type { Check } from "../.claude/skills/wentz-verify/select-checks.mjs";
-import { alive as aliveProcess, describeStatus } from "../scripts/process-liveness.js";
+import { alive as aliveProcess, describeStatus } from "./helpers/process-liveness.js";
 
 /**
  * These tests are about what the verification tool must refuse, and what a run must never be allowed to
@@ -678,7 +678,7 @@ describe("a timed-out check leaves nothing running", () => {
     extra: [(c) => (c === "node parent.js" ? { ok: true, kind: "tree", argv: ["node", "parent.js"], cwd: "." } : null)],
   };
   // A zombie (killed, not yet reaped by a PID 1 that may never reap) has exited; gone or exited is not a survivor, and a
-  // process whose state cannot be established is (scripts/process-liveness.ts).
+  // process whose state cannot be established is (test/helpers/process-liveness.ts).
   const stateOf = (pid: number): string => describeStatus(pid);
   const alive = (pid: number): boolean => aliveProcess(pid);
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { alive as aliveProcess } from "../../scripts/process-liveness.ts";
+import { alive as aliveProcess } from "../../test/helpers/process-liveness.ts";
 import { buildFixtures } from "../support/fixtures-build.ts";
 import { buildUi, startUi, type StartOptions } from "../support/stack.ts";
 
@@ -17,7 +17,7 @@ import { buildUi, startUi, type StartOptions } from "../support/stack.ts";
 test.describe.configure({ mode: "serial" });
 
 // A zombie (killed, not yet reaped by a PID 1 that may never reap) has exited; gone or exited is not a survivor, and a
-// process whose state cannot be established is (scripts/process-liveness.ts).
+// process whose state cannot be established is (test/helpers/process-liveness.ts).
 const alive = (pid: number): boolean => aliveProcess(pid);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const leftovers = (): string[] => readdirSync(tmpdir()).filter((n) => n.startsWith("wentz-e2e-")).sort();
