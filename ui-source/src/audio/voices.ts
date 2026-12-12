@@ -489,13 +489,13 @@ export function hall(dest: AudioNode): AudioNode {
   const dry = ctx.createGain();
   dry.gain.value = 0.7;
   input.connect(dry).connect(dest);
-  const len = Math.floor(ctx.sampleRate * 2.6);
+  const len = Math.floor(ctx.sampleRate * 3.4);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
   const d = buf.getChannelData(0);
   let lp = 0;
   for (let i = 0; i < len; i++) {
-    lp += (Math.random() * 2 - 1 - lp) * 0.35; // soften the top, like stone does
-    d[i] = lp * Math.pow(1 - i / len, 2.6);
+    lp += (Math.random() * 2 - 1 - lp) * 0.28; // soften the top, like stone does
+    d[i] = lp * Math.pow(1 - i / len, 2.8);
   }
   const conv = ctx.createConvolver();
   conv.buffer = buf;
@@ -618,4 +618,88 @@ export function sub808(dest: AudioNode, o: VoiceOpts & { glideTo?: number }): vo
   osc.connect(pre);
   osc.start(o.when);
   osc.stop(o.when + o.dur + 0.05);
+}
+
+/**
+ * Pipe organ.
+ *
+ * What makes a pipe different from a synthesizer sine stack: each rank has a
+ * fixed harmonic *spectrum* (a PeriodicWave per rank, so one oscillator does
+ * the work of eight), a pipe speaks with a breath of noise (the chiff) and
+ * a hair flat before it settles, every pipe is a few cents off its neighbour,
+ * the sound is a flat plateau with no filter movement, and it stops almost
+ * at once when the key is released. The long tail belongs to the room (see
+ * `hall`), not to the note.
+ */
+type Rank = "principal" | "flute" | "bourdon";
+const RANKS: Record<Rank, number[]> = {
+  //            h1   h2   h3    h4    h5    h6    h7    h8
+  principal: [1, 0.5, 0.36, 0.22, 0.13, 0.1, 0.045, 0.05],
+  flute: [1, 0.05, 0.3, 0.02, 0.07, 0.01],
+  bourdon: [1, 0.12, 0.26, 0.04, 0.08],
+};
+const waves = new WeakMap<BaseAudioContext, Partial<Record<Rank, PeriodicWave>>>();
+function rankWave(ctx: BaseAudioContext, rank: Rank): PeriodicWave | null {
+  if (typeof ctx.createPeriodicWave !== "function") return null;
+  let cache = waves.get(ctx);
+  if (!cache) waves.set(ctx, (cache = {}));
+  let w = cache[rank];
+  if (!w) {
+    const amps = RANKS[rank];
+    const real = new Float32Array(amps.length + 1);
+    const imag = new Float32Array(amps.length + 1);
+    amps.forEach((a, i) => (imag[i + 1] = a));
+    w = ctx.createPeriodicWave(real, imag);
+    cache[rank] = w;
+  }
+  return w;
+}
+
+export type OrganStop = "principal" | "full" | "flute" | "bourdon";
+
+export function pipe(dest: AudioNode, o: VoiceOpts & { stop?: OrganStop }): void {
+  const ctx = dest.context;
+  const stop = o.stop ?? "principal";
+  const peak = Math.max(0.0002, (o.gain ?? 0.2) * 0.5);
+  const dur = Math.max(0.15, o.dur);
+  const g = ctx.createGain();
+  // the pipe speaks (a quick but not instant rise), holds, and is cut off fast
+  g.gain.setValueAtTime(0, o.when);
+  g.gain.linearRampToValueAtTime(peak * 1.12, o.when + 0.025); // a touch of speech overshoot
+  g.gain.linearRampToValueAtTime(peak, o.when + 0.09);
+  g.gain.setValueAtTime(peak, o.when + dur - 0.1);
+  g.gain.linearRampToValueAtTime(0, o.when + dur);
+  const tone = ctx.createBiquadFilter();
+  tone.type = "lowpass";
+  tone.frequency.value = Math.min(7000, o.freq * 12);
+  tone.Q.value = 0.3;
+  g.connect(tone).connect(dest);
+
+  // which ranks sound at which pitch (a multiple of the written note) and how loud
+  const layers: Array<[Rank, number, number]> =
+    stop === "full"
+      ? [["principal", 1, 1], ["principal", 2, 0.5], ["flute", 4, 0.16], ["principal", 3, 0.1]]
+      : stop === "flute"
+        ? [["flute", 1, 1], ["flute", 2, 0.25]]
+        : stop === "bourdon"
+          ? [["bourdon", 1, 1], ["principal", 2, 0.22]]
+          : [["principal", 1, 1], ["flute", 2, 0.22]];
+  for (const [rank, mult, level] of layers) {
+    const osc = ctx.createOscillator();
+    const wave = rankWave(ctx, rank);
+    if (wave) osc.setPeriodicWave(wave);
+    else osc.type = "sine";
+    const f = o.freq * mult;
+    // each pipe is its own: a few cents sharp or flat, and flat at the first breath
+    osc.detune.value = (o.detune ?? 0) + (Math.random() - 0.5) * 8;
+    osc.frequency.setValueAtTime(f * 0.994, o.when);
+    osc.frequency.exponentialRampToValueAtTime(f, o.when + 0.06);
+    const l = ctx.createGain();
+    l.gain.value = level;
+    osc.connect(l).connect(g);
+    osc.start(o.when);
+    osc.stop(o.when + dur + 0.05);
+  }
+  // the chiff: a short puff of band-limited breath at the speech of the pipe
+  noise(dest, { when: o.when, dur: 0.07, gain: peak * 0.22, center: Math.min(6000, o.freq * 3), q: 1.4 });
 }

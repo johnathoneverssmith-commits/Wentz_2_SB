@@ -43,7 +43,7 @@ function fakeCtx() {
     const n: any = {
       connect: (x: any) => x,
       disconnect() { n.disconnected = true; },
-      start() {}, stop() {},
+      start() {}, stop() {}, setPeriodicWave() {},
       frequency: param(), detune: param(), Q: param(), gain: param(), curve: null, type: "", oversample: "",
       disconnected: false,
       get context() { return ctxRef.c; },
@@ -59,6 +59,7 @@ function fakeCtx() {
     createWaveShaper: () => node(),
     createBuffer: () => { created.buffers++; return { getChannelData: () => new Float32Array(8000) }; },
     createBufferSource: () => node(),
+    createPeriodicWave: () => ({}),
   };
   ctxRef.c = ctx;
   return { ctx: ctx as AudioContext, created };

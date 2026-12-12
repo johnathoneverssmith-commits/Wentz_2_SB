@@ -7,8 +7,8 @@
  * grid, set of instruments and dynamic shape.
  *
  *   major    plucked arpeggios + horn over light drums, major keys, ~110 bpm
- *   chant    a triumphant full-organ hymn in a hall: a stepwise "joy"-shaped tune
- *            doubled at the octave over plain I-IV-V chords, trumpets the second time
+ *   chant    a pipe organ in a stone hall: modeled ranks (harmonic spectra, chiff,
+ *            quick cut-off), a major hymn tune over I-IV-V chords, pedal bourdon
  *   grunge   quiet verse / loud chorus, fuzz and fat bass, loose ~105 bpm
  *   country  bluegrass: rolling banjo, mandolin chop, boom-chuck guitar,
  *            upright bass, fiddle breaks, no drums, ~130-150 bpm
@@ -22,7 +22,7 @@
  */
 import type { MoodName } from "./score.ts";
 import type { MusicStyle } from "./styleIds.ts";
-import { banjo, bass, choir, shimmer, sub808, crash, fiddle, fuzz, hall, horn, hz, kick, lead, noise, organ, pad, pluck, riser, snare, timpani, twang } from "./voices.ts";
+import { banjo, bass, choir, pipe, shimmer, sub808, crash, fiddle, fuzz, hall, horn, hz, kick, lead, noise, organ, pad, pluck, riser, snare, timpani, twang } from "./voices.ts";
 
 export interface Arrangement {
   bpm: number;
@@ -113,36 +113,36 @@ function major(m: MoodName): Arrangement {
 // ---------------------------------------------------------------- chant --
 
 /**
- * A triumphant hymn tune, a chord every two beats, eight bars: a stepwise
- * quarter-note melody in the contour of a "joy" tune (the public-domain
- * Beethoven shape: up, round the top, down, and home), then a second pass
- * that closes on the tonic. Chords are I / V / IV, the plain hymn ones.
+ * An original eight-bar hymn tune in a major key, a chord every two beats
+ * (I I I V I IV V I, twice). Each chord carries two melody notes; when they
+ * are the same pitch the note is held for both beats. The tune opens on the
+ * fifth, arches up to the octave and the third above it, and the second
+ * phrase closes on the tonic. It is not a copy of any existing melody.
  */
-const JOY_CHORDS = [0, 0, 0, 4, 0, 3, 4, 0, 0, 0, 0, 4, 0, 3, 4, 0];
-const JOY_LINE = [
-  2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 2, 1, 1, 1, // phrase one: ends on the second degree
-  2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 1, 0, 0, 0, // phrase two: comes home
+const HYMN_CHORDS = [0, 0, 0, 4, 0, 3, 4, 0, 0, 0, 0, 4, 0, 3, 4, 0];
+const HYMN_TUNE = [
+  4, 4, 2, 4, 7, 5, 6, 4, 2, 4, 5, 7, 6, 8, 7, 7, // first phrase: lifts to the sixth, rests on the tonic
+  7, 7, 9, 7, 4, 5, 6, 6, 4, 2, 3, 5, 4, 6, 7, 7, // second phrase: rises higher, then comes home
 ];
 
 function chantStyle(m: MoodName): Arrangement {
   const scale = MAJOR;
   const root = 43 + [0, -2, 2, 5, -5, -2, 0][MOOD_INDEX[m]]!;
-  const bpm = Math.round(84 + 14 * ENERGY[m]);
+  const bpm = Math.round(80 + 14 * ENERGY[m]);
   const beat = 60 / bpm;
   return {
     bpm,
     schedule(bar, at, dest) {
-      const pipes = hall(dest);
-      const len = beat * 4;
+      const room = hall(dest);
       const phase = bar % 8; // 0-3 first phrase, 4-7 second
-      // full and bright from the first bar, then brighter and fuller as it goes
-      const swell = 0.88 + 0.12 * (phase / 7);
+      const swell = 0.9 + 0.1 * (phase / 7);
       for (let half = 0; half < 2; half++) {
         const idx = phase * 2 + half;
-        const d = JOY_CHORDS[idx]!;
+        const d = HYMN_CHORDS[idx]!;
         const t0 = at + half * beat * 2;
-        const start = Math.max(0, t0 - 0.1);
-        const dur = beat * 2 + 0.9;
+        // chords start a hair early so they overlap the last one's cut-off
+        const start = Math.max(0, t0 - 0.05);
+        const dur = beat * 2 + 0.12;
         const free = [d, d + 2, d + 4];
         const place = (target: number): number => {
           let best = free[0]!;
@@ -158,29 +158,25 @@ function chantStyle(m: MoodName): Arrangement {
           free.splice(free.indexOf(best), 1);
           return bestPitch;
         };
-        const soprano = place(12);
-        const alto = place(7);
-        const tenor = place(3);
-        const att = 0.12;
-        organ(pipes, { when: start, freq: hz(soprano), dur, gain: 0.17 * swell, attack: att, release: 0.9 });
-        organ(pipes, { when: start, freq: hz(alto), dur, gain: 0.16 * swell, attack: att, release: 0.9 });
-        organ(pipes, { when: start, freq: hz(tenor), dur, gain: 0.16 * swell, attack: att, release: 0.9 });
-        // pedal: the root, with its octave, strong on every chord
-        organ(pipes, { when: start, freq: hz(note(root, scale, d, -2)), dur, gain: 0.32 * swell, attack: 0.1, release: 1 });
-        organ(pipes, { when: start, freq: hz(note(root, scale, d, -1)), dur, gain: 0.14 * swell, attack: 0.1, release: 1 });
-        // the tune, on top, always doubled at the octave: a full-organ shout
-        for (let k = 0; k < 2; k++) {
-          const f = hz(note(root, scale, JOY_LINE[idx * 2 + k]!, 1));
-          const when = t0 + beat * k;
-          organ(pipes, { when, freq: f, dur: beat * 1.15, gain: 0.26 * swell, attack: 0.03, release: 0.5 });
-          organ(pipes, { when, freq: f * 2, dur: beat * 1.1, gain: 0.12 * swell, attack: 0.03, release: 0.5 });
-          // second time round, trumpets join the tune
-          if (phase >= 4) horn(pipes, { when, freq: f, dur: beat * 1.0, gain: 0.1 });
+        const alto = place(9);
+        const tenor = place(4);
+        const bass = place(-3);
+        // the accompaniment, on a softer manual (principal 8' with a little 4')
+        pipe(room, { when: start, freq: hz(alto), dur, gain: 0.15 * swell, stop: "principal" });
+        pipe(room, { when: start, freq: hz(tenor), dur, gain: 0.15 * swell, stop: "principal" });
+        pipe(room, { when: start, freq: hz(bass), dur, gain: 0.13 * swell, stop: "principal" });
+        // the pedal: 16' bourdon on the root, in the stone of the room
+        pipe(room, { when: start, freq: hz(note(root, scale, d, -2)), dur, gain: 0.34 * swell, stop: "bourdon" });
+        // the tune, on its own louder rank (principal + octave + a little mixture)
+        const a = HYMN_TUNE[idx * 2]!;
+        const b = HYMN_TUNE[idx * 2 + 1]!;
+        const f = (deg: number) => hz(note(root, scale, deg, 1));
+        if (a === b) pipe(room, { when: t0, freq: f(a), dur: beat * 2 + 0.05, gain: 0.26 * swell, stop: "full" });
+        else {
+          pipe(room, { when: t0, freq: f(a), dur: beat + 0.04, gain: 0.26 * swell, stop: "full" });
+          pipe(room, { when: t0 + beat, freq: f(b), dur: beat + 0.04, gain: 0.26 * swell, stop: "full" });
         }
       }
-      organ(pipes, { when: Math.max(0, at - 0.2), freq: hz(root - 12), dur: len + 1, gain: 0.16, attack: 0.3, release: 1.2 });
-      // a cymbal at the start of each phrase's second half
-      if (phase === 4) crash(dest, { when: at, dur: 2, gain: 0.1 });
     },
   };
 }
