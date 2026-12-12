@@ -111,8 +111,8 @@ describe("music style preference", () => {
     expect(a.settings).toMatchObject({ enabled: true, musicVolume: 0.7, sfxVolume: 0.1, chants: false, style: "chant" });
   });
 
-  it("lists six styles, each labelled", () => {
-    expect(MUSIC_STYLES).toHaveLength(6);
+  it("lists seven styles, each labelled", () => {
+    expect(MUSIC_STYLES).toHaveLength(7);
     for (const s of MUSIC_STYLES) expect(STYLE_INFO[s].label.length).toBeGreaterThan(3);
     expect(coerceStyle(undefined)).toBe("chant");
     expect(coerceStyle("gym")).toBe("gym");

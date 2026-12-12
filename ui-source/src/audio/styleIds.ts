@@ -8,7 +8,7 @@
  * What a style changes is the arrangement (`arrangements.ts`) and the
  * *delivery* of those same lines: pitch, speed, how loud they sit.
  */
-export const MUSIC_STYLES = ["gym", "major", "chant", "grunge", "country", "epic"] as const;
+export const MUSIC_STYLES = ["gym", "major", "chant", "grunge", "country", "epic", "emo"] as const;
 export type MusicStyle = (typeof MUSIC_STYLES)[number];
 
 /**
@@ -45,9 +45,9 @@ export const STYLE_INFO: Record<MusicStyle, StyleInfo> = {
   },
   chant: {
     id: "chant",
-    trim: 0.9,
+    trim: 1,
     label: "Organ chant",
-    blurb: "A church hymn for pipe organ: sustained chords blending in a hall. No drums.",
+    blurb: "Pipe organ in a stone hall: a Canon-style progression and a stepwise melody swelling in major. No drums.",
     delivery: { pitch: 0.2, rate: 0.7, volume: 0.4 },
   },
   grunge: {
@@ -66,10 +66,17 @@ export const STYLE_INFO: Record<MusicStyle, StyleInfo> = {
   },
   epic: {
     id: "epic",
-    trim: 1,
+    trim: 1.3,
     label: "Epic orchestral",
-    blurb: "Cinematic score: swelling strings, brass theme, timpani and a slow build.",
+    blurb: "Ethereal cinematic score: choir, glassy shimmer, bells, deep timpani and swells.",
     delivery: { pitch: 0.3, rate: 0.9, volume: 0.4 },
+  },
+  emo: {
+    id: "emo",
+    trim: 1.5,
+    label: "Emo rap",
+    blurb: "Slow melancholy trap: sliding 808, hi-hat rolls, a sad guitar arpeggio, hazy pad.",
+    delivery: { pitch: 0.45, rate: 0.85, volume: 0.3 },
   },
 };
 

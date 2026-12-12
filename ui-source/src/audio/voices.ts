@@ -545,3 +545,77 @@ export function timpani(dest: AudioNode, o: { when: number; freq: number; gain?:
   osc.stop(o.when + 0.95);
   noise(dest, { when: o.when, dur: 0.03, gain: (o.gain ?? 0.6) * 0.15, center: 1800, q: 0.8 });
 }
+
+/** A choir "ah": a breathy saw through three vowel formants, slow to arrive and to leave. */
+export function choir(dest: AudioNode, o: VoiceOpts): void {
+  const ctx = dest.context;
+  const g = envelope(ctx, o.when, o.dur, (o.gain ?? 0.2) * 0.5, o.dur * 0.4, o.dur * 0.45);
+  g.connect(dest);
+  const src = ctx.createGain();
+  for (const [f, q, lvl] of [[800, 6, 1], [1150, 8, 0.5], [2900, 10, 0.2]] as const) {
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = f;
+    bp.Q.value = q;
+    const l = ctx.createGain();
+    l.gain.value = lvl;
+    src.connect(bp).connect(l).connect(g);
+  }
+  const vib = ctx.createOscillator();
+  vib.frequency.value = 5;
+  const depth = ctx.createGain();
+  depth.gain.value = o.freq * 0.006;
+  vib.connect(depth);
+  for (const cents of [-9, 0, 9]) {
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.value = o.freq;
+    osc.detune.value = cents + (o.detune ?? 0);
+    depth.connect(osc.frequency);
+    osc.connect(src);
+    osc.start(o.when);
+    osc.stop(o.when + o.dur + 0.05);
+  }
+  vib.start(o.when);
+  vib.stop(o.when + o.dur + 0.05);
+}
+
+/** A glassy high shimmer: pure sines an octave and a fifth up, barely moving. */
+export function shimmer(dest: AudioNode, o: VoiceOpts): void {
+  const ctx = dest.context;
+  const g = envelope(ctx, o.when, o.dur, (o.gain ?? 0.1) * 0.5, o.dur * 0.45, o.dur * 0.45);
+  g.connect(dest);
+  for (const [mult, cents] of [[1, -5], [2, 6], [3, 0], [4, 4]] as const) {
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.value = o.freq * mult;
+    osc.detune.value = cents;
+    const l = ctx.createGain();
+    l.gain.value = 1 / (mult * 1.3);
+    osc.connect(l).connect(g);
+    osc.start(o.when);
+    osc.stop(o.when + o.dur + 0.05);
+  }
+}
+
+/** A trap 808: a sine sub that can slide to a new pitch and hums for a while. */
+export function sub808(dest: AudioNode, o: VoiceOpts & { glideTo?: number }): void {
+  const ctx = dest.context;
+  const g = envelope(ctx, o.when, o.dur, o.gain ?? 0.5, 0.006, o.dur - 0.006);
+  const sat = ctx.createWaveShaper();
+  sat.curve = distortion();
+  const pre = ctx.createGain();
+  pre.gain.value = 0.6;
+  pre.connect(sat).connect(g).connect(dest);
+  const osc = ctx.createOscillator();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(o.freq * 1.5, o.when);
+  osc.frequency.exponentialRampToValueAtTime(o.freq, o.when + 0.04);
+  if (o.glideTo) {
+    osc.frequency.setValueAtTime(o.freq, o.when + o.dur * 0.55);
+    osc.frequency.exponentialRampToValueAtTime(o.glideTo, o.when + o.dur * 0.95);
+  }
+  osc.connect(pre);
+  osc.start(o.when);
+  osc.stop(o.when + o.dur + 0.05);
+}
