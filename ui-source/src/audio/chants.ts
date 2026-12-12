@@ -74,6 +74,11 @@ const ANYTIME: string[] = [
   "Read, react, run it back!",
   "Block, tackle, repeat!",
   "Do your job, then some!",
+  // aggressive to the point of silliness
+  "I'm breaking knees!!!",
+  "I am PHENOMENALLLLL!",
+  "Forget dimes, we stack four-fives!",
+  "I breathe piss and sweat fire!",
 ];
 
 // one shuffled "bag" per mood: every line is spoken once before any repeats,
