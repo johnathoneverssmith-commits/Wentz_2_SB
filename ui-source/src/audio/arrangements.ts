@@ -13,8 +13,8 @@
  *   country  bluegrass: rolling banjo, mandolin chop, boom-chuck guitar,
  *            upright bass, fiddle breaks, no drums, ~130-150 bpm
  *
- *   epic     slow minimalist build: organ pedal and a rolling 3+3+2 figure that
- *            gathers shimmer, choir, brass and timpani over eight bars, ~58-76 bpm
+ *   epic     one continuous five-minute build: organ pedal and a rolling 3+3+2
+ *            figure that gathers shimmer, choir, timpani and brass, ~58-76 bpm
  *   emo      slow melancholy trap: sliding 808, hat rolls, sad plucked guitar
  *
  * Like the original, every note is composed from a mood's key and progression
@@ -26,8 +26,20 @@ import { banjo, bass, choir, pipe, shimmer, sub808, crash, fiddle, fuzz, hall, h
 
 export interface Arrangement {
   bpm: number;
-  /** Seconds-per-bar is derived from this and 4 beats. */
-  schedule(bar: number, at: number, dest: AudioNode): void;
+  /**
+   * Seconds-per-bar is derived from `bpm` and 4 beats. `elapsed` is the
+   * seconds this style has been playing in one unbroken run (it survives a
+   * change of mood, unlike `bar`); only the long-form epic build uses it.
+   */
+  schedule(bar: number, at: number, dest: AudioNode, elapsed?: number): void;
+}
+
+/** How long the epic build takes from hush to climax before it starts over. */
+export const EPIC_BUILD_SECONDS = 300;
+
+/** Where the epic build is, 0 (hush) up to just under 1 (the climax), repeating. */
+export function epicProgress(elapsed: number): number {
+  return (Math.max(0, elapsed) % EPIC_BUILD_SECONDS) / EPIC_BUILD_SECONDS;
 }
 
 type Scale = readonly number[];
@@ -270,11 +282,14 @@ function country(m: MoodName): Arrangement {
 const EPIC = [0, 5, 2, 6, 0, 5, 3, 4];
 
 /**
- * A slow, minimalist build in the organ-and-ostinato tradition: a pedal and a
- * rolling eighth-note figure (grouped 3 + 3 + 2) that starts alone and quiet,
- * then gathers voices bar by bar (shimmer, choir, the figure an octave up,
- * brass) until the last bars of an eight-bar cycle, then drops to hush and
- * begins again. The figure, key and chords are original to this app.
+ * A slow, minimalist build in the organ-and-ostinato tradition, stretched over
+ * five minutes: an organ pedal and a rolling eighth-note figure (grouped
+ * 3 + 3 + 2) start alone and quiet, then voices join one at a time (shimmer,
+ * choir, the figure an octave up, timpani, brass, a high choir) as the level
+ * climbs without a break, to a climax in the last bars. Only then does it
+ * drop back to the hush and start again. The build clock is `elapsed`, which
+ * the director keeps across mood changes, so moving between screens does not
+ * restart it. The figure, key and chords are original to this app.
  */
 function epic(m: MoodName): Arrangement {
   const e = ENERGY[m];
@@ -284,48 +299,55 @@ function epic(m: MoodName): Arrangement {
   const bpm = Math.round(58 + 18 * e);
   const beat = 60 / bpm;
   const step = beat / 4;
+  const barSec = beat * 4;
   // which chord tone each eighth plays, and which eighths are accented
   const FIGURE = [0, 2, 4, 2, 4, 6, 4, 2];
   const ACCENT = new Set([0, 3, 6]);
   return {
     bpm,
-    schedule(bar, at, dest) {
+    schedule(bar, at, dest, elapsed = bar * barSec) {
       const hallIn = hall(dest);
-      const phase = bar % 8;
-      const d = prog[phase]!;
+      const d = prog[bar % 8]!;
       const len = beat * 4;
-      const build = phase / 7; // 0 in the hush, 1 at the peak
-      const level = 0.4 + 0.6 * build;
+      const p = epicProgress(elapsed);
+      const pNext = p + barSec / EPIC_BUILD_SECONDS;
+      const crosses = (th: number): boolean => p < th && pNext >= th;
+      const lastBars = p >= 1 - barSec / EPIC_BUILD_SECONDS * 2;
+      const level = 0.4 + 0.6 * Math.pow(p, 1.3);
       const start = Math.max(0, at - 0.3);
       const dur = len + 1.6;
-      // a held organ chord and a deep pedal, growing
+      // a held organ chord and a deep pedal, growing the whole way
       organ(hallIn, { when: start, freq: hz(note(root, scale, d, -2)), dur, gain: 0.3 * level, attack: 0.6, release: 1.6 });
       for (const t of [0, 2, 4]) organ(hallIn, { when: start, freq: hz(note(root, scale, d + t, -1)), dur, gain: 0.1 * level, attack: 0.7, release: 1.6 });
-      // the rolling figure, quiet and alone at first
+      // the rolling figure: alone and quiet at first
       FIGURE.forEach((deg, i) => {
         const when = at + step * 2 * i;
         const g = (ACCENT.has(i) ? 0.2 : 0.13) * level;
         organ(hallIn, { when, freq: hz(note(root, scale, d + deg, 1)), dur: step * 2.4, gain: g, attack: 0.01, release: 0.22 });
-        if (phase >= 4) organ(hallIn, { when, freq: hz(note(root, scale, d + deg, 2)), dur: step * 2.2, gain: g * 0.55, attack: 0.01, release: 0.2 });
+        if (p >= 0.38) organ(hallIn, { when, freq: hz(note(root, scale, d + deg, 2)), dur: step * 2.2, gain: g * 0.55, attack: 0.01, release: 0.2 });
       });
-      // ethereal layers arrive as it builds
-      if (phase >= 2) shimmer(hallIn, { when: start, freq: hz(note(root, scale, d + 4, 1)), dur, gain: 0.07 + 0.08 * build });
-      if (phase >= 3) {
+      // voices arrive one at a time
+      if (p >= 0.1) shimmer(hallIn, { when: start, freq: hz(note(root, scale, d + 4, 1)), dur, gain: 0.05 + 0.1 * p });
+      if (p >= 0.22) {
         for (const [t, oct] of [[0, 0], [4, 0], [2, 1]] as const) {
-          choir(hallIn, { when: start, freq: hz(note(root, scale, d + t, oct)), dur, gain: 0.08 + 0.14 * build });
+          choir(hallIn, { when: start, freq: hz(note(root, scale, d + t, oct)), dur, gain: 0.06 + 0.16 * p });
         }
       }
-      if (phase >= 6) {
-        horn(hallIn, { when: at, freq: hz(note(root, scale, d, -1)), dur: len, gain: 0.2 });
-        horn(hallIn, { when: at + beat * 2, freq: hz(note(root, scale, d + 4, 0)), dur: beat * 1.9, gain: 0.18 });
+      if (p >= 0.82) choir(hallIn, { when: start, freq: hz(note(root, scale, d + 4, 1)), dur, gain: 0.12 * p });
+      if (p >= 0.68) {
+        horn(hallIn, { when: at, freq: hz(note(root, scale, d, -1)), dur: len, gain: 0.12 + 0.1 * p });
+        horn(hallIn, { when: at + beat * 2, freq: hz(note(root, scale, d + 4, 0)), dur: beat * 1.9, gain: 0.1 + 0.1 * p });
       }
-      // timpani only as it nears the peak, with a roll out of bar seven
-      if (phase >= 4) timpani(dest, { when: at, freq: hz(note(root, scale, d, -3)), gain: 0.35 + 0.5 * build });
-      if (phase === 7) {
+      // timpani: an occasional low heartbeat, then every bar, then a roll at the end
+      if (p >= 0.3 && (p >= 0.55 || bar % 4 === 0)) timpani(dest, { when: at, freq: hz(note(root, scale, d, -3)), gain: 0.25 + 0.6 * p });
+      if (p >= 0.8) timpani(dest, { when: at + beat * 2, freq: hz(note(root, scale, d, -3)), gain: 0.2 + 0.4 * p });
+      if (lastBars) {
         for (let s = 8; s < 16; s++) timpani(dest, { when: at + step * s, freq: hz(note(root, scale, d, -3)), gain: 0.14 + 0.04 * (s - 8) });
         riser(dest, { when: at, dur: len, gain: 0.1 });
       }
-      if (phase === 0 && bar > 0) crash(dest, { when: at, dur: 3.2, gain: 0.14 });
+      // cymbal swells mark the stages, and the restart after the climax
+      if (crosses(0.5) || crosses(0.75) || crosses(1 - barSec / EPIC_BUILD_SECONDS * 2)) crash(dest, { when: at, dur: 3.2, gain: 0.12 + 0.1 * p });
+      if (elapsed >= EPIC_BUILD_SECONDS && elapsed % EPIC_BUILD_SECONDS < barSec) crash(dest, { when: at, dur: 3.2, gain: 0.12 });
     },
   };
 }

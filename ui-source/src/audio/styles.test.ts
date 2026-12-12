@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrangementFor } from "./arrangements.ts";
+import { arrangementFor, epicProgress, EPIC_BUILD_SECONDS } from "./arrangements.ts";
 import { AudioEngine } from "./engine.ts";
 import { MusicDirector, MOODS, type MoodName } from "./score.ts";
 import { DEFAULT_STYLE, MUSIC_STYLES, STYLE_INFO, coerceStyle } from "./styleIds.ts";
@@ -69,18 +69,18 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("music style preference", () => {
-  it("defaults to organ chant; the original workout rock is still selectable as gym", () => {
+  it("defaults to the epic build; the original workout rock is still selectable as gym", () => {
     stubWindow();
     expect(new AudioEngine().settings.style).toBe(DEFAULT_STYLE);
-    expect(DEFAULT_STYLE).toBe("chant");
+    expect(DEFAULT_STYLE).toBe("epic");
   });
 
   it("an old save without a style, or with a junk one, plays the default and keeps the other prefs", () => {
     stubWindow(JSON.stringify({ enabled: true, musicVolume: 0.2 }));
     const a = new AudioEngine();
-    expect(a.settings).toMatchObject({ enabled: true, musicVolume: 0.2, style: "chant" });
+    expect(a.settings).toMatchObject({ enabled: true, musicVolume: 0.2, style: "epic" });
     stubWindow(JSON.stringify({ style: "polka" }));
-    expect(new AudioEngine().settings.style).toBe("chant");
+    expect(new AudioEngine().settings.style).toBe("epic");
   });
 
   it("persists across a reload, in the device's own key and nothing else", () => {
@@ -115,7 +115,7 @@ describe("music style preference", () => {
   it("lists seven styles, each labelled", () => {
     expect(MUSIC_STYLES).toHaveLength(7);
     for (const s of MUSIC_STYLES) expect(STYLE_INFO[s].label.length).toBeGreaterThan(3);
-    expect(coerceStyle(undefined)).toBe("chant");
+    expect(coerceStyle(undefined)).toBe("epic");
     expect(coerceStyle("gym")).toBe("gym");
   });
 });
@@ -291,5 +291,49 @@ describe("chant delivery", () => {
     expect(gain.gain.calls.at(-1)).toBeCloseTo(0.5);
     a.setMusicVolume(0.8);
     expect(gain.gain.calls.at(-1)).toBeCloseTo(0.8);
+  });
+});
+
+describe("the epic build", () => {
+  it("rises for five minutes without resetting, then starts over", () => {
+    expect(EPIC_BUILD_SECONDS).toBe(300);
+    let last = -1;
+    for (let t = 0; t < 300; t += 5) {
+      const p = epicProgress(t);
+      expect(p).toBeGreaterThan(last);
+      last = p;
+    }
+    expect(epicProgress(299.9)).toBeGreaterThan(0.99);
+    expect(epicProgress(300)).toBe(0);
+    expect(epicProgress(450)).toBeCloseTo(0.5);
+  });
+
+  it("adds voices as it builds: more sound late than early, with no fall in between", () => {
+    const a = arrangementFor("epic", "frontOffice")!;
+    const count = (elapsed: number): number => {
+      const { ctx } = fakeCtx();
+      const g = ctx.createGain();
+      const spy = vi.spyOn(ctx, "createOscillator");
+      a.schedule(40, 10, g, elapsed);
+      return spy.mock.calls.length;
+    };
+    const samples = [5, 60, 120, 180, 240, 290].map(count);
+    for (let i = 1; i < samples.length; i++) expect(samples[i]!).toBeGreaterThanOrEqual(samples[i - 1]!);
+    expect(samples.at(-1)!).toBeGreaterThan(samples[0]! * 2);
+    expect(count(305)).toBe(samples[0]); // back to the hush
+  });
+
+  it("a change of mood keeps the build going; a change of style restarts it", () => {
+    stubWindow();
+    const { ctx } = fakeCtx();
+    const b: any = ctx.createGain();
+    const d = new MusicDirector();
+    d.play("frontOffice", b, "epic");
+    (d as any).runSeconds = 120; // two minutes in
+    d.play("draft", b, "epic");
+    expect(d.runTime).toBe(120);
+    d.play("draft", b, "grunge");
+    expect(d.runTime).toBe(0);
+    d.stop();
   });
 });

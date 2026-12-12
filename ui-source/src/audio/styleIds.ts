@@ -12,11 +12,11 @@ export const MUSIC_STYLES = ["gym", "major", "chant", "grunge", "country", "epic
 export type MusicStyle = (typeof MUSIC_STYLES)[number];
 
 /**
- * The default is organ chant, by the owner's decision. The soundtrack the game
- * shipped with ("original workout rock") is still here, unchanged, as `gym`:
- * it runs the original scheduler code path byte for byte, one click away.
+ * The default is the epic orchestral build, by the owner's decision (it was
+ * organ chant for a while, and the original workout rock before that). Every
+ * other style is one click away; `gym` is still the original score, untouched.
  */
-export const DEFAULT_STYLE: MusicStyle = "chant";
+export const DEFAULT_STYLE: MusicStyle = "epic";
 
 export interface StyleInfo {
   id: MusicStyle;
@@ -66,9 +66,9 @@ export const STYLE_INFO: Record<MusicStyle, StyleInfo> = {
   },
   epic: {
     id: "epic",
-    trim: 1.45,
+    trim: 1.0,
     label: "Epic orchestral",
-    blurb: "Slow, ethereal build: organ pedal and a rolling figure gather choir, brass and timpani.",
+    blurb: "One continuous five-minute build: organ pedal and a rolling figure gather choir, timpani and brass.",
     delivery: { pitch: 0.3, rate: 0.9, volume: 0.4 },
   },
   emo: {

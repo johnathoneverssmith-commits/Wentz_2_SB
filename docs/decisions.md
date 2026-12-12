@@ -2253,7 +2253,7 @@ Seven selectable arrangements (gym, major, chant, grunge, country, epic, emo) of
 same chant lines (`chants.ts`, one `LINES` table plus an `ANYTIME` pool, drawn from a no-repeat shuffled bag; a style changes only pitch,
 rate and volume of delivery). `gym` is the original workout-rock scheduler,
 unchanged; `major`, `chant` (a four-part organ hymn through a hall reverb), `grunge`, `country` (bluegrass; id kept so saved prefs still match) live in
-`arrangements.ts`. **Default: `chant`, by owner decision** (the old default was
+`arrangements.ts`. **Default: `epic`, by owner decision** (a five-minute build on a run clock that survives mood changes; the old default was
 `gym`'s music). Stored as `style` in the existing per-device `nfl-sim-ui.audio`
 localStorage key, never in a league save; unknown values fall back to the
 default. No audio files, services, credentials or costs. Per-style `trim`

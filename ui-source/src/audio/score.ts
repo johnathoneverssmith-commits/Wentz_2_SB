@@ -297,6 +297,8 @@ export class MusicDirector {
   private timer: ReturnType<typeof setInterval> | null = null;
   private current: MoodName | null = null;
   private style: MusicStyle = DEFAULT_STYLE;
+  /** Seconds of one unbroken run of the current style; the epic build clock. */
+  private runSeconds = 0;
   private bus: GainNode | null = null;
   private voice: GainNode | null = null;
   private nextBarAt = 0;
@@ -309,6 +311,11 @@ export class MusicDirector {
 
   get mood(): MoodName | null {
     return this.current;
+  }
+
+  /** How long the current style has been playing, for the epic build. */
+  get runTime(): number {
+    return this.runSeconds;
   }
 
   get currentStyle(): MusicStyle {
@@ -345,6 +352,9 @@ export class MusicDirector {
 
     this.voice = voice;
     this.bus = bus;
+    // a different style starts its long-form build from the top; a different
+    // mood of the same style carries on from where the build had got to
+    if (style !== this.style) this.runSeconds = 0;
     this.current = mood;
     this.style = style;
     this.bar = 0;
@@ -387,13 +397,14 @@ export class MusicDirector {
     if (this.nextBarAt < ctx.currentTime - 1) this.nextBarAt = ctx.currentTime + 0.05;
 
     while (this.nextBarAt < ctx.currentTime + MusicDirector.HORIZON) {
-      if (alt) alt.schedule(this.bar, this.nextBarAt, voice);
+      if (alt) alt.schedule(this.bar, this.nextBarAt, voice, this.runSeconds);
       else scheduleBar(mood, this.bar, this.nextBarAt, voice);
       // a shouted line over the top, every phrase (four bars), once the groove is up
       if (this.bar > 0 && this.bar % PHRASE === 2) {
         shout(name, this.bar, Math.max(0, (this.nextBarAt - ctx.currentTime) * 1000));
       }
       this.bar += 1;
+      this.runSeconds += barLen;
       this.nextBarAt += barLen;
     }
   }
