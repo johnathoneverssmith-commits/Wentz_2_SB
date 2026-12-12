@@ -1,7 +1,15 @@
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
 
 import pg from "pg";
+
+// The driver's own resolution of a connection string (query overrides, PGHOST/PGPORT fallbacks): what pg will actually
+// dial is what we validate, not what `new URL(raw).hostname` says.
+const ConnectionParameters = createRequire(import.meta.url)("pg/lib/connection-parameters") as new (c: string) => {
+  host?: string;
+  port?: number;
+};
 
 /**
  * Disposable databases for a suite that must not share league tables with any other test file.
@@ -15,8 +23,9 @@ import pg from "pg";
  * must not touch), and applies `schema.sql` to each. `CREATE DATABASE` fails if the name exists, so it can never
  * adopt a database that was already there; `dispose` drops only the names this call created.
  *
- * Safety: refuses to run unless the server is on this machine (localhost / 127.0.0.1 / ::1), so a production or
- * managed-database URL is never a target. No fallback to the shared database: if isolation cannot be set up, it
+ * Safety: refuses to run unless the server pg will actually connect to is loopback (localhost / 127.0.0.1 / ::1),
+ * judged on the driver's effective configuration (see assertLocalDatabaseUrl). This is a guard against mistakes, not
+ * proof of what the server holds: a tunnel to a remote server on localhost passes. Use a throwaway/CI server. No fallback to the shared database: if isolation cannot be set up, it
  * throws. The shared database is touched only to issue CREATE/DROP DATABASE and to read `pg_stat_activity`.
  *
  * The schema is applied here, once per fresh database that nothing else can reach, so it cannot deadlock with another
@@ -38,10 +47,24 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 export function sameServerUrl(base: string, database: string): string {
   const u = new URL(base);
   u.pathname = `/${database}`;
-  return u.toString();
+  const out = u.toString();
+  assertLocalDatabaseUrl(out); // the string handed to pg is validated, not only the one it was derived from
+  return out;
 }
 
-export function assertLocalDatabaseUrl(raw: string | undefined, env: NodeJS.ProcessEnv = process.env): URL {
+/** query keys that move the destination; refused whatever their case, encoding or number (duplicates, `%68ost`) */
+const DESTINATION_KEYS = new Set(["host", "hostaddr"]);
+
+/**
+ * Validates the connection exactly as pg will resolve it. Rejects: no URL, NODE_ENV=production, a non-postgres URL,
+ * any `host`/`hostaddr` query parameter (decoded, case-insensitive, any count), and any effective host that is not
+ * loopback by name (which covers a socket path, an empty host that falls back to PGHOST, and a hostname that is not
+ * loopback). Throws before anything is connected.
+ */
+export function assertLocalDatabaseUrl(
+  raw: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): { host: string; port: number | undefined } {
   if (!raw) throw new Error("isolated database: no DATABASE_URL, so there is no server to create a database on");
   if (env.NODE_ENV === "production") throw new Error("isolated database: refusing to run with NODE_ENV=production");
   let u: URL;
@@ -51,12 +74,24 @@ export function assertLocalDatabaseUrl(raw: string | undefined, env: NodeJS.Proc
     throw new Error("isolated database: DATABASE_URL is not a URL");
   }
   if (!/^postgres(ql)?:$/.test(u.protocol)) throw new Error("isolated database: DATABASE_URL is not a postgres URL");
-  if (!LOCAL_HOSTS.has(u.hostname)) {
+  for (const key of u.searchParams.keys()) {
+    if (DESTINATION_KEYS.has(key.toLowerCase())) {
+      throw new Error(`isolated database: refusing a "${key}" query parameter: it overrides the host the URL names`);
+    }
+  }
+  let host: string | undefined;
+  let port: number | undefined;
+  try {
+    ({ host, port } = new ConnectionParameters(raw));
+  } catch {
+    throw new Error("isolated database: DATABASE_URL could not be parsed by the pg driver");
+  }
+  if (!host || !LOCAL_HOSTS.has(host)) {
     throw new Error(
-      `isolated database: refusing to create databases on ${u.hostname}: only a server on this machine is ever a target (no production, no managed database)`,
+      `isolated database: refusing to create databases on ${host || "(no host)"}: only a loopback server is ever a target (no production, no managed database, no socket path)`,
     );
   }
-  return u;
+  return { host, port };
 }
 
 export async function createIsolatedDatabases(

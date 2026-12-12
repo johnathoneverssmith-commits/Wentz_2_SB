@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 
 import { assertLocalDatabaseUrl, createIsolatedDatabases, sameServerUrl } from "./helpers/isolated-database.js";
@@ -12,9 +12,10 @@ import { databaseRequired, prepareDatabase } from "./requireDatabase.js";
  */
 describe("which servers an isolated database may be created on", () => {
   it("accepts only a server on this machine", () => {
-    expect(assertLocalDatabaseUrl("postgres://postgres:postgres@localhost:5432/postgres").hostname).toBe("localhost");
-    expect(assertLocalDatabaseUrl("postgres://u@127.0.0.1:5544/x").hostname).toBe("127.0.0.1");
-    expect(assertLocalDatabaseUrl("postgresql://u@[::1]:5432/x").hostname).toBe("[::1]");
+    expect(assertLocalDatabaseUrl("postgres://postgres:postgres@localhost:5432/postgres").host).toBe("localhost");
+    expect(assertLocalDatabaseUrl("postgres://u@127.0.0.1:5544/x")).toEqual({ host: "127.0.0.1", port: 5544 });
+    expect(assertLocalDatabaseUrl("postgresql://u@[::1]:5432/x").host).toBe("[::1]");
+    expect(assertLocalDatabaseUrl("postgres://u:p%40ss@localhost:5432/postgres?sslmode=disable&port=5433").port).toBe(5433);
   });
   it("refuses a remote or managed server, a missing URL, a non-postgres URL, and production", () => {
     for (const bad of [
@@ -31,8 +32,69 @@ describe("which servers an isolated database may be created on", () => {
     expect(() => assertLocalDatabaseUrl(undefined)).toThrow(/no DATABASE_URL/);
     expect(() => assertLocalDatabaseUrl("postgres://u@localhost/db", { NODE_ENV: "production" })).toThrow(/production/);
   });
+  it("refuses a host or hostaddr override in the query, however it is written", () => {
+    for (const bad of [
+      "postgres://u@localhost/db?host=db.example.com",
+      "postgres://u@localhost/db?HOST=db.example.com",
+      "postgres://u@localhost/db?%68ost=db.example.com", // encoded key
+      "postgres://u@localhost/db?host=localhost&host=db.example.com", // duplicate, last wins in pg
+      "postgres://u@localhost/db?host=db.example.com&host=localhost", // duplicate, even when the last is loopback
+      "postgres://u@localhost/db?hostaddr=10.0.0.5",
+      "postgres://u@localhost/db?sslmode=disable&hostaddr=10.0.0.5",
+      "postgres://u@localhost/db?host=%2Fvar%2Frun%2Fpostgresql", // socket path via override
+      "postgres://u@localhost/db?host=localhost", // even a harmless one: no override form is accepted
+    ]) {
+      expect(() => assertLocalDatabaseUrl(bad), bad).toThrow(/isolated database/);
+    }
+  });
+  it("judges the host the driver resolves: a socket path, a missing host that falls back to PGHOST, an encoded remote host", () => {
+    const saved = process.env.PGHOST;
+    try {
+      expect(() => assertLocalDatabaseUrl("postgres://u@%2Fvar%2Frun%2Fpostgresql/db")).toThrow(/refusing to create databases on \/var/);
+      expect(() => assertLocalDatabaseUrl("/var/run/postgresql db")).toThrow(/isolated database/);
+      expect(() => assertLocalDatabaseUrl("postgres://u@db%2Eexample%2Ecom/db")).toThrow(/isolated database/);
+      process.env.PGHOST = "db.example.com";
+      expect(() => assertLocalDatabaseUrl("postgres:///db")).toThrow(/db\.example\.com/);
+      expect(assertLocalDatabaseUrl("postgres://u@localhost/db").host).toBe("localhost"); // an explicit host wins over PGHOST
+      process.env.PGHOST = "127.0.0.1";
+      expect(assertLocalDatabaseUrl("postgres:///db").host).toBe("127.0.0.1");
+    } finally {
+      if (saved === undefined) delete process.env.PGHOST;
+      else process.env.PGHOST = saved;
+    }
+  });
+  it("validates the URL of every database it derives, so what pg is handed is what was checked", () => {
+    expect(() => sameServerUrl("postgres://u@localhost/db?host=db.example.com", "wentz_it_x")).toThrow(/isolated database/);
+    expect(sameServerUrl("postgres://u:p@127.0.0.1:5432/postgres", "wentz_it_x")).toBe("postgres://u:p@127.0.0.1:5432/wentz_it_x");
+  });
   it("builds the URL of another database on the same server and keeps the credentials", () => {
     expect(sameServerUrl("postgres://u:p@localhost:5432/postgres?sslmode=disable", "wentz_it_x")).toBe("postgres://u:p@localhost:5432/wentz_it_x?sslmode=disable");
+  });
+});
+
+describe("a refused target is refused before anything is connected", () => {
+  it("never opens a connection or issues a statement for any refused URL (no database needed)", async () => {
+    const connect = vi.spyOn(pg.Client.prototype, "connect").mockRejectedValue(new Error("a connection was attempted"));
+    const query = vi.spyOn(pg.Client.prototype as unknown as { query: () => unknown }, "query").mockImplementation(() => {
+      throw new Error("a statement was issued");
+    });
+    try {
+      for (const bad of [
+        "postgres://u@localhost/db?host=db.example.com",
+        "postgres://u@localhost/db?%68ost=db.example.com&host=localhost",
+        "postgres://u@localhost/db?hostaddr=10.0.0.5",
+        "postgres://u@localhost/db?host=%2Fvar%2Frun%2Fpostgresql",
+        "postgres://u:p@db.example.com:5432/postgres",
+      ]) {
+        await expect(createIsolatedDatabases({ DATABASE_URL: bad }), bad).rejects.toThrow(/isolated database/);
+      }
+      await expect(createIsolatedDatabases({ DATABASE_URL: "postgres://u@localhost/db", NODE_ENV: "production" })).rejects.toThrow(/production/);
+      expect(connect).not.toHaveBeenCalled();
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      connect.mockRestore();
+      query.mockRestore();
+    }
   });
 });
 
