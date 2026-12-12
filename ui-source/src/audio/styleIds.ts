@@ -45,9 +45,9 @@ export const STYLE_INFO: Record<MusicStyle, StyleInfo> = {
   },
   chant: {
     id: "chant",
-    trim: 1,
+    trim: 0.73,
     label: "Organ chant",
-    blurb: "Pipe organ in a stone hall: a Canon-style progression and a stepwise melody swelling in major. No drums.",
+    blurb: "Triumphant full-organ hymn in a stone hall: a bright stepwise tune over I-IV-V chords. No drums.",
     delivery: { pitch: 0.2, rate: 0.7, volume: 0.4 },
   },
   grunge: {
@@ -66,9 +66,9 @@ export const STYLE_INFO: Record<MusicStyle, StyleInfo> = {
   },
   epic: {
     id: "epic",
-    trim: 1.3,
+    trim: 1.45,
     label: "Epic orchestral",
-    blurb: "Ethereal cinematic score: choir, glassy shimmer, bells, deep timpani and swells.",
+    blurb: "Slow, ethereal build: organ pedal and a rolling figure gather choir, brass and timpani.",
     delivery: { pitch: 0.3, rate: 0.9, volume: 0.4 },
   },
   emo: {

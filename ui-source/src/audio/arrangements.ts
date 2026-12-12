@@ -7,14 +7,14 @@
  * grid, set of instruments and dynamic shape.
  *
  *   major    plucked arpeggios + horn over light drums, major keys, ~110 bpm
- *   chant    pipe organ in a hall: the Canon progression under a stepwise melody,
- *            overlapping four-part chords that swell across the verse, no drums
+ *   chant    a triumphant full-organ hymn in a hall: a stepwise "joy"-shaped tune
+ *            doubled at the octave over plain I-IV-V chords, trumpets the second time
  *   grunge   quiet verse / loud chorus, fuzz and fat bass, loose ~105 bpm
  *   country  bluegrass: rolling banjo, mandolin chop, boom-chuck guitar,
  *            upright bass, fiddle breaks, no drums, ~130-150 bpm
  *
- *   epic     ethereal cinematic: choir, glassy shimmer, bells, deep timpani and
- *            brass at the peak of an eight-bar build, ~72-94 bpm
+ *   epic     slow minimalist build: organ pedal and a rolling 3+3+2 figure that
+ *            gathers shimmer, choir, brass and timpani over eight bars, ~58-76 bpm
  *   emo      slow melancholy trap: sliding 808, hat rolls, sad plucked guitar
  *
  * Like the original, every note is composed from a mood's key and progression
@@ -112,34 +112,38 @@ function major(m: MoodName): Arrangement {
 
 // ---------------------------------------------------------------- chant --
 
-/** The Canon progression, a chord every two beats: I V vi iii IV I IV V. */
-const CANON = [0, 4, 5, 2, 3, 0, 3, 4];
-/** A stepwise, falling-then-rising line, two quarter notes a chord, in scale degrees. */
-const CANON_LINE = [2, 1, 0, -1, -2, -3, -2, -1, 0, -1, -2, -3, -4, -3, -2, -1];
+/**
+ * A triumphant hymn tune, a chord every two beats, eight bars: a stepwise
+ * quarter-note melody in the contour of a "joy" tune (the public-domain
+ * Beethoven shape: up, round the top, down, and home), then a second pass
+ * that closes on the tonic. Chords are I / V / IV, the plain hymn ones.
+ */
+const JOY_CHORDS = [0, 0, 0, 4, 0, 3, 4, 0, 0, 0, 0, 4, 0, 3, 4, 0];
+const JOY_LINE = [
+  2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 2, 1, 1, 1, // phrase one: ends on the second degree
+  2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 1, 0, 0, 0, // phrase two: comes home
+];
 
 function chantStyle(m: MoodName): Arrangement {
   const scale = MAJOR;
   const root = 43 + [0, -2, 2, 5, -5, -2, 0][MOOD_INDEX[m]]!;
-  const bpm = Math.round(66 + 12 * ENERGY[m]);
+  const bpm = Math.round(84 + 14 * ENERGY[m]);
   const beat = 60 / bpm;
   return {
     bpm,
     schedule(bar, at, dest) {
       const pipes = hall(dest);
       const len = beat * 4;
-      // the whole 8-bar verse swells: quieter at the start, full at the end, then it falls back
-      const phase = bar % 8;
-      const swell = 0.62 + 0.38 * Math.sin((phase / 7) * Math.PI * 0.5);
+      const phase = bar % 8; // 0-3 first phrase, 4-7 second
+      // full and bright from the first bar, then brighter and fuller as it goes
+      const swell = 0.88 + 0.12 * (phase / 7);
       for (let half = 0; half < 2; half++) {
-        const idx = (bar % 4) * 2 + half;
-        const d = CANON[idx]!;
+        const idx = phase * 2 + half;
+        const d = JOY_CHORDS[idx]!;
         const t0 = at + half * beat * 2;
-        // every chord starts a little early and rings past its end, so the next
-        // one fades in under it instead of replacing it
-        const start = Math.max(0, t0 - 0.12);
-        const dur = beat * 2 + 1.1;
-        const tones = [d, d + 2, d + 4];
-        const free = [...tones];
+        const start = Math.max(0, t0 - 0.1);
+        const dur = beat * 2 + 0.9;
+        const free = [d, d + 2, d + 4];
         const place = (target: number): number => {
           let best = free[0]!;
           let bestPitch = 0;
@@ -157,22 +161,26 @@ function chantStyle(m: MoodName): Arrangement {
         const soprano = place(12);
         const alto = place(7);
         const tenor = place(3);
-        const att = 0.3 + 0.2 * (1 - swell);
-        organ(pipes, { when: start, freq: hz(soprano), dur, gain: 0.15 * swell, attack: att, release: 1.2 });
-        organ(pipes, { when: start, freq: hz(alto), dur, gain: 0.14 * swell, attack: att, release: 1.2 });
-        organ(pipes, { when: start, freq: hz(tenor), dur, gain: 0.14 * swell, attack: att, release: 1.2 });
-        organ(pipes, { when: start, freq: hz(note(root, scale, d, -2)), dur, gain: 0.3 * (0.7 + 0.3 * swell), attack: 0.38, release: 1.3 });
-        // the melody: two stepwise quarter notes on top, an octave above in the loud half of the verse
+        const att = 0.12;
+        organ(pipes, { when: start, freq: hz(soprano), dur, gain: 0.17 * swell, attack: att, release: 0.9 });
+        organ(pipes, { when: start, freq: hz(alto), dur, gain: 0.16 * swell, attack: att, release: 0.9 });
+        organ(pipes, { when: start, freq: hz(tenor), dur, gain: 0.16 * swell, attack: att, release: 0.9 });
+        // pedal: the root, with its octave, strong on every chord
+        organ(pipes, { when: start, freq: hz(note(root, scale, d, -2)), dur, gain: 0.32 * swell, attack: 0.1, release: 1 });
+        organ(pipes, { when: start, freq: hz(note(root, scale, d, -1)), dur, gain: 0.14 * swell, attack: 0.1, release: 1 });
+        // the tune, on top, always doubled at the octave: a full-organ shout
         for (let k = 0; k < 2; k++) {
-          const deg = CANON_LINE[idx * 2 + k]!;
-          const f = hz(note(root, scale, deg, 1));
+          const f = hz(note(root, scale, JOY_LINE[idx * 2 + k]!, 1));
           const when = t0 + beat * k;
-          organ(pipes, { when, freq: f, dur: beat * 1.25, gain: 0.22 * swell, attack: 0.07, release: 0.7 });
-          if (phase >= 4) organ(pipes, { when, freq: f * 2, dur: beat * 1.1, gain: 0.08 * swell, attack: 0.08, release: 0.6 });
+          organ(pipes, { when, freq: f, dur: beat * 1.15, gain: 0.26 * swell, attack: 0.03, release: 0.5 });
+          organ(pipes, { when, freq: f * 2, dur: beat * 1.1, gain: 0.12 * swell, attack: 0.03, release: 0.5 });
+          // second time round, trumpets join the tune
+          if (phase >= 4) horn(pipes, { when, freq: f, dur: beat * 1.0, gain: 0.1 });
         }
       }
-      // a soft held tonic under the whole bar glues the chords together
-      organ(pipes, { when: Math.max(0, at - 0.2), freq: hz(root - 12), dur: len + 1, gain: 0.14, attack: 0.5, release: 1.4 });
+      organ(pipes, { when: Math.max(0, at - 0.2), freq: hz(root - 12), dur: len + 1, gain: 0.16, attack: 0.3, release: 1.2 });
+      // a cymbal at the start of each phrase's second half
+      if (phase === 4) crash(dest, { when: at, dur: 2, gain: 0.1 });
     },
   };
 }
@@ -262,52 +270,66 @@ function country(m: MoodName): Arrangement {
 
 // ----------------------------------------------------------------- epic --
 
-/** i VI III VII, then i VI iv v: the film-trailer climb. */
+/** i VI III VII, then i VI iv v. */
 const EPIC = [0, 5, 2, 6, 0, 5, 3, 4];
 
+/**
+ * A slow, minimalist build in the organ-and-ostinato tradition: a pedal and a
+ * rolling eighth-note figure (grouped 3 + 3 + 2) that starts alone and quiet,
+ * then gathers voices bar by bar (shimmer, choir, the figure an octave up,
+ * brass) until the last bars of an eight-bar cycle, then drops to hush and
+ * begins again. The figure, key and chords are original to this app.
+ */
 function epic(m: MoodName): Arrangement {
   const e = ENERGY[m];
   const scale: Scale = m === "champion" ? MAJOR : MINOR;
   const root = 38 + [0, -2, 2, 3, 0, -3, 5][MOOD_INDEX[m]]!;
   const prog = m === "champion" ? [0, 4, 5, 3, 0, 4, 3, 0] : EPIC;
-  const bpm = Math.round(72 + 22 * e);
+  const bpm = Math.round(58 + 18 * e);
   const beat = 60 / bpm;
   const step = beat / 4;
+  // which chord tone each eighth plays, and which eighths are accented
+  const FIGURE = [0, 2, 4, 2, 4, 6, 4, 2];
+  const ACCENT = new Set([0, 3, 6]);
   return {
     bpm,
     schedule(bar, at, dest) {
       const hallIn = hall(dest);
-      const d = prog[bar % 8]!;
-      const big = bar % 8 >= 4;
+      const phase = bar % 8;
+      const d = prog[phase]!;
       const len = beat * 4;
-      const rand = rngFor(bar, root);
+      const build = phase / 7; // 0 in the hush, 1 at the peak
+      const level = 0.4 + 0.6 * build;
       const start = Math.max(0, at - 0.3);
-      const dur = len + 1.6; // long overlaps: each bar breathes into the next
-      // a deep drone and warm strings underneath
-      pad(hallIn, { when: start, freq: hz(note(root, scale, d, -2)), dur, gain: big ? 0.24 : 0.18, cutoff: 600 });
-      for (const t of [0, 2, 4]) pad(hallIn, { when: start, freq: hz(note(root, scale, d + t, -1)), dur, gain: big ? 0.13 : 0.08, cutoff: big ? 2400 : 1200 });
-      // the voices: an open-fifth choir that swells in, and a glassy shimmer above it
-      for (const [t, oct] of [[0, 0], [4, 0], [2, 1]] as const) {
-        choir(hallIn, { when: start, freq: hz(note(root, scale, d + t, oct)), dur, gain: big ? 0.2 : 0.12 });
-      }
-      shimmer(hallIn, { when: start, freq: hz(note(root, scale, d + 4, 1)), dur, gain: big ? 0.12 : 0.08 });
-      // sparse bells instead of a busy ostinato: three high notes a bar, left ringing
-      [0, 5, 9].forEach((s, i) => {
-        const deg = d + [4, 6, 9][i]!;
-        pluck(hallIn, { when: at + step * s, freq: hz(note(root, scale, deg, 2)), dur: beat * 2.5, gain: big ? 0.13 : 0.09 });
+      const dur = len + 1.6;
+      // a held organ chord and a deep pedal, growing
+      organ(hallIn, { when: start, freq: hz(note(root, scale, d, -2)), dur, gain: 0.3 * level, attack: 0.6, release: 1.6 });
+      for (const t of [0, 2, 4]) organ(hallIn, { when: start, freq: hz(note(root, scale, d + t, -1)), dur, gain: 0.1 * level, attack: 0.7, release: 1.6 });
+      // the rolling figure, quiet and alone at first
+      FIGURE.forEach((deg, i) => {
+        const when = at + step * 2 * i;
+        const g = (ACCENT.has(i) ? 0.2 : 0.13) * level;
+        organ(hallIn, { when, freq: hz(note(root, scale, d + deg, 1)), dur: step * 2.4, gain: g, attack: 0.01, release: 0.22 });
+        if (phase >= 4) organ(hallIn, { when, freq: hz(note(root, scale, d + deg, 2)), dur: step * 2.2, gain: g * 0.55, attack: 0.01, release: 0.2 });
       });
-      // brass only at the peak: one long, rising call
-      if (big) {
+      // ethereal layers arrive as it builds
+      if (phase >= 2) shimmer(hallIn, { when: start, freq: hz(note(root, scale, d + 4, 1)), dur, gain: 0.07 + 0.08 * build });
+      if (phase >= 3) {
+        for (const [t, oct] of [[0, 0], [4, 0], [2, 1]] as const) {
+          choir(hallIn, { when: start, freq: hz(note(root, scale, d + t, oct)), dur, gain: 0.08 + 0.14 * build });
+        }
+      }
+      if (phase >= 6) {
         horn(hallIn, { when: at, freq: hz(note(root, scale, d, -1)), dur: len, gain: 0.2 });
-        horn(hallIn, { when: at + beat * 2, freq: hz(note(root, scale, d + (rand() < 0.5 ? 6 : 5), 0)), dur: beat * 1.9, gain: 0.2 });
+        horn(hallIn, { when: at + beat * 2, freq: hz(note(root, scale, d + 4, 0)), dur: beat * 1.9, gain: 0.18 });
       }
-      // deep, rare timpani: one on the downbeat, a swelling roll into the peak
-      timpani(dest, { when: at, freq: hz(note(root, scale, d, -3)), gain: big ? 0.8 : 0.4 });
-      if (bar % 8 === 3) {
-        for (let s = 4; s < 16; s++) timpani(dest, { when: at + step * s, freq: hz(note(root, scale, d, -3)), gain: 0.1 + 0.035 * (s - 4) });
-        riser(dest, { when: at, dur: len, gain: 0.12 });
+      // timpani only as it nears the peak, with a roll out of bar seven
+      if (phase >= 4) timpani(dest, { when: at, freq: hz(note(root, scale, d, -3)), gain: 0.35 + 0.5 * build });
+      if (phase === 7) {
+        for (let s = 8; s < 16; s++) timpani(dest, { when: at + step * s, freq: hz(note(root, scale, d, -3)), gain: 0.14 + 0.04 * (s - 8) });
+        riser(dest, { when: at, dur: len, gain: 0.1 });
       }
-      if (bar % 8 === 4) crash(dest, { when: at, dur: 3.2, gain: 0.18 });
+      if (phase === 0 && bar > 0) crash(dest, { when: at, dur: 3.2, gain: 0.14 });
     },
   };
 }

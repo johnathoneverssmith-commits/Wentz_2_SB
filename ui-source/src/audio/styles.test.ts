@@ -137,12 +137,13 @@ describe("arrangements are different music, not several labels", () => {
     }
   });
 
-  it("tempo bands match the brief: organ slowest, gym fastest", () => {
+  it("tempo bands: the epic build is slowest, then the organ, grunge, bluegrass, gym fastest", () => {
     const bpm = (s: (typeof MUSIC_STYLES)[number]) => arrangementFor(s, "gameday")?.bpm ?? MOODS.gameday.bpm;
+    expect(bpm("epic")).toBeLessThan(80);
+    expect(bpm("epic")).toBeLessThan(bpm("chant"));
     expect(bpm("chant")).toBeLessThan(bpm("grunge"));
     expect(bpm("grunge")).toBeLessThan(bpm("country"));
     expect(bpm("country")).toBeLessThan(bpm("gym"));
-    expect(bpm("chant")).toBeLessThan(80);
   });
 
   it("every style schedules every mood across 16 bars without throwing, and ends each note", () => {
