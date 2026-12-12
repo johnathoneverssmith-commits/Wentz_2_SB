@@ -7,16 +7,18 @@
  * grid, set of instruments and dynamic shape.
  *
  *   major    plucked arpeggios + horn over light drums, major keys, ~110 bpm
- *   chant    pipe organ, drone and a slow plainchant line, modal, no drums, ~70 bpm
+ *   chant    a church hymn for pipe organ: four-part chords that overlap and
+ *            ring through a hall reverb, a pedal bass, no drums, ~66 bpm
  *   grunge   quiet verse / loud chorus, fuzz and fat bass, loose ~105 bpm
- *   country  boom-chick shuffle, twang strum, walking bass, fiddle, ~115 bpm
+ *   country  bluegrass: rolling banjo, mandolin chop, boom-chuck guitar,
+ *            upright bass, fiddle breaks, no drums, ~130-150 bpm
  *
  * Like the original, every note is composed from a mood's key and progression
  * by oscillators and noise. There are no recordings and no samples.
  */
 import type { MoodName } from "./score.ts";
 import type { MusicStyle } from "./styleIds.ts";
-import { bass, crash, fiddle, fuzz, horn, hz, kick, lead, noise, organ, pad, pluck, snare, twang } from "./voices.ts";
+import { banjo, bass, crash, fiddle, fuzz, hall, horn, hz, kick, lead, noise, organ, pad, pluck, snare, twang } from "./voices.ts";
 
 export interface Arrangement {
   bpm: number;
@@ -28,7 +30,6 @@ type Scale = readonly number[];
 const MAJOR: Scale = [0, 2, 4, 5, 7, 9, 11];
 const LYDIAN: Scale = [0, 2, 4, 6, 7, 9, 11];
 const DORIAN: Scale = [0, 2, 3, 5, 7, 9, 10];
-const PHRYGIAN: Scale = [0, 1, 3, 5, 7, 8, 10];
 const MIXOLYDIAN: Scale = [0, 2, 4, 5, 7, 9, 10];
 const MINOR: Scale = [0, 2, 3, 5, 7, 8, 10];
 
@@ -109,36 +110,56 @@ function major(m: MoodName): Arrangement {
 
 // ---------------------------------------------------------------- chant --
 
+/** A hymn: two chords a bar (I IV V I / vi IV V I), four bars to the verse. */
+const HYMN = [0, 3, 4, 0, 5, 3, 4, 0];
+
 function chantStyle(m: MoodName): Arrangement {
-  const scale = m === "champion" ? MIXOLYDIAN : m === "playoffs" || m === "gameday" ? PHRYGIAN : DORIAN;
-  const root = 38 + [0, 2, 0, 5, 7, 3, 5][MOOD_INDEX[m]]!; // D-ish, a mode per mood
-  const bpm = Math.round(60 + 14 * ENERGY[m]);
+  const dark = m === "playoffs" || m === "gameday";
+  const scale = dark ? DORIAN : m === "champion" ? MIXOLYDIAN : MAJOR;
+  const root = 43 + [0, -2, 2, 5, -5, -2, 0][MOOD_INDEX[m]]!;
+  const bpm = Math.round(60 + 12 * ENERGY[m]);
   const beat = 60 / bpm;
   return {
     bpm,
     schedule(bar, at, dest) {
-      const rand = rngFor(bar, root);
+      const pipes = hall(dest);
       const len = beat * 4;
-      // a drone on the final and its fifth, held the whole bar and joined end to end
-      organ(dest, { when: Math.max(0, at - 0.04), freq: hz(root - 12), dur: len + 0.1, gain: 0.34 });
-      organ(dest, { when: Math.max(0, at - 0.04), freq: hz(root), dur: len + 0.1, gain: 0.2 });
-      if (bar % 2 === 0) organ(dest, { when: at, freq: hz(root + 7), dur: len * 1.02, gain: 0.12 });
-      // the line: a reciting tone (the fifth) that rises to a neighbour and settles —
-      // a few long notes, each doubled a fourth below (organum)
-      const shape = bar % 4 === 3 ? [4, 3, 1, 0] : bar % 4 === 1 ? [4, 5, 4, 2] : [4, 4, 5, 4];
-      let t = 0;
-      for (const deg of shape) {
-        const dur = beat * (rand() < 0.5 ? 1 : 1.5);
-        const left = len - beat * t;
-        const d = Math.min(dur, left);
-        if (d < beat * 0.5) break;
-        const f = hz(note(root, scale, deg, 1));
-        organ(dest, { when: at + beat * t, freq: f, dur: d + 0.05, gain: 0.26 });
-        organ(dest, { when: at + beat * t, freq: f * 0.75, dur: d + 0.05, gain: 0.12 });
-        t += d / beat;
+      for (let half = 0; half < 2; half++) {
+        const d = HYMN[(bar % 4) * 2 + half]!;
+        const t0 = at + half * beat * 2;
+        // every chord starts a little early and rings past its end, so the next
+        // one fades in under it instead of replacing it
+        const start = Math.max(0, t0 - 0.12);
+        const dur = beat * 2 + 0.9;
+        const tones = [d, d + 2, d + 4];
+        // pick each upper voice's octave nearest its register, soprano first,
+        // so neighbouring chords share notes and move by step
+        const free = [...tones];
+        const place = (target: number): number => {
+          let best = free[0]!;
+          let bestPitch = 0;
+          let bestDist = Infinity;
+          for (const t of free) {
+            for (const oct of [-1, 0, 1, 2]) {
+              const pitch = note(root, scale, t, oct);
+              const dist = Math.abs(pitch - (root + target));
+              if (dist < bestDist) { bestDist = dist; best = t; bestPitch = pitch; }
+            }
+          }
+          free.splice(free.indexOf(best), 1);
+          return bestPitch;
+        };
+        const soprano = place(16);
+        const alto = place(11);
+        const tenor = place(5);
+        organ(pipes, { when: start, freq: hz(soprano), dur, gain: 0.2, attack: 0.28, release: 1.1 });
+        organ(pipes, { when: start, freq: hz(alto), dur, gain: 0.17, attack: 0.3, release: 1.1 });
+        organ(pipes, { when: start, freq: hz(tenor), dur, gain: 0.17, attack: 0.32, release: 1.1 });
+        // pedal: the root, long, an octave under the keyboard
+        organ(pipes, { when: start, freq: hz(note(root, scale, d, -2)), dur, gain: 0.3, attack: 0.35, release: 1.2 });
       }
-      // a low bell-like pedal stroke at the head of every fourth bar
-      if (bar % 4 === 0) pluck(dest, { when: at, freq: hz(root + 12), dur: beat * 3, gain: 0.12 });
+      // a soft held tonic under the whole bar glues the chords together
+      organ(pipes, { when: Math.max(0, at - 0.2), freq: hz(root - 12), dur: len + 1, gain: 0.14, attack: 0.5, release: 1.4 });
     },
   };
 }
@@ -182,40 +203,44 @@ function grunge(m: MoodName): Arrangement {
 
 // -------------------------------------------------------------- country --
 
+/** Bluegrass: a drummerless string band playing a breakdown. */
 function country(m: MoodName): Arrangement {
   const e = ENERGY[m];
-  const root = 43 + [0, 2, -2, 5, 0, 2, 7][MOOD_INDEX[m]]! - 12 * 0; // G-ish
-  const bpm = Math.round(104 + 14 * e);
+  const root = 43 + [0, 2, -2, 5, 0, 2, 7][MOOD_INDEX[m]]!; // G-ish, up to D
+  const bpm = Math.round(124 + 24 * e);
   const beat = 60 / bpm;
   const step = beat / 4;
-  const prog = rotate([0, 3, 4, 0], 0);
-  const swing = (s: number): number => (s % 4 === 2 ? step * 0.34 : 0); // shuffle the off-eighths
+  const prog = [0, 0, 3, 4, 0, 0, 4, 0, 0, 3, 0, 4]; // I I IV V ... per bar, 12-bar-ish cycle
   const PENT = [0, 2, 4, 7, 9];
   return {
     bpm,
     schedule(bar, at, dest) {
-      const d = prog[bar % 4]!;
+      const d = prog[bar % prog.length]!;
       const rand = rngFor(bar, root);
-      // train beat: kick on 1 and 3, snare + brush chatter on a shuffle
-      for (const s of [0, 8]) kick(dest, { when: at + step * s, gain: 0.3 });
-      for (const s of [4, 12]) snare(dest, { when: at + step * s, gain: 0.14 });
-      for (let s = 0; s < 16; s += 2) noise(dest, { when: at + step * s + swing(s), dur: 0.09, gain: s % 4 ? 0.02 : 0.03, center: 5200, q: 0.5 });
-      // walking bass in quarters: root, third, fifth, sixth-ish approach
-      const walk = [0, 2, 4, bar % 4 === 3 ? 6 : 2];
-      walk.forEach((w, i) => bass(dest, { when: at + beat * i, freq: hz(note(root, MAJOR, d + w, -2)), dur: beat * 0.9, gain: 0.36 }));
-      // boom-chick guitar: bass note low on 1/3, strummed chord up top on 2/4
-      for (const i of [1, 3]) {
-        [0, 2, 4].forEach((t, k) =>
-          twang(dest, { when: at + beat * i + k * 0.012, freq: hz(note(root, MAJOR, d + t, 1)), dur: beat * 0.7, gain: 0.15 }),
-        );
-      }
-      for (const i of [0, 2]) twang(dest, { when: at + beat * i, freq: hz(note(root, MAJOR, d + (i === 0 ? 0 : 4), 0)), dur: beat * 0.8, gain: 0.18 });
-      // fiddle fills the second half of every other bar, pentatonic
+      const chord = [0, 2, 4].map((t) => d + t);
+      // upright bass in two: root on 1, fifth on 3, a walk-up on the last bar of the phrase
+      bass(dest, { when: at, freq: hz(note(root, MAJOR, d, -2)), dur: beat * 1.6, gain: 0.4 });
+      bass(dest, { when: at + beat * 2, freq: hz(note(root, MAJOR, d + 4, -2)), dur: beat * 1.6, gain: 0.36 });
+      if (bar % 4 === 3) bass(dest, { when: at + beat * 3.5, freq: hz(note(root, MAJOR, prog[(bar + 1) % prog.length]! , -2) ), dur: beat * 0.5, gain: 0.3 });
+      // flatpicked guitar: bass note on 1 and 3, brushed chuck on 2 and 4
+      for (const i of [0, 2]) twang(dest, { when: at + beat * i, freq: hz(note(root, MAJOR, d + (i === 0 ? 0 : 4), -1)), dur: beat * 0.9, gain: 0.16 });
+      for (const i of [1, 3]) chord.forEach((t, k) => twang(dest, { when: at + beat * i + k * 0.01, freq: hz(note(root, MAJOR, t, 0)), dur: beat * 0.35, gain: 0.1 }));
+      // mandolin chop on the backbeat: short and high, sharp
+      for (const i of [1, 3]) chord.forEach((t) => twang(dest, { when: at + beat * i, freq: hz(note(root, MAJOR, t, 2)), dur: 0.07, gain: 0.07 }));
+      // banjo: a forward roll, eighth notes in groups of 3-3-2, over a ringing fifth-string drone
+      const roll = [2, 1, 0, 2, 1, 0, 2, 1];
+      roll.forEach((r, i) => {
+        banjo(dest, { when: at + step * 2 * i, freq: hz(note(root, MAJOR, chord[r]!, 1)), dur: 0.22, gain: 0.16 });
+      });
+      for (const i of [0, 2]) banjo(dest, { when: at + beat * i + step * 3, freq: hz(root + 19), dur: 0.2, gain: 0.07 });
+      // fiddle takes the break over every other bar: quick pentatonic runs ending on the chord
       if (bar % 2 === 1) {
-        for (let i = 0; i < 4; i++) {
-          if (rand() < 0.15) continue;
-          const p = PENT[Math.floor(rand() * 5)]!;
-          fiddle(dest, { when: at + beat * (2 + i * 0.5) + swing(i * 4 + 2) * (i % 2), freq: hz(root + p + 12 + (d === 3 ? 5 : d === 4 ? 7 : 0) + 12), dur: beat * 0.55, gain: 0.14 });
+        let p = Math.floor(rand() * 5);
+        for (let i = 0; i < 8; i++) {
+          if (rand() < 0.1) continue;
+          p = Math.max(0, Math.min(PENT.length * 2 - 1, p + [-2, -1, -1, 0, 1, 1, 2][Math.floor(rand() * 7)]!));
+          const semis = PENT[p % 5]! + 12 * Math.floor(p / 5);
+          fiddle(dest, { when: at + step * 2 * i, freq: hz(root + 12 + semis + (d === 3 ? 5 : d === 4 ? 7 : 0)), dur: step * (rand() < 0.3 ? 3.4 : 1.9), gain: 0.15 });
         }
       }
     },

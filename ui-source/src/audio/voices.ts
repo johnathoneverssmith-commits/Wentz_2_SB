@@ -376,9 +376,9 @@ export function riser(dest: AudioNode, o: { when: number; dur: number; gain?: nu
  * by the organ-chant style; no filter movement, because an organ does not
  * have any.
  */
-export function organ(dest: AudioNode, o: VoiceOpts): void {
+export function organ(dest: AudioNode, o: VoiceOpts & { attack?: number; release?: number }): void {
   const ctx = dest.context;
-  const g = envelope(ctx, o.when, o.dur, (o.gain ?? 0.2) * 0.4, 0.08, Math.min(o.dur * 0.35, 0.9));
+  const g = envelope(ctx, o.when, o.dur, (o.gain ?? 0.2) * 0.4, o.attack ?? 0.08, o.release ?? Math.min(o.dur * 0.35, 0.9));
   g.connect(dest);
   for (const [mult, level] of [
     [0.5, 0.6],
@@ -472,4 +472,61 @@ export function fiddle(dest: AudioNode, o: VoiceOpts): void {
   vib.start(o.when);
   osc.stop(o.when + o.dur + 0.05);
   vib.stop(o.when + o.dur + 0.05);
+}
+
+/**
+ * A hall: one shared reverb per destination, so organ notes bloom into each
+ * other the way they do in a stone church. Returns the node to play into; if
+ * the context cannot convolve, it returns `dest` and the organ is simply dry.
+ */
+const halls = new WeakMap<AudioNode, AudioNode>();
+export function hall(dest: AudioNode): AudioNode {
+  const known = halls.get(dest);
+  if (known) return known;
+  const ctx = dest.context as BaseAudioContext;
+  if (typeof ctx.createConvolver !== "function") return dest;
+  const input = ctx.createGain();
+  const dry = ctx.createGain();
+  dry.gain.value = 0.7;
+  input.connect(dry).connect(dest);
+  const len = Math.floor(ctx.sampleRate * 2.6);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  let lp = 0;
+  for (let i = 0; i < len; i++) {
+    lp += (Math.random() * 2 - 1 - lp) * 0.35; // soften the top, like stone does
+    d[i] = lp * Math.pow(1 - i / len, 2.6);
+  }
+  const conv = ctx.createConvolver();
+  conv.buffer = buf;
+  const wet = ctx.createGain();
+  wet.gain.value = 0.9;
+  input.connect(conv);
+  conv.connect(wet).connect(dest);
+  halls.set(dest, input);
+  return input;
+}
+
+/** A banjo: bright, metallic, gone almost at once. */
+export function banjo(dest: AudioNode, o: VoiceOpts): void {
+  const ctx = dest.context;
+  const g = envelope(ctx, o.when, o.dur, (o.gain ?? 0.2) * 0.6, 0.002, o.dur - 0.002);
+  const hp = ctx.createBiquadFilter();
+  hp.type = "highpass";
+  hp.frequency.value = 450;
+  const peak = ctx.createBiquadFilter();
+  peak.type = "peaking";
+  peak.frequency.value = Math.min(5200, o.freq * 5);
+  peak.gain.value = 9;
+  g.connect(hp).connect(peak).connect(dest);
+  for (const [type, mult, level] of [["sawtooth", 1, 0.7], ["square", 2, 0.3], ["sine", 3, 0.3]] as const) {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.value = o.freq * mult;
+    const lvl = ctx.createGain();
+    lvl.gain.value = level;
+    osc.connect(lvl).connect(g);
+    osc.start(o.when);
+    osc.stop(o.when + o.dur + 0.05);
+  }
 }

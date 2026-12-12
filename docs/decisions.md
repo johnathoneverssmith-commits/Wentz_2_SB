@@ -2252,7 +2252,7 @@ saves and online leagues read unchanged; the UI calls it "Real NFL players". `DE
 Five selectable arrangements of the existing synthesized score, all speaking the
 same chant lines (`chants.ts`, one `LINES` table; a style changes only pitch,
 rate and volume of delivery). `gym` is the original workout-rock scheduler,
-unchanged; `major`, `chant` (organ), `grunge`, `country` live in
+unchanged; `major`, `chant` (a four-part organ hymn through a hall reverb), `grunge`, `country` (bluegrass; id kept so saved prefs still match) live in
 `arrangements.ts`. **Default: `chant`, by owner decision** (the old default was
 `gym`'s music). Stored as `style` in the existing per-device `nfl-sim-ui.audio`
 localStorage key, never in a league save; unknown values fall back to the

@@ -38,16 +38,16 @@ export const STYLE_INFO: Record<MusicStyle, StyleInfo> = {
   },
   major: {
     id: "major",
-    trim: 1.6,
+    trim: 1.9,
     label: "Major-key",
     blurb: "Bright major-key pop: plucked arpeggios, horn melody, light drums.",
     delivery: { pitch: 0.9, rate: 1.05, volume: 0.3 },
   },
   chant: {
     id: "chant",
-    trim: 0.7,
+    trim: 0.9,
     label: "Organ chant",
-    blurb: "A pipe organ and drone under slow, plainchant-style delivery. No drums.",
+    blurb: "A church hymn for pipe organ: sustained chords blending in a hall. No drums.",
     delivery: { pitch: 0.2, rate: 0.7, volume: 0.4 },
   },
   grunge: {
@@ -59,10 +59,10 @@ export const STYLE_INFO: Record<MusicStyle, StyleInfo> = {
   },
   country: {
     id: "country",
-    trim: 1.9,
-    label: "Country",
-    blurb: "Train-beat shuffle: twangy strummed guitar, walking bass, fiddle.",
-    delivery: { pitch: 0.7, rate: 1.0, volume: 0.3 },
+    trim: 2.5,
+    label: "Bluegrass",
+    blurb: "Drummerless string band: rolling banjo, mandolin chop, upright bass, fiddle breaks.",
+    delivery: { pitch: 0.75, rate: 1.1, volume: 0.3 },
   },
 };
 
