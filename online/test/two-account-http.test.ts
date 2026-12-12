@@ -1,15 +1,16 @@
 import { spawn, type ChildProcess } from "node:child_process";
 
+import pg from "pg";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LeagueState } from "@/domain";
 import { beginCoachingHiring, checkCoachingMarketHire, coachingMarketOnTheClock, coachingTurnToken, openCoachingMarket, seedCoachingMarket } from "@/state/coachingMarket.ts";
 import { cleanPlan } from "@/state/gamePlan.ts";
-import { createLeague, fillRosterGaps } from "@/state/seed.ts";
+import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "@/state/seed.ts";
 import { PRESEASON_WEEKS } from "@/state/stageMachine.ts";
 
-import { pool, readLeague, withLeague } from "../src/db.js";
-import { sweep } from "../src/phases.js";
+import { createIsolatedDatabases, type IsolatedDatabases } from "./helpers/isolated-database.js";
 import { RETIREE_FIXTURE_SEED, stageRetireeMarket } from "./helpers/retiree-fixture.js";
 import { databaseRequired, prepareDatabase } from "./requireDatabase.js";
 
@@ -29,6 +30,13 @@ import { databaseRequired, prepareDatabase } from "./requireDatabase.js";
  *
  * This is the one place where a hire, a pass, delegation, a timeout and a restart are checked over HTTP together;
  * the finer points (races between processes, the inbox SQL, snapshot immutability) have suites of their own.
+ *
+ * ISOLATION. `sweep()` plays every overdue league in its database, and in the shared test database other files run in
+ * parallel and set overdue deadlines on purpose. So this suite does not use the shared database: it creates two new,
+ * uniquely named databases on the same local server (`helpers/isolated-database.ts`): its own, which the HTTP server child,
+ * every direct query and the sweep all use, and an "outside" one holding an overdue league that the suite must leave
+ * alone. Both are dropped at the end, and only those two, never a database that already existed. It refuses any server
+ * that is not on this machine. See the tests named "isolated" below.
  *
  * Fails, never skips quietly, when its database is missing in CI; with no DATABASE_URL elsewhere it is reported as
  * skipped.
@@ -114,22 +122,82 @@ function suite() {
       child = null;
     }
 
+    type Db = typeof import("../src/db.js");
+    let pool!: Db["pool"];
+    let readLeague!: Db["readLeague"];
+    let withLeague!: Db["withLeague"];
+    let sweep!: (typeof import("../src/phases.js"))["sweep"];
+    let regenerateBroadcast!: (typeof import("../src/blocks.js"))["regenerateBroadcast"];
+    let iso: IsolatedDatabases | null = null;
+    let outsideClient: pg.Client | null = null;
+    const savedEnv = { DATABASE_URL: process.env.DATABASE_URL, TEST_DATABASE_URL: process.env.TEST_DATABASE_URL };
+    const OUTSIDE_LEAGUE = "outside_overdue_league";
+    type OutsideRow = { version: string; phase_ends_at: string | null; stage: string; season: number; state_md5: string; overdue: boolean };
+    let outsideBefore: OutsideRow | null = null;
+    const outsideRow = async (): Promise<OutsideRow> => {
+      const r = await outsideClient!.query(
+        `SELECT version::text AS version, phase_ends_at::text AS phase_ends_at, stage, season, md5(state::text) AS state_md5,
+                (phase_ends_at IS NOT NULL AND phase_ends_at <= now()) AS overdue
+           FROM league_state WHERE league_id = $1`,
+        [OUTSIDE_LEAGUE],
+      );
+      return r.rows[0] as OutsideRow;
+    };
+
     beforeAll(async () => {
       if (process.env.DB_POOL_MAX === "1") {
         throw new Error(
           "This suite needs real concurrent connections (two requests at once, and a second server process). Run it against native PostgreSQL without DB_POOL_MAX=1; PGlite's single session cannot show it.",
         );
       }
+      // two new databases; nothing below ever falls back to the shared one
+      iso = await createIsolatedDatabases();
+      // from here on, this worker (and the server child it spawns) can only reach the isolated database. The modules that
+      // read DATABASE_URL when they load are imported only now, so the shared database is never bound to a connection pool.
+      process.env.DATABASE_URL = iso.target.url;
+      delete process.env.TEST_DATABASE_URL;
+      ({ pool, readLeague, withLeague } = await import("../src/db.js"));
+      ({ sweep } = await import("../src/phases.js"));
+      ({ regenerateBroadcast } = await import("../src/blocks.js"));
+      const where = await pool.query<{ d: string }>("SELECT current_database() AS d");
+      if (where.rows[0]!.d !== iso.target.name) {
+        throw new Error(`two-account-http: the pool is on "${where.rows[0]!.d}", not on its isolated database; refusing to run`);
+      }
       const attempt = await prepareDatabase(pool);
       if (!attempt.reachable) throw new Error(`two-account-http: the database could not be reached: ${attempt.failure}`);
+
+      // an overdue league in the OTHER database: what a neighbouring file's league looks like to a sweep that must not see it
+      outsideClient = new pg.Client({ connectionString: iso.outside.url });
+      await outsideClient.connect();
+      await outsideClient.query(`INSERT INTO users (id, name, name_folded, password_hash, password_salt) VALUES ('outside_user','outside','outside','x','y')`);
+      await outsideClient.query(`INSERT INTO leagues (id, name, commissioner, invite_code) VALUES ($1,'Outside','outside_user','OUTSIDE1')`, [OUTSIDE_LEAGUE]);
+      const outsideState = createLeague(101, DEFAULT_CONFIG);
+      await outsideClient.query(
+        `INSERT INTO league_state (league_id, state, season, stage, week, phase_ends_at) VALUES ($1,$2,$3,$4,$5, now() - interval '2 hours')`,
+        [OUTSIDE_LEAGUE, outsideState, outsideState.season, outsideState.stage, outsideState.week],
+      );
+      outsideBefore = await outsideRow();
+      if (!outsideBefore.overdue) throw new Error("two-account-http: the outside league should be overdue");
       await startServer();
     }, 120_000);
 
+    let sessionsBeforeDrop: { target: number; outside: number } | null = null;
+    let dropped: string[] = [];
     afterAll(async () => {
+      // order matters: stop our server process, close every connection of ours, then drop; only what this run created
       await stopServer();
-      await pool.query(`DELETE FROM leagues WHERE id = $1`, [leagueId]).catch(() => {});
-      for (const id of userIds) await pool.query(`DELETE FROM users WHERE id = $1`, [id]).catch(() => {});
-      await pool.end().catch(() => {});
+      await pool?.end().catch(() => {});
+      await outsideClient?.end().catch(() => {});
+      process.env.DATABASE_URL = savedEnv.DATABASE_URL;
+      if (savedEnv.TEST_DATABASE_URL === undefined) delete process.env.TEST_DATABASE_URL;
+      else process.env.TEST_DATABASE_URL = savedEnv.TEST_DATABASE_URL;
+      if (iso) {
+        const out = await iso.dispose();
+        sessionsBeforeDrop = out.sessionsBeforeDrop;
+        dropped = out.dropped;
+      }
+      expect(sessionsBeforeDrop, "no connection of this suite was still open when its databases were dropped").toEqual({ target: 0, outside: 0 });
+      expect(dropped).toHaveLength(2);
     });
 
     const pull = async (who: Session): Promise<LeagueState> => {
@@ -354,7 +422,8 @@ function suite() {
           await pool.query(`UPDATE league_state SET phase_ends_at = now() - interval '1 minute' WHERE league_id = $1`, [leagueId]);
           const before = staffMoves(await stored(), clock).length;
           const swept = await sweep();
-          expect(swept.find((o) => o.leagueId === leagueId)?.autopiloted).toContain(clock);
+          expect(swept.map((o) => o.leagueId), "the sweep saw this suite's league and nothing else").toEqual([leagueId]);
+          expect(swept[0]!.autopiloted).toContain(clock);
           const after = await stored();
           expect(staffMoves(after, clock).length).toBe(before + 1);
           // the late click for the turn the staff took is stale
@@ -379,6 +448,18 @@ function suite() {
       // one owner per coach, every job filled once the board is done and the window closes
       executed.push("market");
     }, 600_000);
+
+    it("isolated: the sweep above could not see an overdue league in another database, which is exactly as it was", async () => {
+      const now = await outsideRow();
+      expect(now).toEqual(outsideBefore);
+      expect(now.overdue).toBe(true);
+      // everything this suite touches is in its own database: the league made over HTTP is there, the outside league is not
+      expect(await readLeague(leagueId)).not.toBeNull();
+      expect(await readLeague(OUTSIDE_LEAGUE)).toBeNull();
+      const here = await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM leagues`);
+      expect(here.rows[0]!.n).toBe(1);
+      executed.push("isolation");
+    });
 
     // ---------------------------------------------------------------- plans, the checkpoint, replay and the rollover
 
@@ -451,7 +532,7 @@ function suite() {
       }
       const first = await a.call("GET", path);
       expect(first.status).toBe(200);
-      expect(first.body.broadcast).toEqual(JSON.parse(JSON.stringify((await import("../src/blocks.js")).regenerateBroadcast(raw, kcGame.id))));
+      expect(first.body.broadcast).toEqual(JSON.parse(JSON.stringify(regenerateBroadcast(raw, kcGame.id))));
       expect((await b.call("GET", path)).body.broadcast).toEqual(first.body.broadcast);
       expect((await x.call("GET", path)).status).toBe(403);
 
@@ -540,8 +621,26 @@ function suite() {
       executed.push("ledger-after-pruning");
     }, 600_000);
 
+    it("isolated, control: the same sweep pointed at the outside database does act on its overdue league, so the check above could have failed", async () => {
+      expect(await outsideRow()).toEqual(outsideBefore); // still untouched after the whole suite so far
+      const out = await new Promise<string>((resolve) => {
+        const c = spawn(process.execPath, ["--import", "tsx", "test/helpers/sweep-child.ts"], {
+          cwd: new URL("..", import.meta.url).pathname,
+          env: { ...process.env, DATABASE_URL: iso!.outside.url, START_AT: "0", DB_POOL_MAX: "2", NODE_ENV: "test" },
+        });
+        let o = "";
+        c.stdout.on("data", (d) => (o += d));
+        c.stderr.on("data", (d) => (o += d));
+        c.on("close", () => resolve(o));
+      });
+      expect(out).toContain(OUTSIDE_LEAGUE);
+      const after = await outsideRow();
+      expect(after.version !== outsideBefore!.version || after.phase_ends_at !== outsideBefore!.phase_ends_at).toBe(true);
+      executed.push("isolation-control");
+    }, 120_000);
+
     it("every step above ran: nothing was skipped quietly", () => {
-      expect(executed).toEqual(["accounts", "join", "retiree-entry", "market", "plans-replay-rollover", "ledger-after-pruning"]);
+      expect(executed).toEqual(["accounts", "join", "retiree-entry", "market", "isolation", "plans-replay-rollover", "ledger-after-pruning", "isolation-control"]);
     });
   });
 }
