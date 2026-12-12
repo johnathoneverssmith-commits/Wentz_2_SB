@@ -115,6 +115,11 @@ function suite() {
     }
 
     beforeAll(async () => {
+      if (process.env.DB_POOL_MAX === "1") {
+        throw new Error(
+          "This suite needs real concurrent connections (two requests at once, and a second server process). Run it against native PostgreSQL without DB_POOL_MAX=1; PGlite's single session cannot show it.",
+        );
+      }
       const attempt = await prepareDatabase(pool);
       if (!attempt.reachable) throw new Error(`two-account-http: the database could not be reached: ${attempt.failure}`);
       await startServer();
