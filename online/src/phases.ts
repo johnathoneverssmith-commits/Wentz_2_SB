@@ -1233,13 +1233,22 @@ export function requireStage(value: unknown): string {
  * behind) finds the league already moved and is refused instead of moving it
  * again past a stage nobody saw.
  */
-export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string): Promise<AdvanceOutcome> {
+export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string): Promise<AdvanceOutcome> {
   const { result } = await withLeague(leagueId, async ({ state, league }) => {
     if (expectedStage !== undefined && expectedStage !== state.stage) {
       throw new ActionError(
         `The league has already moved on to ${stageName(state.stage)}, so that advance was not applied. Reload to see where things stand.`,
         409,
       );
+    }
+    // Inside the season a block or round leaves the stage unchanged, so a repeat of this press (its reply lost on the
+    // way back) passes the stage check above and would play the next block. The commissioner's screen names the
+    // checkpoint it saw, compared here under the row lock, exactly as `readyUp` does.
+    if (actorUserId && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
+      if (!seenCheckpoint) throw new ActionError("This page is out of date \u2014 reload it, then advance.", 409);
+      if (checkpointToken(state) !== seenCheckpoint) {
+        throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
+      }
     }
     const autopiloted = autopilotAbsent(state);
     const outcome = advanceStage(state);

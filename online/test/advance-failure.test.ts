@@ -8,7 +8,7 @@ import { checkpointToken } from "@/state/seasonSegments.ts";
 import { deferBlockJobs, runBlockJob } from "../src/blockJobs.js";
 import { pool } from "../src/db.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
-import { readyUp } from "../src/phases.js";
+import { forceAdvance, readyUp } from "../src/phases.js";
 import { runBlockJobs } from "../src/simPool.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
@@ -106,6 +106,25 @@ describe("the checkpoint a press names", () => {
 
   maybe("a GM who is not the commissioner is refused whatever they name", async () => {
     await expect(press("KC", await tokenNow())).rejects.toThrow(/Only the commissioner/);
+  });
+
+  maybe("the commissioner's force-advance names the checkpoint too: a resend of it plays no second block", async () => {
+    await regularSeasonAt(0);
+    const before = await read();
+    // no checkpoint named, or one from a block that is already played: refused, nothing written
+    await expect(forceAdvance(leagueId, users[0], "regularSeason")).rejects.toThrow(/out of date/);
+    await expect(forceAdvance(leagueId, users[0], "regularSeason", `${before.state.season}:reg:1`)).rejects.toThrow(/already advanced/);
+    expect((await read()).version).toBe(before.version);
+    const token = await tokenNow();
+    await forceAdvance(leagueId, users[0], "regularSeason", token);
+    const once = await read();
+    expect(once.state.seasonSegments?.index).toBe(1);
+    // the reply was lost and the commissioner presses again with what their screen still shows
+    await expect(forceAdvance(leagueId, users[0], "regularSeason", token)).rejects.toThrow(/already advanced/);
+    const after = await read();
+    expect(after.version).toBe(once.version);
+    expect(after.state.seasonSegments?.index).toBe(1);
+    expect(after.state.stage).toBe("regularSeason");
   });
 });
 

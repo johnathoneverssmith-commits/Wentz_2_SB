@@ -611,9 +611,9 @@ export class OnlineLeagueClient {
    * commissioner's screen; the server refuses (409) if the league has left it,
    * so a double press cannot skip one.
    */
-  forceAdvance = (leagueId: string, stage: string) =>
+  forceAdvance = (leagueId: string, stage: string, checkpoint?: string) =>
     this.call<{ moved: boolean; stage: string; autopiloted: string[] }>(
       `/leagues/${leagueId}/admin/advance`,
-      { stage },
+      { stage, ...(checkpoint ? { checkpoint } : {}) },
     );
 }

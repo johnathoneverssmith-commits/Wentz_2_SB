@@ -573,7 +573,9 @@ export function useLeagueActions(): LeagueActions {
         // captured at the press, like readyUp: a retry must still name the
         // stage the commissioner was looking at, not the one it has become
         const stage = useStore.getState().stage;
-        return attempt(() => send((s) => s.client.forceAdvance(s.leagueId, stage))).then(after);
+        // and the checkpoint inside the season (a block or round that leaves the stage unchanged), so a resend is refused
+        const checkpoint = onlineSession()?.checkpoint;
+        return attempt(() => send((s) => s.client.forceAdvance(s.leagueId, stage, checkpoint ?? undefined))).then(after);
       },
       takeTurnForAbsent: () =>
         attempt(() => send((s) => s.client.takeTurnForAbsent(s.leagueId))).then(after),
