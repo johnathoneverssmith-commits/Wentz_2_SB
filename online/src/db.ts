@@ -11,6 +11,7 @@ import type { LeagueState } from "@/domain";
 import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs } from "./blockJobs.js";
+import { checkpointToken } from "@/state/seasonSegments.ts";
 import { ScoutingUnavailable, scoutContextFor, withScoutContext } from "./scouting.js";
 import { takeNotes } from "./notes.js";
 import { attentionOf, deliverNudges, nudgesFor, type Attention } from "./push.js";
@@ -276,9 +277,11 @@ export async function withLeague<T>(
   apply: (loaded: LoadedLeague, client: pg.PoolClient) => Promise<{ result: T } & Applied>,
   opts: { expectedVersion?: string | undefined; actorUserId?: string | undefined; allowWhilePaused?: boolean | undefined } = {},
 ): Promise<{ result: T; version: string }> {
+  const queued = Date.now();
   const leaveQueue = await enterLeague(leagueId);
+  const queueMs = Date.now() - queued;
   try {
-    return await withLeagueLocked(leagueId, apply, opts);
+    return await withLeagueLocked(leagueId, apply, opts, queueMs);
   } finally {
     leaveQueue();
   }
@@ -288,7 +291,21 @@ async function withLeagueLocked<T>(
   leagueId: string,
   apply: (loaded: LoadedLeague, client: pg.PoolClient) => Promise<{ result: T } & Applied>,
   opts: { expectedVersion?: string | undefined; actorUserId?: string | undefined; allowWhilePaused?: boolean | undefined },
+  queueMs = 0,
 ): Promise<{ result: T; version: string }> {
+  // What a slow or failed league transaction needs to be read off the log: how long the request waited its turn,
+  // how long the row lock was actually held (from the SELECT ... FOR UPDATE that took it to the COMMIT or ROLLBACK
+  // that let it go), what ran inside it, and how it ended. Identifiers only: no state, plans or credentials.
+  const trace: { stage?: string; version?: string; checkpoint?: string | null; jobs?: string[]; blockMs?: number; lockedAt?: number; outcome: string } = { outcome: "failed-before-lock" };
+  const logTransaction = (err?: unknown): void => {
+    const lockedMs = trace.lockedAt === undefined ? 0 : Date.now() - trace.lockedAt;
+    // quiet for the ordinary millisecond action; loud for anything slow, anything that played a block, anything that failed
+    if ((trace.outcome === "committed" || trace.outcome === "unchanged") && !trace.jobs && lockedMs < 1500 && queueMs < 1500) return;
+    // eslint-disable-next-line no-console
+    console.log(
+      `league-tx ${JSON.stringify({ league: leagueId, outcome: trace.outcome, stage: trace.stage, version: trace.version, checkpoint: trace.checkpoint, jobs: trace.jobs, queueMs, lockedMs, blockMs: trace.blockMs, ...(err ? { error: err instanceof Error ? err.message.split("\n")[0]!.slice(0, 200) : String(err).slice(0, 200) } : {}) })}`,
+    );
+  };
   // a database that is down or restarting refuses here, before there is any
   // transaction: still "your move was not saved", not a 500
   const client = await pool.connect().catch((err: unknown) => {
@@ -322,6 +339,11 @@ async function withLeagueLocked<T>(
     );
     const row = rows.rows[0];
     if (!row) throw new ActionError("No such league.", 404);
+    trace.lockedAt = Date.now();
+    trace.outcome = "rolled-back";
+    trace.stage = row.state?.stage;
+    trace.version = row.version;
+    trace.checkpoint = row.state ? checkpointToken(row.state) : null;
     if (opts.expectedVersion != null && opts.expectedVersion !== row.version) {
       throw new ActionError(
         "The league moved on while you were deciding — reload and try again.",
@@ -366,14 +388,19 @@ async function withLeagueLocked<T>(
     const jobs = takeBlockJobs(out.state);
     const notes = takeNotes(out.state);
     if (jobs.length > 0) {
-      // the league's row lock and this connection are held, idle in the transaction, for as long as this takes
-      const heldFrom = Date.now();
-      out.state = await runBlockJobs(out.state, jobs);
-      // eslint-disable-next-line no-console
-      console.log(`block-hold ${JSON.stringify({ league: leagueId, version: row.version, lockedMs: Date.now() - heldFrom })}`);
+      // the row lock and this connection are held, idle in the transaction, for as long as this takes
+      trace.jobs = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind));
+      const simStarted = Date.now();
+      try {
+        out.state = await runBlockJobs(out.state, jobs);
+      } finally {
+        trace.blockMs = Date.now() - simStarted;
+      }
     }
     if (out.unchanged) {
       await client.query("ROLLBACK");
+      trace.outcome = "unchanged";
+      logTransaction();
       return { result: out.result, version: row.version };
     }
 
@@ -425,6 +452,7 @@ async function withLeagueLocked<T>(
     committing = true;
     await client.query("COMMIT");
     committing = false;
+    trace.outcome = "committed";
     leagueText.delete(leagueId);
     leagueText.set(leagueId, { version: newVersion, text: nextText });
     if (leagueText.size > LEAGUE_TEXT_KEPT) leagueText.delete(leagueText.keys().next().value!);
@@ -443,8 +471,11 @@ async function withLeagueLocked<T>(
         // as above
       }
     }
+    logTransaction();
     return { result: out.result, version: newVersion };
   } catch (err) {
+    trace.outcome = guard.lost() || isConnectionError(err) ? (committing ? "commit-unknown" : "connection-lost") : trace.outcome === "committed" ? "committed" : "rolled-back";
+    logTransaction(err);
     // On a live connection this undoes everything. On a dead one it cannot
     // run, and does not need to: the server rolls back a transaction whose
     // connection closed before COMMIT, so nothing partial is ever visible.

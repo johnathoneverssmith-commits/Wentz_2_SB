@@ -5,6 +5,7 @@ import type { LeagueState } from "@/domain";
 import { pool } from "../src/db.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
+import { checkpointToken } from "@/state/seasonSegments.ts";
 import { readyUp } from "../src/phases.js";
 
 /**
@@ -58,6 +59,8 @@ const maybe = (name: string, fn: () => Promise<void>) =>
     await fn();
   });
 
+let firstToken = "";
+const tokenOf = async () => checkpointToken(await read())!;
 const read = async () =>
   (await pool.query<{ state: LeagueState }>(`SELECT state FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.state;
 
@@ -65,7 +68,7 @@ describe("the commissioner advances the season alone", () => {
   maybe("refuses a GM who is not the commissioner, and changes nothing", async () => {
     const before = await read();
     await expect(
-      readyUp(leagueId, gm.KC!, true, "regularSeason", { leagueId, userId: users[1], teamCode: "KC", gmId: gm.KC! }),
+      readyUp(leagueId, gm.KC!, true, "regularSeason", { leagueId, userId: users[1], teamCode: "KC", gmId: gm.KC! }, await tokenOf()),
     ).rejects.toThrow(/Only the commissioner advances/);
     const after = await read();
     expect(after.seasonSegments).toEqual({ ends: [4, 9, 13, 18], index: 0 });
@@ -76,7 +79,8 @@ describe("the commissioner advances the season alone", () => {
   maybe("the commissioner's one press plays the next block with nobody else checked in", async () => {
     const before = await read();
     expect(Object.values(before.readiness).some(Boolean)).toBe(false);
-    const out = await readyUp(leagueId, gm.GB!, true, "regularSeason", { leagueId, userId: users[0], teamCode: "GB", gmId: gm.GB! }, "reg:0");
+    firstToken = await tokenOf();
+    const out = await readyUp(leagueId, gm.GB!, true, "regularSeason", { leagueId, userId: users[0], teamCode: "GB", gmId: gm.GB! }, firstToken);
     expect(out.stage).toBe("regularSeason");
     const after = await read();
     expect(after.seasonSegments).toEqual({ ends: [4, 9, 13, 18], index: 1 });
@@ -95,7 +99,7 @@ describe("a repeated press is not a second advance", () => {
     const gamesBefore = before.games.length;
     // the same press again, still naming the checkpoint it saw: the commissioner never got the first answer
     await expect(
-      readyUp(leagueId, gm.GB!, true, "regularSeason", { leagueId, userId: users[0], teamCode: "GB", gmId: gm.GB! }, "reg:0"),
+      readyUp(leagueId, gm.GB!, true, "regularSeason", { leagueId, userId: users[0], teamCode: "GB", gmId: gm.GB! }, firstToken),
     ).rejects.toThrow(/already advanced/);
     const after = await read();
     expect(after.seasonSegments?.index).toBe(1);
@@ -104,9 +108,10 @@ describe("a repeated press is not a second advance", () => {
 
   maybe("two presses at once for the same checkpoint advance it exactly once", async () => {
     const seat = { leagueId, userId: users[0], teamCode: "GB", gmId: gm.GB! };
+    const token = await tokenOf();
     const results = await Promise.allSettled([
-      readyUp(leagueId, gm.GB!, true, "regularSeason", seat, "reg:1"),
-      readyUp(leagueId, gm.GB!, true, "regularSeason", seat, "reg:1"),
+      readyUp(leagueId, gm.GB!, true, "regularSeason", seat, token),
+      readyUp(leagueId, gm.GB!, true, "regularSeason", seat, token),
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);

@@ -58,10 +58,10 @@ describe("finding out what an unanswered check-in did", () => {
 
 describe("naming the checkpoint a press was for", () => {
   it("changes with every block and every playoff round, so a repeated press is distinguishable", () => {
-    const base = { stage: "regularSeason", tradeDeadline: null, bracket: null } as never;
+    const base = { season: 2027, stage: "regularSeason", tradeDeadline: null, bracket: null } as never;
     const a = checkpointToken({ ...(base as object), seasonSegments: { ends: [4, 9, 13, 18], index: 0 } } as never);
     const b = checkpointToken({ ...(base as object), seasonSegments: { ends: [4, 9, 13, 18], index: 1 } } as never);
-    expect([a, b]).toEqual(["reg:0", "reg:1"]);
+    expect([a, b]).toEqual(["2027:reg:0", "2027:reg:1"]);
     const bracket = (decided: number) => ({ currentRound: "DIV", matchups: Array.from({ length: 6 }, (_, i) => ({ winner: i < decided ? "X" : null })) });
     expect(checkpointToken({ stage: "playoffs", bracket: bracket(4) } as never)).not.toBe(checkpointToken({ stage: "playoffs", bracket: bracket(6) } as never));
     expect(checkpointToken({ stage: "offseasonDraft" } as never)).toBeNull();

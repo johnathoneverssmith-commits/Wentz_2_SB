@@ -56,13 +56,14 @@ export function segmentBlock(seg: { ends: number[]; index: number }, shape: Seas
  * names an earlier one is refused rather than repeated.
  */
 export function checkpointToken(
-  s: Pick<LeagueState, "stage" | "seasonSegments" | "tradeDeadline" | "bracket">,
+  s: Pick<LeagueState, "season" | "stage" | "seasonSegments" | "tradeDeadline" | "bracket">,
 ): string | null {
-  if (s.stage === "preseason") return "pre";
-  if (s.stage === "regularSeason") return `reg:${s.seasonSegments?.index ?? (s.tradeDeadline ? 1 : 0)}`;
+  // the season is part of the name: "the first block" of this year is not "the first block" of the last
+  if (s.stage === "preseason") return `${s.season}:pre`;
+  if (s.stage === "regularSeason") return `${s.season}:reg:${s.seasonSegments?.index ?? (s.tradeDeadline ? 1 : 0)}`;
   if (s.stage === "playoffs") {
     const decided = s.bracket?.matchups.filter((m) => m.winner != null).length ?? 0;
-    return `po:${s.bracket?.currentRound ?? "-"}:${decided}`;
+    return `${s.season}:po:${s.bracket?.currentRound ?? "-"}:${decided}:${s.bracket?.champion ? "done" : "live"}`;
   }
   return null;
 }

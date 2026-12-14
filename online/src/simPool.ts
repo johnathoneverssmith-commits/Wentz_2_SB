@@ -93,7 +93,13 @@ export async function runBlockJobs(state: LeagueState, jobs: BlockJob[]): Promis
       console.error("block simulation in the worker failed; retrying in-process", err);
     }
   }
-  for (const job of jobs) runBlockJob(state, job);
+  try {
+    for (const job of jobs) runBlockJob(state, job);
+  } catch (err) {
+    // the evidence a success-only duration line cannot give: it ran here, it took this long, and it threw
+    logBlock(jobs, failure ? "in-process-after-worker-failure" : "in-process", started, `FAILED: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`);
+    throw err;
+  }
   logBlock(jobs, failure ? "in-process-after-worker-failure" : "in-process", started, failure ?? (Date.now() < brokenUntil ? "worker cooling off" : undefined));
   return state;
 }

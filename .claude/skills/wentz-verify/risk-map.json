@@ -27,6 +27,7 @@
     "game-plan-route-privacy.test.ts",
     "hooded-figure-availability.test.ts",
     "hot-seat.test.ts",
+    "advance-failure.test.ts",
     "commissioner-advance.test.ts",
     "isolated-database.test.ts",
     "inbox-facts.test.ts",

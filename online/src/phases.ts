@@ -200,10 +200,17 @@ export async function readyUp(
       );
     }
     // A block or round inside the season leaves the stage unchanged, so the stage check above cannot tell a first
-    // press from its repeat (a response lost on the way back, a double click). Refuse a press that names a checkpoint
-    // the league is already past, before anything is marked or played.
-    if (ready && seenCheckpoint && COMMISSIONER_ADVANCE_STAGES.has(state.stage) && checkpointToken(state) !== seenCheckpoint) {
-      throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
+    // press from its repeat (a response lost on the way back, a double click). A person's check-in there must name
+    // the checkpoint it saw, and it is compared here, under the row lock that also commits the advance: a missing,
+    // malformed or earlier token is refused before anything is marked or played. (The server's own sweep and the
+    // commissioner's force-advance pass no seat and are not a press.)
+    if (ready && seat && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
+      if (!seenCheckpoint) {
+        throw new ActionError("This page is out of date \u2014 reload it, then advance.", 409);
+      }
+      if (checkpointToken(state) !== seenCheckpoint) {
+        throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
+      }
     }
     // The free-agency summaries are where a GM's roster has to be legal to
     // check in. Only the button enforced it: the server took the check-in
