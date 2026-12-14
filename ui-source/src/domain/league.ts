@@ -403,6 +403,13 @@ export interface LeagueState {
   trainingCamp: TrainingCampState | null;
   /** The three-round turn-based deadline. Null until the stage opens. */
   tradeDeadline: TradeDeadlineState | null;
+  /**
+   * Online only: the regular season played as several blocks (`state/seasonSegments.ts`). `ends` are each block's
+   * last week; `index` is the block now being watched. Absent in single-player and in a league saved before it
+   * existed, which keep the two blocks either side of the trade deadline. Set when the regular season opens,
+   * cleared at the rollover.
+   */
+  seasonSegments?: { ends: number[]; index: number } | null;
   /** How far each GM has watched. Precomputed blocks are revealed, not played. */
   reveal: RevealState | null;
   /** rookie prospect id → whether the viewer's team signed or released them. */

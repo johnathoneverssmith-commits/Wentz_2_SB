@@ -7,6 +7,7 @@ import { CommissionerTakeTurn } from "@/components/CommissionerTakeTurn";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { projectedRookieRange } from "@/sim/draft-outcomes";
 import { displaySeason } from "@/state/stageMachine";
+import { playerPoolOf } from "@/state/universe";
 import { useNavigate } from "react-router-dom";
 
 import { GradePill, OvrPill, TeamBadge } from "@/components/bits";
@@ -324,7 +325,7 @@ export function DraftRoom() {
       )}
 
       <DecisionHeading code={code} title="Draft Room" subtitle={`${displaySeason(s)} ${mode === "fantasy" ? "Fantasy Draft" : "Rookie Draft"} · Round ${Math.min(round,maxRounds)} · ${mode === "rookie" ? "Linear" : cap(draft.order)}`} />
-      <ScoutingBrief profile={mode === "fantasy" ? s.dna?.profile : s.draftClassProfile} kind={mode === "fantasy" ? "league" : "class"} />
+      <ScoutingBrief profile={mode === "fantasy" ? (playerPoolOf(s) === "legacy" ? undefined : s.dna?.profile) : s.draftClassProfile} kind={mode === "fantasy" ? "league" : "class"} />
       <Ticker
         stats={[
           {

@@ -497,6 +497,7 @@ function RoundReveal() {
   const nextPlayed = !!next && rounds.indexOf(next) < played;
   const myTeam = s.gms.find((g) => g.id === s.viewerGmId)?.teamCode;
   const imReady = !!s.readiness[s.viewerGmId];
+  const commissionerOnly = onlineSession() !== null && !onlineSession()!.isCommissioner;
   const waitingOn = s.gms.filter((g) => g.isHuman && g.teamCode && !s.readiness[g.id] && g.id !== s.viewerGmId).map((g) => g.name);
   // still alive: in the round after everything played so far, with no loss on the board
   const alive =
@@ -513,6 +514,9 @@ function RoundReveal() {
           <p>The postseason is over</p>
           <span>You&rsquo;ve watched every round</span>
         </div>
+        {commissionerOnly ? (
+          <p className="readiness-held" data-testid="commissioner-advances">The commissioner moves the league to the offseason.</p>
+        ) : (
         <button
           className="btn-primary"
           style={{ width: "100%" }}
@@ -532,6 +536,7 @@ function RoundReveal() {
         >
           Advance to the Offseason
         </button>
+        )}
         {errorLine}
       </div>
     );
@@ -554,6 +559,9 @@ function RoundReveal() {
               round is played once every GM still alive has.
             </p>
             <GamePlanStrip />
+            {commissionerOnly ? (
+              <p className="readiness-held" data-testid="commissioner-advances">The commissioner plays the round once everyone has set their plan and said they are ready.</p>
+            ) : (
             <button
               className="btn-primary"
               style={{ width: "100%" }}
@@ -571,6 +579,7 @@ function RoundReveal() {
             >
               {busy ? "…" : imReady ? "Change my plan (un-check in)" : `Ready for the ${roundLabelFor(s.bracket, next)}`}
             </button>
+            )}
           </>
         ) : (
           <p className="readiness-held">
