@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { LeagueState, Stage } from "@/domain";
 import { MockSimulationService } from "@/sim/MockSimulationService";
 import { emptyReveal, revealedRounds, visibleGames } from "@/state/reveal.ts";
+import { currentBlock } from "@/state/revealBlocks.ts";
 import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "@/state/seed.ts";
 import { FIRST_BLOCK_LAST_WEEK, PRESEASON_WEEKS, REGULAR_SEASON_WEEKS } from "@/state/stageMachine.ts";
 import { coachingMarketOnTheClock, coachingTurnToken } from "@/state/coachingMarket.ts";
@@ -69,6 +70,23 @@ function actorFor(s: LeagueState, i: number) {
   return { leagueId: "test", gmId: gm.id, teamCode: gm.teamCode, userId: `u${i}` };
 }
 
+/** Every human watches the whole block the league is in. */
+function watchBlock(s: LeagueState): void {
+  const last = currentBlock(s)!.lastWeek;
+  for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), last);
+}
+
+/**
+ * Watch and advance until the regular season leaves for another stage. The NFL season is four blocks (weeks 1-4,
+ * 5-9, 10-13, 14-18); the checkpoints after weeks 4 and 13 stay in the regular season, so this loops.
+ */
+function playRegularSeasonOut(s: LeagueState): void {
+  for (let i = 0; i < 6 && s.stage === "regularSeason"; i++) {
+    watchBlock(s);
+    everyoneReady(s);
+  }
+}
+
 describe("a season, driven by the buttons", () => {
   it("gets from the preseason to the trade deadline", () => {
     const s = leagueInPreseason();
@@ -92,9 +110,18 @@ describe("a season, driven by the buttons", () => {
     expect(visibleGames(s, s.gms[0]!.id)).toHaveLength(0);
     // and weeks 1-9 are waiting, played, unrevealed
     expect(s.games.filter((g) => g.phase === "REG" && g.played).length).toBeGreaterThan(0);
+    expect(s.games.some((g) => g.phase === "REG" && g.week > 4)).toBe(false);
+    expect(s.seasonSegments).toEqual({ ends: [4, 9, 13, 18], index: 0 });
+
+    // weeks 1-4 are the first block; its checkpoint plays weeks 5-9 and stays in the regular season
+    watchBlock(s);
+    expect(everyoneReady(s)).toBe(false);
+    expect(s.stage).toBe("regularSeason");
+    expect(s.seasonSegments?.index).toBe(1);
+    expect(s.games.some((g) => g.phase === "REG" && g.week === FIRST_BLOCK_LAST_WEEK)).toBe(true);
     expect(s.games.some((g) => g.phase === "REG" && g.week > FIRST_BLOCK_LAST_WEEK)).toBe(false);
 
-    for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), FIRST_BLOCK_LAST_WEEK);
+    watchBlock(s);
     expect(everyoneReady(s)).toBe(true);
     expect(s.stage).toBe("tradeDeadline");
     expect(s.tradeDeadline).toBeTruthy();
@@ -104,8 +131,10 @@ describe("a season, driven by the buttons", () => {
     const s = leagueInPreseason();
     for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), PRESEASON_WEEKS);
     everyoneReady(s); // -> regularSeason (no developments to reveal)
-    for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), FIRST_BLOCK_LAST_WEEK);
-    everyoneReady(s);
+    for (let i = 0; i < 2 && s.stage === "regularSeason"; i++) {
+      watchBlock(s);
+      everyoneReady(s);
+    }
     expect(s.stage).toBe("tradeDeadline");
 
     // the deadline runs itself when nobody on the clock is human; the GMs
@@ -126,9 +155,16 @@ describe("a season, driven by the buttons", () => {
     expect(everyoneReady(s)).toBe(true);
     expect(s.stage).toBe("regularSeason");
     expect(s.week).toBe(FIRST_BLOCK_LAST_WEEK + 1);
+    // only weeks 10-13 are built so far; the checkpoint after them plays 14-18 and stays in the regular season
+    expect(s.seasonSegments?.index).toBe(2);
+    expect(s.games.some((g) => g.phase === "REG" && g.week === 13)).toBe(true);
+    expect(s.games.some((g) => g.phase === "REG" && g.week > 13)).toBe(false);
+    watchBlock(s);
+    expect(everyoneReady(s)).toBe(false);
+    expect(s.stage).toBe("regularSeason");
     expect(s.games.some((g) => g.phase === "REG" && g.week === REGULAR_SEASON_WEEKS)).toBe(true);
 
-    for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), REGULAR_SEASON_WEEKS);
+    watchBlock(s);
     expect(everyoneReady(s)).toBe(true);
     expect(s.stage).toBe("playoffs");
     // seeded, and nothing played: every GM sets a plan for the first round
@@ -149,8 +185,10 @@ describe("a season, driven by the buttons", () => {
     const s = leagueInPreseason();
     for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), PRESEASON_WEEKS);
     everyoneReady(s); // -> regularSeason (no developments to reveal)
-    for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), FIRST_BLOCK_LAST_WEEK);
-    everyoneReady(s);
+    for (let i = 0; i < 2 && s.stage === "regularSeason"; i++) {
+      watchBlock(s);
+      everyoneReady(s);
+    }
     s.tradeDeadline!.done = true;
     everyoneReady(s);
     everyoneReady(s);
@@ -158,8 +196,7 @@ describe("a season, driven by the buttons", () => {
     everyoneReady(s);
     everyoneReady(s);
     everyoneReady(s);
-    for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), REGULAR_SEASON_WEEKS);
-    everyoneReady(s);
+    playRegularSeasonOut(s);
     expect(s.stage).toBe("playoffs");
 
     // one round at a time, and one GM's pace is not the other's
@@ -214,8 +251,10 @@ describe("the offseason, driven by the buttons", () => {
     const s = leagueInPreseason();
     for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), PRESEASON_WEEKS);
     everyoneReady(s); // -> regularSeason (no developments to reveal)
-    for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), FIRST_BLOCK_LAST_WEEK);
-    everyoneReady(s);
+    for (let i = 0; i < 2 && s.stage === "regularSeason"; i++) {
+      watchBlock(s);
+      everyoneReady(s);
+    }
     s.tradeDeadline!.done = true;
     everyoneReady(s);
     everyoneReady(s);
@@ -223,8 +262,7 @@ describe("the offseason, driven by the buttons", () => {
     everyoneReady(s);
     everyoneReady(s);
     everyoneReady(s);
-    for (let i = 0; i < 2; i++) decideReveal(s, actorFor(s, i), REGULAR_SEASON_WEEKS);
-    everyoneReady(s);
+    playRegularSeasonOut(s);
     playPostseason(s);
     for (const a of [actorFor(s, 0), actorFor(s, 1)]) {
       for (let i = 0; i < 4; i++) decideRevealRound(s, a);
