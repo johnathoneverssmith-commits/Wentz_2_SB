@@ -365,7 +365,13 @@ async function withLeagueLocked<T>(
     // on the event loop; play it now, off-thread, before anything is written
     const jobs = takeBlockJobs(out.state);
     const notes = takeNotes(out.state);
-    if (jobs.length > 0) out.state = await runBlockJobs(out.state, jobs);
+    if (jobs.length > 0) {
+      // the league's row lock and this connection are held, idle in the transaction, for as long as this takes
+      const heldFrom = Date.now();
+      out.state = await runBlockJobs(out.state, jobs);
+      // eslint-disable-next-line no-console
+      console.log(`block-hold ${JSON.stringify({ league: leagueId, version: row.version, lockedMs: Date.now() - heldFrom })}`);
+    }
     if (out.unchanged) {
       await client.query("ROLLBACK");
       return { result: out.result, version: row.version };

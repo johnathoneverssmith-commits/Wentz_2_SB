@@ -21,6 +21,7 @@ import { useNavigate } from "react-router-dom";
 
 import type { ContractOffer, LeagueConfig, Position } from "@/domain";
 
+import { reconcileAfterUnanswered } from "./reconcile.ts";
 import { isOnline, lastLeagueId, onLeagueChange, OnlineError, onlineSession, pull, send } from "./online.ts";
 import { useStore } from "./store.ts";
 import { OnlineUnansweredError } from "../sim/OnlineLeagueClient.ts";
@@ -497,7 +498,27 @@ export function useLeagueActions(): LeagueActions {
         // the stage on screen when pressed, captured now: by the time a
         // conflict retry resends it the store may already show the next one
         const stage = useStore.getState().stage;
-        return attempt(() => send((s) => s.client.readyUp(s.leagueId, ready, stage)))
+        // and the checkpoint on screen, for the same reason: a resend after a lost reply must not advance twice
+        const checkpoint = onlineSession()?.checkpoint ?? null;
+        return attempt(() => send((s) => s.client.readyUp(s.leagueId, ready, stage, checkpoint)))
+          .then(async (first) => {
+            // No answer: the server may still be playing the block, or may have finished and lost the reply.
+            // Keep reading the league (bounded) until it has moved or is plainly where it was, instead of
+            // calling a slow success a failure or leaving "Simulating\u2026" up forever.
+            if (!first.pending || first.ok || !ready) return first;
+            const read = async () => {
+              const state = (await pull().catch(() => null)) as { stage: string } | null;
+              if (state) useStore.setState(state as never);
+              const sess = onlineSession();
+              return state && sess ? { stage: state.stage, checkpoint: sess.checkpoint } : null;
+            };
+            const verdict = await reconcileAfterUnanswered({ before: { stage, checkpoint }, read });
+            if (verdict === "moved") return { ...first, ok: true, pending: false, reason: undefined };
+            if (verdict === "unchanged") {
+              return { ...first, reason: "The league server did not move the league after several minutes, so that did not go through. It is safe to press again: a repeat can never advance the league twice." };
+            }
+            return first;
+          })
           .then(after)
           .then((res) => {
             // Finding 4, everywhere at once: when this press moved the league

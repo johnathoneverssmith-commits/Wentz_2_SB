@@ -92,6 +92,7 @@ import {
   commissionerAway,
   touchSeen,
 } from "./leagues.js";
+import { checkpointToken } from "@/state/seasonSegments.ts";
 import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn } from "./phases.js";
 import { clearAttempts, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
 import { simulateWeekForLeague } from "./simulate.js";
@@ -485,6 +486,8 @@ get("/leagues/:id", async (ctx) => {
     version: loaded.version,
     you: franchise?.teamCode.startsWith("unclaimed:") ? null : franchise,
     isCommissioner: commissioner,
+    // which checkpoint the league is at, from the full document: a press names it so a repeat is not a second advance
+    checkpoint: checkpointToken(loaded.state),
     // so whoever is waiting on the rest of the league can chase them from
     // inside it, rather than going back out to the lobby for the code
     inviteCode: commissioner ? loaded.league.inviteCode : null,
@@ -783,6 +786,7 @@ post("/leagues/:id/actions/ready", async (ctx) => {
     optional<boolean>(ctx, "ready") ?? true,
     requireStage(optional<unknown>(ctx, "stage")),
     { leagueId: a.leagueId, userId: a.userId, teamCode: a.teamCode, gmId: a.gmId },
+    optional<string>(ctx, "checkpoint"),
   );
 
   // In season, "everybody is ready" means *play the week* — there is nothing
