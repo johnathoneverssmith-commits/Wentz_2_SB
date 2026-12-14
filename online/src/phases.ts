@@ -30,7 +30,7 @@ import { formHumansOnlyLeague, humansOnlySchedule, isHumansOnly, seasonShape } f
 import { resolveTransition, STAGE_LABEL } from "@/state/stageMachine.ts";
 import { beginTradeDeadline, runCpuTurns as runDeadlineTurns } from "@/state/tradeDeadline.ts";
 import { currentBlock } from "@/state/revealBlocks.ts";
-import { inSegmentAdvance, segmentEndsFor } from "@/state/seasonSegments.ts";
+import { checkpointToken, inSegmentAdvance, segmentEndsFor } from "@/state/seasonSegments.ts";
 import { emptyReveal } from "@/state/reveal.ts";
 
 import { readyEliminated, runOrDefer } from "./blockJobs.js";
@@ -181,6 +181,8 @@ export async function readyUp(
   seenStage?: string,
   /** Who is asking, when it is a request rather than the server's own doing: re-checked under the lock. */
   seat?: Seat,
+  /** The checkpoint the GM saw (`checkpointToken`): a repeat of a press that already moved the league is refused. */
+  seenCheckpoint?: string,
 ): Promise<AdvanceOutcome> {
   const { result } = await withLeague(leagueId, async ({ state, league }, client) => {
     if (seat) await assertSeatHeld(client, seat, state);
@@ -196,6 +198,19 @@ export async function readyUp(
         `The league has already moved on to ${stageName(state.stage)} — reload to catch up, then check in there.`,
         409,
       );
+    }
+    // A block or round inside the season leaves the stage unchanged, so the stage check above cannot tell a first
+    // press from its repeat (a response lost on the way back, a double click). A person's check-in there must name
+    // the checkpoint it saw, and it is compared here, under the row lock that also commits the advance: a missing,
+    // malformed or earlier token is refused before anything is marked or played. (The server's own sweep and the
+    // commissioner's force-advance pass no seat and are not a press.)
+    if (ready && seat && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
+      if (!seenCheckpoint) {
+        throw new ActionError("This page is out of date \u2014 reload it, then advance.", 409);
+      }
+      if (checkpointToken(state) !== seenCheckpoint) {
+        throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
+      }
     }
     // The free-agency summaries are where a GM's roster has to be legal to
     // check in. Only the button enforced it: the server took the check-in
@@ -1218,13 +1233,22 @@ export function requireStage(value: unknown): string {
  * behind) finds the league already moved and is refused instead of moving it
  * again past a stage nobody saw.
  */
-export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string): Promise<AdvanceOutcome> {
+export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string): Promise<AdvanceOutcome> {
   const { result } = await withLeague(leagueId, async ({ state, league }) => {
     if (expectedStage !== undefined && expectedStage !== state.stage) {
       throw new ActionError(
         `The league has already moved on to ${stageName(state.stage)}, so that advance was not applied. Reload to see where things stand.`,
         409,
       );
+    }
+    // Inside the season a block or round leaves the stage unchanged, so a repeat of this press (its reply lost on the
+    // way back) passes the stage check above and would play the next block. The commissioner's screen names the
+    // checkpoint it saw, compared here under the row lock, exactly as `readyUp` does.
+    if (actorUserId && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
+      if (!seenCheckpoint) throw new ActionError("This page is out of date \u2014 reload it, then advance.", 409);
+      if (checkpointToken(state) !== seenCheckpoint) {
+        throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
+      }
     }
     const autopiloted = autopilotAbsent(state);
     const outcome = advanceStage(state);

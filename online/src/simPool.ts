@@ -59,24 +59,48 @@ function getWorker(): Worker | null {
   }
 }
 
+/**
+ * One line per block played, so a slow or failed checkpoint can be read off the server log: which jobs, how long, and
+ * whether the worker thread or the event loop did the work. (Nothing else records this: the only trace of a
+ * synchronous fallback used to be a console error with no timing.)
+ */
+function logBlock(jobs: BlockJob[], mode: "worker" | "in-process" | "in-process-after-worker-failure", started: number, extra?: string): void {
+  // eslint-disable-next-line no-console
+  console.log(
+    `block-sim ${JSON.stringify({ jobs: jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind)), mode, ms: Date.now() - started, ...(extra ? { note: extra } : {}) })}`,
+  );
+}
+
 /** Plays `jobs` against `state` and returns the state they produce. */
 export async function runBlockJobs(state: LeagueState, jobs: BlockJob[]): Promise<LeagueState> {
   if (jobs.length === 0) return state;
+  const started = Date.now();
   const w = getWorker();
+  let failure: string | undefined;
   if (w) {
     try {
-      return await new Promise<LeagueState>((resolve, reject) => {
+      const out = await new Promise<LeagueState>((resolve, reject) => {
         const id = nextId++;
         waiting.set(id, { resolve, reject });
         w.postMessage({ id, state, jobs });
       });
+      logBlock(jobs, "worker", started);
+      return out;
     } catch (err) {
       // a dead worker is not the league's fault: play it on this thread
       // instead (a job that genuinely throws will throw here too)
+      failure = err instanceof Error ? err.message.split("\n")[0] : String(err);
       console.error("block simulation in the worker failed; retrying in-process", err);
     }
   }
-  for (const job of jobs) runBlockJob(state, job);
+  try {
+    for (const job of jobs) runBlockJob(state, job);
+  } catch (err) {
+    // the evidence a success-only duration line cannot give: it ran here, it took this long, and it threw
+    logBlock(jobs, failure ? "in-process-after-worker-failure" : "in-process", started, `FAILED: ${err instanceof Error ? err.message.split("\n")[0] : String(err)}`);
+    throw err;
+  }
+  logBlock(jobs, failure ? "in-process-after-worker-failure" : "in-process", started, failure ?? (Date.now() < brokenUntil ? "worker cooling off" : undefined));
   return state;
 }
 

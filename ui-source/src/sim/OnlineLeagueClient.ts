@@ -33,6 +33,8 @@ export interface LeagueView {
   /** Null until you've claimed a team. */
   you: { teamCode: string; gmId: string } | null;
   isCommissioner: boolean;
+  /** The season checkpoint the league is at (`checkpointToken`); null outside the season. */
+  checkpoint?: string | null;
   /** The league's invite code — commissioner only, null for everyone else. */
   inviteCode: string | null;
   /** Milliseconds until this phase closes without you, or null if untimed. */
@@ -468,10 +470,10 @@ export class OnlineLeagueClient {
     this.call<{ ok: true }>("/push/subscribe", sub);
   pushUnsubscribe = (endpoint: string) => this.call<{ ok: true }>("/push/unsubscribe", { endpoint });
 
-  readyUp = (leagueId: string, ready = true, stage?: string) =>
+  readyUp = (leagueId: string, ready = true, stage?: string, checkpoint?: string | null) =>
     this.call<{ moved: boolean; stage: string; autopiloted: string[] }>(
       `/leagues/${leagueId}/actions/ready`,
-      { ready, stage },
+      { ready, stage, ...(checkpoint ? { checkpoint } : {}) },
     );
 
   simulateWeek = (leagueId: string) =>
@@ -609,9 +611,9 @@ export class OnlineLeagueClient {
    * commissioner's screen; the server refuses (409) if the league has left it,
    * so a double press cannot skip one.
    */
-  forceAdvance = (leagueId: string, stage: string) =>
+  forceAdvance = (leagueId: string, stage: string, checkpoint?: string) =>
     this.call<{ moved: boolean; stage: string; autopiloted: string[] }>(
       `/leagues/${leagueId}/admin/advance`,
-      { stage },
+      { stage, ...(checkpoint ? { checkpoint } : {}) },
     );
 }

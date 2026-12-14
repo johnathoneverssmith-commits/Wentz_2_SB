@@ -27,6 +27,8 @@ interface OnlineSession {
   teamCode: string;
   gmId: string;
   isCommissioner: boolean;
+  /** The season checkpoint at the last load, named by a ready press so a repeat is refused (`checkpointToken`). */
+  checkpoint: string | null;
   inviteCode: string | null;
   /** The league's name, for the rail: a GM in two leagues couldn't tell which was open. */
   leagueName: string;
@@ -327,6 +329,7 @@ export async function joinLeague(
     teamCode: view.you.teamCode,
     gmId: view.you.gmId,
     isCommissioner: view.isCommissioner,
+    checkpoint: view.checkpoint ?? null,
     inviteCode: view.inviteCode,
     leagueName: view.league.name,
     msLeft: view.msLeft,
@@ -422,6 +425,7 @@ async function pullOnce(opts: { ifChanged?: boolean }): Promise<LeagueState | nu
   s.waitingOn = view.waitingOn;
   s.canClaimCommissioner = !!view.canClaimCommissioner;
   s.isCommissioner = view.isCommissioner;
+  s.checkpoint = view.checkpoint ?? null;
   s.inviteCode = view.inviteCode;
   s.leagueName = view.league.name;
   announce();
