@@ -20,6 +20,7 @@ import { buildSchedule } from "./contractStructure.ts";
 import { expectedSalary } from "./freeAgencyValues";
 import { fittedAttributes } from "@/sim/attributeFit";
 import { applyArchetype, archetypeById } from "@/sim/leagueDna/archetypes";
+import { hiddenRng } from "./hiddenDraws.ts";
 import { Rng } from "@/sim/rng";
 import { replacementLevels, unitGainer } from "./unitValue.ts";
 import {
@@ -1693,6 +1694,18 @@ export function rookieCapHits(slot: number): number[] {
   return [slot, slot * 1.05, slot * 1.1, slot * 1.15].map((x) => Math.round(x * 100) / 100);
 }
 
+
+/**
+ * A rookie's hidden ceiling draw. The stream is seeded by the prospect id, which every client holds, so a draw from it
+ * can be redone by anyone: the league's secret supplies the value where there is one (`hiddenDraws.ts`), and the
+ * stream is consumed either way so the rest of the rookie (his decline age) is unchanged.
+ */
+function ceilingDraw(rng: Rng, prospectId: string, mean: number, sd: number): number {
+  const drawn = rng.normal(mean, sd);
+  const secret = hiddenRng(`ceiling|${prospectId}`);
+  return secret ? secret.normal(mean, sd) : drawn;
+}
+
 export function upsertRookiePlayer(
   s: LeagueState,
   prospectId: string,
@@ -1735,7 +1748,7 @@ export function upsertRookiePlayer(
     potential: Math.min(
       99,
       pr.trueOverall +
-        Math.max(2, Math.round(rng.normal(9 + Math.max(0, 3 - round) - Math.max(0, pr.age - 21) * 1.5, round <= 2 ? 6 : 4.5))),
+        Math.max(2, Math.round(ceilingDraw(rng, prospectId, 9 + Math.max(0, 3 - round) - Math.max(0, pr.age - 21) * 1.5, round <= 2 ? 6 : 4.5))),
     ),
     position: pr.position,
     ...(arch ? { archetype: arch.id } : {}),

@@ -69,14 +69,14 @@ setScoutingProvider(() => {
  * The league's salt, created once. Called inside the league's transaction, under its row lock, so two requests cannot
  * race; ON CONFLICT DO NOTHING keeps it safe even for a second server process.
  */
-export async function ensureScoutSalt(client: pg.PoolClient, leagueId: string): Promise<Buffer> {
+export async function ensureScoutSalt(client: pg.PoolClient, leagueId: string, presetSalt?: Buffer): Promise<Buffer> {
   const read = async (): Promise<Buffer | undefined> =>
     (await client.query<{ scout_salt: Buffer }>(`SELECT scout_salt FROM league_secrets WHERE league_id = $1`, [leagueId])).rows[0]?.scout_salt;
   let salt = await read();
   if (!salt) {
     await client.query(
       `INSERT INTO league_secrets (league_id, scout_salt) VALUES ($1, $2) ON CONFLICT (league_id) DO NOTHING`,
-      [leagueId, randomBytes(SALT_BYTES)],
+      [leagueId, presetSalt ?? randomBytes(SALT_BYTES)],
     );
     salt = await read();
   }

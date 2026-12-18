@@ -12,7 +12,8 @@ import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs } from "./blockJobs.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
-import { ScoutingUnavailable, scoutContextFor, withScoutContext } from "./scouting.js";
+import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
+import { ScoutingUnavailable, ensureScoutSalt, scoutContextFor, withScoutContext } from "./scouting.js";
 import { takeNotes } from "./notes.js";
 import { attentionOf, deliverNudges, nudgesFor, type Attention } from "./push.js";
 import { runBlockJobs } from "./simPool.js";
@@ -407,7 +408,10 @@ async function withLeagueLocked<T>(
     // Scouting: the secret is read (and made, once) here, under the row lock, and stays in scope for everything the
     // action does, including the CPU teams buying their reports as a draft opens (`scouting.ts`).
     const scout = await scoutContextFor(client, leagueId, loaded.state, isConnectionError);
-    const out = await withScoutContext(scout, () => apply(loaded, client));
+    // Hidden draws (a prospect's true rating, a rookie's ceiling, which event lands where) come off the league's secret,
+    // never off the seed every member receives (`hiddenDraws.ts`). Read, and made once, under the same row lock.
+    const hiddenKey = hiddenKeyFrom(await ensureScoutSalt(client, leagueId));
+    const out = await withHiddenDraws(hiddenKey, () => withScoutContext(scout, () => apply(loaded, client)));
     // a stage that opened a block of games queued it rather than playing it
     // on the event loop; play it now, off-thread, before anything is written
     const jobs = takeBlockJobs(out.state);

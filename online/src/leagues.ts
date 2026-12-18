@@ -7,13 +7,14 @@
  * is no lobby, no matchmaking and no public directory, because none of those
  * are what this is for.
  */
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 
 import type { DeadlineChoice, LeagueConfig, LeagueState } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { cleanConfigPatch } from "@/state/rules.ts";
-import { ensureScoutSalt, onlineScoutingAllowed } from "./scouting.js";
+import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
+import { SALT_BYTES, ensureScoutSalt, onlineScoutingAllowed } from "./scouting.js";
 import { createLeague, DEFAULT_CONFIG } from "@/state/seed.ts";
 import { syncAiGms } from "@/state/aiGms.ts";
 
@@ -80,7 +81,10 @@ export async function createOnlineLeague(
     humanGmCount: humanSlots,
     ...(wantScouting === true ? { scouting: true } : {}),
   };
-  const state: LeagueState = createLeague(Date.now() % 100_000, config);
+  // the league's secret is made first: the opening draft class and (in a DNA league) every player's ceiling are drawn
+  // from it, not from the seed the pull carries (`hiddenDraws.ts`)
+  const salt = randomBytes(SALT_BYTES);
+  const state: LeagueState = withHiddenDraws(hiddenKeyFrom(salt), () => createLeague(Date.now() % 100_000, config));
 
   // Nobody has claimed anything yet, so every GM slot starts unowned. The
   // single-player seed hands GM 1 to "You" and pre-assigns the rest; online,
@@ -119,7 +123,7 @@ export async function createOnlineLeague(
       ],
     );
     // the scouting salt is made in the same transaction as the league: it exists or the league does not
-    if (config.scouting) await ensureScoutSalt(client, id);
+    await ensureScoutSalt(client, id, salt);
     await client.query(
       `INSERT INTO league_state (league_id, state, season, stage, week)
        VALUES ($1, $2, $3, $4, $5)`,
