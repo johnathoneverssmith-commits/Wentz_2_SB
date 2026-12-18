@@ -63,6 +63,7 @@ import {
 } from "./auth.js";
 import { regenerateBroadcast } from "./blocks.js";
 import { previewInput } from "./planPreview.js";
+import { withPreviewSlot } from "./previewGate.js";
 import { runPreviewJob } from "./simPool.js";
 import { ActionError, migrate, pool, readLeague, withLeague } from "./db.js";
 import {
@@ -550,7 +551,11 @@ post("/leagues/:id/plan-preview", async (ctx) => {
     revealedWeek(loaded.state, franchise.gmId, "PRE"),
   );
   if (!built) throw new ActionError("No game to preview against.");
-  const preview = await runPreviewJob(built.input);
+  const preview = await withPreviewSlot(
+    user.id,
+    () => new ActionError("A preview is already running. Wait for it to finish.", 429),
+    () => runPreviewJob(built.input),
+  );
   return { preview: { ...preview, opponent: built.opponent, game: built.label, snapshot: loaded.version } };
 });
 
