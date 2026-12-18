@@ -21,6 +21,7 @@ Two environment variables matter in production and neither has a safe default:
 | | |
 |---|---|
 | `SESSION_SECRET` | Signs session cookies. The server refuses to start in production without it. Changing it logs everyone out. |
+| `TRUST_PROXY` | Set to `1` when a proxy you run sits in front (Render sets `RENDER`, which counts). Only then is the last `X-Forwarded-For` entry used to count sign-in attempts; reached directly, the header is ignored. |
 | `CLIENT_ORIGIN` | The exact origin the UI is served from. Sessions are cookies, so CORS can't use `*`. |
 | `SERVE_UI` | Optional: a path to the built UI's `index.html`. The server then serves it at `/`, from its own origin. |
 

@@ -65,3 +65,26 @@ export function retryAfterSeconds(key: string, now = Date.now()): number {
 export function resetThrottle(): void {
   buckets.clear();
 }
+
+/**
+ * The address a sign-in attempt is counted against.
+ *
+ * `X-Forwarded-For` is a list the CLIENT starts and every proxy appends to, so
+ * only the LAST entry — the address our own proxy saw — is evidence, and only
+ * when a proxy we operate really sits in front (Render sets `RENDER`; anything
+ * else says so with `TRUST_PROXY=1`). A server reached directly has no such
+ * proxy: the whole header is the caller's, so it is ignored and the socket's
+ * own address is used.
+ */
+export function clientAddressOf(
+  forwardedFor: string | string[] | undefined,
+  socketAddress: string | undefined,
+  trustProxy = process.env.TRUST_PROXY === "1" || Boolean(process.env.RENDER),
+): string {
+  if (trustProxy) {
+    const raw = Array.isArray(forwardedFor) ? forwardedFor.join(",") : forwardedFor;
+    const last = raw?.split(",").pop()?.trim();
+    if (last) return last;
+  }
+  return socketAddress || "unknown";
+}

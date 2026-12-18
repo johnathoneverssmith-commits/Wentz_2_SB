@@ -1,3 +1,4 @@
+import { clientAddressOf } from "../src/throttle.js";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -46,5 +47,22 @@ describe("login throttle", () => {
     const secs = retryAfterSeconds("a|bob", t0);
     expect(secs).toBeGreaterThan(0);
     expect(secs).toBeLessThanOrEqual(15 * 60);
+  });
+});
+
+describe("which address an attempt is counted against", () => {
+  it("behind our proxy, rotating the client-supplied entries does not change the address", () => {
+    const a = clientAddressOf("1.1.1.1, 9.9.9.9", "10.0.0.1", true);
+    const b = clientAddressOf("2.2.2.2, 3.3.3.3, 9.9.9.9", "10.0.0.1", true);
+    const c = clientAddressOf(["4.4.4.4", "9.9.9.9"], "10.0.0.1", true);
+    expect([a, b, c]).toEqual(["9.9.9.9", "9.9.9.9", "9.9.9.9"]);
+  });
+  it("reached directly, the whole header is the caller's and is ignored", () => {
+    expect(clientAddressOf("1.1.1.1", "203.0.113.5", false)).toBe("203.0.113.5");
+    expect(clientAddressOf("2.2.2.2", "203.0.113.5", false)).toBe("203.0.113.5");
+  });
+  it("falls back to the socket when the proxy sent nothing usable", () => {
+    expect(clientAddressOf(undefined, "10.0.0.1", true)).toBe("10.0.0.1");
+    expect(clientAddressOf("", undefined, true)).toBe("unknown");
   });
 });

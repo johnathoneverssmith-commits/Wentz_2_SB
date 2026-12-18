@@ -61,3 +61,31 @@ describe("deadline turn replay", () => {
     expect([d.round, d.index, d.done]).toEqual(at);
   });
 });
+
+describe("tokens from the wrong season, or malformed", () => {
+  it("a free-agency token from last season, and non-string tokens, are refused (409) and spend nothing", () => {
+    const { s, me } = league();
+    s.stage = "freeAgency";
+    beginFreeAgencyEvent(s);
+    while (onTheClock(s) !== "KC") decideFreeAgencyTurn(s, { ...me, teamCode: onTheClock(s)! }, { pass: true });
+    const good = freeAgencyTurnToken(s);
+    const e = s.freeAgencyEvent!;
+    const at = [e.round, e.turnIndex];
+    for (const turn of [good.replace(String(s.season), String(s.season - 1)), "", "x", 7 as unknown as string, null as unknown as string]) {
+      expect(() => decideFreeAgencyTurn(s, me, { pass: true, turn })).toThrow(expect.objectContaining({ status: 409 }));
+    }
+    expect([e.round, e.turnIndex]).toEqual(at);
+    expect(() => decideFreeAgencyTurn(s, me, { pass: true, turn: good })).not.toThrow();
+  });
+  it("a deadline token from another season or malformed is refused", () => {
+    const { s, me } = league();
+    s.stage = "tradeDeadline";
+    beginTradeDeadline(s);
+    s.tradeDeadline!.index = s.tradeDeadline!.order.indexOf("KC");
+    const good = deadlineTurnToken(s);
+    for (const turn of [good.replace(String(s.season), String(s.season - 1)), "", 7 as unknown as string]) {
+      expect(() => decideDeadlineTurn(s, me, { kind: "skip", turn })).toThrow(expect.objectContaining({ status: 409 }));
+    }
+    expect(() => decideDeadlineTurn(s, me, { kind: "skip", turn: good })).not.toThrow();
+  });
+});

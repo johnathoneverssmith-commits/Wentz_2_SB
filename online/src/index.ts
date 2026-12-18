@@ -95,7 +95,7 @@ import {
 } from "./leagues.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn } from "./phases.js";
-import { clearAttempts, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
+import { clearAttempts, clientAddressOf, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
 import { simulateWeekForLeague } from "./simulate.js";
 import type { LeagueState } from "@/domain";
 import { cleanConfigPatch, isInSeason } from "@/state/rules.ts";
@@ -161,12 +161,7 @@ function tooManyMessage(seconds: number): string {
  * which turns a brake into a weapon.
  */
 function clientAddress(ctx: Ctx): string {
-  // The first X-Forwarded-For entry is whatever the client wrote; a proxy
-  // appends the address it actually saw at the END. Trust only that one.
-  const fwd = ctx.req.headers["x-forwarded-for"];
-  const raw = Array.isArray(fwd) ? fwd.join(",") : fwd;
-  const last = raw?.split(",").pop()?.trim();
-  return last || ctx.req.socket.remoteAddress || "unknown";
+  return clientAddressOf(ctx.req.headers["x-forwarded-for"], ctx.req.socket.remoteAddress);
 }
 
 function attemptKey(ctx: Ctx, name: string): string {
