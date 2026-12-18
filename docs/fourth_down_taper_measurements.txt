@@ -1,0 +1,34 @@
+games 3000: identical final score 95.5%, different winner 0.6%
+before {
+  ppg: 22.2435,
+  homeWin: 0.5246666666666666,
+  marginSd: 14.963203307521537,
+  meanMargin: 0.9703333333333334,
+  tied: 4
+}
+after  {
+  ppg: 22.191666666666666,
+  homeWin: 0.5265,
+  marginSd: 15.161451279112015,
+  meanMargin: 0.9446666666666667,
+  tied: 5
+}
+paired change: home margin -0.026 (SE 0.038), points/team-game -0.052
+
+4th-down conversion | go, by distance
+yd      before % [95%]               n |  after % [95%]               n
+1           71.0 [69.2,72.6]      2747 |     71.0 [69.3,72.7]      2737
+2-3         61.1 [59.2,63.0]      2531 |     61.2 [59.3,63.1]      2535
+4-5         54.4 [51.4,57.4]      1053 |     52.8 [49.8,55.8]      1057
+6-9         42.5 [39.7,45.4]      1166 |     38.3 [35.5,41.1]      1165
+10+         25.3 [22.8,28.1]      1006 |     19.9 [17.6,22.5]      1009
+
+3rd-down conversion, by distance
+yd      before % [95%]               n |  after % [95%]               n
+1           71.1 [70.0,72.2]      6240 |     71.1 [70.0,72.2]      6218
+2-3         60.3 [59.5,61.2]     12033 |     60.4 [59.5,61.2]     12051
+4-5         54.4 [53.5,55.3]     11811 |     54.4 [53.5,55.3]     11804
+6-9         43.8 [43.2,44.5]     22446 |     43.9 [43.2,44.5]     22457
+10+         23.8 [23.3,24.3]     24697 |     23.8 [23.3,24.3]     24754
+
+fourth-down go attempts/game before 2.834 after 2.834; deterministic rerun identical: before=true after=true

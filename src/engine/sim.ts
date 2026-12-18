@@ -886,7 +886,7 @@ export class Game {
           homeShift(edge, "complete") +
           this.calib.complete +
           (this.yardline100 <= 20 ? this.calib.rzComplete : 0) +
-          (this.down >= 3 ? this.calib.thirdDown : 0) +
+          (this.down >= 3 ? this.calib.thirdDown * (this.down === 4 ? fourthLongTaper(this.ydstogo) : 1) : 0) +
           this.planShift(o, d).complete +
           this.offenseAdjust,
         INTERCEPTION:
@@ -2156,6 +2156,20 @@ export class Game {
     }
     return this;
   }
+}
+
+/**
+ * How much of the third-down completion nudge a fourth-down snap keeps.
+ *
+ * `thirdDown` was fitted to third downs overall and rides every snap from the
+ * third down on. On fourth and 6+ it left the engine converting 43% (6-9) and
+ * 29% (10+) of its tries against the NFL's 31% and 23% (2023-25,
+ * `analysis/48_fourth_down_audit.ts`); fourth and 1-5 were within noise. Full
+ * strength through three yards, tapering to a fifth of it by eight. Third
+ * downs are untouched, so their calibration stands.
+ */
+export function fourthLongTaper(ydstogo: number): number {
+  return ydstogo <= 3 ? 1 : Math.max(0.2, 1 - 0.16 * (ydstogo - 3));
 }
 
 /**
