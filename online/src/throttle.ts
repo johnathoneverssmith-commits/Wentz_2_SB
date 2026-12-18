@@ -38,7 +38,7 @@ function sweepStale(now: number): void {
  * and the name being tried, together, so one person fumbling their own
  * password cannot lock out someone else's account by name alone.
  */
-export function tooManyAttempts(key: string, now = Date.now()): boolean {
+export function tooManyAttempts(key: string, now = Date.now(), max = MAX_ATTEMPTS): boolean {
   sweepStale(now);
   const b = buckets.get(key);
   if (!b || now - b.since > WINDOW_MS) {
@@ -46,7 +46,7 @@ export function tooManyAttempts(key: string, now = Date.now()): boolean {
     return false;
   }
   b.count += 1;
-  return b.count > MAX_ATTEMPTS;
+  return b.count > max;
 }
 
 /** A successful sign-in clears the slate for that key. */
