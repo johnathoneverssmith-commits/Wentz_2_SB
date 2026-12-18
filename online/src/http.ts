@@ -47,6 +47,49 @@ export function route(method: string, path: string, handler: Handler): void {
 export const get = (p: string, h: Handler) => route("GET", p, h);
 export const post = (p: string, h: Handler) => route("POST", p, h);
 
+/** Null when a segment is not valid percent-encoding. */
+function matchSafe(method: string, path: string): ReturnType<typeof match> | null | "bad" {
+  try {
+    return match(method, path);
+  } catch {
+    return "bad";
+  }
+}
+
+/**
+ * The browser-sent cross-site check for state-changing requests.
+ *
+ * The session cookie is `SameSite=None` in production, so a third-party page
+ * can make a browser send it. A request that names an `Origin` must name
+ * ours (the configured client, or this server's own host); a body the way an
+ * HTML form sends it (text/plain, urlencoded, multipart) is refused outright,
+ * because the body is JSON and no real client sends it that way. Requests
+ * with no `Origin` (scripts, tests, same-origin GET) are not browser
+ * cross-site posts and pass.
+ */
+export function crossSiteRefusal(req: IncomingMessage): string | null {
+  const method = req.method ?? "GET";
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return null;
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && origin !== "null") {
+    const allowed = new Set<string>();
+    if (process.env.CLIENT_ORIGIN) allowed.add(process.env.CLIENT_ORIGIN.replace(/\/$/, ""));
+    const host = req.headers.host;
+    if (host) {
+      allowed.add(`http://${host}`);
+      allowed.add(`https://${host}`);
+    }
+    if (!allowed.has(origin)) return "Cross-site request refused.";
+  } else if (origin === "null") {
+    return "Cross-site request refused.";
+  }
+  const type = String(req.headers["content-type"] ?? "").toLowerCase();
+  if (/^(text\/plain|multipart\/form-data|application\/x-www-form-urlencoded)/.test(type)) {
+    return "Cross-site request refused.";
+  }
+  return null;
+}
+
 function match(method: string, path: string): { route: Route; params: Record<string, string> } | null {
   const segs = path.split("/").filter(Boolean);
   for (const r of routes) {
@@ -70,7 +113,15 @@ function cookies(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const i = part.indexOf("=");
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) {
+      const raw = part.slice(i + 1).trim();
+      // a malformed escape in a cookie is a cookie nobody sent, not a crash
+      try {
+        out[part.slice(0, i).trim()] = decodeURIComponent(raw);
+      } catch {
+        out[part.slice(0, i).trim()] = raw;
+      }
+    }
   }
   return out;
 }
@@ -199,6 +250,20 @@ async function sendSimEngine(req: IncomingMessage, res: ServerResponse, uiFile: 
 }
 
 export async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  try {
+    await handleInner(req, res);
+  } catch (err) {
+    // last line of defence: nothing a request does may take the process down
+    // eslint-disable-next-line no-console
+    console.error(`${req.method} ${req.url}`, err);
+    if (!res.headersSent) {
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Something went wrong on our side." }));
+    } else res.end();
+  }
+}
+
+async function handleInner(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const origin = process.env.CLIENT_ORIGIN;
   if (origin) {
     // credentials mean we can't use `*`; the client origin is configured
@@ -235,7 +300,18 @@ export async function handle(req: IncomingMessage, res: ServerResponse): Promise
     }
     return;
   }
-  const found = match(req.method ?? "GET", url.pathname);
+  const refusal = crossSiteRefusal(req);
+  if (refusal) {
+    res.writeHead(403, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: refusal }));
+    return;
+  }
+  const found = matchSafe(req.method ?? "GET", url.pathname);
+  if (found === "bad") {
+    res.writeHead(400, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "Malformed URL." }));
+    return;
+  }
   if (!found) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: `No route for ${req.method} ${url.pathname}` }));
