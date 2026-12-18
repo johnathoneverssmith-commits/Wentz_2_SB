@@ -43,7 +43,7 @@ export function CommissionerTakeTurn({
           setBusy(true);
           setError(null);
           void actions
-            .takeTurnForAbsent()
+            .takeTurnForAbsent(team ?? undefined)
             .then((r) => {
               if (!r.ok) setError(r.reason ?? "Couldn't take the turn.");
             })

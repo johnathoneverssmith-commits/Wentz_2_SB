@@ -1271,6 +1271,23 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
 }
 
 /**
+ * The commissioner's staff turn, for the team the commissioner SAW on the clock (`expectedTeam`).
+ *
+ * Without that, a repeat of the press (a double click, a retry after a lost reply) lands after the first one has already
+ * moved the clock to the next GM, and takes THAT GM's turn, who was never overdue and may be mid-decision. When the
+ * team named is not the one that would be played, nothing is played: this throws, and the caller's transaction rolls
+ * back whatever the attempt did to the state.
+ */
+export function takeTurnChecked(state: LeagueState, expectedTeam?: string): string[] {
+  const played = autopilotAbsent(state, "commissioner");
+  if (played.length === 0) throw new ActionError("No GM's turn is holding the league up right now.");
+  if (expectedTeam !== undefined && played[0] !== expectedTeam) {
+    throw new ActionError("The turn you were looking at has already been played \u2014 reload to see who is on the clock now.", 409);
+  }
+  return played;
+}
+
+/**
  * The commissioner takes the turn of the GM on the clock — exactly what their
  * expired clock would do (the pick or hire on their board, a pass, a no).
  *
@@ -1278,11 +1295,10 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
  * the length of a turn's clock, every turn; the only lever was forcing the
  * whole stage past, which skipped every other GM's turns as well.
  */
-export async function takeTurnForAbsent(leagueId: string, actorUserId?: string): Promise<{ played: string[] }> {
+export async function takeTurnForAbsent(leagueId: string, actorUserId?: string, expectedTeam?: string): Promise<{ played: string[] }> {
   const { result } = await withLeague(leagueId, async ({ state, league }) => {
     if (!isTurnStage(state.stage)) throw new ActionError("Nobody is on a turn clock right now.");
-    const played = autopilotAbsent(state, "commissioner");
-    if (played.length === 0) throw new ActionError("No GM's turn is holding the league up right now.");
+    const played = takeTurnChecked(state, expectedTeam);
     return {
       result: { played },
       state,

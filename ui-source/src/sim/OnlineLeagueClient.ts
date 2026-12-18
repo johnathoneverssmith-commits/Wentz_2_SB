@@ -603,8 +603,8 @@ export class OnlineLeagueClient {
   resumeLeague = (leagueId: string) => this.call<{ ok: true }>(`/leagues/${leagueId}/admin/resume`, {});
 
   /** Commissioner only: the absent GM on the clock has their staff take the turn. */
-  takeTurnForAbsent = (leagueId: string) =>
-    this.call<{ played: string[] }>(`/leagues/${leagueId}/admin/take-turn`, {});
+  takeTurnForAbsent = (leagueId: string, team?: string) =>
+    this.call<{ played: string[] }>(`/leagues/${leagueId}/admin/take-turn`, team ? { team } : {});
 
   /**
    * Commissioner only: move the league on now. `stage` is the stage on the

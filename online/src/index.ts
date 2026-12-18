@@ -976,7 +976,7 @@ post("/leagues/:id/admin/take-turn", async (ctx) => {
   if (!(await isCommissioner(ctx.params.id!, user.id))) {
     throw new ActionError("Only the commissioner can do that.", 403);
   }
-  return takeTurnForAbsent(ctx.params.id!, user.id);
+  return takeTurnForAbsent(ctx.params.id!, user.id, optional<string>(ctx, "team"));
 });
 
 /* ---- lifecycle ------------------------------------------------------- */
