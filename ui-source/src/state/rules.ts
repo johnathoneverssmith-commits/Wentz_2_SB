@@ -20,7 +20,7 @@ import { buildSchedule } from "./contractStructure.ts";
 import { expectedSalary } from "./freeAgencyValues";
 import { fittedAttributes } from "@/sim/attributeFit";
 import { applyArchetype, archetypeById } from "@/sim/leagueDna/archetypes";
-import { hiddenRng } from "./hiddenDraws.ts";
+import { hiddenRng, hiddenSeed } from "./hiddenDraws.ts";
 import { Rng } from "@/sim/rng";
 import { replacementLevels, unitGainer } from "./unitValue.ts";
 import {
@@ -1803,7 +1803,10 @@ export function upsertRookiePlayer(
  * nothing is generated at load. The review screen and the commit both read this.
  */
 export function retirementSeed(s: Pick<LeagueState, "season" | "seed">): number {
-  return s.season + leagueSalt(s);
+  // Who retires is hidden until the stage that announces it, and `retirementOutcomes` is a pure function of public
+  // players and this number, so an online league draws it from its secret rather than the seed a pull carries
+  // (`hiddenDraws.ts`). The online review shows the committed retirements, never a recomputation.
+  return hiddenSeed(`retire|${s.season}`) ?? s.season + leagueSalt(s);
 }
 
 export function commitRetirements(s: LeagueState): void {

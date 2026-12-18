@@ -534,7 +534,10 @@ function suite() {
       }
       const first = await a.call("GET", path);
       expect(first.status).toBe(200);
-      expect(first.body.broadcast).toEqual(JSON.parse(JSON.stringify(regenerateBroadcast(raw, kcGame.id))));
+      // (games are played under the league's secret, so the replay is given it, as the route does)
+      const { readHiddenKey, withHiddenDraws } = await import("../src/hiddenDraws.js");
+      const key = (await readHiddenKey(pool, leagueId))!;
+      expect(first.body.broadcast).toEqual(JSON.parse(JSON.stringify(withHiddenDraws(key, () => regenerateBroadcast(raw, kcGame.id)))));
       expect((await b.call("GET", path)).body.broadcast).toEqual(first.body.broadcast);
       expect((await x.call("GET", path)).status).toBe(403);
 

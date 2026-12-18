@@ -7,7 +7,8 @@ import { MockSimulationService } from "@/sim/MockSimulationService";
 import { generateFictionalPool } from "@/sim/leagueDna/generate.ts";
 import { neutralDna } from "@/sim/leagueDna/dna.ts";
 import { rollCheckpointEvents } from "@/state/randomEvents.ts";
-import { upsertRookiePlayer } from "@/state/rules.ts";
+import { ensureHoodedFigureEncounters, hoodedFigureEncounterFor, resolveHoodedFigureEncounter, updateHoodedFigureStreaks } from "@/state/hoodedFigure.ts";
+import { retirementSeed, upsertRookiePlayer } from "@/state/rules.ts";
 
 import { hiddenKeyFrom, withHiddenDraws } from "../src/hiddenDraws.js";
 
@@ -81,6 +82,52 @@ describe("hidden draws come off the league's secret", () => {
     };
     const legacy = make(null);
     expect(legacy).toContain('"category"'); // there are events to compare
+    expect(make(keyA)).toBe(make(keyA));
+    expect(make(keyA)).not.toBe(legacy);
+    expect(make(keyA)).not.toBe(make(keyB));
+  });
+
+  it("who retires is not a function of the seed", () => {
+    const s = createLeague(9, DEFAULT_CONFIG);
+    const legacy = retirementSeed(s);
+    expect(legacy).toBe(s.season + (s.seed ?? 0) * 7919); // the solo game's own key, unchanged
+    const a = withHiddenDraws(keyA, () => retirementSeed(s));
+    expect(withHiddenDraws(keyA, () => retirementSeed(s))).toBe(a);
+    expect(a).not.toBe(legacy);
+    expect(a).not.toBe(withHiddenDraws(keyB, () => retirementSeed(s)));
+  });
+
+  it("the Hooded Figure's price points, and what a payment does, are not computable from public strings", () => {
+    const make = (key: Buffer | null) => {
+      const s = createLeague(9001, { ...DEFAULT_CONFIG, humanGmCount: 2 });
+      fillRosterGaps(s);
+      s.gms[0]!.teamCode = "KC";
+      s.gms[0]!.isHuman = true;
+      s.gms[1]!.teamCode = "BUF";
+      s.gms[1]!.isHuman = true;
+      const season0 = s.season;
+      for (const season of [season0, season0 + 1]) {
+        s.season = season;
+        const base = { season, madePlayoffs: false, seed: 0, furthestRound: "none" as const, wonSuperBowl: false, eliminationMargin: null, pointDifferential: -90, rivalsEliminated: [] };
+        s.history.push(
+          { ...base, gmId: s.gms[0]!.id, teamCode: "KC", regularSeasonRecord: { wins: 3, losses: 14, ties: 0 } },
+          { ...base, gmId: s.gms[1]!.id, teamCode: "BUF", regularSeasonRecord: { wins: 12, losses: 5, ties: 0 } },
+        );
+        updateHoodedFigureStreaks(s);
+      }
+      const go = () => {
+        ensureHoodedFigureEncounters(s);
+        const thresholds = hoodedFigureEncounterFor(s, "KC")!.thresholds;
+        const outcomes = [5, 10, 20, 40, 80].map((m) => {
+          const t = structuredClone(s);
+          const e = resolveHoodedFigureEncounter(t, "KC", m * 1_000_000);
+          return [e.swindle, e.branch, e.tier];
+        });
+        return JSON.stringify({ thresholds, outcomes });
+      };
+      return key ? withHiddenDraws(key, go) : go();
+    };
+    const legacy = make(null);
     expect(make(keyA)).toBe(make(keyA));
     expect(make(keyA)).not.toBe(legacy);
     expect(make(keyA)).not.toBe(make(keyB));

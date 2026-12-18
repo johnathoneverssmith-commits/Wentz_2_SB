@@ -80,6 +80,11 @@ export interface GameResult {
   staffs?: { home: import("@/state/coachScale").EngineStaff; away: import("@/state/coachScale").EngineStaff };
   /** game-day conditions, e.g. "34°F, wind 18 mph, snow" or "Indoors" (`describeWeather`) */
   weather?: string;
+  /**
+   * The game's dice came off the league's secret (`online/src/hiddenDraws.ts`), not the public matchup hash, so a
+   * replay must use it too. Absent on every game played before that: they replay from the public seed, as they always did.
+   */
+  seedKeyed?: true;
   week: number;
   /** "PRE" weeks 1-3, "REG" weeks 1-18, or a playoff round label. */
   phase: "PRE" | "REG" | "WC" | "DIV" | "CONF" | "SB";

@@ -62,6 +62,7 @@ import {
   signSession,
 } from "./auth.js";
 import { regenerateBroadcast, replayUnavailableReason } from "./blocks.js";
+import { readHiddenKey, withHiddenDraws } from "./hiddenDraws.js";
 import { previewInput } from "./planPreview.js";
 import { withPreviewSlot } from "./previewGate.js";
 import { runPreviewJob } from "./simPool.js";
@@ -544,7 +545,11 @@ get("/leagues/:id/games/:gameId/broadcast", async (ctx) => {
   // never show a different game as this one: when its inputs have moved on the replay is refused (the box score stands)
   const unavailable = played ? replayUnavailableReason(loaded.state, played) : null;
   if (unavailable) throw new ActionError(unavailable, 409);
-  const broadcast = regenerateBroadcast(loaded.state, gameId);
+  // a game played under the league's secret is replayed under it (`blocks.ts` `gameSeed`)
+  const hiddenKey = await readHiddenKey(pool, ctx.params.id!);
+  const broadcast = hiddenKey
+    ? withHiddenDraws(hiddenKey, () => regenerateBroadcast(loaded.state, gameId))
+    : regenerateBroadcast(loaded.state, gameId);
   if (!broadcast) throw new ActionError("No such game.", 404);
   return { broadcast };
 });

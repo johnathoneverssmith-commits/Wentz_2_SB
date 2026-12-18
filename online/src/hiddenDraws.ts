@@ -9,6 +9,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac } from "node:crypto";
 
+import type pg from "pg";
+
 import { setHiddenDrawProvider } from "@/state/hiddenDraws.ts";
 
 const als = new AsyncLocalStorage<Buffer>();
@@ -23,3 +25,15 @@ setHiddenDrawProvider((label) => {
   const key = als.getStore();
   return key ? createHmac("sha256", key).update(label).digest().readUInt32BE(0) : undefined;
 });
+
+/** The key in scope, as hex, so a block job can carry it to the simulation worker (a thread has its own scope). */
+export const currentHiddenKeyHex = (): string | undefined => als.getStore()?.toString("hex");
+
+/**
+ * The league's key, read where no league transaction is open (a replay served from a plain read). Never creates the
+ * row: a league with no salt has no game played under its secret.
+ */
+export async function readHiddenKey(db: Pick<pg.Pool, "query">, leagueId: string): Promise<Buffer | null> {
+  const row = (await db.query<{ scout_salt: Buffer }>(`SELECT scout_salt FROM league_secrets WHERE league_id = $1`, [leagueId])).rows[0];
+  return row && Buffer.isBuffer(row.scout_salt) ? hiddenKeyFrom(row.scout_salt) : null;
+}
