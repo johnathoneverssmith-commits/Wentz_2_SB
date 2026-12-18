@@ -38,7 +38,10 @@ import {
   runAiPicks,
   type Subject,
 } from "@/state/rules.ts";
-import { minSalaryM } from "@/state/capEconomy.ts";
+import { marketScale, minSalaryM } from "@/state/capEconomy.ts";
+import { termsProblem } from "@/state/contractTerms.ts";
+import { isStructure } from "@/state/contractStructure.ts";
+import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 import { exerciseFifthYearOption, extendContract, franchiseTag, restructureContract } from "@/state/contracts.ts";
 import { cleanPlan, type GamePlan } from "@/state/gamePlan.ts";
 import { takeNewJob } from "@/state/hotSeat.ts";
@@ -165,6 +168,14 @@ export function decidePlaceBid(
   // The old open-bid window is gone (nothing opens it); offers are made on the
   // GM's own turn in the rounds. Refuse by name rather than by accident.
   if (subject === "players") throw new ActionError(FREE_AGENCY_WINDOW_MESSAGE, 409);
+  // the offer is whatever the client sent: every figure is checked before it is stored or added up
+  const o = (offer ?? {}) as Record<string, unknown>;
+  const problem = termsProblem(
+    { salary: o.baseSalary, years: o.years, guaranteed: o.guaranteed, bonus: o.signingBonus },
+    Math.round(MAX_CONTRACT_M * marketScale(state) * 10) / 10,
+  );
+  if (problem) throw new ActionError(problem);
+  if (o.structure !== undefined && !isStructure(o.structure)) throw new ActionError("Unknown contract structure.");
   const full: ContractOffer = { ...offer, teamCode: actor.teamCode };
   const check = checkBid(state, subject, targetId, full);
   if (!check.ok) throw new ActionError(check.reason ?? "That bid isn't allowed.");
@@ -406,8 +417,9 @@ export function decideFreeAgencyTurn(
     applyPass(state, actor.teamCode);
     summary = `${city(actor.teamCode)} passed.`;
   } else {
-    const salary = Number(move.salary);
-    const years = Number(move.years);
+    // checked as sent: a string, `true` or an array is not a number just because `Number()` can read it
+    const salary = move.salary as number;
+    const years = move.years as number;
     const check = checkOffer(state, actor.teamCode, move.playerId, salary, years);
     if (!check.ok) throw new ActionError(check.reason ?? "That offer isn't valid.");
     const name = state.players[move.playerId]?.name ?? "a free agent";
