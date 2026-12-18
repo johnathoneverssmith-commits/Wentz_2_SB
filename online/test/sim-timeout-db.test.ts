@@ -9,6 +9,7 @@ import { deferBlockJobs } from "../src/blockJobs.js";
 import { pool } from "../src/db.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
 import { forceAdvance, readyUp } from "../src/phases.js";
+import { requestBudgetMs, setRequestBudgetForTest } from "../src/db.js";
 import { setSimLimitsForTest, setWorkerFactoryForTest, shutdownSimPool, simPoolStats } from "../src/simPool.js";
 import { EventEmitter } from "node:events";
 import { Worker } from "node:worker_threads";
@@ -238,3 +239,109 @@ describe("a simulation worker that never answers", () => {
     }
   }, 90_000);
 });
+
+describe("the request is bounded as a whole, not just the simulation", () => {
+  const clean = () => {
+    shutdownSimPool();
+    setWorkerFactoryForTest(null);
+    setSimLimitsForTest(null);
+    setRequestBudgetForTest(null);
+    deferBlockJobs(false);
+  };
+
+  maybe("the budget is a validated number under the browser's 300 s", async () => {
+    expect(requestBudgetMs()).toBe(270_000);
+  });
+
+  maybe("a long deadline cannot outlast the request budget: the hung press is refused when the budget ends", async () => {
+    deferBlockJobs(true);
+    setSimLimitsForTest({ jobTimeoutMs: 120_000, queueWaitMs: 30_000 }); // the defaults: far longer than the budget below
+    setRequestBudgetForTest(1_500);
+    setWorkerFactoryForTest(hang);
+    try {
+      await regularSeasonAt(0);
+      const token = await tokenNow();
+      const before = await snapshot();
+      const started = Date.now();
+      const error = await pressGB(token).catch((e: unknown) => e);
+      expect(error).toMatchObject({ status: 503 });
+      expect(Date.now() - started).toBeLessThan(1_500 + 1_500);
+      expect(await lockFree()).toBe(true);
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      clean();
+    }
+  }, 30_000);
+
+  maybe("concurrent presses each fit inside one budget (they do not add up)", async () => {
+    deferBlockJobs(true);
+    setSimLimitsForTest({ jobTimeoutMs: 120_000, queueWaitMs: 30_000 });
+    setRequestBudgetForTest(1_500);
+    setWorkerFactoryForTest(hang);
+    try {
+      await regularSeasonAt(0);
+      const token = await tokenNow();
+      const before = await snapshot();
+      const started = Date.now();
+      const results = await Promise.allSettled([pressGB(token), pressGB(token), pressGB(token)]);
+      expect(results.map((r) => r.status)).toEqual(["rejected", "rejected", "rejected"]);
+      // every request started at the same moment, so all three were refused within one budget of it
+      expect(Date.now() - started).toBeLessThan(1_500 + 2_000);
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      clean();
+    }
+  }, 30_000);
+
+  maybe("a row lock held by another process is waited for only as long as the budget, then refused with nothing written", async () => {
+    deferBlockJobs(true);
+    setRequestBudgetForTest(1_200);
+    await regularSeasonAt(0);
+    const token = await tokenNow();
+    const before = await snapshot();
+    // another server process (a deploy overlap) holds the league's row
+    const other = new pg.Client({ connectionString: url });
+    await other.connect();
+    try {
+      await other.query("BEGIN");
+      await other.query("SELECT 1 FROM league_state WHERE league_id = $1 FOR UPDATE", [leagueId]);
+      const started = Date.now();
+      const error = await pressGB(token).catch((e: unknown) => e);
+      expect(error).toMatchObject({ status: 503 });
+      expect(String((error as Error).message)).toMatch(/busy.*nothing was saved/i);
+      expect(Date.now() - started).toBeLessThan(1_200 + 2_000);
+      await other.query("ROLLBACK");
+      expect(await snapshot()).toEqual(before);
+      // the same token goes through once the lock is free
+      setRequestBudgetForTest(null);
+      await pressGB(token);
+      expect((await read()).state.seasonSegments?.index).toBe(1);
+    } finally {
+      await other.end().catch(() => undefined);
+      clean();
+    }
+  }, 60_000);
+
+  maybe("no free connection within the budget: refused, nothing written, and the connections come back", async () => {
+    setRequestBudgetForTest(800);
+    await regularSeasonAt(0);
+    const token = await tokenNow();
+    const before = await snapshot();
+    const held: pg.PoolClient[] = [];
+    try {
+      for (let i = 0; i < (pool.options.max ?? 10); i++) held.push(await pool.connect());
+      const started = Date.now();
+      const error = await pressGB(token).catch((e: unknown) => e);
+      expect(error).toMatchObject({ status: 503 });
+      expect(String((error as Error).message)).toMatch(/too busy.*nothing was saved/i);
+      expect(Date.now() - started).toBeLessThan(800 + 2_000);
+    } finally {
+      for (const c of held) c.release();
+      clean();
+    }
+    expect(await snapshot()).toEqual(before);
+    // the pool is whole again: a late connection that arrived after the refusal was handed straight back
+    await expect(pool.query("SELECT 1")).resolves.toBeTruthy();
+  }, 30_000);
+});
+

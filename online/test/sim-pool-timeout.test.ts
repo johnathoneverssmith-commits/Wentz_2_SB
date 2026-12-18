@@ -156,10 +156,17 @@ describe("bounded recovery", () => {
   });
 
   it("a job that waited too long in the queue is refused without running, and says so", async () => {
-    setSimLimitsForTest({ jobTimeoutMs: 400, queueWaitMs: 100 });
+    setSimLimitsForTest({ jobTimeoutMs: 600, queueWaitMs: 100 });
     let n = 0;
     setWorkerFactoryForTest(() => (n++ === 0 ? hangingWorker() : healthyWorker()));
-    const [a, b] = await Promise.allSettled([runBlockJobs(state("hung"), JOB), runBlockJobs(state("waiter"), JOB)]);
+    const hung = runBlockJobs(state("hung"), JOB);
+    const waiter = runBlockJobs(state("waiter"), JOB);
+    // refused at its own limit, not whenever the job ahead of it finishes
+    const refusedAt = Date.now();
+    const waiterResult = await waiter.then((v) => v, (e: unknown) => e);
+    expect(Date.now() - refusedAt).toBeLessThan(400);
+    expect(simPoolStats().active).toBe(true);
+    const [a, b] = await Promise.allSettled([hung, Promise.reject(waiterResult)]);
     expect((a as PromiseRejectedResult).reason).toBeInstanceOf(SimulationTimeoutError);
     expect((b as PromiseRejectedResult).reason).toBeInstanceOf(SimulationBusyError);
     expect(((b as PromiseRejectedResult).reason as SimulationBusyError).reason).toBe("queue-wait");
@@ -182,6 +189,107 @@ describe("bounded recovery", () => {
   });
 });
 
+describe("the request's own budget", () => {
+  it("clamps the execution deadline to what the request has left", async () => {
+    setSimLimitsForTest({ jobTimeoutMs: 30_000, queueWaitMs: 30_000 });
+    setWorkerFactoryForTest(hangingWorker);
+    const t = Date.now();
+    const err = await runBlockJobs(state("a"), JOB, { key: "L", budgetMs: 250 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SimulationTimeoutError);
+    expect((err as SimulationTimeoutError).deadlineMs).toBeLessThanOrEqual(250);
+    expect(Date.now() - t).toBeLessThan(1_500);
+  });
+
+  it("a job that waits out its request's budget in the queue is refused, not started", async () => {
+    setSimLimitsForTest({ jobTimeoutMs: 800, queueWaitMs: 30_000 });
+    let n = 0;
+    setWorkerFactoryForTest(() => (n++ === 0 ? hangingWorker() : healthyWorker()));
+    const hung = runBlockJobs(state("hung"), JOB).catch((e: unknown) => e);
+    const err = await runBlockJobs(state("late"), JOB, { budgetMs: 150 }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ reason: "budget" });
+    expect(await hung).toBeInstanceOf(SimulationTimeoutError);
+    expect(n).toBe(1);
+  });
+
+  it("an advance submits one dispatch however many jobs it carries: one worker message, one deadline for the whole batch", async () => {
+    const messages: number[] = [];
+    setWorkerFactoryForTest(() => {
+      const w = new EventEmitter() as EventEmitter & { postMessage: (m: { jobs: unknown[] }) => void; terminate: () => Promise<number>; unref: () => void };
+      w.unref = () => undefined;
+      w.terminate = async () => 0;
+      w.postMessage = (m) => void messages.push(m.jobs.length);
+      return w as unknown as Worker;
+    });
+    const two: BlockJob[] = [{ kind: "block", phase: "PRE", from: 1, to: 4 }, { kind: "playoffs" }];
+    await expect(runBlockJobs(state("two"), two)).rejects.toBeInstanceOf(SimulationTimeoutError);
+    expect(messages).toEqual([2]);
+  });
+});
+
+describe("isolation between leagues", () => {
+  it("a league that keeps hanging the worker is refused on its own; other leagues carry on", async () => {
+    let hangs = true;
+    setWorkerFactoryForTest(() => (hangs ? hangingWorker() : healthyWorker()));
+    for (let i = 0; i < 3; i++) await expect(runBlockJobs(state("a"), JOB, { key: "A" })).rejects.toBeInstanceOf(SimulationTimeoutError);
+    expect(simPoolStats()).toMatchObject({ quarantined: false, quarantinedLeagues: ["A"] });
+    const t = Date.now();
+    await expect(runBlockJobs(state("a"), JOB, { key: "A" })).rejects.toMatchObject({ reason: "league-quarantined" });
+    expect(Date.now() - t).toBeLessThan(100);
+    hangs = false;
+    expect(await runBlockJobs(state("b"), JOB, { key: "B" })).toMatchObject({ tag: "b", by: "healthy" });
+    // B's success clears the pool's run of timeouts; A stays refused until its own cool-off ends
+    expect(simPoolStats()).toMatchObject({ consecutiveTimeouts: 0, quarantinedLeagues: ["A"] });
+    await expect(runBlockJobs(state("a"), JOB, { key: "A" })).rejects.toMatchObject({ reason: "league-quarantined" });
+  });
+
+  it("timeouts that span leagues are the worker's, not one league's: then the whole pool is quarantined", async () => {
+    setWorkerFactoryForTest(hangingWorker);
+    await expect(runBlockJobs(state("a"), JOB, { key: "A" })).rejects.toBeInstanceOf(SimulationTimeoutError);
+    await expect(runBlockJobs(state("b"), JOB, { key: "B" })).rejects.toBeInstanceOf(SimulationTimeoutError);
+    await expect(runBlockJobs(state("c"), JOB, { key: "C" })).rejects.toBeInstanceOf(SimulationTimeoutError);
+    expect(simPoolStats().quarantined).toBe(true);
+    await expect(runBlockJobs(state("d"), JOB, { key: "D" })).rejects.toMatchObject({ reason: "quarantined" });
+  });
+
+  it("jobs queued when quarantine starts all settle at once, with the same plain refusal", async () => {
+    setSimLimitsForTest({ jobTimeoutMs: 200, queueWaitMs: 30_000 });
+    setWorkerFactoryForTest(hangingWorker);
+    const ks = ["A", "B", "C"];
+    const results = await Promise.allSettled([...ks.map((k) => runBlockJobs(state(k), JOB, { key: k })), runBlockJobs(state("q1"), JOB, { key: "Q1" }), runBlockJobs(state("q2"), JOB, { key: "Q2" })]);
+    expect(results.every((r) => r.status === "rejected")).toBe(true);
+    const reasons = results.slice(3).map((r) => (r as PromiseRejectedResult).reason?.reason);
+    expect(reasons).toEqual(["quarantined", "quarantined"]);
+    expect(simPoolStats()).toMatchObject({ active: false, queued: 0 });
+  });
+});
+
+describe("termination failures and crashes with a queue", () => {
+  it("a terminate that throws or rejects cannot crash the server or strand the job", async () => {
+    for (const kind of ["throws", "rejects"] as const) {
+      const w = new EventEmitter() as EventEmitter & { postMessage: () => void; terminate: () => Promise<number>; unref: () => void };
+      w.unref = () => undefined;
+      w.postMessage = () => undefined;
+      w.terminate = kind === "throws" ? () => { throw new Error("no"); } : async () => { throw new Error("no"); };
+      let n = 0;
+      setWorkerFactoryForTest(() => (n++ === 0 ? (w as unknown as Worker) : healthyWorker()));
+      await expect(runBlockJobs(state("a"), JOB)).rejects.toBeInstanceOf(SimulationTimeoutError);
+      expect(await runBlockJobs(state("next"), JOB)).toMatchObject({ tag: "next", by: "healthy" });
+      expect(logs.some((l) => l.includes("terminate-failed")) || kind === "rejects").toBe(true);
+      shutdownSimPool();
+    }
+  });
+
+  it("jobs queued behind a crash are not stranded and are not sent to the dead worker", async () => {
+    let made = 0;
+    setWorkerFactoryForTest(() => (made++, new Worker("require('node:worker_threads').parentPort.on('message', () => { throw new Error('boom'); });", { eval: true })));
+    const noop = (from: number): BlockJob[] => [{ kind: "block", phase: "REG", from, to: from }];
+    const results = await Promise.allSettled([runBlockJobs(state("1"), noop(97)), runBlockJobs(state("2"), noop(98)), runBlockJobs(state("3"), noop(99))]);
+    expect(results).toHaveLength(3); // all settled
+    expect(made).toBe(1); // the worker that died was not asked again; the cool-off sent the rest in-process
+    expect(simPoolStats()).toMatchObject({ active: false, queued: 0, worker: false });
+  });
+});
+
 describe("existing crash handling is preserved", () => {
   it("a worker that dies mid-job rejects only that job with an ordinary error (the caller then plays it in-process)", async () => {
     setWorkerFactoryForTest(() => new Worker("require('node:worker_threads').parentPort.on('message', () => { throw new Error('boom'); });", { eval: true }));
@@ -195,7 +303,7 @@ describe("existing crash handling is preserved", () => {
 
 describe("configuration", () => {
   it("defaults, and ignores (with a warning) anything that is not a whole number of milliseconds in range", () => {
-    expect(readSimLimits({}).limits).toEqual({ jobTimeoutMs: 120_000, queueWaitMs: 90_000 });
+    expect(readSimLimits({}).limits).toEqual({ jobTimeoutMs: 120_000, queueWaitMs: 30_000 });
     expect(readSimLimits({ SIM_JOB_TIMEOUT_MS: "30000", SIM_QUEUE_WAIT_MS: "20000" }).limits).toEqual({ jobTimeoutMs: 30_000, queueWaitMs: 20_000 });
     for (const bad of ["abc", "-5", "1.5", "10", "99999999", "NaN", "0"]) {
       const r = readSimLimits({ SIM_JOB_TIMEOUT_MS: bad });

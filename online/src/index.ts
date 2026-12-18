@@ -563,7 +563,7 @@ post("/leagues/:id/plan-preview", async (ctx) => {
     revealedWeek(loaded.state, franchise.gmId, "PRE"),
   );
   if (!built) throw new ActionError("No game to preview against.");
-  const preview = await runPreviewJob(built.input).catch((err: unknown) => {
+  const preview = await runPreviewJob(built.input, { key: ctx.params.id! }).catch((err: unknown) => {
     throw simulationLimitAsActionError(err) ?? err;
   });
   return { preview: { ...preview, opponent: built.opponent, game: built.label, snapshot: loaded.version } };

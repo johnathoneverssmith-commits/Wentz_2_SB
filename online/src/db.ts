@@ -195,10 +195,42 @@ interface Gate {
   waiters: { grant: () => void; timer: NodeJS.Timeout }[];
 }
 const gates = new Map<string, Gate>();
-const queueMax = (): number => Number(process.env.LEAGUE_QUEUE_MAX ?? 16);
-const queueWaitMs = (): number => Number(process.env.LEAGUE_QUEUE_WAIT_MS ?? 120_000);
+const positiveInt = (raw: string | undefined, fallback: number): number => {
+  const n = Number(raw);
+  return raw !== undefined && Number.isInteger(n) && n > 0 ? n : fallback;
+};
+const queueMax = (): number => positiveInt(process.env.LEAGUE_QUEUE_MAX, 16);
+// (a NaN here used to become a 1 ms timer: every queued writer was refused at once)
+const queueWaitMs = (): number => positiveInt(process.env.LEAGUE_QUEUE_WAIT_MS, 120_000);
 
-async function enterLeague(leagueId: string): Promise<() => void> {
+export const REQUEST_BUDGET_DEFAULT_MS = 270_000;
+let budgetForTest: number | null = null;
+/** Test-only: a shorter request budget than the validated range allows. */
+export function setRequestBudgetForTest(ms: number | null): void {
+  budgetForTest = ms;
+}
+/**
+ * How long one league request may spend WAITING and SIMULATING in this process, from the moment it asks for the league
+ * to the moment it starts to commit: the league's turn, a pooled connection, the row lock, and the games. Each of
+ * those has its own limit too; this is the one that makes the total a number rather than a sum of worst cases.
+ * `LEAGUE_REQUEST_BUDGET_MS`, whole ms, 10000-285000, default 270000: under the browser's 300 s action timeout, with
+ * the remainder for the commit and the reply. It is the server's own bound, not a promise that no request can time
+ * out: a proxy in front of the server may give up sooner, and the client's recovery (reconcile) covers that.
+ */
+export function requestBudgetMs(): number {
+  if (budgetForTest !== null) return budgetForTest;
+  const raw = process.env.LEAGUE_REQUEST_BUDGET_MS;
+  const n = Number(raw);
+  if (raw === undefined || raw === "") return REQUEST_BUDGET_DEFAULT_MS;
+  if (!Number.isInteger(n) || n < 10_000 || n > 285_000) {
+    // eslint-disable-next-line no-console
+    console.warn(`LEAGUE_REQUEST_BUDGET_MS=${JSON.stringify(raw.slice(0, 20))} ignored: expected whole milliseconds from 10000 to 285000; using ${REQUEST_BUDGET_DEFAULT_MS}`);
+    return REQUEST_BUDGET_DEFAULT_MS;
+  }
+  return n;
+}
+
+async function enterLeague(leagueId: string, maxWaitMs = queueWaitMs()): Promise<() => void> {
   let gate = gates.get(leagueId);
   if (!gate) {
     gate = { waiters: [] };
@@ -219,7 +251,7 @@ async function enterLeague(leagueId: string): Promise<() => void> {
         const at = g.waiters.indexOf(entry);
         if (at >= 0) g.waiters.splice(at, 1);
         reject(new ActionError("The league is busy finishing something else (a stage is being played). Try again in a moment.", 503));
-      }, queueWaitMs()),
+      }, Math.min(queueWaitMs(), maxWaitMs)),
     };
     g.waiters.push(entry);
   });
@@ -238,6 +270,30 @@ function leaveLeague(leagueId: string): void {
 /** Writers queued behind the one running, for tests and diagnostics. */
 export function queuedWriters(leagueId: string): number {
   return gates.get(leagueId)?.waiters.length ?? 0;
+}
+
+class ConnectWaitExceeded extends Error {}
+/** A pooled connection, or `ConnectWaitExceeded` if none is free in `ms` (a connection that arrives late goes straight back). */
+function connectWithin(ms: number): Promise<pg.PoolClient> {
+  if (!Number.isFinite(ms)) return pool.connect();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      reject(new ConnectWaitExceeded());
+    }, Math.max(0, ms));
+    pool.connect().then(
+      (c) => {
+        clearTimeout(timer);
+        if (settled) c.release();
+        else resolve(c);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        if (!settled) reject(e);
+      },
+    );
+  });
 }
 
 /**
@@ -293,10 +349,12 @@ export async function withLeague<T>(
   opts: { expectedVersion?: string | undefined; actorUserId?: string | undefined; allowWhilePaused?: boolean | undefined } = {},
 ): Promise<{ result: T; version: string }> {
   const queued = Date.now();
-  const leaveQueue = await enterLeague(leagueId);
+  // one budget for the whole request, however many separate waits it passes through
+  const budgetEnd = queued + requestBudgetMs();
+  const leaveQueue = await enterLeague(leagueId, budgetEnd - queued);
   const queueMs = Date.now() - queued;
   try {
-    return await withLeagueLocked(leagueId, apply, opts, queueMs);
+    return await withLeagueLocked(leagueId, apply, opts, queueMs, budgetEnd);
   } finally {
     leaveQueue();
   }
@@ -307,6 +365,7 @@ async function withLeagueLocked<T>(
   apply: (loaded: LoadedLeague, client: pg.PoolClient) => Promise<{ result: T } & Applied>,
   opts: { expectedVersion?: string | undefined; actorUserId?: string | undefined; allowWhilePaused?: boolean | undefined },
   queueMs = 0,
+  budgetEnd = Number.POSITIVE_INFINITY,
 ): Promise<{ result: T; version: string }> {
   // What a slow or failed league transaction needs to be read off the log: how long the request waited its turn,
   // how long the row lock was actually held (from the SELECT ... FOR UPDATE that took it to the COMMIT or ROLLBACK
@@ -323,7 +382,10 @@ async function withLeagueLocked<T>(
   };
   // a database that is down or restarting refuses here, before there is any
   // transaction: still "your move was not saved", not a 500
-  const client = await pool.connect().catch((err: unknown) => {
+  const client = await connectWithin(budgetEnd - Date.now()).catch((err: unknown) => {
+    if (err instanceof ConnectWaitExceeded) {
+      throw new ActionError("The server is too busy to start that right now, so nothing was saved. Try again in a moment.", 503);
+    }
     if (!isConnectionError(err)) throw err;
     // eslint-disable-next-line no-console
     console.error(`league ${leagueId}: could not reach the database`, err);
@@ -334,6 +396,9 @@ async function withLeagueLocked<T>(
   let committing = false;
   try {
     await client.query("BEGIN");
+    // a lock held by someone else (another server process, during a deploy) is waited for only as long as this request
+    // has left: past it the request is refused, nothing written. (Never `statement_timeout`: it could cancel a COMMIT.)
+    if (Number.isFinite(budgetEnd)) await client.query(`SET LOCAL lock_timeout = ${Math.max(1, Math.floor(budgetEnd - Date.now()))}`);
     const rows = await client.query<{
       state: LeagueState;
       version: string;
@@ -407,7 +472,7 @@ async function withLeagueLocked<T>(
       trace.jobs = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind));
       const simStarted = Date.now();
       try {
-        out.state = await runBlockJobs(out.state, jobs);
+        out.state = await runBlockJobs(out.state, jobs, { key: leagueId, budgetMs: Math.max(0, budgetEnd - Date.now()) });
       } catch (err) {
         // a hung worker (deadline) or a refusing pool: roll back, release the lock, and say so — see simPool.ts
         const limit = simulationLimitAsActionError(err);
@@ -533,6 +598,11 @@ async function withLeagueLocked<T>(
       );
     }
     if (err instanceof ScoutingUnavailable) throw new ActionError(err.message, 503);
+    // lock_timeout (above): somebody else holds this league's row and this request's budget ran out waiting. Nothing
+    // was written, and COMMIT cannot raise this, so "nothing was saved" is exact.
+    if ((err as { code?: string } | null)?.code === "55P03") {
+      throw new ActionError("The league is busy finishing something else, so nothing was saved. Try again in a moment.", 503);
+    }
     throw err;
   } finally {
     guard.release(rollbackFailed);

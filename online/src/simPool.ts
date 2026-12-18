@@ -34,12 +34,22 @@ import { type PreviewInput, runPreview } from "./planPreview.js";
  *    queued behind it while the pool is broken) is played in-process, as before, and the worker is tried again after
  *    `COOL_OFF_MS`.
  *
- * RELATION TO THE OTHER LIMITS. The browser gives an action 300 s (`ACTION_TIMEOUT_MS`) before it treats it as
- * unanswered and starts its 4-minute reconcile; a league request waits at most `LEAGUE_QUEUE_WAIT_MS` (120 s) for the
- * league's turn. The defaults here (queue 90 s, execution 120 s) keep a request that only waits for the simulation
- * under that 300 s, so the GM gets a definite "not saved, press again" instead of an unknown. Both are configurable
- * with `SIM_JOB_TIMEOUT_MS` and `SIM_QUEUE_WAIT_MS` (milliseconds; whole numbers, 5000-240000 and 1000-240000;
- * anything else is ignored with a warning).
+ * RELATION TO THE OTHER LIMITS. A request is bounded as a whole by `withLeague`'s budget (`LEAGUE_REQUEST_BUDGET_MS`,
+ * default 270 s): the league's turn, a pooled connection, the row lock (`lock_timeout`) and this simulation all draw on
+ * it, and a job's queue wait and execution deadline are clamped to what the request has left. So the worst case is
+ * the budget plus the commit and the reply, not the sum of the separate limits. It is under the browser's 300 s
+ * action timeout (`ACTION_TIMEOUT_MS`), which is the server's own margin, not a promise: a proxy in front of the server
+ * may give up sooner, and the client then reconciles (its 4-minute bounded recovery). Within the budget: queue wait
+ * `SIM_QUEUE_WAIT_MS` (default 30 s, refused unstarted, enforced per job while it waits) and execution
+ * `SIM_JOB_TIMEOUT_MS` (default 120 s, from dispatch). One advance is ONE dispatch however many jobs it carries
+ * (the worker plays them in order inside one message), so one deadline covers the batch.
+ *
+ * QUARANTINE. A league whose own jobs time out three times running is refused (its jobs only) for `COOL_OFF_MS`;
+ * the rest of the pool carries on. Only a run of timeouts that spans more than one league quarantines the whole pool,
+ * because then it is the worker or the machine. Any reply resets the run. After a cool-off the next job is a probe: it
+ * runs on a fresh worker, and one more timeout starts the cool-off again. The pool is still ONE worker shared by every
+ * league, so while a league's hung job runs, every other league's jobs wait (bounded by the queue wait, then refused):
+ * that cost is accepted here and is the reason a durable, per-league job design would be a separate piece of work.
  */
 let worker: Worker | null = null;
 let generation = 0;
@@ -49,10 +59,13 @@ const COOL_OFF_MS = 60_000;
 const MAX_CONSECUTIVE_TIMEOUTS = 3;
 let consecutiveTimeouts = 0;
 let quarantinedUntil = 0;
+// the leagues behind the current run of timeouts, and each league's own run: see `noteTimeout`
+const timeoutKeys = new Set<string>();
+const keyStreaks = new Map<string, { n: number; until: number }>();
 let nextId = 1;
 
 export const SIM_JOB_TIMEOUT_DEFAULT_MS = 120_000;
-export const SIM_QUEUE_WAIT_DEFAULT_MS = 90_000;
+export const SIM_QUEUE_WAIT_DEFAULT_MS = 30_000;
 
 export interface SimLimits {
   /** How long one job may run on the worker before it is abandoned and the worker terminated. */
@@ -110,7 +123,7 @@ export class SimulationTimeoutError extends Error {
 /** The job was refused without running (waited too long in the queue, or the pool is quarantined after repeated timeouts). */
 export class SimulationBusyError extends Error {
   constructor(
-    readonly reason: "queue-wait" | "quarantined" | "shutdown",
+    readonly reason: "queue-wait" | "quarantined" | "league-quarantined" | "budget" | "shutdown",
     readonly what: string,
   ) {
     super(`simulation ${what} refused: ${reason}`);
@@ -129,8 +142,14 @@ interface Job {
   what: string;
   message: Record<string, unknown>;
   enqueuedAt: number;
+  /** which league asked: a league that keeps hanging the worker is refused without refusing the others */
+  key: string | undefined;
+  /** the request's own deadline (absolute ms): nothing here may run, or wait, past it */
+  budgetEnd: number;
   startedAt?: number;
   timer?: NodeJS.Timeout;
+  /** expires a job that has waited too long behind others, whether or not the head of the queue has finished */
+  queueTimer?: NodeJS.Timeout;
   resolve: (out: LeagueState & PlanPreview) => void;
   reject: (e: Error) => void;
 }
@@ -144,8 +163,17 @@ export function setWorkerFactoryForTest(factory: (() => Worker) | null): void {
 }
 
 /** What the pool holds right now: for tests and for the shutdown check. */
-export function simPoolStats(): { worker: boolean; generation: number; active: boolean; queued: number; consecutiveTimeouts: number; quarantined: boolean } {
-  return { worker: worker !== null, generation, active: active !== null, queued: queue.length, consecutiveTimeouts, quarantined: Date.now() < quarantinedUntil };
+export function simPoolStats(): { worker: boolean; generation: number; active: boolean; queued: number; consecutiveTimeouts: number; quarantined: boolean; quarantinedLeagues: string[] } {
+  const now = Date.now();
+  return {
+    worker: worker !== null,
+    generation,
+    active: active !== null,
+    queued: queue.length,
+    consecutiveTimeouts,
+    quarantined: now < quarantinedUntil,
+    quarantinedLeagues: [...keyStreaks].filter(([, v]) => now < v.until).map(([k]) => k),
+  };
 }
 
 function logEvent(event: Record<string, unknown>): void {
@@ -165,7 +193,13 @@ function detach(w: Worker): void {
 function terminate(w: Worker): void {
   detach(w);
   if (worker === w) worker = null;
-  void Promise.resolve(w.terminate()).catch(() => undefined);
+  try {
+    // a terminate that throws or rejects must not take the server down from inside a timer: the worker is already
+    // detached and forgotten, so the worst case is a thread that lingers until the process ends
+    void Promise.resolve(w.terminate()).catch((err: unknown) => logEvent({ outcome: "terminate-failed", error: String(err).slice(0, 200) }));
+  } catch (err) {
+    logEvent({ outcome: "terminate-failed", error: String(err).slice(0, 200) });
+  }
 }
 
 function getWorker(): Worker | null {
@@ -184,7 +218,7 @@ function getWorker(): Worker | null {
       const job = active;
       const out = msg.preview ?? msg.state;
       finish(job);
-      consecutiveTimeouts = 0;
+      noteResponsive(job);
       if (msg.error || !out) job.reject(new Error(msg.error ?? "simulation worker returned nothing"));
       else job.resolve(out as LeagueState & PlanPreview);
       pump();
@@ -215,29 +249,59 @@ function getWorker(): Worker | null {
 function finish(job: Job): void {
   if (job.timer) clearTimeout(job.timer);
   delete job.timer;
+  if (job.queueTimer) clearTimeout(job.queueTimer);
+  delete job.queueTimer;
   if (active === job) active = null;
 }
 
-function onDeadline(job: Job, w: Worker, gen: number): void {
+/** A reply (even an error) proves the worker is alive and answering: forget the run of timeouts, for the pool and the league. */
+function noteResponsive(job: Job): void {
+  consecutiveTimeouts = 0;
+  timeoutKeys.clear();
+  if (job.key !== undefined) keyStreaks.delete(job.key);
+}
+
+/**
+ * Counts a timeout. One league that keeps hanging the worker is refused for a cool-off after
+ * `MAX_CONSECUTIVE_TIMEOUTS` of its own jobs, and the other leagues carry on; the whole pool is quarantined only when
+ * the run of timeouts spans more than one league (then it is the worker or the machine, not one league's data).
+ */
+function noteTimeout(job: Job): string {
+  consecutiveTimeouts++;
+  if (job.key !== undefined) {
+    timeoutKeys.add(job.key);
+    const streak = keyStreaks.get(job.key) ?? { n: 0, until: 0 };
+    streak.n++;
+    if (streak.n >= MAX_CONSECUTIVE_TIMEOUTS) streak.until = Date.now() + COOL_OFF_MS;
+    keyStreaks.set(job.key, streak);
+    if (streak.n >= MAX_CONSECUTIVE_TIMEOUTS) {
+      if (timeoutKeys.size < 2) return `league refused for ${COOL_OFF_MS} ms after ${streak.n} timeouts of its own`;
+    }
+  }
+  if (consecutiveTimeouts >= MAX_CONSECUTIVE_TIMEOUTS && (job.key === undefined || timeoutKeys.size >= 2)) {
+    quarantinedUntil = Date.now() + COOL_OFF_MS;
+    return `pool quarantined for ${COOL_OFF_MS} ms after ${consecutiveTimeouts} timeouts in a row across ${Math.max(timeoutKeys.size, 1)} league(s)`;
+  }
+  return "fresh worker for the next job";
+}
+
+function onDeadline(job: Job, w: Worker, gen: number, deadlineMs: number): void {
   if (active !== job) return;
-  const { jobTimeoutMs } = simLimits();
   finish(job);
   terminate(w);
-  consecutiveTimeouts++;
-  const quarantine = consecutiveTimeouts >= MAX_CONSECUTIVE_TIMEOUTS;
-  if (quarantine) quarantinedUntil = Date.now() + COOL_OFF_MS;
+  const recovery = noteTimeout(job);
   logEvent({
     jobs: job.what,
     mode: "worker",
     outcome: "timeout",
     executionMs: Date.now() - (job.startedAt ?? Date.now()),
     queueMs: (job.startedAt ?? Date.now()) - job.enqueuedAt,
-    deadlineMs: jobTimeoutMs,
+    deadlineMs,
     generation: gen,
     worker: "terminated",
-    recovery: quarantine ? `quarantined ${COOL_OFF_MS} ms after ${consecutiveTimeouts} timeouts in a row` : "fresh worker for the next job",
+    recovery,
   });
-  job.reject(new SimulationTimeoutError(jobTimeoutMs, job.what));
+  job.reject(new SimulationTimeoutError(deadlineMs, job.what));
   pump();
 }
 
@@ -245,16 +309,25 @@ function onDeadline(job: Job, w: Worker, gen: number): void {
 function pump(): void {
   while (!active && queue.length > 0) {
     const job = queue.shift()!;
-    const { queueWaitMs, jobTimeoutMs } = simLimits();
-    const waited = Date.now() - job.enqueuedAt;
-    if (waited > queueWaitMs) {
-      logEvent({ jobs: job.what, mode: "worker", outcome: "queue-wait-exceeded", queueMs: waited, queueWaitMs });
-      job.reject(new SimulationBusyError("queue-wait", job.what));
+    if (job.queueTimer) clearTimeout(job.queueTimer);
+    delete job.queueTimer;
+    const { jobTimeoutMs } = simLimits();
+    const now = Date.now();
+    const waited = now - job.enqueuedAt;
+    const remaining = job.budgetEnd - now;
+    if (remaining <= 0) {
+      logEvent({ jobs: job.what, mode: "worker", outcome: "request-budget-exhausted", queueMs: waited });
+      job.reject(new SimulationBusyError("budget", job.what));
       continue;
     }
-    if (Date.now() < quarantinedUntil) {
+    if (now < quarantinedUntil) {
       logEvent({ jobs: job.what, mode: "worker", outcome: "refused-quarantined", queueMs: waited });
       job.reject(new SimulationBusyError("quarantined", job.what));
+      continue;
+    }
+    if (job.key !== undefined && now < (keyStreaks.get(job.key)?.until ?? 0)) {
+      logEvent({ jobs: job.what, mode: "worker", outcome: "refused-league-quarantined", queueMs: waited });
+      job.reject(new SimulationBusyError("league-quarantined", job.what));
       continue;
     }
     const w = getWorker();
@@ -262,9 +335,11 @@ function pump(): void {
       job.reject(new WorkerUnavailable("no simulation worker is available"));
       continue;
     }
-    job.startedAt = Date.now();
+    // the deadline starts here, at dispatch (queue wait is bounded separately), and never outlasts the request's budget
+    const deadlineMs = Math.min(jobTimeoutMs, remaining);
+    job.startedAt = now;
     active = job;
-    job.timer = setTimeout(() => onDeadline(job, w, generation), jobTimeoutMs);
+    job.timer = setTimeout(() => onDeadline(job, w, generation, deadlineMs), deadlineMs);
     job.timer.unref();
     try {
       w.postMessage({ id: job.id, ...job.message });
@@ -275,24 +350,52 @@ function pump(): void {
   }
 }
 
-function dispatch<T>(what: string, message: Record<string, unknown>): Promise<{ out: T; queueMs: number }> {
+/** A job that has waited `queueWaitMs` (or until its request's budget ends) behind others is refused, wherever it is in the queue. */
+function expireQueued(job: Job): void {
+  const at = queue.indexOf(job);
+  if (at < 0) return;
+  queue.splice(at, 1);
+  delete job.queueTimer;
+  const waited = Date.now() - job.enqueuedAt;
+  const budget = Date.now() >= job.budgetEnd;
+  logEvent({ jobs: job.what, mode: "worker", outcome: budget ? "request-budget-exhausted" : "queue-wait-exceeded", queueMs: waited, queueWaitMs: simLimits().queueWaitMs });
+  job.reject(new SimulationBusyError(budget ? "budget" : "queue-wait", job.what));
+}
+
+export interface RunOptions {
+  /** the league asking (so one league's repeated hangs are refused on their own) */
+  key?: string;
+  /** how long the whole request has left (ms): the job neither waits nor runs past it. Default: no request budget. */
+  budgetMs?: number;
+}
+
+function dispatch<T>(what: string, message: Record<string, unknown>, opts: RunOptions = {}): Promise<{ out: T; queueMs: number }> {
   return new Promise((resolve, reject) => {
+    const now = Date.now();
     const job: Job = {
       id: nextId++,
       what,
       message,
-      enqueuedAt: Date.now(),
+      key: opts.key,
+      enqueuedAt: now,
+      budgetEnd: opts.budgetMs === undefined ? Number.POSITIVE_INFINITY : now + opts.budgetMs,
       resolve: (out) => resolve({ out: out as T, queueMs: (job.startedAt ?? job.enqueuedAt) - job.enqueuedAt }),
       reject,
     };
     queue.push(job);
+    // only a job that is actually waiting behind another needs an expiry; `pump` below starts an idle pool's job at once
+    job.queueTimer = setTimeout(() => expireQueued(job), Math.max(0, Math.min(simLimits().queueWaitMs, job.budgetEnd - now)));
+    job.queueTimer.unref();
     pump();
   });
 }
 
 /** Rejects everything waiting or running and stops the worker and its timers. For shutdown and tests. */
 export function shutdownSimPool(): void {
-  for (const job of queue.splice(0)) job.reject(new SimulationBusyError("shutdown", job.what));
+  for (const job of queue.splice(0)) {
+    if (job.queueTimer) clearTimeout(job.queueTimer);
+    job.reject(new SimulationBusyError("shutdown", job.what));
+  }
   if (active) {
     const job = active;
     finish(job);
@@ -302,6 +405,8 @@ export function shutdownSimPool(): void {
   consecutiveTimeouts = 0;
   quarantinedUntil = 0;
   brokenUntil = 0;
+  timeoutKeys.clear();
+  keyStreaks.clear();
 }
 
 /**
@@ -323,13 +428,13 @@ function logBlock(jobs: BlockJob[], mode: "worker" | "in-process" | "in-process-
  * Plays `jobs` against `state` and returns the state they produce.
  * Throws `SimulationTimeoutError` / `SimulationBusyError` (never re-run in-process) when the worker hangs or is refusing work.
  */
-export async function runBlockJobs(state: LeagueState, jobs: BlockJob[]): Promise<LeagueState> {
+export async function runBlockJobs(state: LeagueState, jobs: BlockJob[], opts: RunOptions = {}): Promise<LeagueState> {
   if (jobs.length === 0) return state;
   const started = Date.now();
   const what = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind)).join("+");
   let failure: string | undefined;
   try {
-    const { out, queueMs } = await dispatch<LeagueState>(what, { state, jobs });
+    const { out, queueMs } = await dispatch<LeagueState>(what, { state, jobs }, opts);
     logBlock(jobs, "worker", started, undefined, queueMs);
     return out;
   } catch (err) {
@@ -354,9 +459,9 @@ export async function runBlockJobs(state: LeagueState, jobs: BlockJob[]): Promis
 }
 
 /** A game-plan preview (`planPreview.ts`): a few seconds of games, off the request thread. Same deadline as a block. */
-export async function runPreviewJob(input: PreviewInput): Promise<PlanPreview> {
+export async function runPreviewJob(input: PreviewInput, opts: RunOptions = {}): Promise<PlanPreview> {
   try {
-    return (await dispatch<PlanPreview>("preview", { preview: input })).out;
+    return (await dispatch<PlanPreview>("preview", { preview: input }, opts)).out;
   } catch (err) {
     if (isSimulationLimitError(err)) throw err;
     if (!(err instanceof WorkerUnavailable)) console.error("plan preview in the worker failed; running it in-process", err);
