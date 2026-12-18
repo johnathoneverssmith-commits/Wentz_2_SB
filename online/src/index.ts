@@ -397,9 +397,10 @@ get("/leagues/:id", async (ctx) => {
   }
   // the figure's hidden price points, and other GMs' bargains before the reveal
   redactHoodedFigureFor(state, franchise?.teamCode ?? null);
-  if (state.draft?.targetsByGm && franchise) {
+  // (a commissioner who holds no team has no stars of their own: they get none, not everyone's)
+  if (state.draft?.targetsByGm) {
     state.draft.targetsByGm = Object.fromEntries(
-      Object.entries(state.draft.targetsByGm).filter(([gmId]) => gmId === franchise.gmId),
+      Object.entries(state.draft.targetsByGm).filter(([gmId]) => gmId === franchise?.gmId),
     );
   }
 
@@ -466,8 +467,9 @@ get("/leagues/:id", async (ctx) => {
   // A player's hidden ceiling never leaves the server (`privacyView.ts`)
   stripPrivatePlayerFields(state);
   // Another person's GM identity and game plan are theirs: a CPU GM's identity
-  // is public (the app shows it) and a person's is not.
-  for (const g of state.gms) if (g.isHuman && g.id !== franchise?.gmId) delete g.strategy;
+  // is public (the app shows it) and a person's is not. Not tied to `isHuman`: a seat that was vacated is no longer a
+  // person's, but the choice that person made is still theirs (`vacateSeat` clears it; this covers older saves).
+  for (const g of state.gms) if (g.id !== franchise?.gmId) delete g.strategy;
   if (state.gamePlans) {
     const mine = franchise?.teamCode;
     state.gamePlans = mine && state.gamePlans[mine] ? { [mine]: state.gamePlans[mine]! } : {};

@@ -191,6 +191,9 @@ export async function claimTeam(
     const { result } = await withLeague(
       leagueId,
       async ({ state }, client) => {
+        // an archived league "can't be joined" (`archiveLeague`) — that held for the invite code and not for this
+        const live = await client.query(`SELECT 1 FROM leagues WHERE id = $1 AND archived_at IS NULL`, [leagueId]);
+        if (!live.rows[0]) throw new ActionError("That league has been archived, so it can't be joined.", 409);
         const already = await client.query(
           `SELECT team_code FROM franchises WHERE league_id = $1 AND user_id = $2`,
           [leagueId, userId],
@@ -389,6 +392,9 @@ export async function vacateSeat(
     if (gm) {
       gm.isHuman = false;
       gm.name = "Open seat";
+      // the identity the person chose was theirs, not the seat's: the CPU runs the team on its own GM's, and the next
+      // person to take the seat does not inherit (or get to read) their predecessor's private pick
+      delete gm.strategy;
       delete state.readiness[gm.id];
     }
     if (state.teams[teamCode]) state.teams[teamCode]!.controlledBy = { kind: "ai" };
