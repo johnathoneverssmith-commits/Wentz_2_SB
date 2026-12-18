@@ -1018,7 +1018,9 @@ export function decideContractMove(
             ? toPracticeSquad(state, p)
             : move.kind === "promote"
               ? promoteFromPracticeSquad(state, p)
-              : extendContract(state, p, move);
+              : move.kind === "extend"
+                ? extendContract(state, p, move)
+                : { ok: false as const, reason: "That isn't a contract move." };
   if (!out.ok) throw new ActionError(out.reason ?? "That contract move isn't allowed.");
   recomputeTeamRatings(state);
   return {

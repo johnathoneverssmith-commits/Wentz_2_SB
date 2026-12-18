@@ -161,7 +161,15 @@ export function extendContract(
 ): ContractMoveResult {
   const c = p.contract;
   if (!c) return { ok: false, reason: "He isn't under contract." };
-  if (offer.years < 1) return { ok: false, reason: "An extension has to add at least a year." };
+  // the terms may be whatever a client sent: only finite numbers, whole years one to five, and money that is a salary
+  const { baseSalary: sal, years: yrs, guaranteed: gtd } = offer as { baseSalary: unknown; years: unknown; guaranteed: unknown };
+  if (typeof yrs !== "number" || !Number.isInteger(yrs) || yrs < 1 || yrs > 5) {
+    return { ok: false, reason: "An extension adds one to five whole years." };
+  }
+  if (typeof sal !== "number" || !Number.isFinite(sal) || sal <= 0) return { ok: false, reason: "Enter a salary." };
+  if (typeof gtd !== "number" || !Number.isFinite(gtd) || gtd < 0) {
+    return { ok: false, reason: "The guarantee has to be a sum of money, not less than nothing." };
+  }
   if (offer.structure !== undefined && !isStructure(offer.structure)) return { ok: false, reason: "Unknown contract structure." };
 
   const ask = extensionAsk(p, marketScale(state));
