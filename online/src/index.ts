@@ -161,8 +161,11 @@ function tooManyMessage(seconds: number): string {
  */
 function attemptKey(ctx: Ctx, name: string): string {
   const fwd = ctx.req.headers["x-forwarded-for"];
+  // The LAST entry is the one our own proxy appended; the first is whatever
+  // the client chose to send, so keying on it let a guesser rotate the header
+  // and never reach the limit.
   const addr =
-    (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() ||
+    (Array.isArray(fwd) ? fwd[fwd.length - 1] : fwd)?.split(",").pop()?.trim() ||
     ctx.req.socket.remoteAddress ||
     "unknown";
   return `${addr}|${name.trim().toLowerCase()}`;

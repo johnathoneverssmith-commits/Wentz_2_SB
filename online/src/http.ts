@@ -55,7 +55,15 @@ function match(method: string, path: string): { route: Route; params: Record<str
     let ok = true;
     for (let i = 0; i < segs.length; i++) {
       const p = r.pattern[i]!;
-      if (p.startsWith(":")) params[p.slice(1)] = decodeURIComponent(segs[i]!);
+      if (p.startsWith(":")) {
+        try {
+          params[p.slice(1)] = decodeURIComponent(segs[i]!);
+        } catch {
+          // a stray "%" in a path is a bad request, not a crash: this runs
+          // outside the handler's try, so a throw here was an unhandled rejection
+          throw new ActionError("That address isn't valid.", 400);
+        }
+      }
       else if (p !== segs[i]) {
         ok = false;
         break;
@@ -70,7 +78,14 @@ function cookies(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const i = part.indexOf("=");
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) {
+      const raw = part.slice(i + 1).trim();
+      try {
+        out[part.slice(0, i).trim()] = decodeURIComponent(raw);
+      } catch {
+        out[part.slice(0, i).trim()] = raw;
+      }
+    }
   }
   return out;
 }
@@ -198,6 +213,40 @@ async function sendSimEngine(req: IncomingMessage, res: ServerResponse, uiFile: 
   res.end(req.method === "HEAD" ? undefined : gz ? hit.zipped : hit.raw);
 }
 
+/**
+ * Cross-site request forgery. In production the session cookie is
+ * `SameSite=None` (the API and UI can be different sites), so a browser attaches
+ * it to a request made by ANY page. CORS only stops a page *reading* the answer;
+ * a form post with `Content-Type: text/plain` and a JSON body is a "simple"
+ * request that is sent without a preflight, and `readBody` parsed it all the
+ * same, so a third-party page could have a signed-in GM sign, trade or release.
+ *
+ * Two independent checks, either of which closes that: a body must declare
+ * itself JSON (a cross-site page cannot send that without a preflight, which
+ * CORS then refuses), and a browser-supplied `Origin` must be this server's own
+ * or the configured client's. A request with no `Origin` is not a browser
+ * cross-site request (curl, tests, same-origin GETs).
+ */
+function guardCrossSite(req: IncomingMessage): void {
+  const origin = req.headers.origin;
+  if (origin && origin !== "null") {
+    const allowed = new Set<string>();
+    if (process.env.CLIENT_ORIGIN) allowed.add(process.env.CLIENT_ORIGIN.replace(/\/$/, ""));
+    if (req.headers.host) {
+      allowed.add(`https://${req.headers.host}`);
+      allowed.add(`http://${req.headers.host}`);
+    }
+    if (!allowed.has(origin)) throw new ActionError("This request came from another site.", 403);
+  } else if (origin === "null") {
+    throw new ActionError("This request came from another site.", 403);
+  }
+  const length = Number(req.headers["content-length"] ?? 0);
+  const chunked = req.headers["transfer-encoding"] != null;
+  if ((length > 0 || chunked) && !/^application\/json\b/i.test(String(req.headers["content-type"] ?? ""))) {
+    throw new ActionError("Send JSON with a JSON content type.", 415);
+  }
+}
+
 export async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const origin = process.env.CLIENT_ORIGIN;
   if (origin) {
@@ -235,7 +284,14 @@ export async function handle(req: IncomingMessage, res: ServerResponse): Promise
     }
     return;
   }
-  const found = match(req.method ?? "GET", url.pathname);
+  let found: ReturnType<typeof match>;
+  try {
+    found = match(req.method ?? "GET", url.pathname);
+  } catch (err) {
+    res.writeHead((err as ActionError).status ?? 400, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: (err as Error).message }));
+    return;
+  }
   if (!found) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: `No route for ${req.method} ${url.pathname}` }));
@@ -243,6 +299,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse): Promise
   }
 
   try {
+    if (req.method === "POST") guardCrossSite(req);
     const session = readSession(cookies(req).sid);
     const ctx: Ctx = {
       req,
