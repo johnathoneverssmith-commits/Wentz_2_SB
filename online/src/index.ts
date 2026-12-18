@@ -159,19 +159,35 @@ function tooManyMessage(seconds: number): string {
  * GM out of their own league by guessing at their name from the outside,
  * which turns a brake into a weapon.
  */
-function attemptKey(ctx: Ctx, name: string): string {
+function clientAddress(ctx: Ctx): string {
+  // The first X-Forwarded-For entry is whatever the client wrote; a proxy
+  // appends the address it actually saw at the END. Trust only that one.
   const fwd = ctx.req.headers["x-forwarded-for"];
-  const addr =
-    (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() ||
-    ctx.req.socket.remoteAddress ||
-    "unknown";
-  return `${addr}|${name.trim().toLowerCase()}`;
+  const raw = Array.isArray(fwd) ? fwd.join(",") : fwd;
+  const last = raw?.split(",").pop()?.trim();
+  return last || ctx.req.socket.remoteAddress || "unknown";
+}
+
+function attemptKey(ctx: Ctx, name: string): string {
+  return `${clientAddress(ctx)}|${name.trim().toLowerCase()}`;
+}
+
+/** Per-name ceiling across all addresses, so rotating addresses is not free. */
+const NAME_MAX_ATTEMPTS = 100;
+function nameKey(name: string): string {
+  return `*|${name.trim().toLowerCase()}`;
+}
+function overLimit(ctx: Ctx, name: string): boolean {
+  const key = attemptKey(ctx, name);
+  const addr = tooManyAttempts(key);
+  const all = tooManyAttempts(nameKey(name), Date.now(), NAME_MAX_ATTEMPTS);
+  return addr || all;
 }
 
 post("/auth/register", async (ctx) => {
   const name = field<string>(ctx, "name", "string");
   const key = attemptKey(ctx, name);
-  if (tooManyAttempts(key)) {
+  if (overLimit(ctx, name)) {
     ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
     throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
   }
@@ -184,7 +200,7 @@ post("/auth/register", async (ctx) => {
 post("/auth/login", async (ctx) => {
   const name = field<string>(ctx, "name", "string");
   const key = attemptKey(ctx, name);
-  if (tooManyAttempts(key)) {
+  if (overLimit(ctx, name)) {
     ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
     throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
   }
@@ -201,7 +217,7 @@ post("/auth/login", async (ctx) => {
 post("/auth/password", async (ctx) => {
   const user = requireUser(ctx);
   const key = attemptKey(ctx, user.name);
-  if (tooManyAttempts(key)) {
+  if (overLimit(ctx, user.name)) {
     ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
     throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
   }
@@ -216,7 +232,7 @@ post("/auth/password", async (ctx) => {
 post("/auth/reset", async (ctx) => {
   const name = field<string>(ctx, "name", "string");
   const key = attemptKey(ctx, name);
-  if (tooManyAttempts(key)) {
+  if (overLimit(ctx, name)) {
     ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
     throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
   }
