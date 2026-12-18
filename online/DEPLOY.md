@@ -164,3 +164,32 @@ name) and plays the rest; `--resume <leagueId> --users a,b` picks a league
 back up after a server restart. If you kill the server mid-request and every
 query then fails with "Connection terminated unexpectedly", restart
 `online:db` too — PGlite is one session behind every socket.
+
+## Simulation deadline and the request budget
+
+A season checkpoint plays its block of games on a worker thread while the league's transaction holds its row lock
+and a database connection. A worker that accepts a job and never answers would hold both for ever, so the work is
+bounded (`online/src/simPool.ts`, `online/src/db.ts`):
+
+| Variable | Default | Valid | Meaning |
+|---|---|---|---|
+| `LEAGUE_REQUEST_BUDGET_MS` | 270000 | whole ms, 10000-285000 | **the whole request**: the league's turn, a pooled connection, the row lock (`lock_timeout`) and the simulation all draw on it |
+| `SIM_JOB_TIMEOUT_MS` | 120000 | whole ms, 5000-240000 | how long a job may *run* on the worker, from dispatch (clamped to what the request has left) |
+| `SIM_QUEUE_WAIT_MS` | 30000 | whole ms, 1000-240000 | how long a job may *wait* behind other jobs before it is refused unstarted (enforced while it waits) |
+| `LEAGUE_QUEUE_WAIT_MS` | 120000 | whole ms | how long a request waits for its league's turn (it also counts against the budget) |
+
+Invalid values are ignored with a warning and the default is used. The bound is the budget (270 s) plus the commit
+and the reply: not the sum of the limits above, and not a promise that no request times out. The browser gives an
+action 300 s before treating it as unanswered and reconciling; a proxy in front of the server may give up sooner than
+either, which the client's recovery also covers. A single advance is one dispatch however many jobs it carries, so one
+deadline covers the batch. Individual database statements are not separately bounded.
+
+On a deadline or a refusal the transaction rolls back before anything is committed (so "nothing was saved" is exact,
+and the same checkpoint token is still valid) and the GM gets a 503. A timed-out job is never re-run on the main
+thread. A league whose own jobs time out three times in a row is refused for 60 s without affecting other leagues;
+timeouts across several leagues quarantine the whole pool for 60 s. There is one worker for every league: while one
+league's job is hung (up to the deadline) other leagues' jobs wait behind it.
+
+Log lines: `block-sim` (`outcome` `timeout` / `queue-wait-exceeded` / `request-budget-exhausted` /
+`refused-quarantined` / `refused-league-quarantined` / `late-reply-discarded` / `terminate-failed`, with `deadlineMs`,
+`queueMs`) and `league-tx` (`sim: "timeout after N ms"`, `queueMs`, `lockedMs`).
