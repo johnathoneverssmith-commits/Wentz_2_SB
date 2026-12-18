@@ -246,14 +246,16 @@ function suite() {
       expect(look.body.openTeams).toContain("GB");
       expect((await x.call("GET", `/leagues/${leagueId}`)).status).toBe(403);
 
-      const claimB = await b.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "GB" });
+      const claimB = await b.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "GB", inviteCode });
       expect(claimB.status).toBe(200);
       const claimA = await a.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "KC" });
       expect(claimA.status).toBe(200);
       gm.KC = claimA.body.gmId;
       gm.GB = claimB.body.gmId;
       // a taken team, and a full league, are refused
-      expect((await x.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "GB" })).status).toBe(409);
+      expect((await x.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "GB", inviteCode })).status).toBe(409);
+      // knowing the league id is not an invitation
+      expect((await x.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "GB" })).status).toBe(403);
 
       for (const who of [a, b]) {
         const list = await who.call("GET", "/leagues");

@@ -7,7 +7,7 @@
  * is no lobby, no matchmaking and no public directory, because none of those
  * are what this is for.
  */
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 
 import type { DeadlineChoice, LeagueConfig, LeagueState } from "@/domain";
@@ -178,10 +178,22 @@ export async function leagueByInvite(
  * the second insert fails rather than both succeeding. The check before it is
  * there to give the loser a sentence rather than a constraint violation.
  */
+function sameInvite(a: string, b: string): boolean {
+  const x = Buffer.from(a), y = Buffer.from(b.toUpperCase());
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
 export async function claimTeam(
   leagueId: string,
   userId: string,
   teamCode: string,
+  /**
+   * Admission, checked under the league lock. The HTTP route always passes it: a seat is taken with the league's invite
+   * code (what `/invites/:code` and the join screen use) or by the commissioner. A league id alone — which every
+   * current and former member, and anyone shown a lobby, knows — admits nobody. Internal callers that omit it have
+   * already decided who may sit.
+   */
+  admission?: { inviteCode?: string | undefined },
 ): Promise<{ teamCode: string; gmId: string }> {
   // Through `withLeague`, like every other change to a league: it used to
   // write the document on its own, so the other GMs' open pages weren't told
@@ -190,10 +202,17 @@ export async function claimTeam(
   try {
     const { result } = await withLeague(
       leagueId,
-      async ({ state }, client) => {
+      async ({ state, league }, client) => {
         // an archived league "can't be joined" (`archiveLeague`) — that held for the invite code and not for this
         const live = await client.query(`SELECT 1 FROM leagues WHERE id = $1 AND archived_at IS NULL`, [leagueId]);
         if (!live.rows[0]) throw new ActionError("That league has been archived, so it can't be joined.", 409);
+        if (admission) {
+          const typed = (admission.inviteCode ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+          const ok = typed.length > 0 && sameInvite(typed, league.inviteCode);
+          if (!ok && league.commissioner !== userId) {
+            throw new ActionError("Joining a league takes its invite code.", 403);
+          }
+        }
         const already = await client.query(
           `SELECT team_code FROM franchises WHERE league_id = $1 AND user_id = $2`,
           [leagueId, userId],
@@ -419,7 +438,7 @@ export async function vacateSeat(
         },
       ],
     };
-  }, { actorUserId: commissionerId, allowWhilePaused: true });
+  }, { actorUserId: commissionerId, allowWhilePaused: true, ...(leaving ? {} : { commissionerOnly: commissionerId }) });
   return { ok: true };
 }
 

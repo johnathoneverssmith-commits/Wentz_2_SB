@@ -106,7 +106,7 @@ import { redactHoodedFigureFor } from "@/state/hoodedFigure.ts";
 import { redactRandomEventsFor } from "@/state/randomEvents.ts";
 import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
-import { openStream, pruneWatchers } from "./stream.js";
+import { closeWatchersOf, openStream, pruneWatchers } from "./stream.js";
 import { isPushService, vapidKeys } from "./push.js";
 
 const serverStartedAt = new Date().toISOString();
@@ -189,6 +189,7 @@ post("/auth/register", async (ctx) => {
   }
   const user = await register(name, field(ctx, "password", "string"));
   clearAttempts(key);
+  closeWatchersOf(user.id);
   setSessionCookie(ctx.res, signSession(user.id));
   return { user };
 });
@@ -219,6 +220,7 @@ post("/auth/password", async (ctx) => {
   }
   await changePassword(user, field(ctx, "current", "string"), field(ctx, "password", "string"));
   clearAttempts(key);
+  closeWatchersOf(user.id); // streams opened on the old cookies end now; the client reconnects on the fresh one below
   setSessionCookie(ctx.res, signSession(user.id));
   return { ok: true };
 });
@@ -318,7 +320,9 @@ get("/leagues/:id/teams", async (ctx) => {
 
 post("/leagues/:id/claim", async (ctx) => {
   const user = requireUser(ctx);
-  return claimTeam(ctx.params.id!, user.id, field(ctx, "teamCode", "string"));
+  return claimTeam(ctx.params.id!, user.id, field(ctx, "teamCode", "string"), {
+    inviteCode: optional<string>(ctx, "inviteCode"),
+  });
 });
 
 /**
@@ -600,10 +604,12 @@ get("/leagues/:id/stream", async (ctx) => {
   if (!(await franchiseOf(leagueId, user.id))) {
     throw new ActionError("You're not in that league.", 403);
   }
+  const live = await pool.query(`SELECT 1 FROM leagues WHERE id = $1 AND archived_at IS NULL`, [leagueId]);
+  if (!live.rows[0]) throw new ActionError("That league has been archived.", 409);
   await openStream(ctx.res, leagueId, user.id, (fn) => {
     ctx.req.on("aborted", fn);
     ctx.res.on("error", fn);
-  });
+  }, ctx.session);
   return undefined;
 });
 
@@ -867,9 +873,6 @@ function describeConfigChange(patch: Record<string, unknown>): string {
 // any GM could "change" them, and nobody's change reached the league.
 post("/leagues/:id/admin/config", async (ctx) => {
   const user = requireUser(ctx);
-  if (!(await isCommissioner(ctx.params.id!, user.id))) {
-    throw new ActionError("Only the commissioner can change league settings.", 403);
-  }
   const patch = (ctx.body as { patch?: Record<string, unknown> } | undefined)?.patch ?? {};
   const { result } = await withLeague(ctx.params.id!, async ({ state }) => {
     const clean = cleanConfigPatch(state, patch);
@@ -883,7 +886,7 @@ post("/leagues/:id/admin/config", async (ctx) => {
       // say what changed — the other GMs are agreeing to play under it
       events: [{ kind: "config.changed", summary: describeConfigChange(clean.patch) }],
     };
-  }, { actorUserId: user.id });
+  }, { actorUserId: user.id, commissionerOnly: user.id });
   return result;
 });
 
@@ -907,18 +910,20 @@ post("/leagues/:id/admin/archive", async (ctx) => {
 // issues a one-time code (24 hours) and passes it on however the league talks.
 post("/leagues/:id/admin/reset-code", async (ctx) => {
   const user = requireUser(ctx);
-  if (!(await isCommissioner(ctx.params.id!, user.id))) {
-    throw new ActionError("Only the commissioner can do that.", 403);
-  }
   const teamCode = field<string>(ctx, "teamCode", "string");
-  const rows = await pool.query<{ user_id: string; name: string }>(
-    `SELECT f.user_id, u.name FROM franchises f JOIN users u ON u.id = f.user_id
-      WHERE f.league_id = $1 AND f.team_code = $2`,
-    [ctx.params.id!, teamCode],
-  );
-  const gm = rows.rows[0];
-  if (!gm) throw new ActionError("Nobody holds that team.");
-  return { name: gm.name, code: await issueResetCode(gm.user_id, user.id) };
+  // the commissioner is re-checked under the league lock: a code issued by the old commissioner after a transfer would
+  // let them take over a GM's account
+  const { result } = await withLeague(ctx.params.id!, async ({ state }, client) => {
+    const rows = await client.query<{ user_id: string; name: string }>(
+      `SELECT f.user_id, u.name FROM franchises f JOIN users u ON u.id = f.user_id
+        WHERE f.league_id = $1 AND f.team_code = $2`,
+      [ctx.params.id!, teamCode],
+    );
+    const gm = rows.rows[0];
+    if (!gm) throw new ActionError("Nobody holds that team.");
+    return { result: { name: gm.name, code: await issueResetCode(gm.user_id, user.id) }, state, unchanged: true };
+  }, { actorUserId: user.id, commissionerOnly: user.id, allowWhilePaused: true });
+  return result;
 });
 
 // Who holds which seat, for the commissioner's controls in the lobby — they
@@ -975,7 +980,7 @@ post("/leagues/:id/admin/advance", async (ctx) => {
   if (!(await isCommissioner(ctx.params.id!, user.id))) {
     throw new ActionError("Only the commissioner can do that.", 403);
   }
-  return forceAdvance(ctx.params.id!, user.id, requireStage(optional<unknown>(ctx, "stage")), optional<string>(ctx, "checkpoint"));
+  return forceAdvance(ctx.params.id!, user.id, requireStage(optional<unknown>(ctx, "stage")), optional<string>(ctx, "checkpoint"), true);
 });
 
 // The commissioner has an absent GM's staff take the turn they're holding up.
@@ -984,7 +989,7 @@ post("/leagues/:id/admin/take-turn", async (ctx) => {
   if (!(await isCommissioner(ctx.params.id!, user.id))) {
     throw new ActionError("Only the commissioner can do that.", 403);
   }
-  return takeTurnForAbsent(ctx.params.id!, user.id, optional<string>(ctx, "team"));
+  return takeTurnForAbsent(ctx.params.id!, user.id, optional<string>(ctx, "team"), true);
 });
 
 /* ---- lifecycle ------------------------------------------------------- */

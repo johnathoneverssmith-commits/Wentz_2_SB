@@ -310,8 +310,9 @@ export class OnlineLeagueClient {
       version,
     });
 
-  claimTeam = (leagueId: string, teamCode: string) =>
-    this.call<{ teamCode: string; gmId: string }>(`/leagues/${leagueId}/claim`, { teamCode });
+  /** Joining takes the league's invite code; the commissioner needs none. */
+  claimTeam = (leagueId: string, teamCode: string, inviteCode?: string) =>
+    this.call<{ teamCode: string; gmId: string }>(`/leagues/${leagueId}/claim`, { teamCode, ...(inviteCode ? { inviteCode } : {}) });
 
   /** The whole league, as the server has it. This is the source of truth. */
   load = (leagueId: string) => this.call<LeagueView>(`/leagues/${leagueId}`);

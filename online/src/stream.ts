@@ -31,6 +31,7 @@
  */
 import type { ServerResponse } from "node:http";
 
+import { userById } from "./auth.js";
 import { onLeagueCommit, pool } from "./db.js";
 import { feed } from "./inbox.js";
 
@@ -50,6 +51,8 @@ const HEARTBEAT_MS = 25_000;
 interface Watcher {
   res: ServerResponse;
   userId: string;
+  /** When the session cookie that opened this stream was issued; a later password change ends the stream. */
+  issuedAt?: number | undefined;
 }
 
 interface Watched {
@@ -160,13 +163,14 @@ export function attachWatcher(
   leagueId: string,
   userId: string,
   seed: { version: string; lastEventId: number },
+  session?: { issuedAt: number },
 ): () => void {
   let entry = watched.get(leagueId);
   if (!entry) {
     entry = { watchers: new Set(), lastEventId: seed.lastEventId, lastVersion: seed.version };
     watched.set(leagueId, entry);
   }
-  const watcher: Watcher = { res, userId };
+  const watcher: Watcher = { res, userId, issuedAt: session?.issuedAt };
   entry.watchers.add(watcher);
   startTicker();
 
@@ -174,7 +178,14 @@ export function attachWatcher(
   res.write(`retry: 3000\n\n`);
   frame(res, "hello", { version: seed.version });
 
-  const beat = setInterval(() => res.write(`: ping\n\n`), HEARTBEAT_MS);
+  const beat = setInterval(() => {
+    res.write(`: ping\n\n`);
+    // an open stream used to be checked once, at the door: a password change, a seat taken away by another process or a
+    // session that had expired kept receiving the league's news. Re-ask the database each beat.
+    void stillAllowed(watcher, leagueId).then((ok) => {
+      if (!ok) res.end();
+    }, () => undefined);
+  }, HEARTBEAT_MS);
   beat.unref();
 
   let closed = false;
@@ -203,6 +214,7 @@ export async function openStream(
   leagueId: string,
   userId: string,
   onClose: (fn: () => void) => void,
+  session?: { issuedAt: number },
 ): Promise<void> {
   // both reads happen before the headers go out, so a database failure is
   // still a plain JSON error rather than a half-open stream
@@ -227,8 +239,47 @@ export async function openStream(
     attachWatcher(res, leagueId, userId, {
       version: current.rows[0]?.version ?? "0",
       lastEventId: Number(top.rows[0]?.max ?? 0),
-    }),
+    }, session),
   );
+}
+
+/** Whether this stream's session and membership still hold: password not changed since the cookie was issued, still in the league, league not archived. */
+async function stillAllowed(watcher: Watcher, leagueId: string): Promise<boolean> {
+  if (watcher.issuedAt !== undefined && !(await userById(watcher.userId, watcher.issuedAt))) return false;
+  const rows = await pool.query(
+    `SELECT 1 FROM leagues l
+      WHERE l.id = $1 AND l.archived_at IS NULL
+        AND (l.commissioner = $2 OR EXISTS (SELECT 1 FROM franchises f WHERE f.league_id = l.id AND f.user_id = $2))`,
+    [leagueId, watcher.userId],
+  );
+  return rows.rows.length > 0;
+}
+
+/** Close every open stream whose session or membership no longer holds (all leagues this process serves, or one). */
+export async function revalidateWatchers(leagueId?: string): Promise<number> {
+  let closed = 0;
+  for (const [id, w] of [...watched]) {
+    if (leagueId && id !== leagueId) continue;
+    for (const watcher of [...w.watchers]) {
+      if (await stillAllowed(watcher, id)) continue;
+      watcher.res.end();
+      closed += 1;
+    }
+  }
+  return closed;
+}
+
+/** A password changed: the streams that user holds open in this process end now (other processes catch it at their next heartbeat). */
+export function closeWatchersOf(userId: string): number {
+  let closed = 0;
+  for (const w of watched.values()) {
+    for (const watcher of [...w.watchers]) {
+      if (watcher.userId !== userId) continue;
+      watcher.res.end();
+      closed += 1;
+    }
+  }
+  return closed;
 }
 
 /**

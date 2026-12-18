@@ -1128,7 +1128,8 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
 export async function expiredLeagues(): Promise<string[]> {
   const rows = await pool.query<{ league_id: string }>(
     `SELECT league_id FROM league_state
-      WHERE phase_ends_at IS NOT NULL AND phase_ends_at <= now()`,
+      WHERE phase_ends_at IS NOT NULL AND phase_ends_at <= now()
+        AND league_id NOT IN (SELECT id FROM leagues WHERE archived_at IS NOT NULL)`,
   );
   return rows.rows.map((r) => r.league_id);
 }
@@ -1233,7 +1234,7 @@ export function requireStage(value: unknown): string {
  * behind) finds the league already moved and is refused instead of moving it
  * again past a stage nobody saw.
  */
-export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string): Promise<AdvanceOutcome> {
+export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string, commissionerOnly = false): Promise<AdvanceOutcome> {
   const { result } = await withLeague(leagueId, async ({ state, league }) => {
     if (expectedStage !== undefined && expectedStage !== state.stage) {
       throw new ActionError(
@@ -1266,7 +1267,7 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
         },
       ],
     } satisfies { result: AdvanceOutcome } & Applied;
-  }, actorUserId ? { actorUserId } : {});
+  }, actorUserId ? { actorUserId, commissionerOnly: commissionerOnly ? actorUserId : undefined } : {});
   return result;
 }
 
@@ -1295,7 +1296,7 @@ export function takeTurnChecked(state: LeagueState, expectedTeam?: string): stri
  * the length of a turn's clock, every turn; the only lever was forcing the
  * whole stage past, which skipped every other GM's turns as well.
  */
-export async function takeTurnForAbsent(leagueId: string, actorUserId?: string, expectedTeam?: string): Promise<{ played: string[] }> {
+export async function takeTurnForAbsent(leagueId: string, actorUserId?: string, expectedTeam?: string, commissionerOnly = false): Promise<{ played: string[] }> {
   const { result } = await withLeague(leagueId, async ({ state, league }) => {
     if (!isTurnStage(state.stage)) throw new ActionError("Nobody is on a turn clock right now.");
     const played = takeTurnChecked(state, expectedTeam);
@@ -1306,7 +1307,7 @@ export async function takeTurnForAbsent(leagueId: string, actorUserId?: string, 
       phaseEndsAt: deadlineFor(state, league),
       events: [],
     } satisfies { result: { played: string[] } } & Applied;
-  }, actorUserId ? { actorUserId } : {});
+  }, actorUserId ? { actorUserId, commissionerOnly: commissionerOnly ? actorUserId : undefined } : {});
   return result;
 }
 

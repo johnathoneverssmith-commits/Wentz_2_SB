@@ -76,7 +76,8 @@ describe("hidden information and membership over the routes", () => {
       expect((await pull(u)).gms.find((g) => g.id === gmB)!.strategy).toBeUndefined();
     }
     // the same person takes the seat back, so the rest of the file has its two GMs again
-    expect((await post(users.b, "/claim", { teamCode: teamB })).status).toBe(200);
+    const code = (await pool.query<{ invite_code: string }>(`SELECT invite_code FROM leagues WHERE id = $1`, [leagueId])).rows[0]!.invite_code;
+    expect((await post(users.b, "/claim", { teamCode: teamB, inviteCode: code })).status).toBe(200);
   });
 
   maybe("a commissioner with no team is not sent any GM's draft stars", async () => {
@@ -98,7 +99,8 @@ describe("hidden information and membership over the routes", () => {
 
   maybe("an archived league cannot be joined by claiming a team in it by id", async () => {
     expect((await post(users.comm, "/admin/archive")).status).toBe(200);
-    const res = await post(users.late, "/claim", { teamCode: "NYJ" });
+    const code = (await pool.query<{ invite_code: string }>(`SELECT invite_code FROM leagues WHERE id = $1`, [leagueId])).rows[0]!.invite_code;
+    const res = await post(users.late, "/claim", { teamCode: "NYJ", inviteCode: code });
     expect(res.status).toBeGreaterThanOrEqual(400);
     const held = await pool.query(`SELECT 1 FROM franchises WHERE league_id = $1 AND user_id = $2`, [leagueId, users.late]);
     expect(held.rowCount).toBe(0);
