@@ -110,6 +110,12 @@ export interface GameResult {
    * A replay reads them from here, never from the events as they stand now.
    */
   eventRatings?: Record<string, number>;
+  /**
+   * Fingerprints of the replay inputs read from the league as it stands (dressed players and ratings, depth chart,
+   * talent scale), per side, written when the game was played (`online/src/blocks.ts`). A replay that no longer
+   * matches is refused rather than shown as a different game. Absent on older results.
+   */
+  replayCheck?: { home: string; away: string };
 }
 
 export interface ScheduledGame {

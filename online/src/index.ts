@@ -61,7 +61,7 @@ import {
   register,
   signSession,
 } from "./auth.js";
-import { regenerateBroadcast } from "./blocks.js";
+import { regenerateBroadcast, replayUnavailableReason } from "./blocks.js";
 import { previewInput } from "./planPreview.js";
 import { withPreviewSlot } from "./previewGate.js";
 import { runPreviewJob } from "./simPool.js";
@@ -540,6 +540,10 @@ get("/leagues/:id/games/:gameId/broadcast", async (ctx) => {
   if (!seen.some((g) => g.id === gameId)) {
     throw new ActionError("You haven't watched that game yet.", 403);
   }
+  const played = loaded.state.games.find((g) => g.id === gameId);
+  // never show a different game as this one: when its inputs have moved on the replay is refused (the box score stands)
+  const unavailable = played ? replayUnavailableReason(loaded.state, played) : null;
+  if (unavailable) throw new ActionError(unavailable, 409);
   const broadcast = regenerateBroadcast(loaded.state, gameId);
   if (!broadcast) throw new ActionError("No such game.", 404);
   return { broadcast };

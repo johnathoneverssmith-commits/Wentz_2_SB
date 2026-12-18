@@ -46,6 +46,68 @@ function gameSeed(
 }
 
 /**
+ * The seed a played game was simulated with, from the game itself.
+ *
+ * A playoff game is simulated under the key `PO-<round>` at week 0 (`simulatePlayoffBlock`), while its result is
+ * stored with the bare round label as `phase`: a replay that fed the stored phase back in drew a different seed,
+ * and so a different game (a different score, sometimes a different winner).
+ */
+export function seedOfGame(state: LeagueState, game: Pick<GameResult, "week" | "phase" | "homeTeam" | "awayTeam">): number {
+  const postseason = game.phase !== "REG" && game.phase !== "PRE";
+  return gameSeed(state, postseason ? 0 : game.week, postseason ? `PO-${game.phase}` : game.phase, game.homeTeam, game.awayTeam);
+}
+
+/** Order-independent text for a depth chart, so the same lineup always reads the same. */
+function depthText(chart: Record<string, readonly string[]> | undefined): string {
+  if (!chart) return "";
+  return Object.keys(chart).sort().map((pos) => `${pos}:${chart[pos]!.join(",")}`).join("|");
+}
+
+/**
+ * A short fingerprint of everything a replay reads from the league as it stands: the dressed players and their
+ * ratings (event shifts applied), the depth chart, the talent scale and the offense adjustment. Written on each
+ * game when it is played; a replay recomputes it, and if the two differ the replay would be a different game.
+ */
+export function replayInputsFingerprint(state: LeagueState, code: string, dressed: readonly { id: string; overall: number }[]): string {
+  const text = [
+    String(talentScaleOf(state.config)),
+    String(state.offenseAdjust ?? 0),
+    depthText(state.depthChart[code] as Record<string, readonly string[]> | undefined),
+    dressed.map((p) => `${p.id}:${p.overall}`).sort().join(","),
+  ].join("#");
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+/** The players a team dressed for a game as it stands now (the replay's own view). */
+function dressedNow(state: LeagueState, game: GameResult, code: string): UiPlayer[] {
+  const out = new Set([...(game.sidelined?.home ?? []), ...(game.sidelined?.away ?? [])]);
+  return applyRatingDeltas(
+    Object.values(state.players).filter((p) => p.nfl_team === code && !p.retired && !p.free_agent && !out.has(p.id)),
+    game.eventRatings,
+  );
+}
+
+/**
+ * Why a game cannot be replayed exactly, or null when it can (or when it predates the fingerprint, which is
+ * allowed to replay as it always did). The stored score and box score are unaffected either way.
+ */
+export function replayUnavailableReason(state: LeagueState, game: GameResult): string | null {
+  const check = game.replayCheck;
+  if (!check) return null;
+  const same =
+    replayInputsFingerprint(state, game.homeTeam, dressedNow(state, game, game.homeTeam)) === check.home &&
+    replayInputsFingerprint(state, game.awayTeam, dressedNow(state, game, game.awayTeam)) === check.away;
+  return same
+    ? null
+    : "This game can't be replayed play by play any more: a roster, depth chart or setting has changed since it was played. The score and box score stand as played.";
+}
+
+/**
  * Enough bodies at every position to finish the game, and not one more.
  *
  * Weeks 1 through 9 are locked — no signings, no promotions, no waiver
@@ -106,6 +168,7 @@ export function simulateBlock(
     const dressed = new Set(squad.map((p) => p.id));
     return {
       squad: withPlaceholders(state, code, squad),
+      dressed: squad,
       sidelined: all.filter((p) => !dressed.has(p.id)).map((p) => p.id),
       deltas,
     };
@@ -157,6 +220,10 @@ export function simulateBlock(
         phase,
         homeTeam: g.homeTeam,
         awayTeam: g.awayTeam,
+        replayCheck: {
+          home: replayInputsFingerprint(state, g.homeTeam, home.dressed),
+          away: replayInputsFingerprint(state, g.awayTeam, away.dressed),
+        },
         played: true,
         homeScore: sim.score[0],
         awayScore: sim.score[1],
@@ -222,7 +289,7 @@ export function regenerateBroadcast(state: LeagueState, gameId: string) {
     );
   };
 
-  const seed = gameSeed(state, game.week, game.phase, game.homeTeam, game.awayTeam);
+  const seed = seedOfGame(state, game);
   const cast = broadcastGame(seed, toEngine(game.homeTeam), toEngine(game.awayTeam), {
     homeRoster: rosterFor(game.homeTeam),
     awayRoster: rosterFor(game.awayTeam),
@@ -281,6 +348,7 @@ export function simulatePlayoffBlock(state: LeagueState, maxRounds = Number.POSI
     const dressed = new Set(squad.map((p) => p.id));
     return {
       squad: withPlaceholders(state, code, squad),
+      dressed: squad,
       sidelined: all.filter((p) => !dressed.has(p.id)).map((p) => p.id),
       deltas,
     };
@@ -346,6 +414,7 @@ export function simulatePlayoffBlock(state: LeagueState, maxRounds = Number.POSI
         phase: round,
         homeTeam: home,
         awayTeam: away,
+        replayCheck: { home: replayInputsFingerprint(state, home, h.dressed), away: replayInputsFingerprint(state, away, a.dressed) },
         played: true,
         homeScore: hs,
         awayScore: as,
