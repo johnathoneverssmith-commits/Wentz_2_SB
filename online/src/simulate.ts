@@ -73,6 +73,8 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
       return {
         result: { played: false, reason: "It isn't a game week.", week: state.week, results: 0 },
         state,
+        // nothing was played or moved: no version bump, no commit notification, no 409 for a GM holding the old view
+        unchanged: true,
       } satisfies { result: WeekOutcome } & Applied;
     }
     if (!humanGate(state)) {
@@ -85,6 +87,8 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
           results: 0,
         },
         state,
+        // nothing was played or moved: no version bump, no commit notification, no 409 for a GM holding the old view
+        unchanged: true,
       } satisfies { result: WeekOutcome } & Applied;
     }
 
@@ -122,6 +126,8 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
           results: 0,
         },
         state,
+        // nothing was played or moved: no version bump, no commit notification, no 409 for a GM holding the old view
+        unchanged: true,
       } satisfies { result: WeekOutcome } & Applied;
     }
 
