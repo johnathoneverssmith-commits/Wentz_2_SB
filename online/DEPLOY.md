@@ -164,3 +164,22 @@ name) and plays the rest; `--resume <leagueId> --users a,b` picks a league
 back up after a server restart. If you kill the server mid-request and every
 query then fails with "Connection terminated unexpectedly", restart
 `online:db` too — PGlite is one session behind every socket.
+
+## Simulation deadline (`SIM_JOB_TIMEOUT_MS`, `SIM_QUEUE_WAIT_MS`)
+
+A season checkpoint plays its block of games on a worker thread while the league's transaction holds its row lock
+and a database connection. A worker that accepts a job and never answers would hold both for ever, so each job has a
+deadline (`online/src/simPool.ts`):
+
+| Variable | Default | Valid | Meaning |
+|---|---|---|---|
+| `SIM_JOB_TIMEOUT_MS` | 120000 | whole ms, 5000-240000 | how long one job may *run* on the worker before it is abandoned and the worker terminated |
+| `SIM_QUEUE_WAIT_MS` | 90000 | whole ms, 1000-240000 | how long a job may *wait* behind others before it is refused unstarted |
+
+An invalid value is ignored with a warning and the default is used. The defaults keep a request that only waits for
+the simulator under the browser's 300 s action timeout (queue 90 + run 120), so the GM gets "Nothing was saved. Press
+again" rather than an unknown outcome. On a timeout the transaction rolls back (nothing saved, lock released, the
+checkpoint is unchanged so the same press is safe to repeat); the job is never re-run on the main thread; three
+timeouts in a row quarantine the pool for 60 s (jobs refused at once, "busy"). Log lines: `block-sim` (`outcome`
+`timeout` / `queue-wait-exceeded` / `refused-quarantined` / `late-reply-discarded`, with `deadlineMs`, `queueMs`) and
+`league-tx` (`sim: "timeout after N ms"`).

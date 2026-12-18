@@ -28,6 +28,7 @@
     "hooded-figure-availability.test.ts",
     "hot-seat.test.ts",
     "advance-failure.test.ts",
+    "sim-timeout-db.test.ts",
     "commissioner-advance.test.ts",
     "isolated-database.test.ts",
     "inbox-facts.test.ts",

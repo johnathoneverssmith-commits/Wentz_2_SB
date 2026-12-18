@@ -15,7 +15,7 @@ import { checkpointToken } from "@/state/seasonSegments.ts";
 import { ScoutingUnavailable, scoutContextFor, withScoutContext } from "./scouting.js";
 import { takeNotes } from "./notes.js";
 import { attentionOf, deliverNudges, nudgesFor, type Attention } from "./push.js";
-import { runBlockJobs } from "./simPool.js";
+import { isSimulationLimitError, runBlockJobs, SimulationTimeoutError } from "./simPool.js";
 
 /** Every league read passes through the shared upgrade step (idempotent). */
 function upgraded(state: LeagueState): LeagueState {
@@ -240,6 +240,21 @@ export function queuedWriters(leagueId: string): number {
   return gates.get(leagueId)?.waiters.length ?? 0;
 }
 
+/**
+ * A simulation that outran its deadline, or was refused because the pool is busy, as the answer a GM sees. The
+ * transaction it happened in has not committed (and is rolled back), so the message can say plainly that nothing was
+ * saved and the same press may be sent again. 503: a condition of the server, not of the request.
+ */
+export function simulationLimitAsActionError(err: unknown): ActionError | null {
+  if (!isSimulationLimitError(err)) return null;
+  return new ActionError(
+    err instanceof SimulationTimeoutError
+      ? `The games took longer than the server allows (${Math.round(err.deadlineMs / 1000)} s) and were stopped. Nothing was saved. Press again to retry.`
+      : "The game simulator is busy right now. Nothing was saved. Try again in a moment.",
+    503,
+  );
+}
+
 export class ActionError extends Error {
   constructor(
     message: string,
@@ -296,14 +311,14 @@ async function withLeagueLocked<T>(
   // What a slow or failed league transaction needs to be read off the log: how long the request waited its turn,
   // how long the row lock was actually held (from the SELECT ... FOR UPDATE that took it to the COMMIT or ROLLBACK
   // that let it go), what ran inside it, and how it ended. Identifiers only: no state, plans or credentials.
-  const trace: { stage?: string; version?: string; checkpoint?: string | null; jobs?: string[]; blockMs?: number; lockedAt?: number; outcome: string } = { outcome: "failed-before-lock" };
+  const trace: { stage?: string; version?: string; checkpoint?: string | null; jobs?: string[]; blockMs?: number; sim?: string; lockedAt?: number; outcome: string } = { outcome: "failed-before-lock" };
   const logTransaction = (err?: unknown): void => {
     const lockedMs = trace.lockedAt === undefined ? 0 : Date.now() - trace.lockedAt;
     // quiet for the ordinary millisecond action; loud for anything slow, anything that played a block, anything that failed
     if ((trace.outcome === "committed" || trace.outcome === "unchanged") && !trace.jobs && lockedMs < 1500 && queueMs < 1500) return;
     // eslint-disable-next-line no-console
     console.log(
-      `league-tx ${JSON.stringify({ league: leagueId, outcome: trace.outcome, stage: trace.stage, version: trace.version, checkpoint: trace.checkpoint, jobs: trace.jobs, queueMs, lockedMs, blockMs: trace.blockMs, ...(err ? { error: err instanceof Error ? err.message.split("\n")[0]!.slice(0, 200) : String(err).slice(0, 200) } : {}) })}`,
+      `league-tx ${JSON.stringify({ league: leagueId, outcome: trace.outcome, stage: trace.stage, version: trace.version, checkpoint: trace.checkpoint, jobs: trace.jobs, queueMs, lockedMs, blockMs: trace.blockMs, ...(trace.sim ? { sim: trace.sim } : {}), ...(err ? { error: err instanceof Error ? err.message.split("\n")[0]!.slice(0, 200) : String(err).slice(0, 200) } : {}) })}`,
     );
   };
   // a database that is down or restarting refuses here, before there is any
@@ -393,6 +408,14 @@ async function withLeagueLocked<T>(
       const simStarted = Date.now();
       try {
         out.state = await runBlockJobs(out.state, jobs);
+      } catch (err) {
+        // a hung worker (deadline) or a refusing pool: roll back, release the lock, and say so — see simPool.ts
+        const limit = simulationLimitAsActionError(err);
+        if (limit) {
+          trace.sim = err instanceof SimulationTimeoutError ? `timeout after ${err.deadlineMs} ms` : `refused (${(err as { reason: string }).reason})`;
+          throw limit;
+        }
+        throw err;
       } finally {
         trace.blockMs = Date.now() - simStarted;
       }

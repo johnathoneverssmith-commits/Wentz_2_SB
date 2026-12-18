@@ -1,0 +1,207 @@
+import { EventEmitter } from "node:events";
+import { Worker } from "node:worker_threads";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { LeagueState } from "@/domain";
+
+import type { BlockJob } from "../src/blockJobs.js";
+import {
+  readSimLimits,
+  runBlockJobs,
+  SimulationBusyError,
+  SimulationTimeoutError,
+  setSimLimitsForTest,
+  setWorkerFactoryForTest,
+  shutdownSimPool,
+  simPoolStats,
+} from "../src/simPool.js";
+
+/**
+ * The simulation worker manager's deadline, against REAL worker threads (a worker that accepts a job and never
+ * answers is a real `Worker` running `for(;;){}`), with short test-only deadlines. No database here: the
+ * transaction side is `sim-timeout-db.test.ts`.
+ */
+const JOB: BlockJob[] = [{ kind: "block", phase: "REG", from: 5, to: 9 }];
+const state = (tag: string) => ({ tag }) as unknown as LeagueState;
+
+/** accepts the job, then spins: it can never answer, and cannot even hear a polite shutdown */
+const hangingWorker = () => new Worker("require('node:worker_threads').parentPort.on('message', () => { for (;;) {} });", { eval: true });
+/** answers with the state it was given, tagged, so a reply can be traced to the worker that gave it */
+const healthyWorker = () =>
+  new Worker("const { parentPort } = require('node:worker_threads'); parentPort.on('message', (m) => parentPort.postMessage({ id: m.id, state: { ...m.state, by: 'healthy' } }));", { eval: true });
+
+let logs: string[] = [];
+beforeEach(() => {
+  logs = [];
+  vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  setSimLimitsForTest({ jobTimeoutMs: 300, queueWaitMs: 5_000 });
+});
+afterEach(() => {
+  shutdownSimPool();
+  setWorkerFactoryForTest(null);
+  setSimLimitsForTest(null);
+  vi.restoreAllMocks();
+});
+
+describe("the deadline", () => {
+  it("settles a job whose worker never answers, stops that worker and leaves nothing pending", async () => {
+    const made: Worker[] = [];
+    setWorkerFactoryForTest(() => (made.push(hangingWorker()), made.at(-1)!));
+    const timers = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+    const started = Date.now();
+    const err = await runBlockJobs(state("a"), JOB).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SimulationTimeoutError);
+    expect((err as SimulationTimeoutError).deadlineMs).toBe(300);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    // bookkeeping cleared: no active job, no queue, no worker kept, no timer left behind
+    expect(simPoolStats()).toMatchObject({ active: false, queued: 0, worker: false, consecutiveTimeouts: 1 });
+    expect(process.getActiveResourcesInfo().filter((r) => r === "Timeout").length).toBeLessThanOrEqual(timers);
+    // the worker was really stopped (a thread stuck in a loop only ends by terminate)
+    await expect.poll(() => made[0]!.threadId, { timeout: 3_000 }).toBe(-1);
+    // the evidence a log reader needs, and nothing else
+    const line = logs.find((l) => l.startsWith("block-sim") && l.includes('"timeout"'))!;
+    expect(JSON.parse(line.slice("block-sim ".length))).toMatchObject({ jobs: "REG5-9", mode: "worker", outcome: "timeout", deadlineMs: 300, worker: "terminated" });
+    expect(line).not.toMatch(/tag|"a"|state/);
+  });
+
+  it("a fresh worker serves the next job, and a healthy job is unchanged", async () => {
+    let n = 0;
+    setWorkerFactoryForTest(() => (n++ === 0 ? hangingWorker() : healthyWorker()));
+    await expect(runBlockJobs(state("first"), JOB)).rejects.toBeInstanceOf(SimulationTimeoutError);
+    const out = (await runBlockJobs(state("second"), JOB)) as unknown as { tag: string; by: string };
+    expect(out).toEqual({ tag: "second", by: "healthy" });
+    expect(n).toBe(2);
+    expect(simPoolStats()).toMatchObject({ consecutiveTimeouts: 0, worker: true, active: false });
+  });
+
+  it("jobs queued behind a hung one are not failed by it: each settles on its own", async () => {
+    let n = 0;
+    setWorkerFactoryForTest(() => (n++ === 0 ? hangingWorker() : healthyWorker()));
+    const results = await Promise.allSettled([runBlockJobs(state("hung"), JOB), runBlockJobs(state("other-league-1"), JOB), runBlockJobs(state("other-league-2"), JOB)]);
+    expect(results[0]!.status).toBe("rejected");
+    expect((results[0] as PromiseRejectedResult).reason).toBeInstanceOf(SimulationTimeoutError);
+    expect(results.slice(1).map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+    expect((results[1] as unknown as PromiseFulfilledResult<{ tag: string }>).value.tag).toBe("other-league-1");
+    expect((results[2] as unknown as PromiseFulfilledResult<{ tag: string }>).value.tag).toBe("other-league-2");
+    expect(simPoolStats()).toMatchObject({ active: false, queued: 0 });
+  });
+
+  it("a late reply from an abandoned worker is discarded and cannot resolve a newer job", async () => {
+    // a worker that cannot be stopped (terminate does nothing) and answers after the deadline
+    const lates: EventEmitter[] = [];
+    const stubborn = () => {
+      const w = new EventEmitter() as EventEmitter & { postMessage: (m: { id: number }) => void; terminate: () => Promise<number>; unref: () => void };
+      w.unref = () => undefined;
+      w.terminate = async () => 0;
+      w.postMessage = (m) => void setTimeout(() => w.emit("message", { id: m.id, state: { tag: "LATE" } }), 600);
+      lates.push(w);
+      return w as unknown as Worker;
+    };
+    let n = 0;
+    setWorkerFactoryForTest(() => (n++ === 0 ? stubborn() : healthyWorker()));
+    await expect(runBlockJobs(state("timed-out"), JOB)).rejects.toBeInstanceOf(SimulationTimeoutError);
+    // a newer job is running when the old worker's reply finally arrives
+    const next = (await runBlockJobs(state("newer"), JOB)) as unknown as { tag: string; by: string };
+    await new Promise((r) => setTimeout(r, 700));
+    expect(next).toEqual({ tag: "newer", by: "healthy" });
+    // the stale reply was not delivered to anyone: its listeners were removed when it was abandoned
+    expect(lates[0]!.listenerCount("message")).toBe(0);
+  });
+
+  it("a stale reply that does reach the handler is logged and dropped", async () => {
+    // same id reused by nobody: a reply for a job that is not active
+    let w!: EventEmitter & { postMessage: (m: { id: number }) => void; terminate: () => Promise<number>; unref: () => void };
+    setWorkerFactoryForTest(() => {
+      w = new EventEmitter() as typeof w;
+      w.unref = () => undefined;
+      w.terminate = async () => 0;
+      w.postMessage = (m) => {
+        w.emit("message", { id: m.id + 999, state: { tag: "WRONG" } }); // not the active job: dropped
+        setTimeout(() => w.emit("message", { id: m.id, state: { tag: "RIGHT" } }), 20);
+      };
+      return w as unknown as Worker;
+    });
+    expect(await runBlockJobs(state("x"), JOB)).toEqual({ tag: "RIGHT" });
+    expect(logs.some((l) => l.includes("late-reply-discarded"))).toBe(true);
+  });
+});
+
+describe("bounded recovery", () => {
+  it("never re-runs a timed-out job on the calling thread (and does not freeze the event loop)", async () => {
+    setWorkerFactoryForTest(hangingWorker);
+    let ticks = 0;
+    const beat = setInterval(() => ticks++, 25);
+    await expect(runBlockJobs(state("a"), JOB)).rejects.toBeInstanceOf(SimulationTimeoutError);
+    clearInterval(beat);
+    expect(ticks).toBeGreaterThan(5); // the loop kept running throughout
+    expect(logs.some((l) => l.includes('"in-process"'))).toBe(false);
+  });
+
+  it("repeated timeouts quarantine the pool: jobs are refused at once instead of each burning a deadline and a worker", async () => {
+    let made = 0;
+    setWorkerFactoryForTest(() => (made++, hangingWorker()));
+    for (let i = 0; i < 3; i++) await expect(runBlockJobs(state(`t${i}`), JOB)).rejects.toBeInstanceOf(SimulationTimeoutError);
+    expect(simPoolStats().quarantined).toBe(true);
+    const t = Date.now();
+    const err = await runBlockJobs(state("refused"), JOB).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SimulationBusyError);
+    expect((err as SimulationBusyError).reason).toBe("quarantined");
+    expect(Date.now() - t).toBeLessThan(100);
+    expect(made).toBe(3); // no fourth worker: no restart loop
+    // an operator-visible way back: the pool recovers once the cool-off ends (here: reset)
+    shutdownSimPool();
+    setWorkerFactoryForTest(healthyWorker);
+    expect(await runBlockJobs(state("ok"), JOB)).toMatchObject({ tag: "ok" });
+  });
+
+  it("a job that waited too long in the queue is refused without running, and says so", async () => {
+    setSimLimitsForTest({ jobTimeoutMs: 400, queueWaitMs: 100 });
+    let n = 0;
+    setWorkerFactoryForTest(() => (n++ === 0 ? hangingWorker() : healthyWorker()));
+    const [a, b] = await Promise.allSettled([runBlockJobs(state("hung"), JOB), runBlockJobs(state("waiter"), JOB)]);
+    expect((a as PromiseRejectedResult).reason).toBeInstanceOf(SimulationTimeoutError);
+    expect((b as PromiseRejectedResult).reason).toBeInstanceOf(SimulationBusyError);
+    expect(((b as PromiseRejectedResult).reason as SimulationBusyError).reason).toBe("queue-wait");
+    expect(logs.some((l) => l.includes("queue-wait-exceeded"))).toBe(true);
+  });
+
+  it("shutdown rejects what is waiting, stops the worker and leaves no timer", async () => {
+    setSimLimitsForTest({ jobTimeoutMs: 60_000, queueWaitMs: 60_000 });
+    setWorkerFactoryForTest(hangingWorker);
+    const timers = process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+    const running = runBlockJobs(state("a"), JOB).catch((e: unknown) => e);
+    const queued = runBlockJobs(state("b"), JOB).catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(simPoolStats()).toMatchObject({ active: true, queued: 1, worker: true });
+    shutdownSimPool();
+    expect(await running).toMatchObject({ reason: "shutdown" });
+    expect(await queued).toMatchObject({ reason: "shutdown" });
+    expect(simPoolStats()).toMatchObject({ active: false, queued: 0, worker: false });
+    expect(process.getActiveResourcesInfo().filter((r) => r === "Timeout").length).toBeLessThanOrEqual(timers);
+  });
+});
+
+describe("existing crash handling is preserved", () => {
+  it("a worker that dies mid-job rejects only that job with an ordinary error (the caller then plays it in-process)", async () => {
+    setWorkerFactoryForTest(() => new Worker("require('node:worker_threads').parentPort.on('message', () => { throw new Error('boom'); });", { eval: true }));
+    const jobs: BlockJob[] = [{ kind: "block", phase: "REG", from: 99, to: 99 }]; // nothing to play in-process: a no-op fallback is enough to see it was reached
+    const out = await runBlockJobs(state("crash"), jobs).catch((e: unknown) => e);
+    expect(out).not.toBeInstanceOf(SimulationTimeoutError);
+    expect(logs.some((l) => l.includes("in-process-after-worker-failure"))).toBe(true);
+    expect(simPoolStats()).toMatchObject({ active: false, queued: 0, worker: false });
+  });
+});
+
+describe("configuration", () => {
+  it("defaults, and ignores (with a warning) anything that is not a whole number of milliseconds in range", () => {
+    expect(readSimLimits({}).limits).toEqual({ jobTimeoutMs: 120_000, queueWaitMs: 90_000 });
+    expect(readSimLimits({ SIM_JOB_TIMEOUT_MS: "30000", SIM_QUEUE_WAIT_MS: "20000" }).limits).toEqual({ jobTimeoutMs: 30_000, queueWaitMs: 20_000 });
+    for (const bad of ["abc", "-5", "1.5", "10", "99999999", "NaN", "0"]) {
+      const r = readSimLimits({ SIM_JOB_TIMEOUT_MS: bad });
+      expect(r.limits.jobTimeoutMs, bad).toBe(120_000);
+      expect(r.warnings, bad).toHaveLength(1);
+      expect(r.warnings[0]).not.toContain("secret");
+    }
+  });
+});

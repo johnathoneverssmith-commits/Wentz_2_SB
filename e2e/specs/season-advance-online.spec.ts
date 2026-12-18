@@ -25,7 +25,7 @@ test.describe("the commissioner's season check-in, with a lost, repeated, slow o
   const advanceButton = (page: Page) => page.getByRole("button", { name: /^Advance to Week 5$/ });
   const nextBlockControl = (page: Page) => page.getByRole("button", { name: /^Simulate week 5/ });
 
-  async function league(page: Page, origin: string, opts: { commissioner: boolean; onPress?: "commit-then-drop" | "slow" | "ahead" | "disconnect" | "plain" }) {
+  async function league(page: Page, origin: string, opts: { commissioner: boolean; onPress?: "commit-then-drop" | "slow" | "ahead" | "disconnect" | "plain" | "sim-timeout-once" }) {
     await page.goto("/");
     const base = await readSavedState(page, SAVE_KEY);
     const me = base.gms.find((g: any) => g.id === base.viewerGmId);
@@ -48,6 +48,10 @@ test.describe("the commissioner's season check-in, with a lost, repeated, slow o
       // the server's rule: a press for a checkpoint the league is past plays nothing
       if (payload.checkpoint !== checkpointToken(server)) {
         return { status: 409, body: { error: "The league has already advanced past that checkpoint — reload to see where it is now." } };
+      }
+      if (opts.onPress === "sim-timeout-once" && presses.length === 1) {
+        // the server's simulation deadline fired: rolled back, nothing saved, and it says so (online/test/sim-timeout-db.test.ts)
+        return { status: 503, body: { error: "The games took longer than the server allows (120 s) and were stopped. Nothing was saved. Press again to retry." } };
       }
       const advance = () => {
         advances++;
@@ -155,5 +159,20 @@ test.describe("the commissioner's season check-in, with a lost, repeated, slow o
     expect(l.presses).toHaveLength(1);
     expect(l.advances()).toBe(1);
     await expect(page.getByRole("button", { name: /Simulating/ })).toHaveCount(0);
+  });
+
+  test("a simulation deadline on the server: a plain 'nothing was saved' answer, and the same press then goes through once", async ({ page, origin }) => {
+    const l = await league(page, origin, { commissioner: true, onPress: "sim-timeout-once" });
+    const token = checkpointToken(l.server());
+    await advanceButton(page).click();
+    await expect(page.getByText(/Nothing was saved\. Press again to retry/)).toBeVisible();
+    // not stuck pending, not reported as a success, and nothing advanced
+    await expect(page.getByRole("button", { name: /Simulating/ })).toHaveCount(0);
+    expect(l.advances()).toBe(0);
+    await expect(advanceButton(page)).toBeEnabled();
+    await advanceButton(page).click();
+    await expect(nextBlockControl(page)).toBeVisible({ timeout: 30_000 });
+    expect(l.presses.map((p) => p.checkpoint)).toEqual([token, token]);
+    expect(l.advances()).toBe(1);
   });
 });
