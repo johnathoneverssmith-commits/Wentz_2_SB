@@ -114,6 +114,15 @@ export function onTheClock(s: LeagueState): string | undefined {
   return e.order[e.turnIndex];
 }
 
+/**
+ * Names the turn a move was made for (stage, season, round, seat in the order). A request that carries it is applied
+ * only while that turn is still the one on the clock, so a retry after a lost reply cannot spend the next round's turn.
+ */
+export function freeAgencyTurnToken(s: LeagueState): string {
+  const e = s.freeAgencyEvent;
+  return e ? `fa${s.stage}.${s.season}.${e.round}.${e.turnIndex}` : "";
+}
+
 /** The leading offer for a player right now, for the board to show. */
 export function leadingOffer(s: LeagueState, playerId: string, index?: RosterRatings): Offer | null {
   const e = s.freeAgencyEvent;

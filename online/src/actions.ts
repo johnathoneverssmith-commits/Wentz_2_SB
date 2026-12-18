@@ -189,6 +189,7 @@ export const freeAgencyTurn = (
     years?: number | undefined;
     structure?: "even" | "backloaded" | "frontloaded" | undefined;
     pass?: boolean | undefined;
+    turn?: string | undefined;
   },
   expectedVersion?: string,
 ) => run(actor, undefined, (s) => decideFreeAgencyTurn(s, actor, move));

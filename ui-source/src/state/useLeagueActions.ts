@@ -120,6 +120,8 @@ export interface LeagueActions {
     years?: number;
     structure?: "even" | "backloaded" | "frontloaded";
     pass?: boolean;
+    /** the turn it was made for (`freeAgencyTurnToken`): online, a repeat of a move already played is refused */
+    turn?: string;
   }) => Promise<ActionResult>;
   /** Sit out free agency or the deadline: your own turns in it are passed for you. */
   setSkip: (kind: "freeAgency" | "tradeDeadline", on: boolean) => Promise<ActionResult>;

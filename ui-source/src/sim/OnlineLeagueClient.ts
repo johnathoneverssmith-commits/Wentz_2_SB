@@ -276,7 +276,7 @@ export class OnlineLeagueClient {
 
   freeAgencyTurn = (
     leagueId: string,
-    move: { playerId?: string; salary?: number; years?: number; structure?: "even" | "backloaded" | "frontloaded"; pass?: boolean },
+    move: { playerId?: string; salary?: number; years?: number; structure?: "even" | "backloaded" | "frontloaded"; pass?: boolean; turn?: string },
     version: string,
   ) => this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/fa-turn`, {
     ...move,

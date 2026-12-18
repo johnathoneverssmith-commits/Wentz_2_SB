@@ -707,6 +707,7 @@ post("/leagues/:id/actions/fa-turn", async (ctx) => {
       years: optional<number>(ctx, "years"),
       structure: optional<"even" | "backloaded" | "frontloaded">(ctx, "structure"),
       pass: optional<boolean>(ctx, "pass"),
+      turn: optional<string>(ctx, "turn"),
     },
     version(ctx),
   );

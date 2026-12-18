@@ -49,6 +49,7 @@ import {
   checkOffer,
   onTheClock,
   runCpuTurns,
+  freeAgencyTurnToken,
 } from "@/state/freeAgencyEvent.ts";
 import {
   beginCoachingHiring,
@@ -100,6 +101,7 @@ import {
   respondAtDeadline,
   runCpuTurns as runDeadlineTurns,
   skipTurn,
+  deadlineTurnToken,
 } from "@/state/tradeDeadline.ts";
 
 import { clearReadinessOnline, onStageEntered } from "./phases.js";
@@ -386,11 +388,16 @@ export function decideFreeAgencyTurn(
     /** how the money is spread over the years; absent = flat (state/contractStructure.ts) */
     structure?: "even" | "backloaded" | "frontloaded" | undefined;
     pass?: boolean | undefined;
+    /** the turn this move was made for (`freeAgencyTurnToken`); absent from older clients, which are not guarded */
+    turn?: string | undefined;
   },
 ): Decision {
   const e = state.freeAgencyEvent;
   if (!e || e.complete) throw new ActionError("Free agency isn't running.");
   if (onTheClock(state) !== actor.teamCode) throw new ActionError("It isn't your turn.", 409);
+  if (move.turn !== undefined && move.turn !== freeAgencyTurnToken(state)) {
+    throw new ActionError("That was for an earlier turn — free agency has moved on.", 409);
+  }
 
   const roundBefore = e.round;
   let summary: string;
@@ -1061,19 +1068,23 @@ export function decideDeadlineTurn(
   state: LeagueState,
   actor: Actor,
   move:
-    | { kind: "propose"; toTeam: string; give: string[]; get: string[] }
-    | { kind: "skip" }
-    | { kind: "accept" }
-    | { kind: "deny" }
+    | { kind: "propose"; toTeam: string; give: string[]; get: string[]; turn?: string }
+    | { kind: "skip"; turn?: string }
+    | { kind: "accept"; turn?: string }
+    | { kind: "deny"; turn?: string }
     /**
      * A counter replaces the whole package, and always in the original
      * orientation: `proposerGives` is what the team that opened the
      * negotiation sends, whichever side is doing the countering. Stating it
      * that way is the only version that survives the offer changing hands.
      */
-    | { kind: "modify"; proposerGives: string[]; proposerGets: string[] },
+    | { kind: "modify"; proposerGives: string[]; proposerGets: string[]; turn?: string },
 ): Decision {
   if (state.stage !== "tradeDeadline") throw new ActionError("The deadline isn't open.");
+  // a move that names its turn is applied only at that turn: a retry after a lost reply lands on a later one
+  if (move.turn !== undefined && move.turn !== deadlineTurnToken(state)) {
+    throw new ActionError("That was for an earlier turn — the deadline has moved on.", 409);
+  }
 
   let result: { ok: boolean; reason?: string };
   let summary: string;
