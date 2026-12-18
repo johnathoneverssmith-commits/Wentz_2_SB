@@ -189,6 +189,9 @@ export function decidePlaceBid(
 }
 
 function assetsFrom(state: LeagueState, ids: string[]): TradeAsset[] {
+  // a package is a list of distinct ids; the client is not trusted to send one
+  if (!Array.isArray(ids) || ids.some((x) => typeof x !== "string")) throw new ActionError("That offer is malformed.");
+  if (new Set(ids).size !== ids.length) throw new ActionError("An offer can't list the same asset twice.");
   return ids.map((x) => {
     if (!x.startsWith("pick:")) return { kind: "player" as const, playerId: x };
     const pick = state.draftPicks[x.slice(5)];
@@ -1076,6 +1079,7 @@ export function decideDeadlineTurn(
   let summary: string;
   switch (move.kind) {
     case "propose":
+      if (typeof move.toTeam !== "string" || !state.teams[move.toTeam]) throw new ActionError("No such team.");
       result = proposeAtDeadline(
         state,
         actor.teamCode,
