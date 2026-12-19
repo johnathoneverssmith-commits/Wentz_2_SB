@@ -128,7 +128,7 @@ describe("extend", () => {
   it("is turned down when the offer is short of what he'd get on the market", () => {
     const { s, p } = fixture();
     const ask = extensionAsk(p);
-    const r = extendContract(s, p, { ...ask, baseSalary: ask.baseSalary * 0.4 });
+    const r = extendContract(s, p, { ...ask, baseSalary: ask.baseSalary * 0.4, guaranteed: ask.baseSalary * 0.4 * ask.years });
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/looking for about/i);
   });
@@ -137,7 +137,7 @@ describe("extend", () => {
     const { s, p } = fixture();
     s.teams[p.nfl_team]!.cap.total = s.teams[p.nfl_team]!.cap.used; // no room at all
     const ask = extensionAsk(p);
-    const r = extendContract(s, p, { ...ask, baseSalary: ask.baseSalary * 3, guaranteed: 999 });
+    const r = extendContract(s, p, { ...ask, baseSalary: Math.min(ask.baseSalary * 3, 60), guaranteed: Math.min(ask.baseSalary * 3, 60) * ask.years });
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/over/i);
   });

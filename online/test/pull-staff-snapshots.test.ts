@@ -12,6 +12,7 @@ import { revealThrough } from "../src/actions.js";
 import { signSession } from "../src/auth.js";
 import { regenerateBroadcast, simulateBlock } from "../src/blocks.js";
 import { pool, readLeague, withLeague } from "../src/db.js";
+import { readHiddenKey, withHiddenDraws } from "../src/hiddenDraws.js";
 import { server } from "../src/index.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
@@ -29,6 +30,10 @@ const stamp = Date.now();
 const users = { comm: `ps_c_${stamp}`, a: `ps_a_${stamp}`, b: `ps_b_${stamp}` };
 let reachable = false;
 let leagueId = "";
+/** games are played under the league's secret, so a replay is given it, as the broadcast route does */
+let hiddenKey: Buffer | null = null;
+const replay = (state: LeagueState, id: string) =>
+  hiddenKey ? withHiddenDraws(hiddenKey, () => regenerateBroadcast(state, id)) : regenerateBroadcast(state, id);
 let baseUrl = "";
 const teamA = "KC";
 let teamB = "";
@@ -93,7 +98,8 @@ it(
     const byId = (gs: typeof pre, k: "plans" | "staffs") => Object.fromEntries(gs.map((g) => [g.id, g[k]]));
     const storedPlans = byId(pre, "plans");
     const storedStaffs = byId(pre, "staffs");
-    const before = pre.map((g) => JSON.stringify(regenerateBroadcast(raw, g.id)));
+    hiddenKey = await readHiddenKey(pool, leagueId);
+    const before = pre.map((g) => JSON.stringify(replay(raw, g.id)));
 
     // each GM watches the block, so the pull carries real results
     for (const [u, team] of [[users.a, teamA], [users.b, teamB]] as const) {
@@ -127,9 +133,9 @@ it(
       openCoachingMarket(after);
     }
     after.season = season;
-    expect(preAfter.map((g) => JSON.stringify(regenerateBroadcast(after, g.id)))).toEqual(before);
+    expect(preAfter.map((g) => JSON.stringify(replay(after, g.id)))).toEqual(before);
     for (const id of Object.keys(after.coaches)) delete after.coaches[id];
-    expect(preAfter.map((g) => JSON.stringify(regenerateBroadcast(after, g.id)))).toEqual(before);
+    expect(preAfter.map((g) => JSON.stringify(replay(after, g.id)))).toEqual(before);
   },
   300_000,
 );

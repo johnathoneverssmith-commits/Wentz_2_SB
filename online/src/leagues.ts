@@ -7,13 +7,14 @@
  * is no lobby, no matchmaking and no public directory, because none of those
  * are what this is for.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 
 import type { DeadlineChoice, LeagueConfig, LeagueState } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { cleanConfigPatch } from "@/state/rules.ts";
-import { ensureScoutSalt, onlineScoutingAllowed } from "./scouting.js";
+import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
+import { SALT_BYTES, ensureScoutSalt, onlineScoutingAllowed } from "./scouting.js";
 import { createLeague, DEFAULT_CONFIG } from "@/state/seed.ts";
 import { syncAiGms } from "@/state/aiGms.ts";
 
@@ -80,7 +81,10 @@ export async function createOnlineLeague(
     humanGmCount: humanSlots,
     ...(wantScouting === true ? { scouting: true } : {}),
   };
-  const state: LeagueState = createLeague(Date.now() % 100_000, config);
+  // the league's secret is made first: the opening draft class and (in a DNA league) every player's ceiling are drawn
+  // from it, not from the seed the pull carries (`hiddenDraws.ts`)
+  const salt = randomBytes(SALT_BYTES);
+  const state: LeagueState = withHiddenDraws(hiddenKeyFrom(salt), () => createLeague(Date.now() % 100_000, config));
 
   // Nobody has claimed anything yet, so every GM slot starts unowned. The
   // single-player seed hands GM 1 to "You" and pre-assigns the rest; online,
@@ -119,7 +123,7 @@ export async function createOnlineLeague(
       ],
     );
     // the scouting salt is made in the same transaction as the league: it exists or the league does not
-    if (config.scouting) await ensureScoutSalt(client, id);
+    await ensureScoutSalt(client, id, salt);
     await client.query(
       `INSERT INTO league_state (league_id, state, season, stage, week)
        VALUES ($1, $2, $3, $4, $5)`,
@@ -178,10 +182,22 @@ export async function leagueByInvite(
  * the second insert fails rather than both succeeding. The check before it is
  * there to give the loser a sentence rather than a constraint violation.
  */
+function sameInvite(a: string, b: string): boolean {
+  const x = Buffer.from(a), y = Buffer.from(b.toUpperCase());
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
 export async function claimTeam(
   leagueId: string,
   userId: string,
   teamCode: string,
+  /**
+   * Admission, checked under the league lock. The HTTP route always passes it: a seat is taken with the league's invite
+   * code (what `/invites/:code` and the join screen use) or by the commissioner. A league id alone — which every
+   * current and former member, and anyone shown a lobby, knows — admits nobody. Internal callers that omit it have
+   * already decided who may sit.
+   */
+  admission?: { inviteCode?: string | undefined },
 ): Promise<{ teamCode: string; gmId: string }> {
   // Through `withLeague`, like every other change to a league: it used to
   // write the document on its own, so the other GMs' open pages weren't told
@@ -190,7 +206,17 @@ export async function claimTeam(
   try {
     const { result } = await withLeague(
       leagueId,
-      async ({ state }, client) => {
+      async ({ state, league }, client) => {
+        // an archived league "can't be joined" (`archiveLeague`) — that held for the invite code and not for this
+        const live = await client.query(`SELECT 1 FROM leagues WHERE id = $1 AND archived_at IS NULL`, [leagueId]);
+        if (!live.rows[0]) throw new ActionError("That league has been archived, so it can't be joined.", 409);
+        if (admission) {
+          const typed = (admission.inviteCode ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+          const ok = typed.length > 0 && sameInvite(typed, league.inviteCode);
+          if (!ok && league.commissioner !== userId) {
+            throw new ActionError("Joining a league takes its invite code.", 403);
+          }
+        }
         const already = await client.query(
           `SELECT team_code FROM franchises WHERE league_id = $1 AND user_id = $2`,
           [leagueId, userId],
@@ -389,6 +415,9 @@ export async function vacateSeat(
     if (gm) {
       gm.isHuman = false;
       gm.name = "Open seat";
+      // the identity the person chose was theirs, not the seat's: the CPU runs the team on its own GM's, and the next
+      // person to take the seat does not inherit (or get to read) their predecessor's private pick
+      delete gm.strategy;
       delete state.readiness[gm.id];
     }
     if (state.teams[teamCode]) state.teams[teamCode]!.controlledBy = { kind: "ai" };
@@ -413,7 +442,7 @@ export async function vacateSeat(
         },
       ],
     };
-  }, { actorUserId: commissionerId, allowWhilePaused: true });
+  }, { actorUserId: commissionerId, allowWhilePaused: true, ...(leaving ? {} : { commissionerOnly: commissionerId }) });
   return { ok: true };
 }
 

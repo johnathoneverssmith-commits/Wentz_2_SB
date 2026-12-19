@@ -24,6 +24,7 @@ import {
   leadingOffer,
   onTheClock,
   unsignedPool,
+  freeAgencyTurnToken,
 } from "@/state/freeAgencyEvent";
 import {
   expectedSalary,
@@ -136,12 +137,13 @@ export function FreeAgencyBoardTurns() {
   }
 
   const act = (move: { playerId?: string; salary?: number; years?: number; pass?: boolean }) => {
+    const turn = freeAgencyTurnToken(s);
     if (acting.current) return;
     acting.current = true;
     setBusy(true);
     setError(null);
     void actions
-      .freeAgencyTurn(move)
+      .freeAgencyTurn({ ...move, turn })
       .then((res) => {
         if (!res.ok) setError(res.reason ?? "That didn't go through.");
         else setOffering(null);

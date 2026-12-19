@@ -80,6 +80,11 @@ export interface GameResult {
   staffs?: { home: import("@/state/coachScale").EngineStaff; away: import("@/state/coachScale").EngineStaff };
   /** game-day conditions, e.g. "34°F, wind 18 mph, snow" or "Indoors" (`describeWeather`) */
   weather?: string;
+  /**
+   * The game's dice came off the league's secret (`online/src/hiddenDraws.ts`), not the public matchup hash, so a
+   * replay must use it too. Absent on every game played before that: they replay from the public seed, as they always did.
+   */
+  seedKeyed?: true;
   week: number;
   /** "PRE" weeks 1-3, "REG" weeks 1-18, or a playoff round label. */
   phase: "PRE" | "REG" | "WC" | "DIV" | "CONF" | "SB";
@@ -110,6 +115,12 @@ export interface GameResult {
    * A replay reads them from here, never from the events as they stand now.
    */
   eventRatings?: Record<string, number>;
+  /**
+   * Fingerprints of the replay inputs read from the league as it stands (dressed players and ratings, depth chart,
+   * talent scale), per side, written when the game was played (`online/src/blocks.ts`). A replay that no longer
+   * matches is refused rather than shown as a different game. Absent on older results.
+   */
+  replayCheck?: { home: string; away: string };
 }
 
 export interface ScheduledGame {

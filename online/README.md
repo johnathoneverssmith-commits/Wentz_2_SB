@@ -21,6 +21,7 @@ Two environment variables matter in production and neither has a safe default:
 | | |
 |---|---|
 | `SESSION_SECRET` | Signs session cookies. The server refuses to start in production without it. Changing it logs everyone out. |
+| `TRUST_PROXY` | Set to `1` when a proxy you run sits in front (Render sets `RENDER`, which counts). Only then is the last `X-Forwarded-For` entry used to count sign-in attempts; reached directly, the header is ignored. |
 | `CLIENT_ORIGIN` | The exact origin the UI is served from. Sessions are cookies, so CORS can't use `*`. |
 | `SERVE_UI` | Optional: a path to the built UI's `index.html`. The server then serves it at `/`, from its own origin. |
 
@@ -88,6 +89,22 @@ an action would, so running it twice or during somebody's action is safe.
 
 The commissioner — whoever created the league — can force a phase on early,
 for the cases a timeout handles badly.
+
+## Hidden draws
+
+The league document, seed included, goes to every member, and the generators are shared code the client holds. So
+anything the league keeps hidden must not be a function of the seed, of an id, or of the matchup. `online/src/hiddenDraws.ts`
+derives a per-league key from the `league_secrets` salt (the row online scouting already keeps outside the document)
+and installs it for each league transaction and for league creation. These draws take their dice from it
+(`ui-source/src/state/hiddenDraws.ts`): a prospect's true rating, a rookie's hidden ceiling, a DNA league's players'
+ceilings, who retires, which random event lands where, and every game's seed. A game played under it carries
+`seedKeyed: true` and is replayed under it (the broadcast route reads the key; a keyed game with no key is refused,
+never replayed as some other game). Games and classes from before this existed carry no flag and replay from the public
+seed, exactly as they did. The key travels to the simulation worker inside the queued block job, in memory only.
+
+Not covered: what the seed still decides and a client legitimately shows (draft-order tie-breaks, portraits, cap growth,
+coaching market), and the stored draft class of a league created before this change (its ratings stay regenerable
+from the seed; every later class is keyed).
 
 ## Layout
 

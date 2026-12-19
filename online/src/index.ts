@@ -61,8 +61,10 @@ import {
   register,
   signSession,
 } from "./auth.js";
-import { regenerateBroadcast } from "./blocks.js";
+import { regenerateBroadcast, replayUnavailableReason } from "./blocks.js";
+import { readHiddenKey, withHiddenDraws } from "./hiddenDraws.js";
 import { previewInput } from "./planPreview.js";
+import { withPreviewSlot } from "./previewGate.js";
 import { runPreviewJob } from "./simPool.js";
 import { ActionError, migrate, pool, readLeague, withLeague } from "./db.js";
 import {
@@ -94,7 +96,7 @@ import {
 } from "./leagues.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn } from "./phases.js";
-import { clearAttempts, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
+import { clearAttempts, clientAddressOf, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
 import { simulateWeekForLeague } from "./simulate.js";
 import type { LeagueState } from "@/domain";
 import { cleanConfigPatch, isInSeason } from "@/state/rules.ts";
@@ -105,7 +107,7 @@ import { redactHoodedFigureFor } from "@/state/hoodedFigure.ts";
 import { redactRandomEventsFor } from "@/state/randomEvents.ts";
 import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
-import { openStream, pruneWatchers } from "./stream.js";
+import { closeWatchersOf, openStream, pruneWatchers } from "./stream.js";
 import { isPushService, vapidKeys } from "./push.js";
 
 const serverStartedAt = new Date().toISOString();
@@ -160,12 +162,7 @@ function tooManyMessage(seconds: number): string {
  * which turns a brake into a weapon.
  */
 function clientAddress(ctx: Ctx): string {
-  // The first X-Forwarded-For entry is whatever the client wrote; a proxy
-  // appends the address it actually saw at the END. Trust only that one.
-  const fwd = ctx.req.headers["x-forwarded-for"];
-  const raw = Array.isArray(fwd) ? fwd.join(",") : fwd;
-  const last = raw?.split(",").pop()?.trim();
-  return last || ctx.req.socket.remoteAddress || "unknown";
+  return clientAddressOf(ctx.req.headers["x-forwarded-for"], ctx.req.socket.remoteAddress);
 }
 
 function attemptKey(ctx: Ctx, name: string): string {
@@ -193,6 +190,7 @@ post("/auth/register", async (ctx) => {
   }
   const user = await register(name, field(ctx, "password", "string"));
   clearAttempts(key);
+  closeWatchersOf(user.id);
   setSessionCookie(ctx.res, signSession(user.id));
   return { user };
 });
@@ -223,6 +221,7 @@ post("/auth/password", async (ctx) => {
   }
   await changePassword(user, field(ctx, "current", "string"), field(ctx, "password", "string"));
   clearAttempts(key);
+  closeWatchersOf(user.id); // streams opened on the old cookies end now; the client reconnects on the fresh one below
   setSessionCookie(ctx.res, signSession(user.id));
   return { ok: true };
 });
@@ -322,7 +321,9 @@ get("/leagues/:id/teams", async (ctx) => {
 
 post("/leagues/:id/claim", async (ctx) => {
   const user = requireUser(ctx);
-  return claimTeam(ctx.params.id!, user.id, field(ctx, "teamCode", "string"));
+  return claimTeam(ctx.params.id!, user.id, field(ctx, "teamCode", "string"), {
+    inviteCode: optional<string>(ctx, "inviteCode"),
+  });
 });
 
 /**
@@ -409,9 +410,10 @@ get("/leagues/:id", async (ctx) => {
   }
   // the figure's hidden price points, and other GMs' bargains before the reveal
   redactHoodedFigureFor(state, franchise?.teamCode ?? null);
-  if (state.draft?.targetsByGm && franchise) {
+  // (a commissioner who holds no team has no stars of their own: they get none, not everyone's)
+  if (state.draft?.targetsByGm) {
     state.draft.targetsByGm = Object.fromEntries(
-      Object.entries(state.draft.targetsByGm).filter(([gmId]) => gmId === franchise.gmId),
+      Object.entries(state.draft.targetsByGm).filter(([gmId]) => gmId === franchise?.gmId),
     );
   }
 
@@ -478,8 +480,9 @@ get("/leagues/:id", async (ctx) => {
   // A player's hidden ceiling never leaves the server (`privacyView.ts`)
   stripPrivatePlayerFields(state);
   // Another person's GM identity and game plan are theirs: a CPU GM's identity
-  // is public (the app shows it) and a person's is not.
-  for (const g of state.gms) if (g.isHuman && g.id !== franchise?.gmId) delete g.strategy;
+  // is public (the app shows it) and a person's is not. Not tied to `isHuman`: a seat that was vacated is no longer a
+  // person's, but the choice that person made is still theirs (`vacateSeat` clears it; this covers older saves).
+  for (const g of state.gms) if (g.id !== franchise?.gmId) delete g.strategy;
   if (state.gamePlans) {
     const mine = franchise?.teamCode;
     state.gamePlans = mine && state.gamePlans[mine] ? { [mine]: state.gamePlans[mine]! } : {};
@@ -538,7 +541,15 @@ get("/leagues/:id/games/:gameId/broadcast", async (ctx) => {
   if (!seen.some((g) => g.id === gameId)) {
     throw new ActionError("You haven't watched that game yet.", 403);
   }
-  const broadcast = regenerateBroadcast(loaded.state, gameId);
+  const played = loaded.state.games.find((g) => g.id === gameId);
+  // never show a different game as this one: when its inputs have moved on the replay is refused (the box score stands)
+  const unavailable = played ? replayUnavailableReason(loaded.state, played) : null;
+  if (unavailable) throw new ActionError(unavailable, 409);
+  // a game played under the league's secret is replayed under it (`blocks.ts` `gameSeed`)
+  const hiddenKey = await readHiddenKey(pool, ctx.params.id!);
+  const broadcast = hiddenKey
+    ? withHiddenDraws(hiddenKey, () => regenerateBroadcast(loaded.state, gameId))
+    : regenerateBroadcast(loaded.state, gameId);
   if (!broadcast) throw new ActionError("No such game.", 404);
   return { broadcast };
 });
@@ -563,7 +574,11 @@ post("/leagues/:id/plan-preview", async (ctx) => {
     revealedWeek(loaded.state, franchise.gmId, "PRE"),
   );
   if (!built) throw new ActionError("No game to preview against.");
-  const preview = await runPreviewJob(built.input);
+  const preview = await withPreviewSlot(
+    user.id,
+    () => new ActionError("A preview is already running. Wait for it to finish.", 429),
+    () => runPreviewJob(built.input),
+  );
   return { preview: { ...preview, opponent: built.opponent, game: built.label, snapshot: loaded.version } };
 });
 
@@ -598,10 +613,12 @@ get("/leagues/:id/stream", async (ctx) => {
   if (!(await franchiseOf(leagueId, user.id))) {
     throw new ActionError("You're not in that league.", 403);
   }
+  const live = await pool.query(`SELECT 1 FROM leagues WHERE id = $1 AND archived_at IS NULL`, [leagueId]);
+  if (!live.rows[0]) throw new ActionError("That league has been archived.", 409);
   await openStream(ctx.res, leagueId, user.id, (fn) => {
     ctx.req.on("aborted", fn);
     ctx.res.on("error", fn);
-  });
+  }, ctx.session);
   return undefined;
 });
 
@@ -715,6 +732,7 @@ post("/leagues/:id/actions/fa-turn", async (ctx) => {
       years: optional<number>(ctx, "years"),
       structure: optional<"even" | "backloaded" | "frontloaded">(ctx, "structure"),
       pass: optional<boolean>(ctx, "pass"),
+      turn: optional<string>(ctx, "turn"),
     },
     version(ctx),
   );
@@ -864,9 +882,6 @@ function describeConfigChange(patch: Record<string, unknown>): string {
 // any GM could "change" them, and nobody's change reached the league.
 post("/leagues/:id/admin/config", async (ctx) => {
   const user = requireUser(ctx);
-  if (!(await isCommissioner(ctx.params.id!, user.id))) {
-    throw new ActionError("Only the commissioner can change league settings.", 403);
-  }
   const patch = (ctx.body as { patch?: Record<string, unknown> } | undefined)?.patch ?? {};
   const { result } = await withLeague(ctx.params.id!, async ({ state }) => {
     const clean = cleanConfigPatch(state, patch);
@@ -880,7 +895,7 @@ post("/leagues/:id/admin/config", async (ctx) => {
       // say what changed — the other GMs are agreeing to play under it
       events: [{ kind: "config.changed", summary: describeConfigChange(clean.patch) }],
     };
-  }, { actorUserId: user.id });
+  }, { actorUserId: user.id, commissionerOnly: user.id });
   return result;
 });
 
@@ -904,18 +919,20 @@ post("/leagues/:id/admin/archive", async (ctx) => {
 // issues a one-time code (24 hours) and passes it on however the league talks.
 post("/leagues/:id/admin/reset-code", async (ctx) => {
   const user = requireUser(ctx);
-  if (!(await isCommissioner(ctx.params.id!, user.id))) {
-    throw new ActionError("Only the commissioner can do that.", 403);
-  }
   const teamCode = field<string>(ctx, "teamCode", "string");
-  const rows = await pool.query<{ user_id: string; name: string }>(
-    `SELECT f.user_id, u.name FROM franchises f JOIN users u ON u.id = f.user_id
-      WHERE f.league_id = $1 AND f.team_code = $2`,
-    [ctx.params.id!, teamCode],
-  );
-  const gm = rows.rows[0];
-  if (!gm) throw new ActionError("Nobody holds that team.");
-  return { name: gm.name, code: await issueResetCode(gm.user_id, user.id) };
+  // the commissioner is re-checked under the league lock: a code issued by the old commissioner after a transfer would
+  // let them take over a GM's account
+  const { result } = await withLeague(ctx.params.id!, async ({ state }, client) => {
+    const rows = await client.query<{ user_id: string; name: string }>(
+      `SELECT f.user_id, u.name FROM franchises f JOIN users u ON u.id = f.user_id
+        WHERE f.league_id = $1 AND f.team_code = $2`,
+      [ctx.params.id!, teamCode],
+    );
+    const gm = rows.rows[0];
+    if (!gm) throw new ActionError("Nobody holds that team.");
+    return { result: { name: gm.name, code: await issueResetCode(gm.user_id, user.id) }, state, unchanged: true };
+  }, { actorUserId: user.id, commissionerOnly: user.id, allowWhilePaused: true });
+  return result;
 });
 
 // Who holds which seat, for the commissioner's controls in the lobby — they
@@ -972,7 +989,7 @@ post("/leagues/:id/admin/advance", async (ctx) => {
   if (!(await isCommissioner(ctx.params.id!, user.id))) {
     throw new ActionError("Only the commissioner can do that.", 403);
   }
-  return forceAdvance(ctx.params.id!, user.id, requireStage(optional<unknown>(ctx, "stage")), optional<string>(ctx, "checkpoint"));
+  return forceAdvance(ctx.params.id!, user.id, requireStage(optional<unknown>(ctx, "stage")), optional<string>(ctx, "checkpoint"), true);
 });
 
 // The commissioner has an absent GM's staff take the turn they're holding up.
@@ -981,7 +998,7 @@ post("/leagues/:id/admin/take-turn", async (ctx) => {
   if (!(await isCommissioner(ctx.params.id!, user.id))) {
     throw new ActionError("Only the commissioner can do that.", 403);
   }
-  return takeTurnForAbsent(ctx.params.id!, user.id);
+  return takeTurnForAbsent(ctx.params.id!, user.id, optional<string>(ctx, "team"), true);
 });
 
 /* ---- lifecycle ------------------------------------------------------- */

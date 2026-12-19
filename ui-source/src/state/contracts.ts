@@ -8,8 +8,10 @@
  */
 import { eventCapPendingFor } from "./randomEvents.ts";
 import type { LeagueState, Player } from "@/domain";
-import { contractValueFor } from "@/sim/MockSimulationService";
+import { contractValueFor, MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 import { playerPriorities } from "@/sim/priorities";
+import { practiceSquadTeam } from "./practiceSquad.ts";
+import { isContractYears, termsProblem } from "./contractTerms.ts";
 
 import { BASE_MIN_SALARY_M, marketScale, minSalaryM, scaledM } from "./capEconomy.ts";
 import { type ContractStructure, dropSchedule, isStructure, planExtension, scheduleOf } from "./contractStructure.ts";
@@ -161,7 +163,13 @@ export function extendContract(
 ): ContractMoveResult {
   const c = p.contract;
   if (!c) return { ok: false, reason: "He isn't under contract." };
-  if (offer.years < 1) return { ok: false, reason: "An extension has to add at least a year." };
+  // the terms may be whatever a client sent: real numbers, whole years one to five, a salary no bigger than the game's
+  // biggest deal (or his own ask, which can sit a little above it for a young star), and a guarantee the deal can hold
+  const { baseSalary: sal, years: yrs, guaranteed: gtd } = offer as { baseSalary: unknown; years: unknown; guaranteed: unknown };
+  const scale = marketScale(state);
+  const ceiling = Math.max(round1(MAX_CONTRACT_M * scale), extensionAsk(p, scale).baseSalary);
+  const problem = termsProblem({ salary: sal, years: yrs, guaranteed: gtd }, ceiling);
+  if (problem) return { ok: false, reason: yrs !== undefined && !isContractYears(yrs) ? "An extension adds one to five whole years." : problem };
   if (offer.structure !== undefined && !isStructure(offer.structure)) return { ok: false, reason: "Unknown contract structure." };
 
   const ask = extensionAsk(p, marketScale(state));
@@ -175,7 +183,9 @@ export function extendContract(
     };
   }
 
-  const team = state.teams[p.nfl_team];
+  // a practice-squad player is held to his own club's cap (his code is "PS:<team>")
+  const clubCode = practiceSquadTeam(p) ?? p.nfl_team;
+  const team = state.teams[clubCode];
   if (team) {
     // the extension years have to fit under the cap in the first of them:
     // next year's commitments (every deal that runs past this one), with his
@@ -186,7 +196,7 @@ export function extendContract(
     const structured = offer.structure && offer.years >= 2 ? offer.structure : undefined;
     const plan = planExtension(c, { ...offer, structure: structured }, minSalaryM(state));
     const capNextYear =
-      nextYearCommitments(state, p.nfl_team) - (c.years_remaining >= 2 ? (c.cap_hit_by_year[1] ?? 0) : 0) + (plan.hits[0] ?? offer.baseSalary);
+      nextYearCommitments(state, clubCode) - (c.years_remaining >= 2 ? (c.cap_hit_by_year[1] ?? 0) : 0) + (plan.hits[0] ?? offer.baseSalary);
     if (capNextYear > team.cap.total) {
       const over = round1(capNextYear - team.cap.total);
       return {
@@ -196,7 +206,7 @@ export function extendContract(
     }
     // a shape must fit in every season it spans, not just the first: pushing the bill to a year
     // the club cannot pay is not a way to sign him
-    const future = commitmentsBySeason(state, p.nfl_team);
+    const future = commitmentsBySeason(state, clubCode);
     for (let t = 1; t < plan.hits.length; t++) {
       const later = (future[t + 1] ?? 0) - (c.years_remaining > t + 1 ? (c.cap_hit_by_year[t + 1] ?? 0) : 0) + (plan.hits[t] ?? 0);
       if (later > team.cap.total) {

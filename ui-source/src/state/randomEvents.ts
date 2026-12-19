@@ -36,6 +36,7 @@ import type {
 import { engineOf } from "@/sim/engineMode.ts";
 import { availableRoster, statusFor } from "./injuries.ts";
 import { seasonShape } from "./leagueFormat.ts";
+import { hiddenSeed } from "./hiddenDraws.ts";
 
 export const EVENT_CHECKPOINTS: readonly EventCheckpoint[] = ["preseason", "deadline", "season"];
 
@@ -133,6 +134,7 @@ function mulberry(seed: number): () => number {
   };
 }
 
+
 function hashString(s: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
@@ -144,7 +146,9 @@ function hashString(s: string): number {
 
 /** The stream for one draw. Never shared with a game's, never shared between teams. */
 function streamFor(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, what: string): () => number {
-  return mulberry(hashString(`${state.seed ?? 0}|randomEvents|${season}|${checkpoint}|${team}|${what}`));
+  const label = `${state.seed ?? 0}|randomEvents|${season}|${checkpoint}|${team}|${what}`;
+  // which event lands where is hidden until it is revealed: the seed alone must not decide it (`hiddenDraws.ts`)
+  return mulberry(hiddenSeed(`event|${label}`) ?? hashString(label));
 }
 
 export function emptyRandomEvents(): RandomEventsState {

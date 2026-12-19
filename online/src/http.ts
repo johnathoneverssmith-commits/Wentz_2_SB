@@ -27,6 +27,8 @@ export interface Ctx {
   body: unknown;
   /** Null when nobody is signed in; `requireUser` is how handlers insist. */
   user: User | null;
+  /** The verified session cookie behind `user`, when there was one. */
+  session?: { issuedAt: number } | undefined;
 }
 
 export type Handler = (ctx: Ctx) => Promise<unknown>;
@@ -327,6 +329,7 @@ async function handleInner(req: IncomingMessage, res: ServerResponse): Promise<v
       params: found.params,
       body: await readBody(req),
       user: session ? await userById(session.userId, session.issuedAt) : null,
+      session: session ? { issuedAt: session.issuedAt } : undefined,
     };
     // A session lasted thirty days from sign-in however much it was used, so
     // a GM who played every day was signed out mid-league once a month. Any

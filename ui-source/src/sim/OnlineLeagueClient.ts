@@ -276,7 +276,7 @@ export class OnlineLeagueClient {
 
   freeAgencyTurn = (
     leagueId: string,
-    move: { playerId?: string; salary?: number; years?: number; structure?: "even" | "backloaded" | "frontloaded"; pass?: boolean },
+    move: { playerId?: string; salary?: number; years?: number; structure?: "even" | "backloaded" | "frontloaded"; pass?: boolean; turn?: string },
     version: string,
   ) => this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/fa-turn`, {
     ...move,
@@ -310,8 +310,9 @@ export class OnlineLeagueClient {
       version,
     });
 
-  claimTeam = (leagueId: string, teamCode: string) =>
-    this.call<{ teamCode: string; gmId: string }>(`/leagues/${leagueId}/claim`, { teamCode });
+  /** Joining takes the league's invite code; the commissioner needs none. */
+  claimTeam = (leagueId: string, teamCode: string, inviteCode?: string) =>
+    this.call<{ teamCode: string; gmId: string }>(`/leagues/${leagueId}/claim`, { teamCode, ...(inviteCode ? { inviteCode } : {}) });
 
   /** The whole league, as the server has it. This is the source of truth. */
   load = (leagueId: string) => this.call<LeagueView>(`/leagues/${leagueId}`);
@@ -603,8 +604,8 @@ export class OnlineLeagueClient {
   resumeLeague = (leagueId: string) => this.call<{ ok: true }>(`/leagues/${leagueId}/admin/resume`, {});
 
   /** Commissioner only: the absent GM on the clock has their staff take the turn. */
-  takeTurnForAbsent = (leagueId: string) =>
-    this.call<{ played: string[] }>(`/leagues/${leagueId}/admin/take-turn`, {});
+  takeTurnForAbsent = (leagueId: string, team?: string) =>
+    this.call<{ played: string[] }>(`/leagues/${leagueId}/admin/take-turn`, team ? { team } : {});
 
   /**
    * Commissioner only: move the league on now. `stage` is the stage on the

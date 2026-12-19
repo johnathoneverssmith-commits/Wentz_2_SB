@@ -860,7 +860,7 @@ function JoinByInvite({
             busy={busy}
             onPick={(codeStr) =>
               void attempt(async () => {
-                await client.claimTeam(found.league.id, codeStr);
+                await client.claimTeam(found.league.id, codeStr, code.trim());
                 await onJoined(found.league.id);
               })
             }
