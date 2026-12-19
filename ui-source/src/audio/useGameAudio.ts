@@ -67,7 +67,7 @@ export function useGameAudio(): void {
       director.stop();
       return;
     }
-    director.play(mood, bus);
+    director.play(mood, bus, audio.settings.style);
   }, [mood]);
 
   // Sound being switched on mid-session has to start the music too — the
@@ -76,7 +76,7 @@ export function useGameAudio(): void {
     () =>
       audio.onChange(() => {
         const bus = audio.music;
-        if (bus) director.play(mood, bus);
+        if (bus) director.play(mood, bus, audio.settings.style);
         else director.stop();
       }),
     [mood],

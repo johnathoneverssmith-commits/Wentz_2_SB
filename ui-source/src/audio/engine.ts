@@ -25,6 +25,7 @@
  */
 
 import { hush } from "./chants.ts";
+import { coerceStyle, DEFAULT_STYLE, MUSIC_STYLES, type MusicStyle } from "./styleIds.ts";
 
 const STORAGE_KEY = "nfl-sim-ui.audio";
 
@@ -36,9 +37,11 @@ export interface AudioPrefs {
   sfxVolume: number;
   /** A voice shouting over the music (the browser's own speech synthesis). */
   chants: boolean;
+  /** Which arrangement of the score plays. Per device, like the rest. */
+  style: MusicStyle;
 }
 
-const DEFAULTS: AudioPrefs = { enabled: false, musicVolume: 0.34, sfxVolume: 0.6, chants: true };
+const DEFAULTS: AudioPrefs = { enabled: false, musicVolume: 0.34, sfxVolume: 0.6, chants: true, style: DEFAULT_STYLE };
 
 function loadPrefs(): AudioPrefs {
   try {
@@ -50,6 +53,8 @@ function loadPrefs(): AudioPrefs {
       musicVolume: clamp01(saved.musicVolume ?? DEFAULTS.musicVolume),
       sfxVolume: clamp01(saved.sfxVolume ?? DEFAULTS.sfxVolume),
       chants: saved.chants ?? DEFAULTS.chants,
+      // an old save has none, a hand-edited one may have junk: both play the default
+      style: coerceStyle(saved.style),
     };
   } catch {
     // a private window, a full quota, a browser that blocks storage — none of
@@ -67,6 +72,8 @@ export class AudioEngine {
   private sfxBus: GainNode | null = null;
   private prefs: AudioPrefs = loadPrefs();
   private listeners = new Set<() => void>();
+  private ducked = false;
+  private duckTimer: ReturnType<typeof setTimeout> | null = null;
 
   get settings(): Readonly<AudioPrefs> {
     return this.prefs;
@@ -180,13 +187,48 @@ export class AudioEngine {
     this.announce();
   }
 
+  setStyle(style: MusicStyle): void {
+    if (!MUSIC_STYLES.includes(style)) return; // junk is ignored, the current choice stands
+    const next = style;
+    if (next === this.prefs.style) return;
+    this.prefs = { ...this.prefs, style: next };
+    this.save();
+    hush(); // a line half-spoken in the old delivery should not trail into the new style
+    this.announce();
+  }
+
   setMusicVolume(v: number): void {
     this.prefs = { ...this.prefs, musicVolume: clamp01(v) };
     this.save();
-    if (this.musicBus && this.ctx) {
-      this.musicBus.gain.setTargetAtTime(this.prefs.musicVolume, this.ctx.currentTime, 0.05);
-    }
+    this.applyMusicGain(0.05);
     this.announce();
+  }
+
+  /** The music bus's level: the player's volume, lowered while a chant is being spoken. */
+  private applyMusicGain(tc: number): void {
+    if (!this.musicBus || !this.ctx) return;
+    const target = this.prefs.musicVolume * (this.ducked ? 0.4 : 1);
+    this.musicBus.gain.setTargetAtTime(target, this.ctx.currentTime, tc);
+  }
+
+  /**
+   * Lower the music under a spoken chant and bring it back after. It always
+   * restores: a safety timer covers browsers that never fire the speech
+   * "end" event, and turning sound off or hushing the voice releases it too.
+   */
+  duck(on: boolean): void {
+    if (this.duckTimer) {
+      clearTimeout(this.duckTimer);
+      this.duckTimer = null;
+    }
+    if (on && !this.prefs.enabled) on = false;
+    if (on === this.ducked) {
+      if (on) this.duckTimer = setTimeout(() => this.duck(false), 8000);
+      return;
+    }
+    this.ducked = on;
+    this.applyMusicGain(on ? 0.06 : 0.25);
+    if (on) this.duckTimer = setTimeout(() => this.duck(false), 8000);
   }
 
   setSfxVolume(v: number): void {
