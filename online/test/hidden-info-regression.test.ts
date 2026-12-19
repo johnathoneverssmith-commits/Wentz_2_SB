@@ -110,7 +110,8 @@ describe("hidden information: regression over the routes", () => {
     expect(strategyOf(await rawState(), gmB)).toBeUndefined(); // cleared at the source...
     for (const u of [users.a, users.comm]) expect(strategyOf(await pull(u), gmB)).toBeUndefined();
     // ...so a different person who takes the seat starts clean
-    const claim = await post(users.c, "/claim", { teamCode: "BUF" });
+    const inviteCode = (await pool.query<{ invite_code: string }>(`SELECT invite_code FROM leagues WHERE id = $1`, [leagueId])).rows[0]!.invite_code;
+    const claim = await post(users.c, "/claim", { teamCode: "BUF", inviteCode });
     expect(claim.status).toBe(200);
     const seenByC = await pull(users.c);
     expect(strategyOf(seenByC, gmB)).toBeUndefined();
