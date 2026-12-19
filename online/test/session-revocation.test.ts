@@ -62,7 +62,7 @@ describe("session revocation", () => {
   maybe("logout revokes that session everywhere, closes its streams, and leaves the user's other sessions alone", async () => {
     const reg = await fetch(`${baseUrl}/auth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, password: PASSWORD }) });
     expect(reg.status).toBe(200);
-    userId = (await reg.json()).user.id;
+    userId = ((await reg.json()) as { user: { id: string } }).user.id;
     const phone = sidOf(reg);
     expect(readSession(phone.slice(4))?.jti).toBeTruthy();
     const laptop = sidOf(await fetch(`${baseUrl}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, password: PASSWORD }) }));
@@ -89,7 +89,7 @@ describe("session revocation", () => {
 
     // the copied cookie is dead on HTTP and on stream reconnect; the stream it held ends without a heartbeat
     const me = await call("/auth/me", phone);
-    expect((await me.json()).user).toBeNull();
+    expect(((await me.json()) as { user: unknown }).user).toBeNull();
     expect((await call("/inbox", phone)).status).toBe(401);
     expect((await call(`/leagues/${leagueId}/stream`, phone)).status).toBe(401);
     expect(await Promise.race([phoneStream.ended, new Promise((r) => setTimeout(() => r("still open"), 3000))])).toBe(true);

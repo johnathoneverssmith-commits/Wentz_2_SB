@@ -91,6 +91,8 @@ import {
   transferCommissioner,
   setTurnHours,
   vacateSeat,
+  readmitMember,
+  removedMembers,
   pauseLeague,
   resumeLeague,
   claimCommissioner,
@@ -974,6 +976,8 @@ get("/leagues/:id/gms", async (ctx) => {
   );
   return {
     gms: rows.rows.map((r) => ({ teamCode: r.team_code, name: r.name, you: r.user_id === user.id })),
+    // people the commissioner removed: they need re-admitting (`/admin/readmit`) before the invite works for them again
+    removed: await removedMembers(ctx.params.id!),
     turnHours: clock.rows[0]?.pick_timeout_hours ?? 12,
   };
 });
@@ -998,6 +1002,12 @@ post("/leagues/:id/admin/vacate", async (ctx) => {
   const out = await vacateSeat(ctx.params.id!, user.id, field(ctx, "teamCode", "string"));
   await pruneWatchers(ctx.params.id!).catch(() => 0);
   return out;
+});
+
+// A removed member may come back: permission only, they still need the invite code and an open seat.
+post("/leagues/:id/admin/readmit", async (ctx) => {
+  const user = requireUser(ctx);
+  return readmitMember(ctx.params.id!, user.id, field(ctx, "userId", "string"));
 });
 
 // Pause / resume: the commissioner stops the clock and every league-moving request.

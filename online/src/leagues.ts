@@ -223,6 +223,20 @@ export async function claimTeam(
         );
         if (already.rows[0]) throw new ActionError("You already have a team in this league.");
 
+        // Someone the commissioner removed does not get back in by knowing the (unchanged) invite code: the
+        // commissioner must re-admit them first. A member who simply left is not in this table's `removed` state and
+        // rejoins with the invite and an open seat. The commissioner's own claim needs no permission.
+        if (league.commissioner !== userId) {
+          const exit = await client.query<{ how: string; readmitted_at: Date | null }>(
+            `SELECT how, readmitted_at FROM league_exits WHERE league_id = $1 AND user_id = $2 FOR UPDATE`,
+            [leagueId, userId],
+          );
+          const e = exit.rows[0];
+          if (e && e.how === "removed" && !e.readmitted_at) {
+            throw new ActionError("The commissioner removed you from this league. Ask them to re-admit you before you can rejoin.", 403);
+          }
+        }
+
         const taken = await client.query(
           `SELECT 1 FROM franchises WHERE league_id = $1 AND team_code = $2 AND user_id IS NOT NULL`,
           [leagueId, teamCode],
@@ -273,6 +287,8 @@ export async function claimTeam(
           if (played.length > 0) gm.joinedSeason = Math.max(...played) + 1;
           else delete gm.joinedSeason;
         }
+        // back in a seat: any earlier exit (and its re-admission) is spent
+        await client.query(`DELETE FROM league_exits WHERE league_id = $1 AND user_id = $2`, [leagueId, userId]);
         if (state.teams[teamCode]) {
           state.teams[teamCode]!.controlledBy = { kind: "human", gmId: open.gm_id };
           syncAiGms(state);
@@ -410,6 +426,15 @@ export async function vacateSeat(
       leagueId,
       teamCode,
     ]);
+    // how this membership ended, durably: leaving may rejoin with the invite; being removed needs re-admission
+    await client.query(
+      `INSERT INTO league_exits (league_id, user_id, how, team_code, removed_by)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (league_id, user_id) DO UPDATE
+         SET how = EXCLUDED.how, team_code = EXCLUDED.team_code, ended_at = now(),
+             removed_by = EXCLUDED.removed_by, readmitted_at = NULL, readmitted_by = NULL`,
+      [leagueId, row.user_id, leaving ? "left" : "removed", teamCode, leaving ? null : commissionerId],
+    );
     const gm = state.gms.find((g) => g.id === row.gm_id);
     const was = gm?.name ?? teamCode;
     if (gm) {
@@ -419,6 +444,14 @@ export async function vacateSeat(
       // person to take the seat does not inherit (or get to read) their predecessor's private pick
       delete gm.strategy;
       delete state.readiness[gm.id];
+      // Ownership on a vacated seat. TEAM-owned stays with the franchise and passes to its next GM: the game plan
+      // (`gamePlans[team]`), the camp plan and its results (`trainingCamp`), the scouting reports bought for the team
+      // (`scouting.reports[team]`), the roster, depth chart and finances. PERSON-owned goes with the person: their
+      // strategy (above), their starred draft prospects (keyed by this seat's GM id, so the next GM would otherwise
+      // read them), their readiness, their push subscriptions and session (keyed to the account, and a push goes to
+      // whoever holds the seat now), and their access to the league (the seat row, the stream, every pull).
+      if (state.draftTargets) delete state.draftTargets[gm.id];
+      if (state.draft?.targetsByGm) delete state.draft.targetsByGm[gm.id];
     }
     if (state.teams[teamCode]) state.teams[teamCode]!.controlledBy = { kind: "ai" };
     syncAiGms(state);
@@ -443,6 +476,48 @@ export async function vacateSeat(
       ],
     };
   }, { actorUserId: commissionerId, allowWhilePaused: true, ...(leaving ? {} : { commissionerOnly: commissionerId }) });
+  return { ok: true };
+}
+
+/** Who the commissioner has removed, and whether each may come back; for the commissioner's controls. */
+export async function removedMembers(
+  leagueId: string,
+): Promise<Array<{ userId: string; name: string; teamCode: string | null; removedAt: string; readmitted: boolean }>> {
+  const rows = await pool.query<{ user_id: string; name: string; team_code: string | null; ended_at: Date; readmitted_at: Date | null }>(
+    `SELECT e.user_id, u.name, e.team_code, e.ended_at, e.readmitted_at
+       FROM league_exits e JOIN users u ON u.id = e.user_id
+      WHERE e.league_id = $1 AND e.how = 'removed' ORDER BY e.ended_at`,
+    [leagueId],
+  );
+  return rows.rows.map((r) => ({
+    userId: r.user_id,
+    name: r.name,
+    teamCode: r.team_code,
+    removedAt: r.ended_at.toISOString(),
+    readmitted: r.readmitted_at != null,
+  }));
+}
+
+/**
+ * The commissioner lets a removed member come back. It is permission only: the person still needs the invite code and
+ * an open seat. Checked against the commissioner under the league lock, like every other commissioner action.
+ */
+export async function readmitMember(leagueId: string, commissionerId: string, userId: string): Promise<{ ok: true }> {
+  await withLeague(leagueId, async ({ state }, client) => {
+    const done = await client.query(
+      `UPDATE league_exits SET readmitted_at = now(), readmitted_by = $3
+        WHERE league_id = $1 AND user_id = $2 AND how = 'removed'`,
+      [leagueId, userId, commissionerId],
+    );
+    if (done.rowCount === 0) throw new ActionError("That person hasn't been removed from this league.", 404);
+    const named = await client.query<{ name: string }>(`SELECT name FROM users WHERE id = $1`, [userId]);
+    // a real commit (not `unchanged`, which rolls back): the permission is the write
+    return {
+      result: null,
+      state,
+      events: [{ kind: "league.readmitted", summary: `The commissioner let ${named.rows[0]?.name ?? "a former GM"} rejoin the league.` }],
+    };
+  }, { actorUserId: commissionerId, commissionerOnly: commissionerId, allowWhilePaused: true });
   return { ok: true };
 }
 

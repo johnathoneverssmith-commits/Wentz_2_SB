@@ -72,6 +72,21 @@ CREATE TABLE IF NOT EXISTS franchises (
 
 CREATE INDEX IF NOT EXISTS franchises_user_idx ON franchises (user_id);
 
+-- How a person's last seat in a league ended. Someone who LEFT may rejoin with the invite code and an open seat; someone
+-- the commissioner REMOVED needs the commissioner's explicit re-admission (readmitted_at) first, however well they know
+-- the code. One row per (league, user), replaced by the latest exit and deleted when they take a seat again.
+CREATE TABLE IF NOT EXISTS league_exits (
+  league_id     TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  how           TEXT NOT NULL CHECK (how IN ('left', 'removed')),
+  team_code     TEXT,
+  ended_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  removed_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  readmitted_at TIMESTAMPTZ,
+  readmitted_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (league_id, user_id)
+);
+
 -- Append-only. Every accepted action lands here: it is the league's history,
 -- the feed a returning GM reads to find out what happened while they were
 -- away, and the audit trail when someone disputes a trade.

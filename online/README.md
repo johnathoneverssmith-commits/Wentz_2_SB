@@ -74,6 +74,42 @@ apart is the case this exists for: the second one's cap check runs after the
 first one's signing has committed, sees the money gone, and is refused —
 rather than both succeeding and leaving a team $30M over.
 
+## Sessions, sign-in throttling and membership
+
+**Sessions.** A session cookie is `userId.expiry.jti.hmac`; `jti` is random per sign-in. Logout writes the `jti` to
+`revoked_sessions` (pruned after the token's own expiry), so a copied cookie is refused on every route and on a stream
+reconnect, and that session's open streams end at once in the process that handled the logout and at the next heartbeat
+revalidation (`stream.ts`) in any other. The same user's other sessions are untouched. A token minted before ids existed
+(`userId.expiry.hmac`) keeps working until it expires, so a deploy does not sign everybody out, but it **cannot be revoked
+individually**: logout only clears it from that browser. A password change (or reset code) ends every session, old format
+included, and every open stream; its time is stamped with the app server's clock, the clock that stamps `issuedAt`.
+Cookie renewal keeps the `jti`, so revoking it ends the renewed cookie too.
+
+**Sign-in throttling** (`throttle.ts`, `index.ts` `admit`). Goal: guessing is expensive, and failing under someone's name
+can never lock that person out.
+- Per (address, name): at most 10 attempts per 15 minutes, cleared by a success. Only that address is affected. Behind a
+  proxy the address is the last `X-Forwarded-For` entry (`TRUST_PROXY=1` or `RENDER`), unchanged.
+- Per name, across all addresses, a **guess budget that slows instead of blocking**: the first 30 unknown-device attempts
+  per 15 minutes are free; after that one attempt per 30 s is admitted for that name however many addresses it comes from
+  (429 + `Retry-After` for the rest). Address rotation therefore buys an attacker about 30 + 2/min guesses per name. A
+  success refunds the unit it spent.
+- A **known device** is never slowed by the name budget: a successful sign-in/registration/reset sets a signed, HttpOnly,
+  180-day `dv_*` cookie for that account name. It only proves "this browser signed in before"; it grants no access. A
+  known device is bounded only by its own address (60 per window).
+- Registration, a signed-in password change and the commissioner's reset code are not gated by the name budget (the reset
+  code is the way back in for a GM on a new device during a sustained attack on their name).
+- Limitation: an attacker who sends a request at every slot opening can occupy the slots, so a GM on a brand-new device
+  may need several tries while an attack is under way. State is in process memory (a restart forgives it).
+
+**Membership.** `league_exits` records how someone's last seat ended. A member who **left** may rejoin with the invite
+code and an open seat. A member the **commissioner removed** (vacate) is refused (403) on `claim` however well they know the
+invite code until the commissioner calls `POST /leagues/:id/admin/readmit {userId}`; re-admission is permission only, the
+invite and an open seat are still needed, and it is checked against the commissioner under the league lock.
+`GET /leagues/:id/gms` lists removed members for the commissioner. (API and client method only; no screen yet.)
+On a vacated seat, **team-owned** state stays with the franchise for its next GM (game plan, camp plan and results,
+scouting reports, roster, finances); **person-owned** state goes with the person (strategy, starred draft prospects,
+readiness, push subscriptions, session, and all access: seat, stream, every pull). Existing leagues need no migration.
+
 ## Async play
 
 Nobody can be allowed to stall a league by not logging in, and nobody should

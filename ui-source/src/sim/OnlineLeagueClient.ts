@@ -582,7 +582,7 @@ export class OnlineLeagueClient {
 
   /** Commissioner only: who holds which seat. */
   leagueGms = (leagueId: string) =>
-    this.call<{ gms: { teamCode: string; name: string; you: boolean }[]; turnHours?: number }>(`/leagues/${leagueId}/gms`);
+    this.call<{ gms: { teamCode: string; name: string; you: boolean }[]; removed?: { userId: string; name: string; teamCode: string | null; removedAt: string; readmitted: boolean }[]; turnHours?: number }>(`/leagues/${leagueId}/gms`);
 
   /** Commissioner only: the per-turn clock, from the next turn. */
   setTurnHours = (leagueId: string, hours: number) =>
@@ -597,6 +597,10 @@ export class OnlineLeagueClient {
   /** Commissioner only: the CPU takes this GM's team and the seat reopens. */
   vacateSeat = (leagueId: string, teamCode: string) =>
     this.call<{ ok: true }>(`/leagues/${leagueId}/admin/vacate`, { teamCode });
+
+  /** Let a removed member rejoin (they still need the invite code and an open seat). */
+  readmitMember = (leagueId: string, userId: string) =>
+    this.call<{ ok: true }>(`/leagues/${leagueId}/admin/readmit`, { userId });
 
   /** Commissioner only: stop the clock and every league-moving request until `resumeLeague`. */
   pauseLeague = (leagueId: string) => this.call<{ ok: true }>(`/leagues/${leagueId}/admin/pause`, {});
