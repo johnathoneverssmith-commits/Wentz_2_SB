@@ -121,6 +121,36 @@ export interface GameResult {
    * matches is refused rather than shown as a different game. Absent on older results.
    */
   replayCheck?: { home: string; away: string };
+  /**
+   * The immutable inputs this game was simulated from, so its replay stays the played game after rosters, depth
+   * charts, staffs and settings change (`online/src/replayBook.ts`). The squads are references into
+   * `LeagueState.replayBook`; both stay on the server (`privacyView.stripReplayInputs`). Absent on older results,
+   * which fall back to `replayCheck`.
+   */
+  replayInputs?: { season: number; talentScale: number; offenseAdjust: number; home: string; away: string };
+}
+
+/** One player as a simulation reads him. */
+export interface ReplayPlayer {
+  id: string;
+  name: string;
+  position: string;
+  age: number;
+  years_pro: number;
+  overall: number;
+  attributes: Record<string, number>;
+  scheme_tags: string[];
+  potential?: number;
+}
+
+/**
+ * Content-addressed store of the simulation inputs behind this season's games: every distinct player rating line and
+ * every distinct (roster order, depth chart) once, however many games used it. Pruned to the games still held.
+ */
+export interface ReplayBook {
+  players: Record<string, ReplayPlayer>;
+  /** a team's roster as `Object.values(players)` gave it, plus its depth order */
+  squads: Record<string, { p: string[]; d?: Record<string, string[]> }>;
 }
 
 export interface ScheduledGame {

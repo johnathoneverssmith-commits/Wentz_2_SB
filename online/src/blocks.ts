@@ -2,6 +2,7 @@ import { broadcastGame } from "../../src/engine/broadcast.js";
 import { talentScaleOf } from "@/state/talentImpact.ts";
 import "./hiddenDraws.js"; // installs the provider, in a worker thread too
 import { planPairOf, replayStaffPair, staffPairOf, staffRecordOf } from "./staffs.js";
+import { pruneReplayBook, recordSquad, replayInputsOf, squadOf } from "./replayBook.js";
 import { boxScoreOf, trimStoredBoxScores } from "./boxscore.js";
 import { simulateGame } from "../../src/engine/sim.js";
 import { describeWeather, weatherFor } from "../../src/engine/weather.js";
@@ -33,7 +34,7 @@ export const toEngine = (code: string): string => (code === "LAR" ? "LA" : code)
  * The dice come off the league's secret where the server holds one (below).
  */
 export function gameSeed(
-  state: LeagueState,
+  state: Pick<LeagueState, "season">,
   week: number,
   phase: string,
   home: string,
@@ -65,9 +66,11 @@ export function gameSeed(
  * stored with the bare round label as `phase`: a replay that fed the stored phase back in drew a different seed,
  * and so a different game (a different score, sometimes a different winner).
  */
-export function seedOfGame(state: LeagueState, game: Pick<GameResult, "week" | "phase" | "homeTeam" | "awayTeam" | "seedKeyed">): number {
+export function seedOfGame(state: LeagueState, game: Pick<GameResult, "week" | "phase" | "homeTeam" | "awayTeam" | "seedKeyed" | "replayInputs">): number {
   const postseason = game.phase !== "REG" && game.phase !== "PRE";
-  return gameSeed(state, postseason ? 0 : game.week, postseason ? `PO-${game.phase}` : game.phase, game.homeTeam, game.awayTeam, game).seed;
+  // a game keeps the season it was played in: the league may have rolled over since
+  const when = { season: game.replayInputs?.season ?? state.season };
+  return gameSeed(when, postseason ? 0 : game.week, postseason ? `PO-${game.phase}` : game.phase, game.homeTeam, game.awayTeam, game).seed;
 }
 
 /** Order-independent text for a depth chart, so the same lineup always reads the same. */
@@ -110,6 +113,12 @@ function dressedNow(state: LeagueState, game: GameResult, code: string): UiPlaye
  * allowed to replay as it always did). The stored score and box score are unaffected either way.
  */
 export function replayUnavailableReason(state: LeagueState, game: GameResult): string | null {
+  if (game.replayInputs) {
+    // the inputs travel with the game: nothing that has changed since can alter it
+    return squadOf(state, game.replayInputs.home) && squadOf(state, game.replayInputs.away)
+      ? null
+      : "This game can't be replayed play by play: its stored inputs are no longer held. The score and box score stand as played.";
+  }
   const check = game.replayCheck;
   if (!check) return null;
   const same =
@@ -135,7 +144,7 @@ export function replayUnavailableReason(state: LeagueState, game: GameResult): s
  * traded, and that is a worse bug than a team playing a man short.
  */
 export function withPlaceholders(
-  state: LeagueState,
+  state: Pick<LeagueState, "season">,
   teamCode: string,
   squad: UiPlayer[],
 ): UiPlayer[] {
@@ -172,14 +181,18 @@ export function simulateBlock(
   fromWeek: number,
   toWeek: number,
 ): number {
+  // a team's rostered players and depth chart do not move inside one call: recorded once, referenced by each game
+  const recorded = new Map<string, string>();
   const squadFor = (code: string, week: number) => {
     const all = Object.values(state.players).filter(
       (p) => p.nfl_team === code && !p.retired && !p.free_agent,
     );
+    if (!recorded.has(code)) recorded.set(code, recordSquad(state, code, all));
     // injuries, whoever a random event has sat for this week, and the ratings events have shifted
     const { squad, deltas } = squadForGame(state, all, phase, week);
     const dressed = new Set(squad.map((p) => p.id));
     return {
+      ref: recorded.get(code)!,
       squad: withPlaceholders(state, code, squad),
       dressed: squad,
       sidelined: all.filter((p) => !dressed.has(p.id)).map((p) => p.id),
@@ -194,6 +207,7 @@ export function simulateBlock(
       state.depthChart[code] as Record<string, readonly string[]> | undefined,
     );
 
+  pruneReplayBook(state); // inputs of games no longer held (a rolled-over season, the wiped preseason)
   // a fresh ledger for this block's regular-season weeks (see statLedger)
   if (phase === "REG") state.statLedger = {};
   // and the injury report as it stood, so a read can show only watched weeks
@@ -233,10 +247,7 @@ export function simulateBlock(
         phase,
         homeTeam: g.homeTeam,
         awayTeam: g.awayTeam,
-        replayCheck: {
-          home: replayInputsFingerprint(state, g.homeTeam, home.dressed),
-          away: replayInputsFingerprint(state, g.awayTeam, away.dressed),
-        },
+        replayInputs: replayInputsOf(state, home.ref, away.ref),
         played: true,
         homeScore: sim.score[0],
         awayScore: sim.score[1],
@@ -284,32 +295,34 @@ export function regenerateBroadcast(state: LeagueState, gameId: string) {
   if (!game || !game.played) return null;
 
   const out = new Set([...(game.sidelined?.home ?? []), ...(game.sidelined?.away ?? [])]);
-  const rosterFor = (code: string): Roster => {
+  const inputs = game.replayInputs;
+  const rosterFor = (code: string, ref: string | undefined): Roster => {
+    // the stored squad when the game has one (the roster as it stood then); otherwise today's, as older games always did
+    const stored = inputs && ref ? squadOf(state, ref) : null;
+    if (inputs && !stored) throw new Error("This game's stored inputs are no longer held.");
+    const all = stored
+      ? stored.players
+      : Object.values(state.players).filter((p) => p.nfl_team === code && !p.retired && !p.free_agent);
     const squad = withPlaceholders(
-      state,
+      { season: inputs?.season ?? state.season },
       code,
       // the shifts the game was played with, written on it then: never the events as they stand now
-      applyRatingDeltas(
-        Object.values(state.players).filter(
-          (p) => p.nfl_team === code && !p.retired && !p.free_agent && !out.has(p.id),
-        ),
-        game.eventRatings,
-      ),
+      applyRatingDeltas(all.filter((p) => !out.has(p.id)), game.eventRatings),
     );
     return new Roster(
       toEngine(code),
       squad as unknown as EnginePlayer[],
-      state.depthChart[code] as Record<string, readonly string[]> | undefined,
+      (stored ? stored.depth : state.depthChart[code]) as Record<string, readonly string[]> | undefined,
     );
   };
 
   const seed = seedOfGame(state, game);
   const cast = broadcastGame(seed, toEngine(game.homeTeam), toEngine(game.awayTeam), {
-    homeRoster: rosterFor(game.homeTeam),
-    awayRoster: rosterFor(game.awayTeam),
+    homeRoster: rosterFor(game.homeTeam, inputs?.home),
+    awayRoster: rosterFor(game.awayTeam, inputs?.away),
     // the same scale and rules the game was played at, or the replay is another game
-    talentScale: talentScaleOf(state.config),
-        offenseAdjust: state.offenseAdjust ?? 0,
+    talentScale: inputs?.talentScale ?? talentScaleOf(state.config),
+    offenseAdjust: inputs ? inputs.offenseAdjust : state.offenseAdjust ?? 0,
     overtime: "nfl",
     mustDecide: game.phase !== "REG" && game.phase !== "PRE",
     neutralSite: game.phase === "SB",
@@ -354,13 +367,16 @@ export function simulatePlayoffBlock(state: LeagueState, maxRounds = Number.POSI
   // playoff rounds continue the week numbering after the regular season, which is how a
   // random event's window (an absence, a rating shift) reaches them
   const roundWeek = (round: string): number => seasonShape(state).regularSeasonWeeks + 1 + Math.max(0, ROUND_ORDER.indexOf(round as (typeof ROUND_ORDER)[number]));
+  const recorded = new Map<string, string>();
   const squadFor = (code: string, round: string) => {
     const all = Object.values(state.players).filter(
       (p) => p.nfl_team === code && !p.retired && !p.free_agent,
     );
+    if (!recorded.has(code)) recorded.set(code, recordSquad(state, code, all));
     const { squad, deltas } = squadForGame(state, all, "POST", roundWeek(round));
     const dressed = new Set(squad.map((p) => p.id));
     return {
+      ref: recorded.get(code)!,
       squad: withPlaceholders(state, code, squad),
       dressed: squad,
       sidelined: all.filter((p) => !dressed.has(p.id)).map((p) => p.id),
@@ -374,6 +390,7 @@ export function simulatePlayoffBlock(state: LeagueState, maxRounds = Number.POSI
       state.depthChart[code] as Record<string, readonly string[]> | undefined,
     );
 
+  pruneReplayBook(state);
   let played = 0;
   let rounds = 0;
   // four rounds, plus a stop in case a bracket ever fails to advance
@@ -428,7 +445,7 @@ export function simulatePlayoffBlock(state: LeagueState, maxRounds = Number.POSI
         phase: round,
         homeTeam: home,
         awayTeam: away,
-        replayCheck: { home: replayInputsFingerprint(state, home, h.dressed), away: replayInputsFingerprint(state, away, a.dressed) },
+        replayInputs: replayInputsOf(state, h.ref, a.ref),
         played: true,
         homeScore: hs,
         awayScore: as,

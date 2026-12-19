@@ -174,7 +174,7 @@ export function applyRelease(s: LeagueState, teamCode: string, playerId: string)
  * that fills its secondary this way will be visibly terrible at it.
  */
 export function makeEmergencyPlayer(
-  s: LeagueState,
+  s: Pick<LeagueState, "season">,
   teamCode: string,
   position: string,
   index: number,

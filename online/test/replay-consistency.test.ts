@@ -4,6 +4,7 @@ import type { LeagueState } from "@/domain";
 import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "@/state/seed.ts";
 import { seasonShape } from "@/state/leagueFormat.ts";
 
+import * as blocksInternals from "../src/blocks.js";
 import { regenerateBroadcast, replayUnavailableReason, simulateBlock, simulatePlayoffBlock } from "../src/blocks.js";
 
 /**
@@ -52,9 +53,17 @@ describe("a replay is the game that was played", () => {
     });
   }, 600_000);
 
-  it("is refused, not shown as a different game, once a roster or depth chart has changed", () => {
+  it("a game saved before inputs were stored is refused, not shown as a different game, once a roster or depth chart has changed", () => {
     const s = league();
     simulateBlock(s, "REG", 1, 2);
+    // make every result a legacy one: a fingerprint of the league as it stands, no stored inputs
+    const { replayInputsFingerprint } = blocksInternals;
+    for (const g of s.games) {
+      delete g.replayInputs;
+      const dressed = (code: string) => Object.values(s.players).filter((p) => p.nfl_team === code && !p.retired && !p.free_agent && !(g.sidelined?.home.includes(p.id) || g.sidelined?.away.includes(p.id)));
+      g.replayCheck = { home: replayInputsFingerprint(s, g.homeTeam, dressed(g.homeTeam)), away: replayInputsFingerprint(s, g.awayTeam, dressed(g.awayTeam)) };
+    }
+    delete s.replayBook;
     const kcGame = s.games.find((g) => g.homeTeam === "KC" || g.awayTeam === "KC")!;
     const other = s.games.find((g) => g.homeTeam !== "KC" && g.awayTeam !== "KC" && g.homeTeam !== "BUF" && g.awayTeam !== "BUF")!;
     // nothing has changed: every game replays

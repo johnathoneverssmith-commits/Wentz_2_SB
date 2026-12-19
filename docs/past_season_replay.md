@@ -6,6 +6,13 @@ the recorded trace (last season only) as recorded, else the scoring summary or b
 "Replay is unavailable for past seasons...". Current-season replay (`online/src/blocks.ts` `regenerateBroadcast`)
 is unaffected.
 
+**Current season (online):** each game now stores the immutable inputs it was simulated from
+(`GameResult.replayInputs` + the content-addressed `LeagueState.replayBook`, `online/src/replayBook.ts`: both
+squads as simulated, depth order, season, talent scale, offense adjust), so a replay stays the played game after trades,
+cuts, depth, staff and settings changes. They are server-only (`privacyView.stripReplayInputs`), are pruned with the
+season's games at rollover, and are not copied into the archive: the archive policy below is unchanged and past-season
+games still are not replayed. Games saved before this keep the old fingerprint check (refused if inputs moved).
+
 ## Why the archive is not enough
 A replay is `broadcastGame(seed, ...)` with the rosters, depth charts, weather, plans, staffs, scale and event
 state of that day. The archive keeps (from `GameResult`): score, totals, scoring plays, player lines, `plans`,

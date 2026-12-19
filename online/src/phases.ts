@@ -18,6 +18,7 @@
  * idempotent and takes the same row lock the action endpoints do, so running
  * it twice, or while somebody is mid-action, is safe.
  */
+import { pruneReplayBook } from "./replayBook.js";
 import { coachingMarketOnTheClock, coachingTurnToken, beginCoachingHiring, closeCoachingMarket, coachingMarketOpen, runCoachingCpuTurns } from "@/state/coachingMarket.ts";
 import { checkTrade,
   signUnresolvedHumanPicks,
@@ -451,6 +452,7 @@ function rollOverSeason(state: LeagueState): void {
   state.tradeDeadline = null;
   state.seasonSegments = null;
   state.games = [];
+  pruneReplayBook(state); // the season's replay inputs go with its games (past seasons are not replayed)
   state.draft = null;
   state.draftTargets = {};
   state.freeAgency = null;

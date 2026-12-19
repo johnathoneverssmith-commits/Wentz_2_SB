@@ -408,7 +408,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What an event does",
         body: [
-          "Availability: a player misses games. Minor is 1 week, Moderate 2 to 3 weeks, Major 4 or more. A bad event never shortens an injury he already has, never takes the only healthy man at a position, and good news only shaves games off one. A week is a league week, so a bye inside the window is a week the player does not miss a game in. The week-exact sit-out is enforced in every game, and games already played replay exactly as they were.",
+          "Availability: a player misses games. Minor is 1 week, Moderate 2 to 3 weeks, Major 4 or more. A bad event never shortens an injury he already has, never takes the only healthy man at a position, and good news only shaves games off one. A week is a league week, so a bye inside the window is a week the player does not miss a game in. The week-exact sit-out is enforced in every game, and games already played replay exactly as they were, whatever has changed since: a game keeps the rosters, depth charts, ratings and settings it was played with.",
           "Ratings: a player's rating is up or down by 1 (Minor), 2 (Moderate) or 3 (Major) from the next game until the season ends. It is never permanent, never touches his saved rating, and a second event on the same player in a season counts half as much, rounded away from zero. Nothing applies to the preseason games themselves.",
           "Cap: good news adds cap room (this year, or next if it came at the end of the regular season); bad news becomes dead money on next season's cap.",
           "Free-agent appeal: a flat bonus or penalty to every offer the team makes in the free-agent market of that period.",

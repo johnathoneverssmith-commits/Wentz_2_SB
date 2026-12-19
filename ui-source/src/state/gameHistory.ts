@@ -57,7 +57,8 @@ export function archiveSeasonGames(s: LeagueState, opts: ArchiveOptions = {}): v
   }
   for (const g of mine) {
     if (archive.some((a) => a.id === g.id)) continue;
-    const { broadcast: trace, ...rest } = g;
+    // the server-only replay inputs do not travel with an archived game: a past season is not replayed (docs/past_season_replay.md)
+    const { broadcast: trace, replayInputs: _inputs, ...rest } = g;
     // a preseason trace is never worth keeping; the others keep theirs until the next rollover
     const entry: ArchivedGame = { ...(g.phase === "PRE" ? rest : { ...rest, ...(trace ? { broadcast: trace } : {}) }), season: s.season };
     if (opts.gated) {
