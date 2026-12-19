@@ -68,6 +68,8 @@ describe("the fingerprint", () => {
     expect(fingerprint(parts, [{ ...job, to: 4 }], "build-1")).not.toBe(a);
     expect(fingerprint(parts, [job], "build-2")).not.toBe(a);
     expect(fingerprint(parts, [{ ...job, phase: "REG" }], "build-1")).not.toBe(a);
+    // a job that carries anything the prepared one did not (the league's hidden-draw key, where the server holds one) is another job
+    expect(fingerprint(parts, [{ ...job, key: "00ff" } as never], "build-1")).not.toBe(a);
   });
 });
 

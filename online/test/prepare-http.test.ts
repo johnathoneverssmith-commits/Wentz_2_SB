@@ -148,7 +148,9 @@ describe("block precomputation, through real server processes", () => {
     const created = await a.call("POST", "/leagues", { name: `Prepare ${stamp}`, humanSlots: 2 });
     leagueId = created.body.leagueId ?? created.body.id;
     expect((await a.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "GB" })).status).toBe(200);
-    expect((await b.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "KC" })).status).toBe(200);
+    // (an invite code is how a seat is taken where admission is enforced; where it is not, it is ignored)
+    const invite = (await db!.query("SELECT invite_code FROM leagues WHERE id = $1", [leagueId])).rows[0].invite_code as string;
+    expect((await b.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "KC", inviteCode: invite })).status).toBe(200);
     await park("regularSeason", 0);
     const token: string = (await a.call("GET", `/leagues/${leagueId}`)).body.checkpoint;
     expect(token).toMatch(/:reg:0$/);
