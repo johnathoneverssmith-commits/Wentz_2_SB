@@ -400,6 +400,21 @@ export function advanceStage(state: LeagueState): { moved: boolean; autopiloted:
 }
 
 /**
+ * What the commissioner's press does to a document at a season checkpoint, applied to a COPY, for block precomputation
+ * (`prepare.ts`). The same `advanceOrTurnDay` / `advanceStage` the press runs, with every human GM checked in, so the
+ * block jobs it queues (`takeBlockJobs`) are the ones the real press will queue. False when the gates would refuse a press.
+ * Nothing here is written anywhere: the caller owns the copy and discards it.
+ */
+export function advanceAsIfEveryoneReady(state: LeagueState): boolean {
+  for (const g of state.gms) if (g.isHuman && g.teamCode) state.readiness[g.id] = true;
+  if (!humanGate(state) || !rosterGate(state)) return false;
+  const outcome = advanceOrTurnDay(state);
+  // `readyUp` carries on past the league-wide camp results the same way
+  if (outcome.moved && state.stage === "trainingCampResults") advanceStage(state);
+  return true;
+}
+
+/**
  * Turn the page on a season.
  *
  * The single-player `tryAdvance` does all of this and online none of it ran,

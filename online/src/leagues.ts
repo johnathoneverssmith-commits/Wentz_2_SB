@@ -18,6 +18,7 @@ import { createLeague, DEFAULT_CONFIG } from "@/state/seed.ts";
 import { syncAiGms } from "@/state/aiGms.ts";
 
 import { ActionError, guardClient, isConnectionError, pool, withLeague } from "./db.js";
+import { forgetLeague } from "./prepare.js";
 import { runPendingCpuTurns } from "./decide.js";
 import { advanceIfReadyLocal, deadlineFor, turnKey } from "./phases.js";
 
@@ -511,6 +512,7 @@ export async function archiveLeague(leagueId: string, userId: string): Promise<{
     [leagueId, userId],
   );
   if (done.rowCount === 0) throw new ActionError("Only the commissioner can archive this league.", 403);
+  forgetLeague(leagueId, "archived");
   return { ok: true };
 }
 

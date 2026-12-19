@@ -165,6 +165,33 @@ back up after a server restart. If you kill the server mid-request and every
 query then fails with "Connection terminated unexpectedly", restart
 `online:db` too — PGlite is one session behind every socket.
 
+## Background precomputation of season blocks (`PREPARE_BLOCKS`)
+
+While a league waits at a checkpoint whose advance plays a **preseason or regular-season block**, the server plays that
+block speculatively, on a copy, on its own worker thread (`online/src/prepare.ts`, `prepWorker.ts`), and keeps the answer in
+memory. A press that finds every simulation input unchanged applies it instead of simulating; any other press simulates as
+it always did. Playoffs and every other offseason stage are never prepared. The only writer is still the existing advance
+transaction: it re-checks the seat, the commissioner and the checkpoint token under the row lock, then compares a fingerprint
+of the document it holds (after the real stage transition) with the one the result was computed from. Any commit that changes
+a simulation input (a roster, depth chart, game plan, staff, injury, setting, schedule...) also throws the result away at
+once and prepares again from the new document, after a quiet period.
+
+| Variable | Default | Valid | Meaning |
+|---|---|---|---|
+| `PREPARE_BLOCKS` | on | `off`, `0`, `false`, `no`, `disabled` turn it off | the switch; off means every press simulates exactly as before |
+| `PREPARE_DEBOUNCE_MS` | 4000 | 0-600000 | quiet time after the last change before a preparation starts |
+| `PREPARE_TTL_MS` | 1200000 | 1000-86400000 | how long a prepared result stays usable |
+| `PREPARE_MAX_ENTRIES` | 6 | 1-64 | most results kept, across leagues (oldest out first) |
+| `PREPARE_MAX_QUEUE` | 8 | 1-64 | most leagues waiting for the one preparation worker |
+| `PREPARE_MAX_CHARS` | 80000000 | 1e6-2e9 | most characters of results kept (a block's result is a few MB) |
+| `PREPARE_JOB_TIMEOUT_MS` | 90000 | 1000-600000 | how long one preparation may run before its worker is stopped |
+
+It is a cache in one process's memory: a restart, another server instance or an expiry is a miss, never a wrong answer.
+Log lines are `block-prep {...}` (`queued`, `prepared`, `invalidated`, `cancelled`, `hit`, `miss`, `expired`, `evicted`,
+`failed`, `late-output-discarded`, `disabled`); they carry ids, durations and reasons only, and a `league-tx` line says
+`"sim":"prepared"` when a press used one. Cost: one extra worker thread (its own CPU and memory, never the pool a real press
+uses) and, per preparation, roughly one block's simulation time plus a copy of the league document.
+
 ## Simulation deadline and the request budget
 
 A season checkpoint plays its block of games on a worker thread while the league's transaction holds its row lock
