@@ -177,7 +177,8 @@ describe("membership: left versus removed, and seat ownership", () => {
     expect((await post(u.d, "/claim", { teamCode: "KC", inviteCode: invite })).status).toBe(200);
     const next = (await (await fetch(`${baseUrl}/leagues/${leagueId}`, { headers: headers(u.d) })).json()) as { state: LeagueState };
     expect(next.state.gamePlans?.KC).toBeDefined();
-    expect(next.state.scouting?.reports.KC?.p1).toBeDefined();
+    // (scouting reaches a client only while the rookie draft is open, so the stored ledger is what is checked)
+    expect((await stateOf()).scouting?.reports.KC?.p1).toBeDefined();
     expect(next.state.draftTargets?.[gm.id]).toBeUndefined();
     expect(next.state.gms.find((g) => g.id === gm.id)?.strategy).toBeUndefined();
     // and the former member's push subscription is still theirs, tied to their account alone
