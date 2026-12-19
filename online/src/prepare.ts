@@ -220,6 +220,8 @@ export async function scanForCandidates(): Promise<void> {
 export function shutdownPreparation(): void {
   clearInterval(sweepTimer);
   sweepTimer = undefined;
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
   for (const s of slots.values()) clearTimeout(s.timer);
   slots.clear();
   entries.clear();
@@ -333,8 +335,14 @@ async function begin(leagueId: string, epoch: number, why: string): Promise<void
   }
 }
 
+/** An idle preparation worker is stopped after this long: it holds a copy of the last league it prepared. */
+const IDLE_STOP_MS = 60_000;
+let idleTimer: NodeJS.Timeout | undefined;
+
 function pump(): void {
   if (active) return;
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
   while (queue.length > 0) {
     const run = queue.shift()!;
     if (slotOf(run.leagueId).epoch !== run.epoch) continue;
@@ -360,6 +368,15 @@ function pump(): void {
       continue;
     }
     return;
+  }
+  if (worker) {
+    idleTimer = setTimeout(() => {
+      if (!active && queue.length === 0 && worker) {
+        stopWorker();
+        log({ event: "worker-idle-stopped" });
+      }
+    }, IDLE_STOP_MS);
+    idleTimer.unref();
   }
 }
 

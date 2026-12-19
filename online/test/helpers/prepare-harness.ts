@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 
 import { deferBlockJobs } from "../../src/blockJobs.js";
@@ -5,7 +6,12 @@ import { pool, readLeague } from "../../src/db.js";
 import { prepareStats, setPrepWorkerFactoryForTest, shutdownPreparation, startPreparation, type PrepareConfig } from "../../src/prepare.js";
 
 /** A REAL preparation worker thread (the production file, run under tsx the way the server runs it). */
-export const realPrepWorker = () => new Worker(new URL("../../src/prepWorker.ts", import.meta.url), { execArgv: ["--import", "tsx"] });
+export const realPrepWorker = () =>
+  new Worker(new URL("../../src/prepWorker.ts", import.meta.url), {
+    execArgv: ["--import", "tsx"],
+    // tsx reads the `@/` alias from a tsconfig found from the working directory, and CI runs from the repository root
+    env: { ...process.env, TSX_TSCONFIG_PATH: fileURLToPath(new URL("../../tsconfig.json", import.meta.url)) },
+  });
 
 export function startRealPreparation(overrides: Partial<PrepareConfig> = {}): void {
   deferBlockJobs(true);

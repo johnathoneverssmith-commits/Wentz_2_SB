@@ -60,7 +60,7 @@ class Server {
     });
   }
   async stop(): Promise<void> {
-    if (this.proc && this.proc.exitCode === null) {
+    if (this.proc && this.proc.exitCode === null && this.proc.signalCode === null) {
       const gone = new Promise<void>((r) => this.proc.once("exit", () => r()));
       this.proc.kill("SIGTERM");
       const escalate = setTimeout(() => this.proc.kill("SIGKILL"), 5_000);
@@ -113,9 +113,9 @@ describe("block precomputation, through real server processes", () => {
     await B.stop();
     if (db) {
       if (leagueId) await db.query("DELETE FROM leagues WHERE id = $1", [leagueId]).catch(() => undefined);
-      await db.query("DELETE FROM users WHERE name LIKE $1", [`%prep${stamp}`]).catch(() => undefined);
-      await db.end().catch(() => undefined);
-    }
+        await db.query("DELETE FROM users WHERE name LIKE $1", [`%prep${stamp}`]).catch(() => undefined);
+        await db.end().catch(() => undefined);
+      }
   });
 
   const maybe = (name: string, fn: () => Promise<void>, timeout = 240_000) =>

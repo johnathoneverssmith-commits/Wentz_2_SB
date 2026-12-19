@@ -13,7 +13,7 @@ import { pool, withLeague } from "../src/db.js";
 import { forceAdvance, readyUp, takeTurnForAbsent } from "../src/phases.js";
 import { noteCommit, prepareStats, setPrepWorkerFactoryForTest, PREPARABLE_STAGES } from "../src/prepare.js";
 import { dropFixture, makeFixture, readRow, writeRow, type Fixture } from "./helpers/prepare-fixture.js";
-import { hasEntry, prepLog, recordPrepLog, settle, startRealPreparation, stopPreparation, until } from "./helpers/prepare-harness.js";
+import { hasEntry, prepLog, realPrepWorker, recordPrepLog, settle, startRealPreparation, stopPreparation, until } from "./helpers/prepare-harness.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
 /**
@@ -274,7 +274,7 @@ describe("every change to a simulation input unprepares the block and prepares i
     await touch();
     await until(() => prepareStats().running === f.leagueId, 30_000, "the slow run");
     await touch(); // invalidates it; the next run is made by the real worker below
-    setPrepWorkerFactoryForTest(() => new Worker(new URL("../src/prepWorker.ts", import.meta.url), { execArgv: ["--import", "tsx"] }));
+    setPrepWorkerFactoryForTest(realPrepWorker);
     await settle(900); // the bogus answer arrives now
     expect(fakes).toBe(1);
     await waitPrepared(1);

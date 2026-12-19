@@ -21,7 +21,7 @@ import { setWorkerFactoryForTest, shutdownSimPool } from "../src/simPool.js";
 import { dropFixture, makeFixture, readRow, writeRow } from "../test/helpers/prepare-fixture.js";
 
 const runs = Number(process.argv[2] ?? 3);
-const real = (file: string) => () => new Worker(new URL(file, import.meta.url), { execArgv: ["--import", "tsx"] });
+const real = (file: string) => () => new Worker(new URL(file, import.meta.url), { execArgv: ["--import", "tsx"] }); // run from online/
 deferBlockJobs(true);
 setWorkerFactoryForTest(real("../src/simWorker.ts")); // the foreground pool, as in production
 setPrepWorkerFactoryForTest(real("../src/prepWorker.ts"));
