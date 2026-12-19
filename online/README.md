@@ -102,9 +102,15 @@ ceilings, who retires, which random event lands where, and every game's seed. A 
 never replayed as some other game). Games and classes from before this existed carry no flag and replay from the public
 seed, exactly as they did. The key travels to the simulation worker inside the queued block job, in memory only.
 
-Not covered: what the seed still decides and a client legitimately shows (draft-order tie-breaks, portraits, cap growth,
-coaching market), and the stored draft class of a league created before this change (its ratings stay regenerable
-from the seed; every later class is keyed).
+**Scope: newly created leagues.** These guarantees hold for leagues created after this change. There is deliberately
+no migration or regeneration of existing saves: a league created earlier keeps the hidden values it already generated
+(its draft classes, rookies' and DNA players' ceilings, its past games' dice), and those stay regenerable from the
+seed in that league's own pull. From the moment such a league is touched by a server that has the key, draws made
+*afterwards* (later classes, rookies, retirements, events, new games) are keyed; the leak that remains is for values
+already drawn. Treat the secrecy of an older league as best-effort, not guaranteed.
+
+Not covered, for any league: what the seed still decides and a client legitimately shows (draft-order tie-breaks,
+portraits, cap growth, coaching market).
 
 ## Layout
 
