@@ -64,7 +64,7 @@ import {
 import { regenerateBroadcast } from "./blocks.js";
 import { previewInput } from "./planPreview.js";
 import { runPreviewJob } from "./simPool.js";
-import { ActionError, migrate, pool, readLeague, withLeague } from "./db.js";
+import { ActionError, migrate, pool, readLeague, simulationLimitAsActionError, withLeague } from "./db.js";
 import {
   clearSessionCookie,
   get,
@@ -563,7 +563,9 @@ post("/leagues/:id/plan-preview", async (ctx) => {
     revealedWeek(loaded.state, franchise.gmId, "PRE"),
   );
   if (!built) throw new ActionError("No game to preview against.");
-  const preview = await runPreviewJob(built.input);
+  const preview = await runPreviewJob(built.input, { key: ctx.params.id! }).catch((err: unknown) => {
+    throw simulationLimitAsActionError(err) ?? err;
+  });
   return { preview: { ...preview, opponent: built.opponent, game: built.label, snapshot: loaded.version } };
 });
 
