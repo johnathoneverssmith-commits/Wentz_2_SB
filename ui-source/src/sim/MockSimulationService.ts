@@ -89,7 +89,7 @@ import { expectedRookieOverall, rookieOverallSpread, SPECIALIST_ROOKIE_OFFSET } 
 import { winChance, winProbability, type Venue } from "./win-probability.ts";
 import { futureDiscount, pickSlotFactor } from "@/state/draftPicks.ts";
 import { contractSurplusM } from "@/state/contractValue.ts";
-import { releasePenalty } from "@/state/releaseCost.ts";
+import { releaseObligation } from "@/state/releaseCost.ts";
 import { judgeTrade } from "@/state/tradeModel.ts";
 import { marketScale } from "@/state/capEconomy.ts";
 import { authoritativeStandings } from "@/state/standings.ts";
@@ -549,7 +549,8 @@ export class MockSimulationService implements SimulationService {
         team_id: team,
         years_remaining: years,
         total_value: round1(capHit * years),
-        guaranteed: round1(capHit * years * rng.float(0.3, 0.8)),
+        // the guarantee still unpaid on a deal already part-played, which is what a release owes (`releaseCost.ts`)
+        guaranteed: round1(capHit * years * rng.float(0.3, 0.8) * 0.5),
         cap_hit_by_year: [...Array(years)].map((_, i) => round1(capHit * (1 + i * 0.08))),
         signing_bonus: round1(capHit * rng.float(0.2, 0.6)),
       },
@@ -1485,7 +1486,7 @@ export function playerContractValue(state: LeagueState, p: Player): number {
     agedFirst: !inSeason,
     firstYearShare: inSeason ? clamp(1 - state.week / 18, 0.1, 1) : 1,
   });
-  const floor = -releasePenalty(p);
+  const floor = -releaseObligation(p);
   const ceiling = 2.5 * contractValueFor(p.overall, p.position, scale);
   return TRADE_CONTRACT_WEIGHT * clamp(surplus, floor, ceiling);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { extendContract, extensionAsk, restructureContract } from "@/state/contracts.ts";
-import { releasePenalty } from "@/state/releaseCost.ts";
+import { releaseObligation, releasePenalty } from "@/state/releaseCost.ts";
 import { capUsedOf, createLeague, DEFAULT_CONFIG, fillRosterGaps, recomputeTeamRatings, releaseWithDeadMoney } from "@/state/seed.ts";
 
 /**
@@ -70,30 +70,21 @@ describe("contract accounting", () => {
     expect(checked).toBeGreaterThan(100);
   });
 
-  it("DOCUMENTED GAP: a guarantee raises the price the player accepts but costs nothing on release (product decision)", () => {
-    // `releasePenalty` prices a release from the cap hits and any prorated bonus, never from `contract.guaranteed`, so a
-    // guarantee is a number that makes an offer look richer without changing what leaving costs. This pins today's
-    // behaviour so a change to it is a deliberate one; see the audit report ("guarantees").
+  it("a guarantee costs on release: the guaranteed twin owes more by exactly the unpaid guarantee beyond the old price", () => {
     const s = league();
     const p = Object.values(s.players).find((x) => x.contract && !x.free_agent && s.teams[x.nfl_team] && x.contract.years_remaining === 1)!;
     const ask = extensionAsk(p);
-    const orig = structuredClone(p.contract!);
-    const total = ask.baseSalary * ask.years;
-    // a salary at 75% of the ask is turned down with no guarantee, and taken once the (free) guarantee is full
-    const cheap = Math.round(ask.baseSalary * 0.75 * 10) / 10;
-    expect(extendContract(s, p, { baseSalary: cheap, years: ask.years, guaranteed: 0 }).ok).toBe(false);
-    expect(extendContract(s, p, { baseSalary: cheap, years: ask.years, guaranteed: cheap * ask.years }).ok).toBe(true);
-    const fullyGuaranteed = releasePenalty(p);
-    p.contract = structuredClone(orig);
-    // ...and releasing a "fully guaranteed" deal costs the same as releasing an unguaranteed one at the same salary
-    p.contract = structuredClone(orig);
-    expect(extendContract(s, p, { baseSalary: cheap, years: ask.years, guaranteed: cheap * ask.years }).ok).toBe(true);
-    const unguaranteedTwin = structuredClone(p.contract!);
-    unguaranteedTwin.guaranteed = 0;
-    const real = p.contract!;
-    p.contract = unguaranteedTwin;
-    expect(releasePenalty(p)).toBe(fullyGuaranteed);
-    p.contract = real;
-    expect(total).toBeGreaterThan(0);
+    expect(extendContract(s, p, { baseSalary: ask.baseSalary, years: ask.years, guaranteed: ask.baseSalary * ask.years }).ok).toBe(true);
+    const guaranteed = structuredClone(p.contract!);
+    const twin = structuredClone(guaranteed);
+    twin.guaranteed = 0;
+    p.contract = twin;
+    const free = releaseObligation(p);
+    p.contract = guaranteed;
+    const owed = releaseObligation(p);
+    expect(owed).toBeGreaterThan(free);
+    // never more than he had left to be paid
+    expect(owed).toBeLessThanOrEqual(sumHits(guaranteed) + 0.11);
+    expect(owed).toBeCloseTo(Math.max(free, Math.min(guaranteed.guaranteed, sumHits(guaranteed))), 0);
   });
 });

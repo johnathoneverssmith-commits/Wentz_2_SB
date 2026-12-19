@@ -13,6 +13,7 @@ import { ERAS } from "@/sim/leagueDna";
  * same `LeagueState` it returns the same answer, on a server or in a tab,
  * which is what lets one set of rules govern both.
  */
+import { deadNextYearFor } from "./releaseCost.ts";
 import { eventAppealFor, eventCapPendingFor, turnEventCapYear } from "./randomEvents.ts";
 import { marketOfStage } from "./faValue.ts";
 import { onInjuredReserve } from "./injuries";
@@ -1774,7 +1775,8 @@ export function upsertRookiePlayer(
           ...(round === 1 ? { rookie_deal: true } : {}),
           // the total is what the four cap hits actually add up to
           total_value: rookieCapHits(slot).reduce((a, b) => a + b, 0),
-          guaranteed: rookieCapHits(slot).reduce((a, b) => a + b, 0),
+          // a rookie deal is guaranteed through its first year (the slot): releasing him owes that, not the whole scale
+          guaranteed: slot,
           cap_hit_by_year: rookieCapHits(slot),
           signing_bonus: slot,
         },
@@ -2246,7 +2248,7 @@ export function planCoreResign(
   // what next season already costs: every deal that runs past this one
   let committed = roster.reduce(
     (n, p) => n + ((p.contract!.years_remaining ?? 0) >= 2 ? (p.contract!.cap_hit_by_year[1] ?? 0) : 0),
-    eventCapPendingFor(s, code),
+    eventCapPendingFor(s, code) + deadNextYearFor(s, code),
   );
   const rankAt = (p: Player): number => roster.filter((x) => x.position === p.position && x.overall > p.overall).length;
   const expiring = roster
@@ -2302,7 +2304,7 @@ export function resignAiCore(s: LeagueState): number {
     // next year's commitments after the extensions, for the options and the tag below
     let committed = roster.reduce(
       (n, p) => n + ((p.contract!.years_remaining ?? 0) >= 2 ? (p.contract!.cap_hit_by_year[1] ?? 0) : 0),
-      eventCapPendingFor(s, code),
+      eventCapPendingFor(s, code) + deadNextYearFor(s, code),
     );
     // the first-round rookie deals worth a fifth year, then the one star the
     // money ran out for: tagged rather than lost for nothing

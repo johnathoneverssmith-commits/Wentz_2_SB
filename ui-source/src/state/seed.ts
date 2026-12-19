@@ -7,7 +7,7 @@ import { projectedStrengths } from "./unitReport.ts";
 import { difficultyFor, syncAiGms } from "./aiGms.ts";
 import { commitmentsOf } from "./contractValue.ts";
 import { cpuOfferYears } from "./cpuContracts.ts";
-import { releasePenalty } from "./releaseCost.ts";
+import { chargeRelease, releaseCharge, releaseObligation, releasePenalty } from "./releaseCost.ts";
 import { departedFrom } from "./departures.ts";
 import { advanceSchedule } from "./contractStructure.ts";
 import { fittedAttributes } from "@/sim/attributeFit";
@@ -354,7 +354,7 @@ export function openCapRoomForFreeAgency(state: LeagueState): void {
     const freed = (p: Player): number => capHitOf(p) - releasePenalty(p);
     // A front office cutting for room cuts the deals that are cheap to leave: burning most of a
     // contract's hit as dead money to free the little that is left is not clearing room.
-    const cheapToLeave = (p: Player): boolean => releasePenalty(p) <= CUT_DAY_MAX_PENALTY_SHARE * capHitOf(p);
+    const cheapToLeave = (p: Player): boolean => releaseObligation(p) <= CUT_DAY_MAX_PENALTY_SHARE * capHitOf(p);
     let guard = 12; // a cut day, not a teardown
     while (used > target && guard-- > 0) {
       const keep = core();
@@ -659,10 +659,11 @@ export function releaseWithDeadMoney(state: LeagueState, p: Player): number {
   const code = p.nfl_team;
   const team = state.teams[code];
   const hit = capHitOf(p);
-  const penalty = releasePenalty(p);
+  const charge = releaseCharge(p);
+  const penalty = charge.now;
   releaseToMarket(state, p);
   if (team) {
-    team.cap.dead = Math.round(((team.cap.dead ?? 0) + penalty) * 10) / 10;
+    chargeRelease(team, charge);
     team.cap.used = capUsedOf(state, code);
   }
   return Math.round((hit - penalty) * 10) / 10;
@@ -684,10 +685,13 @@ export function releaseWithDeadMoney(state: LeagueState, p: Player): number {
  */
 export function expireContracts(state: LeagueState): void {
   // a new league year: last year's dead money is off the books
-  for (const t of Object.values(state.teams)) t.cap.dead = 0;
+  // ...except guaranteed money a release left owing: the next slot of `deadLater` is this year's, once
+  for (const t of Object.values(state.teams)) t.cap.dead = t.cap.deadLater?.shift() ?? 0;
   for (const p of Object.values(state.players)) {
     const c = p.contract;
     if (!c || p.retired || p.free_agent) continue;
+    // the year just played pays the guarantee down (guaranteed money is paid first)
+    c.guaranteed = Math.max(0, Math.round((c.guaranteed - (c.cap_hit_by_year[0] ?? 0)) * 10) / 10);
     c.years_remaining -= 1;
     if (c.cap_hit_by_year.length > 1) {
       c.cap_hit_by_year.shift();

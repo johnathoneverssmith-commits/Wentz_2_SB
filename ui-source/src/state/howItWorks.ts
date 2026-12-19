@@ -145,6 +145,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "The deadline is the only time trades are proposed. Outside it, Trade History shows past deals and values, and the proposal controls are off; nothing can be offered or accepted on demand.",
           "The deadline runs in three rounds, one turn at a time: propose, or answer an offer made to you. CPU contenders buy from rebuilding teams outside their division, looking for an upgrade that is not a player whose pay will outlast his play, and a contender buys once. They pay with the cheapest mix of picks and spare players the seller will take, so a first-round pick is no longer the default. A GM who refuses an ask isn't asked for the same player again.",
+          "Releasing a player never makes his guaranteed money disappear. A release costs the usual penalty this year, or his unamortized bonus if that is more; a guarantee beyond that stays on the books as dead money, spread over the years he had left in proportion to his cap hits, and each year's share lands once. Years already played pay a guarantee down, a guarantee that is bonus (or was made by a restructure) is charged once, and a team that trades for him takes the obligation with him. A drafted rookie is guaranteed through his first year.",
           "Cap, roster limit and positional minimums are allowed to break at the deadline and are enforced afterwards. Skip the Deadline passes your own turns for this deadline only; offers made to you still wait for an answer.",
         ],
       },

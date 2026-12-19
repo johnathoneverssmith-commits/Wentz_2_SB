@@ -4,7 +4,7 @@ import type { LeagueState, Player } from "@/domain";
 import { CONTRACT_STRUCTURES, STRUCTURE_TILT, buildSchedule, scheduleOf, structureWeights } from "./contractStructure.ts";
 import { chooseStructure } from "./cpuContracts.ts";
 import { extendContract, previewRestructure, restructureContract } from "./contracts.ts";
-import { releasePenalty } from "./releaseCost.ts";
+import { releaseObligation, releasePenalty } from "./releaseCost.ts";
 import { beginFreeAgencyEvent, applyOffer, onTheClock, runCpuTurns } from "./freeAgencyEvent.ts";
 import { createLeague, DEFAULT_CONFIG, expireContracts, fillRosterGaps } from "./seed.ts";
 import { upgradeLeagueState } from "./saveMigration.ts";
@@ -116,9 +116,17 @@ describe("release (dead money)", () => {
     const bonusLeft = p.contract!.guaranteed_by_year!.reduce((a, b) => a + b, 0);
     const owed = p.contract!.cap_hit_by_year.reduce((a, b) => a + b, 0);
     const mean = owed / p.contract!.years_remaining;
+    // the price before any guarantee (an unguaranteed twin) is the persisted bonus or the capped usual rule, never proration x years
+    const twin = structuredClone(p.contract!);
+    twin.guaranteed = 0;
+    const real = p.contract!;
+    p.contract = twin;
     const penalty = releasePenalty(p);
+    p.contract = real;
     expect(penalty).toBeLessThanOrEqual(Math.max(bonusLeft, Math.min(mean * 0.22 * p.contract!.years_remaining, mean * 0.75)) + 0.11);
     expect(penalty).toBeLessThanOrEqual(owed + 0.11);
+    // and with the guarantee, he never owes more than he had left to be paid
+    expect(releaseObligation(p)).toBeLessThanOrEqual(owed + 0.11);
   });
 
   it("the unamortized bonus accelerates: cutting after a bonus-heavy signing costs the remaining proration", () => {

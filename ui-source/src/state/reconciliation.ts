@@ -3,6 +3,7 @@ import { eventCapReliefFor } from "./randomEvents.ts";
 import type { LeagueState, Player } from "@/domain";
 import { onInjuredReserve } from "./injuries";
 import { releasePenalty, releaseToMarket } from "./seed";
+import { chargeRelease, releaseCharge } from "./releaseCost.ts";
 import { recordDeparture } from "./departures.ts";
 export { recordDeparture, recentReleasesOf } from "./departures.ts";
 import { POSITIONS } from "@/domain";
@@ -156,12 +157,13 @@ export function applyRelease(s: LeagueState, teamCode: string, playerId: string)
   const p = s.players[playerId];
   const team = s.teams[teamCode];
   if (!p || !team) return;
-  const penalty = releasePenalty(p);
+  const charge = releaseCharge(p);
+  const penalty = charge.now;
   recordDeparture(s, teamCode, playerId);
   // onto the open market (a cut used to vanish from it)
   releaseToMarket(s, p);
   // dead money: the cost of the release stays on this year's books
-  team.cap.dead = Math.round(((team.cap.dead ?? 0) + penalty) * 10) / 10;
+  chargeRelease(team, charge);
   team.cap.used = Math.round((team.cap.used + penalty) * 10) / 10;
 }
 
