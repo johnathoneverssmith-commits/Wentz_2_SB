@@ -9,7 +9,8 @@ import { deferBlockJobs } from "../src/blockJobs.js";
 import { pool } from "../src/db.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
 import { forceAdvance, readyUp } from "../src/phases.js";
-import { requestBudgetMs, setRequestBudgetForTest } from "../src/db.js";
+import { requestBudgetMs, setRequestBudgetForTest, withLeague } from "../src/db.js";
+import { runOrDefer } from "../src/blockJobs.js";
 import { setSimLimitsForTest, setWorkerFactoryForTest, shutdownSimPool, simPoolStats } from "../src/simPool.js";
 import { EventEmitter } from "node:events";
 import { Worker } from "node:worker_threads";
@@ -342,6 +343,50 @@ describe("the request is bounded as a whole, not just the simulation", () => {
     expect(await snapshot()).toEqual(before);
     // the pool is whole again: a late connection that arrived after the refusal was handed straight back
     await expect(pool.query("SELECT 1")).resolves.toBeTruthy();
+  }, 30_000);
+
+  maybe("an expired request is rolled back, not committed, when a delayed operation finally returns", async () => {
+    setRequestBudgetForTest(400);
+    await regularSeasonAt(0);
+    const before = await snapshot();
+    const error = await withLeague(leagueId, async ({ state }) => {
+      await new Promise((r) => setTimeout(r, 700)); // a database call that was slow to come back
+      state.config = { ...state.config, difficulty: "casual" } as typeof state.config; // ordinary pending work
+      return { result: "done", state, events: [{ kind: "test.late", summary: "should never be written" }] };
+    }).catch((e: unknown) => e);
+    try {
+      expect(error).toMatchObject({ status: 503 });
+      expect(String((error as Error).message)).toMatch(/longer than the server allows.*nothing was saved/i);
+      expect(await snapshot()).toEqual(before);
+      expect((await pool.query("SELECT 1 FROM events WHERE league_id = $1 AND kind = 'test.late'", [leagueId])).rowCount).toBe(0);
+      expect(await lockFree()).toBe(true);
+    } finally {
+      setRequestBudgetForTest(null);
+    }
+  }, 30_000);
+
+  maybe("a request whose budget ran out before its simulation is not given one: no worker is started", async () => {
+    deferBlockJobs(true);
+    setRequestBudgetForTest(400);
+    let workersStarted = 0;
+    setWorkerFactoryForTest(() => (workersStarted++, hang()));
+    try {
+      await regularSeasonAt(0);
+      const before = await snapshot();
+      const { lines, error } = await logged(() =>
+        withLeague(leagueId, async ({ state }) => {
+          await new Promise((r) => setTimeout(r, 700)); // the budget is gone before the games are asked for
+          runOrDefer(state, { kind: "block", phase: "REG", from: 5, to: 9 });
+          return { result: "x", state };
+        }),
+      );
+      expect(error).toMatchObject({ status: 503 });
+      expect(workersStarted).toBe(0);
+      expect(lines.some((l) => l.includes("request-budget-exhausted"))).toBe(true);
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      clean();
+    }
   }, 30_000);
 });
 
