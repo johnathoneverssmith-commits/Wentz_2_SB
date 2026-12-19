@@ -21,6 +21,7 @@
     "commissioner-away.test.ts",
     "commissioner-recovery.test.ts",
     "commissioner-transfer.test.ts",
+    "coaching-delegation-sweep-race.test.ts",
     "coaching-market-db.test.ts",
     "coaching-market-inbox.test.ts",
     "concurrency.test.ts",
