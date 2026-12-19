@@ -1,3 +1,5 @@
+import { Worker } from "node:worker_threads";
+
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -9,7 +11,7 @@ import { deferBlockJobs, runBlockJob } from "../src/blockJobs.js";
 import { pool } from "../src/db.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
 import { forceAdvance, readyUp } from "../src/phases.js";
-import { runBlockJobs } from "../src/simPool.js";
+import { runBlockJobs, setWorkerFactoryForTest, shutdownSimPool } from "../src/simPool.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
 /**
@@ -195,6 +197,12 @@ describe("failure around an advance", () => {
     let err: unknown;
     let txLines: string[] = [];
     deferBlockJobs(true);
+    // a block that takes 1.5 s on a (real, healthy, slow) worker thread, so the connection is cut while it is being played
+    // on every machine: on the main-thread fallback the event loop is blocked and the cut would land after the block
+    shutdownSimPool(); // forget an earlier test's start failure: its cool-off would send this block in-process
+    setWorkerFactoryForTest(
+      () => new Worker("const { parentPort } = require('node:worker_threads'); parentPort.on('message', (m) => setTimeout(() => parentPort.postMessage({ id: m.id, state: m.state }), 1500));", { eval: true }),
+    );
     try {
       const r = await logged(() => press("GB", token));
       err = r.error;
@@ -202,6 +210,8 @@ describe("failure around an advance", () => {
     } finally {
       clearInterval(killer);
       (pool as unknown as { connect: unknown }).connect = connect;
+      shutdownSimPool();
+      setWorkerFactoryForTest(null);
       deferBlockJobs(false);
       await admin.end().catch(() => {});
     }
