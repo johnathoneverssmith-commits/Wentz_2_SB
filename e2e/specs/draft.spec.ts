@@ -104,4 +104,30 @@ test.describe("fantasy draft", () => {
     const remaining = await buttons.evaluateAll((els) => els.map((e) => (e.getAttribute("aria-label") ?? "").replace(/^Draft /, "")));
     expect(remaining.filter((n) => taken.has(n))).toEqual([]);
   });
+
+  // The suggestion is computed once per league state, not per keystroke (perf); it must neither change
+  // when the search box does, nor go stale when the board does.
+  test("the suggested pick is stable while searching, and follows the board after a pick", async ({ page }) => {
+    await page.goto("/");
+    const callout = page.getByRole("status").filter({ hasText: "You're on the clock" });
+    await expect(callout).toBeVisible();
+    await dismissOnTheClock(page);
+    const suggestion = async (): Promise<string> => (await callout.locator("strong").first().textContent()) ?? "";
+    const first = await suggestion();
+    expect(first).not.toBe("");
+
+    const search = page.getByRole("searchbox", { name: "Search by name" });
+    await search.fill("zzzz-no-such-player");
+    await expect(page.getByText("No matches")).toBeVisible();
+    expect(await suggestion()).toBe(first);
+    await search.fill("");
+    expect(await suggestion()).toBe(first);
+
+    // draft the suggestion itself: the next suggestion (my next turn, or none yet) must not name him
+    await page.getByRole("button", { name: `Draft ${first}`, exact: true }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Confirm pick", exact: true }).click();
+    await expect.poll(async () => (await readSave(page))!.draft!.results.some((r) => r.name === first)).toBe(true);
+    await expect(page.getByRole("table").getByRole("button", { name: `Draft ${first}`, exact: true })).toHaveCount(0);
+    if (await callout.count()) expect(await suggestion()).not.toBe(first);
+  });
 });
