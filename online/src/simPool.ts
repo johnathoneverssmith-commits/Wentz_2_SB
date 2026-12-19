@@ -34,10 +34,11 @@ import { type PreviewInput, runPreview } from "./planPreview.js";
  *    queued behind it while the pool is broken) is played in-process, as before, and the worker is tried again after
  *    `COOL_OFF_MS`.
  *
- * RELATION TO THE OTHER LIMITS. A request is bounded as a whole by `withLeague`'s budget (`LEAGUE_REQUEST_BUDGET_MS`,
+ * RELATION TO THE OTHER LIMITS. A request's WAITS are bounded by `withLeague`'s budget (`LEAGUE_REQUEST_BUDGET_MS`,
  * default 270 s): the league's turn, a pooled connection, the row lock (`lock_timeout`) and this simulation all draw on
- * it, and a job's queue wait and execution deadline are clamped to what the request has left. So the worst case is
- * the budget plus the commit and the reply, not the sum of the separate limits. It is under the browser's 300 s
+ * it, and a job's queue wait and execution deadline are clamped to what the request has left. So the waits it controls sum to
+ * the budget, not to the sum of the separate limits. It is NOT an absolute deadline: see `db.ts` (`requestBudgetMs`) for what
+ * obeys it and what does not (a main-thread fallback run, an individual statement, the commit). It is under the browser's 300 s
  * action timeout (`ACTION_TIMEOUT_MS`), which is the server's own margin, not a promise: a proxy in front of the server
  * may give up sooner, and the client then reconciles (its 4-minute bounded recovery). Within the budget: queue wait
  * `SIM_QUEUE_WAIT_MS` (default 30 s, refused unstarted, enforced per job while it waits) and execution
@@ -357,7 +358,8 @@ function expireQueued(job: Job): void {
   queue.splice(at, 1);
   delete job.queueTimer;
   const waited = Date.now() - job.enqueuedAt;
-  const budget = Date.now() >= job.budgetEnd;
+  // which limit set this timer (not a clock comparison: a timer may fire a millisecond before its own deadline)
+  const budget = job.budgetEnd - job.enqueuedAt <= simLimits().queueWaitMs;
   logEvent({ jobs: job.what, mode: "worker", outcome: budget ? "request-budget-exhausted" : "queue-wait-exceeded", queueMs: waited, queueWaitMs: simLimits().queueWaitMs });
   job.reject(new SimulationBusyError(budget ? "budget" : "queue-wait", job.what));
 }
@@ -446,6 +448,12 @@ export async function runBlockJobs(state: LeagueState, jobs: BlockJob[], opts: R
       failure = err instanceof Error ? err.message.split("\n")[0] : String(err);
       console.error("block simulation in the worker failed; retrying in-process", err);
     }
+  }
+  // The in-process fallback cannot be interrupted once it starts, so a request whose budget is already spent must not
+  // start it (a worker that crashed just before the deadline would otherwise hand it a main-thread run it has no time for).
+  if (opts.budgetMs !== undefined && Date.now() - started >= opts.budgetMs) {
+    logEvent({ jobs: what, mode: "in-process", outcome: "request-budget-exhausted", note: "fallback not started" });
+    throw new SimulationBusyError("budget", what);
   }
   try {
     for (const job of jobs) runBlockJob(state, job);

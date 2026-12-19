@@ -210,12 +210,28 @@ export function setRequestBudgetForTest(ms: number | null): void {
   budgetForTest = ms;
 }
 /**
- * How long one league request may spend WAITING and SIMULATING in this process, from the moment it asks for the league
- * to the moment it starts to commit: the league's turn, a pooled connection, the row lock, and the games. Each of
- * those has its own limit too; this is the one that makes the total a number rather than a sum of worst cases.
- * `LEAGUE_REQUEST_BUDGET_MS`, whole ms, 10000-285000, default 270000: under the browser's 300 s action timeout, with
- * the remainder for the commit and the reply. It is the server's own bound, not a promise that no request can time
- * out: a proxy in front of the server may give up sooner, and the client's recovery (reconcile) covers that.
+ * The request budget: `LEAGUE_REQUEST_BUDGET_MS`, whole ms, 10000-285000, default 270000. It is NOT an absolute deadline.
+ *
+ * OBEYS the budget (each is cut off at the budget's end, with a 503 and nothing written):
+ *  - the wait for the league's turn in this process (`enterLeague`);
+ *  - the wait for a pooled connection (`connectWithin`);
+ *  - the wait for the league's row lock (`SET LOCAL lock_timeout`; it applies to every lock wait in the transaction);
+ *  - the simulation on the worker: its queue wait and its execution deadline are clamped to what is left, and a job whose
+ *    budget is spent is never started on the worker or, after a worker failure, on this thread.
+ * And an expired request is never written: the budget is checked after the simulation and again immediately before COMMIT
+ * is sent, and an expired request is rolled back ("nothing was saved" is exact, COMMIT not having been sent).
+ *
+ * CAN EXCEED the budget (nothing interrupts them):
+ *  - the simulation when it runs on THIS thread (the fallback for a worker that cannot start or has crashed): it blocks
+ *    the event loop until it returns, so it can overrun and block every league meanwhile. It is then discarded, not
+ *    committed, if the budget is spent when it returns;
+ *  - any single database statement (there is no `statement_timeout`: it could cancel a COMMIT), so a delayed statement
+ *    can run past the budget; the check before COMMIT then rolls the request back;
+ *  - the COMMIT itself and the reply after it. Once COMMIT is sent the budget no longer applies, and a lost connection
+ *    there is the commit-unknown case (never reported as "not saved").
+ *
+ * 270 s leaves the browser's 300 s action timeout 30 s for those. It is the server's own limit, not a promise that no
+ * request times out: a proxy in front of the server may give up sooner, and the client's recovery (reconcile) covers that.
  */
 export function requestBudgetMs(): number {
   if (budgetForTest !== null) return budgetForTest;
@@ -270,6 +286,12 @@ function leaveLeague(leagueId: string): void {
 /** Writers queued behind the one running, for tests and diagnostics. */
 export function queuedWriters(leagueId: string): number {
   return gates.get(leagueId)?.waiters.length ?? 0;
+}
+
+/** An expired request does not go on to write. Always thrown before COMMIT, so the rollback is established. */
+function throwIfBudgetSpent(budgetEnd: number, doing: string): void {
+  if (Date.now() < budgetEnd) return;
+  throw new ActionError(`That took longer than the server allows while ${doing}, so nothing was saved. Press again to retry.`, 503);
 }
 
 class ConnectWaitExceeded extends Error {}
@@ -473,6 +495,8 @@ async function withLeagueLocked<T>(
       const simStarted = Date.now();
       try {
         out.state = await runBlockJobs(out.state, jobs, { key: leagueId, budgetMs: Math.max(0, budgetEnd - Date.now()) });
+        // a main-thread fallback cannot be interrupted, so it can return after the budget: do not go on to write it
+        throwIfBudgetSpent(budgetEnd, "simulating");
       } catch (err) {
         // a hung worker (deadline) or a refusing pool: roll back, release the lock, and say so — see simPool.ts
         const limit = simulationLimitAsActionError(err);
@@ -537,6 +561,11 @@ async function withLeagueLocked<T>(
       );
     }
 
+    // The budget is checked again here, the last moment before COMMIT is sent: statements that were delayed by the
+    // database (or a simulation that ran on this thread) may have carried the request past it. An expired request is
+    // rolled back, never committed. This is before COMMIT, so "nothing was saved" is exact; once COMMIT is sent only the
+    // commit-unknown handling below applies.
+    throwIfBudgetSpent(budgetEnd, "saving");
     committing = true;
     await client.query("COMMIT");
     committing = false;

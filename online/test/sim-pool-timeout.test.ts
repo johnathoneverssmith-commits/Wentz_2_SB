@@ -211,6 +211,16 @@ describe("the request's own budget", () => {
     expect(n).toBe(1);
   });
 
+  it("a worker that fails after the budget is spent does not hand the job to the main thread", async () => {
+    // fails 200 ms in: the 100 ms budget has gone, and the in-process fallback (uninterruptible) must not start
+    setSimLimitsForTest({ jobTimeoutMs: 30_000, queueWaitMs: 30_000 });
+    setWorkerFactoryForTest(() => new Worker("const { parentPort } = require('node:worker_threads'); parentPort.on('message', () => setTimeout(() => { throw new Error('late crash'); }, 200));", { eval: true }));
+    const err = await runBlockJobs(state("a"), JOB, { key: "L", budgetMs: 100 }).catch((e: unknown) => e);
+    // either the deadline got there first or the crash did: never an in-process run
+    expect(err).toSatisfy((e: unknown) => e instanceof SimulationTimeoutError || (e instanceof SimulationBusyError && e.reason === "budget"));
+    expect(logs.some((l) => l.includes('"mode":"in-process"') && !l.includes("request-budget-exhausted"))).toBe(false);
+  });
+
   it("an advance submits one dispatch however many jobs it carries: one worker message, one deadline for the whole batch", async () => {
     const messages: number[] = [];
     setWorkerFactoryForTest(() => {

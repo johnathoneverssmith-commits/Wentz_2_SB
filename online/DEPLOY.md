@@ -178,14 +178,24 @@ bounded (`online/src/simPool.ts`, `online/src/db.ts`):
 | `SIM_QUEUE_WAIT_MS` | 30000 | whole ms, 1000-240000 | how long a job may *wait* behind other jobs before it is refused unstarted (enforced while it waits) |
 | `LEAGUE_QUEUE_WAIT_MS` | 120000 | whole ms | how long a request waits for its league's turn (it also counts against the budget) |
 
-Invalid values are ignored with a warning and the default is used. The bound is the budget (270 s) plus the commit
-and the reply: not the sum of the limits above, and not a promise that no request times out. The browser gives an
-action 300 s before treating it as unanswered and reconciling; a proxy in front of the server may give up sooner than
-either, which the client's recovery also covers. A single advance is one dispatch however many jobs it carries, so one
-deadline covers the batch. Individual database statements are not separately bounded.
+Invalid values are ignored with a warning and the default is used. **The budget is not an absolute request deadline.**
 
-On a deadline or a refusal the transaction rolls back before anything is committed (so "nothing was saved" is exact,
-and the same checkpoint token is still valid) and the GM gets a 503. A timed-out job is never re-run on the main
+- *Obey it* (cut off at the budget's end with a 503 and nothing written): the wait for the league's turn, the wait for a
+  pooled connection, every wait for the league's row lock (`lock_timeout`), and the simulation on the worker (its queue
+  wait and deadline are clamped to what is left; a job whose budget is spent is never started, on the worker or on the
+  main thread). An expired request is never written: the budget is checked after the simulation and again just before
+  COMMIT is sent, and an expired request is rolled back.
+- *Can exceed it*: the simulation when it runs on the main thread (the fallback for a worker that cannot start or has
+  crashed) cannot be interrupted and blocks the event loop meanwhile, though its result is then discarded if the budget is
+  spent; any single database statement (no `statement_timeout`, which could cancel a COMMIT), after which the pre-COMMIT
+  check rolls the request back; and the COMMIT and the reply after it.
+- 270 s leaves the browser's 300 s action timeout 30 s for those, but a proxy in front of the server may give up sooner
+  than either; the client then reconciles (4-minute bounded recovery). A single advance is one dispatch however many jobs
+  it carries, so one deadline covers the batch.
+
+On a deadline, a refusal or an expired budget the transaction rolls back before COMMIT is sent (so "nothing was saved" is exact,
+and the same checkpoint token is still valid) and the GM gets a 503. If the connection is lost while COMMIT is in flight the
+answer is the commit-unknown one from #149 ("we can't tell whether that move went through"), never "not saved". A timed-out job is never re-run on the main
 thread. A league whose own jobs time out three times in a row is refused for 60 s without affecting other leagues;
 timeouts across several leagues quarantine the whole pool for 60 s. There is one worker for every league: while one
 league's job is hung (up to the deadline) other leagues' jobs wait behind it.
