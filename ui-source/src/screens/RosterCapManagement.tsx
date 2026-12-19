@@ -2,7 +2,8 @@ import { viewerWeek } from "@/state/reveal";
 import { getMotionLevel } from "@/motion/level";
 import { StaggerList } from "@/motion/Stagger";
 import { onlineSession } from "@/state/online";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { listScope, useListMemory, useProfileRoute, useScrollMemory } from "@/state/listMemory";
 import { careerArc } from "@/state/careerArc";
 import { displaySeason, STAGE_LABEL } from "@/state/stageMachine";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -102,8 +103,21 @@ export function RosterCapManagement() {
   };
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const dossierRef = useRef<HTMLElement>(null);
-  const [inspecting, setInspecting] = useState<string | null>(null);
-  const [group, setGroup] = useState<PositionGroup>("QB");
+  const profile = useProfileRoute();
+  const inspecting = profile.id;
+  const setInspecting = (id: string | null) => (id ? profile.open(id) : profile.close());
+  const code = viewerTeamCode(s);
+  // which position group is open (and the scroll) is remembered per league and team
+  const memoryScope = listScope({ seed: s.seed, team: code, generation: s.season, list: "roster" });
+  const [rosterView, rememberRoster] = useListMemory(memoryScope, { group: "QB" }, {
+    group: (v) => (POSITION_GROUPS as readonly string[]).includes(v),
+  });
+  const group = rosterView.group as PositionGroup;
+  const setGroup = (g: PositionGroup) => rememberRoster({ group: g });
+  useScrollMemory(memoryScope, !!code);
+  useEffect(() => {
+    if (inspecting && !s.players[inspecting]) profile.close();
+  }, [inspecting, s.players]); // eslint-disable-line react-hooks/exhaustive-deps
   const [confirming, setConfirming] = useState<string | null>(null);
   const [restructuring, setRestructuring] = useState<string | null>(null);
   const [extending, setExtending] = useState<Player | null>(null);
@@ -112,7 +126,6 @@ export function RosterCapManagement() {
   // the guard itself: state lags a render, so two quick clicks both passed it
   const nudgingRef = useRef(false);
   const [reordering, setReordering] = useState(false);
-  const code = viewerTeamCode(s);
   // the server locks the chart while a block of weeks is being revealed
   // (`refuseDuringBlock`); every move button used to find that out by being
   // refused one click at a time
@@ -262,6 +275,37 @@ export function RosterCapManagement() {
       })}
     </div>
   );
+
+  // Every grey button's reason, from the same checks that grey it (and the
+  // server's own lock), worded with what to do next. One line per button that
+  // is off, so a phone — which has no hover title — can read why.
+  const greyReasons = (p: Player): string[] => {
+    const out: string[] = [];
+    const lock = "the depth chart is locked while games are being revealed; it opens again at the next break";
+    const r = previewRestructure(p, s.season, minSalaryM(s));
+    if (!r.ok) out.push(`Restructure: ${r.reason}`);
+    if (p.contract?.years_remaining === 1) {
+      const tag = previewFranchiseTag(s, p);
+      if (!tag.ok) out.push(`Franchise tag: ${tag.reason}`);
+    }
+    if (fifthYearEligible(p)) {
+      const opt = previewFifthYearOption(s, p);
+      if (!opt.ok) out.push(`5th-year option: ${opt.reason}`);
+    }
+    if (practiceSquadEligible(p, marketScale(s))) {
+      if (depthLocked) out.push(`Practice squad: ${lock}.`);
+      else {
+        const ps = checkToPracticeSquad(s, p);
+        if (!ps.ok) out.push(`Practice squad: ${ps.reason}`);
+      }
+    }
+    if (depthLocked) out.push(`Release and lineup moves: ${lock}.`);
+    else {
+      const rel = checkRelease(s, code, p.id);
+      if (!rel.ok) out.push(`Release: ${rel.reason}`);
+    }
+    return out;
+  };
 
   const playerActions = (p: Player) => (
     <div className="gd-actions">
@@ -416,12 +460,7 @@ export function RosterCapManagement() {
             ? `Releasing ${p.name} takes his ${millions(p.contract?.cap_hit_by_year[0] ?? 0)} off the books and leaves ${millions(releasePenalty(p))} of dead money this year. He goes to the free agent market. This can't be undone.`
             : // why a button is grey, where a phone can read it — the
               // reasons lived only in hover titles
-              ([
-                previewRestructure(p, s.season, minSalaryM(s)).ok ? null : `Restructure: ${previewRestructure(p, s.season, minSalaryM(s)).reason}`,
-                depthLocked || checkRelease(s, code, p.id).ok ? null : `Release: ${checkRelease(s, code, p.id).reason}`,
-              ]
-                .filter(Boolean)
-                .join(" ") ||
+              (greyReasons(p).join(" ") ||
               "A restructure moves money into later years; it doesn't make it go away. Releasing a player costs dead money this year: part of what's left on his deal.")}
       </p>
     </div>

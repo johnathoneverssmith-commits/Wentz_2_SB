@@ -1,4 +1,5 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo } from "react";
+import { listScope, useListMemory, useProfileRoute, useScrollMemory } from "@/state/listMemory";
 import { useNavigate } from "react-router-dom";
 
 import { OvrPill, pressable } from "@/components/bits";
@@ -20,8 +21,19 @@ export function LeagueRosters() {
   const nav = useNavigate();
   const s = useStore();
   const myCode = viewerTeamCode(s);
-  const [teamCode, setTeamCode] = useState(() => myCode ?? TEAMS.find((t) => s.teams[t.code])!.code);
-  const [inspect, setInspect] = useState<Player | null>(null);
+  // the team being browsed (and the scroll) is remembered per league and viewer
+  const memoryScope = listScope({ seed: s.seed, team: myCode, list: "league-rosters" });
+  const fallbackTeam = myCode ?? TEAMS.find((t) => s.teams[t.code])!.code;
+  const [view, remember] = useListMemory(memoryScope, { team: fallbackTeam }, { team: (v) => !!s.teams[v] });
+  const teamCode = view.team;
+  const setTeamCode = (team: string) => remember({ team });
+  useScrollMemory(memoryScope, true);
+  const profile = useProfileRoute();
+  const inspect: Player | null = (profile.id && s.players[profile.id]) || null;
+  const setInspect = (p: Player | null) => (p ? profile.open(p.id) : profile.close());
+  useEffect(() => {
+    if (profile.id && !s.players[profile.id]) profile.close();
+  }, [profile.id, s.players]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickId = useId();
 
   const roster = useMemo(() => teamRoster(s, teamCode), [s, teamCode]);
