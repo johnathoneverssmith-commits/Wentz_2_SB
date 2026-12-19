@@ -19,6 +19,9 @@
 
   "databaseSuites": [
     "commissioner-away.test.ts",
+    "session-revocation.test.ts",
+    "login-throttle-http.test.ts",
+    "membership-removal.test.ts",
     "commissioner-recovery.test.ts",
     "commissioner-transfer.test.ts",
     "coaching-delegation-sweep-race.test.ts",

@@ -53,6 +53,8 @@ interface Watcher {
   userId: string;
   /** When the session cookie that opened this stream was issued; a later password change ends the stream. */
   issuedAt?: number | undefined;
+  /** The session's token id, so logging that session out ends this stream alone. */
+  jti?: string | undefined;
 }
 
 interface Watched {
@@ -163,14 +165,14 @@ export function attachWatcher(
   leagueId: string,
   userId: string,
   seed: { version: string; lastEventId: number },
-  session?: { issuedAt: number },
+  session?: { issuedAt: number; jti?: string },
 ): () => void {
   let entry = watched.get(leagueId);
   if (!entry) {
     entry = { watchers: new Set(), lastEventId: seed.lastEventId, lastVersion: seed.version };
     watched.set(leagueId, entry);
   }
-  const watcher: Watcher = { res, userId, issuedAt: session?.issuedAt };
+  const watcher: Watcher = { res, userId, issuedAt: session?.issuedAt, jti: session?.jti };
   entry.watchers.add(watcher);
   startTicker();
 
@@ -214,7 +216,7 @@ export async function openStream(
   leagueId: string,
   userId: string,
   onClose: (fn: () => void) => void,
-  session?: { issuedAt: number },
+  session?: { issuedAt: number; jti?: string },
 ): Promise<void> {
   // both reads happen before the headers go out, so a database failure is
   // still a plain JSON error rather than a half-open stream
@@ -245,7 +247,7 @@ export async function openStream(
 
 /** Whether this stream's session and membership still hold: password not changed since the cookie was issued, still in the league, league not archived. */
 async function stillAllowed(watcher: Watcher, leagueId: string): Promise<boolean> {
-  if (watcher.issuedAt !== undefined && !(await userById(watcher.userId, watcher.issuedAt))) return false;
+  if (watcher.issuedAt !== undefined && !(await userById(watcher.userId, watcher.issuedAt, watcher.jti))) return false;
   const rows = await pool.query(
     `SELECT 1 FROM leagues l
       WHERE l.id = $1 AND l.archived_at IS NULL
@@ -262,6 +264,19 @@ export async function revalidateWatchers(leagueId?: string): Promise<number> {
     if (leagueId && id !== leagueId) continue;
     for (const watcher of [...w.watchers]) {
       if (await stillAllowed(watcher, id)) continue;
+      watcher.res.end();
+      closed += 1;
+    }
+  }
+  return closed;
+}
+
+/** One session logged out: its streams end now (other processes catch it at their next heartbeat, via the revocation table). */
+export function closeWatchersOfSession(jti: string): number {
+  let closed = 0;
+  for (const w of watched.values()) {
+    for (const watcher of [...w.watchers]) {
+      if (watcher.jti !== jti) continue;
       watcher.res.end();
       closed += 1;
     }

@@ -16,7 +16,7 @@ import { gzip } from "node:zlib";
 
 const gzipAsync = promisify(gzip);
 
-import { readSession, signSession, userById, type User } from "./auth.js";
+import { deviceCookieFor, isKnownDevice, readSession, signSession, userById, type User } from "./auth.js";
 import { ActionError } from "./db.js";
 
 export interface Ctx {
@@ -28,7 +28,7 @@ export interface Ctx {
   /** Null when nobody is signed in; `requireUser` is how handlers insist. */
   user: User | null;
   /** The verified session cookie behind `user`, when there was one. */
-  session?: { issuedAt: number } | undefined;
+  session?: { issuedAt: number; jti?: string } | undefined;
 }
 
 export type Handler = (ctx: Ctx) => Promise<unknown>;
@@ -111,7 +111,7 @@ function match(method: string, path: string): { route: Route; params: Record<str
   return null;
 }
 
-function cookies(req: IncomingMessage): Record<string, string> {
+export function cookies(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const i = part.indexOf("=");
@@ -145,16 +145,30 @@ function cookies(req: IncomingMessage): Record<string, string> {
 const cookieAttrs = (): string =>
   process.env.NODE_ENV === "production" ? "SameSite=None; Secure" : "SameSite=Lax";
 
+/** Add a Set-Cookie without discarding one already queued on this response. */
+function addCookie(res: ServerResponse, line: string): void {
+  const prior = res.getHeader("Set-Cookie");
+  const list = prior === undefined ? [] : Array.isArray(prior) ? prior.map(String) : [String(prior)];
+  res.setHeader("Set-Cookie", [...list.filter((c) => c.split("=")[0] !== line.split("=")[0]), line]);
+}
+
 export function setSessionCookie(res: ServerResponse, token: string): void {
   // HttpOnly so a script can't read it either way.
-  res.setHeader(
-    "Set-Cookie",
-    `sid=${token}; Path=/; HttpOnly; ${cookieAttrs()}; Max-Age=${30 * 86_400}`,
-  );
+  addCookie(res, `sid=${token}; Path=/; HttpOnly; ${cookieAttrs()}; Max-Age=${30 * 86_400}`);
 }
 
 export function clearSessionCookie(res: ServerResponse): void {
-  res.setHeader("Set-Cookie", `sid=; Path=/; HttpOnly; ${cookieAttrs()}; Max-Age=0`);
+  addCookie(res, `sid=; Path=/; HttpOnly; ${cookieAttrs()}; Max-Age=0`);
+}
+
+/** Mark this browser as one that has signed in as `name` (see auth.ts, deviceCookieFor). */
+export function setDeviceCookie(res: ServerResponse, name: string): void {
+  const d = deviceCookieFor(name);
+  addCookie(res, `${d.cookie}=${d.value}; Path=/; HttpOnly; ${cookieAttrs()}; Max-Age=${180 * 86_400}`);
+}
+
+export function isKnownDeviceFor(req: IncomingMessage, name: string): boolean {
+  return isKnownDevice(cookies(req)[deviceCookieFor(name).cookie], name);
 }
 
 export function requireUser(ctx: Ctx): User {
@@ -328,15 +342,15 @@ async function handleInner(req: IncomingMessage, res: ServerResponse): Promise<v
       url,
       params: found.params,
       body: await readBody(req),
-      user: session ? await userById(session.userId, session.issuedAt) : null,
-      session: session ? { issuedAt: session.issuedAt } : undefined,
+      user: session ? await userById(session.userId, session.issuedAt, session.jti) : null,
+      session: session ? { issuedAt: session.issuedAt, ...(session.jti ? { jti: session.jti } : {}) } : undefined,
     };
     // A session lasted thirty days from sign-in however much it was used, so
     // a GM who played every day was signed out mid-league once a month. Any
     // request on a session more than a day old renews it: thirty days from
     // the last visit, not the first.
     if (session && ctx.user && Date.now() - session.issuedAt > 86_400_000) {
-      setSessionCookie(res, signSession(ctx.user.id));
+      setSessionCookie(res, signSession(ctx.user.id, session.jti));
     }
     const out = await found.route.handler(ctx);
     if (res.headersSent) return;

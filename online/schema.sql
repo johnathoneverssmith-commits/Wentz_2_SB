@@ -109,6 +109,14 @@ CREATE TABLE IF NOT EXISTS schema_meta (
 -- When each account's password last changed. Session cookies are signed,
 -- not stored, so this is what signs out the devices a GM was logged in on
 -- before the change: a cookie issued earlier is refused (auth.ts, userById).
+-- A logged-out session, by its token id: refused by every process on every route and stream until the token would
+-- have expired anyway (auth.ts, revokeSession). Old-format tokens have no id and are not listed here.
+CREATE TABLE IF NOT EXISTS revoked_sessions (
+  jti        TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS password_changes (
   user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   changed_at TIMESTAMPTZ NOT NULL

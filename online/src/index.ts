@@ -59,6 +59,7 @@ import {
   login,
   redeemResetCode,
   register,
+  revokeSession,
   signSession,
 } from "./auth.js";
 import { regenerateBroadcast, replayUnavailableReason } from "./blocks.js";
@@ -74,6 +75,8 @@ import {
   post,
   requireUser,
   setSessionCookie,
+  setDeviceCookie,
+  isKnownDeviceFor,
   type Ctx,
 } from "./http.js";
 import { feed, inboxFor } from "./inbox.js";
@@ -96,7 +99,7 @@ import {
 } from "./leagues.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn } from "./phases.js";
-import { clearAttempts, clientAddressOf, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
+import { admitNameAttempt, clearAttempts, clientAddressOf, refundNameAttempt, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
 import { simulateWeekForLeague } from "./simulate.js";
 import type { LeagueState } from "@/domain";
 import { cleanConfigPatch, isInSeason } from "@/state/rules.ts";
@@ -107,7 +110,7 @@ import { redactHoodedFigureFor } from "@/state/hoodedFigure.ts";
 import { redactRandomEventsFor } from "@/state/randomEvents.ts";
 import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
-import { closeWatchersOf, openStream, pruneWatchers } from "./stream.js";
+import { closeWatchersOf, closeWatchersOfSession, openStream, pruneWatchers } from "./stream.js";
 import { isPushService, vapidKeys } from "./push.js";
 
 const serverStartedAt = new Date().toISOString();
@@ -157,9 +160,10 @@ function tooManyMessage(seconds: number): string {
 /**
  * Who is making this attempt, for throttling purposes.
  *
- * Address *and* name together: keyed on the name alone, anyone could lock a
- * GM out of their own league by guessing at their name from the outside,
- * which turns a brake into a weapon.
+ * Address *and* name together. Only attempts that FAIL count against it, and
+ * the guess budget across addresses (throttle.ts, admitNameAttempt) slows
+ * rather than blocks and never touches a known device: anyone could otherwise
+ * lock a GM out of their own account by failing under their name.
  */
 function clientAddress(ctx: Ctx): string {
   return clientAddressOf(ctx.req.headers["x-forwarded-for"], ctx.req.socket.remoteAddress);
@@ -169,44 +173,54 @@ function attemptKey(ctx: Ctx, name: string): string {
   return `${clientAddress(ctx)}|${name.trim().toLowerCase()}`;
 }
 
-/** Per-name ceiling across all addresses, so rotating addresses is not free. */
-const NAME_MAX_ATTEMPTS = 100;
-function nameKey(name: string): string {
-  return `*|${name.trim().toLowerCase()}`;
-}
-function overLimit(ctx: Ctx, name: string): boolean {
+/** A known device may fumble more before its own address is slowed; it is still bounded. */
+const KNOWN_DEVICE_MAX_ATTEMPTS = 60;
+
+/**
+ * Admit one attempt or throw 429. Returns a `settle` to call with whether the
+ * password was right (refunds the budget and clears this address's counter).
+ * `guessing` is false for flows that are not a password guess against the name
+ * budget (registering, a signed-in password change, a reset code).
+ */
+function admit(ctx: Ctx, name: string, guessing: boolean): (ok: boolean) => void {
   const key = attemptKey(ctx, name);
-  const addr = tooManyAttempts(key);
-  const all = tooManyAttempts(nameKey(name), Date.now(), NAME_MAX_ATTEMPTS);
-  return addr || all;
+  const known = guessing && isKnownDeviceFor(ctx.req, name);
+  const addrLimited = tooManyAttempts(key, Date.now(), known ? KNOWN_DEVICE_MAX_ATTEMPTS : undefined);
+  let slotWait = 0;
+  if (!addrLimited && guessing && !known) slotWait = admitNameAttempt(name);
+  if (addrLimited || slotWait > 0) {
+    const wait = addrLimited ? retryAfterSeconds(key) : slotWait;
+    ctx.res.setHeader("Retry-After", String(wait));
+    throw new ActionError(tooManyMessage(wait), 429);
+  }
+  const spentName = guessing && !known;
+  return (ok) => {
+    if (!ok) return;
+    clearAttempts(key);
+    if (spentName) refundNameAttempt(name);
+  };
 }
 
 post("/auth/register", async (ctx) => {
   const name = field<string>(ctx, "name", "string");
-  const key = attemptKey(ctx, name);
-  if (overLimit(ctx, name)) {
-    ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
-    throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
-  }
+  const settle = admit(ctx, name, false);
   const user = await register(name, field(ctx, "password", "string"));
-  clearAttempts(key);
+  settle(true);
   closeWatchersOf(user.id);
   setSessionCookie(ctx.res, signSession(user.id));
+  setDeviceCookie(ctx.res, user.name);
   return { user };
 });
 
 post("/auth/login", async (ctx) => {
   const name = field<string>(ctx, "name", "string");
-  const key = attemptKey(ctx, name);
-  if (overLimit(ctx, name)) {
-    ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
-    throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
-  }
+  const settle = admit(ctx, name, true);
   const user = await login(name, field(ctx, "password", "string"));
   if (!user) throw new ActionError("That name and password don't match.", 401);
   // a correct password means this was never an attack
-  clearAttempts(key);
+  settle(true);
   setSessionCookie(ctx.res, signSession(user.id));
+  setDeviceCookie(ctx.res, user.name);
   return { user };
 });
 
@@ -214,13 +228,9 @@ post("/auth/login", async (ctx) => {
 // fresh cookie so the GM changing it stays signed in here.
 post("/auth/password", async (ctx) => {
   const user = requireUser(ctx);
-  const key = attemptKey(ctx, user.name);
-  if (overLimit(ctx, user.name)) {
-    ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
-    throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
-  }
+  const settle = admit(ctx, user.name, false);
   await changePassword(user, field(ctx, "current", "string"), field(ctx, "password", "string"));
-  clearAttempts(key);
+  settle(true);
   closeWatchersOf(user.id); // streams opened on the old cookies end now; the client reconnects on the fresh one below
   setSessionCookie(ctx.res, signSession(user.id));
   return { ok: true };
@@ -230,19 +240,25 @@ post("/auth/password", async (ctx) => {
 // login: the code is the password until it's spent.
 post("/auth/reset", async (ctx) => {
   const name = field<string>(ctx, "name", "string");
-  const key = attemptKey(ctx, name);
-  if (overLimit(ctx, name)) {
-    ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
-    throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
-  }
+  const settle = admit(ctx, name, false);
   const user = await redeemResetCode(name, field(ctx, "code", "string"), field(ctx, "password", "string"));
   if (!user) throw new ActionError("That name and reset code don't match, or the code has expired.", 401);
-  clearAttempts(key);
+  settle(true);
   setSessionCookie(ctx.res, signSession(user.id));
+  setDeviceCookie(ctx.res, user.name);
   return { user };
 });
 
+// Logging out revokes THIS session server-side (its token id goes in
+// `revoked_sessions`), so a copied cookie is dead everywhere and this session's
+// open streams end now. The user's other sessions are untouched. A token from
+// before ids existed has none: it is cleared from the browser but cannot be
+// revoked individually until it expires or the password changes.
 post("/auth/logout", async (ctx) => {
+  if (ctx.user && ctx.session?.jti) {
+    await revokeSession(ctx.user.id, ctx.session.jti, ctx.session.issuedAt);
+    closeWatchersOfSession(ctx.session.jti);
+  }
   clearSessionCookie(ctx.res);
   return { ok: true };
 });
