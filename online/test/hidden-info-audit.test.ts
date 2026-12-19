@@ -75,7 +75,8 @@ describe("hidden information and membership over the routes", () => {
     for (const u of [users.a, users.comm]) {
       expect((await pull(u)).gms.find((g) => g.id === gmB)!.strategy).toBeUndefined();
     }
-    // the same person takes the seat back, so the rest of the file has its two GMs again
+    // the same person takes the seat back (removed, so the commissioner re-admits them first), so the rest of the file has its two GMs again
+    expect((await post(users.comm, "/admin/readmit", { userId: users.b })).status).toBe(200);
     const code = (await pool.query<{ invite_code: string }>(`SELECT invite_code FROM leagues WHERE id = $1`, [leagueId])).rows[0]!.invite_code;
     expect((await post(users.b, "/claim", { teamCode: teamB, inviteCode: code })).status).toBe(200);
   });
