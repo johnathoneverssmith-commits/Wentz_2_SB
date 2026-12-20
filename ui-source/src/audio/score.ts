@@ -25,6 +25,8 @@
  */
 import { crash, growl, hz, kick, lead, noise, riff, riser, snare } from "./voices.ts";
 import { shout } from "./chants.ts";
+import { arrangementFor } from "./arrangements.ts";
+import { DEFAULT_STYLE, STYLE_INFO, type MusicStyle } from "./styleIds.ts";
 
 export type MoodName =
   | "lobby"
@@ -294,6 +296,9 @@ export function scheduleBar(mood: Mood, bar: number, at: number, dest: AudioNode
 export class MusicDirector {
   private timer: ReturnType<typeof setInterval> | null = null;
   private current: MoodName | null = null;
+  private style: MusicStyle = DEFAULT_STYLE;
+  /** Seconds of one unbroken run of the current style; the epic build clock. */
+  private runSeconds = 0;
   private bus: GainNode | null = null;
   private voice: GainNode | null = null;
   private nextBarAt = 0;
@@ -301,11 +306,24 @@ export class MusicDirector {
 
   /** Lookahead: schedule anything starting in the next quarter second. */
   private static readonly HORIZON = 0.25;
+  /** A hidden tab's timers can be held to once a second, so look further ahead there. */
+  private static readonly HORIZON_HIDDEN = 3;
+  /** A bar whose start is already this far in the past is skipped, not played late as a burst. */
+  private static readonly MAX_LATE = 0.15;
   private static readonly TICK_MS = 60;
   private static readonly FADE = 1.4;
 
   get mood(): MoodName | null {
     return this.current;
+  }
+
+  /** How long the current style has been playing, for the epic build. */
+  get runTime(): number {
+    return this.runSeconds;
+  }
+
+  get currentStyle(): MusicStyle {
+    return this.style;
   }
 
   /**
@@ -315,8 +333,10 @@ export class MusicDirector {
    * because this is driven from React state and will be called on every
    * render that touches the store.
    */
-  play(mood: MoodName, bus: GainNode): void {
-    if (this.current === mood && this.timer) return;
+  play(mood: MoodName, bus: GainNode, style: MusicStyle = DEFAULT_STYLE): void {
+    // a different style is a different arrangement: crossfade to it exactly as
+    // for a different mood, so one track fades out while the other fades in
+    if (this.current === mood && this.style === style && this.timer) return;
     const ctx = bus.context;
     const now = ctx.currentTime;
 
@@ -331,12 +351,16 @@ export class MusicDirector {
 
     const voice = ctx.createGain();
     voice.gain.setValueAtTime(0, now);
-    voice.gain.linearRampToValueAtTime(1, now + MusicDirector.FADE);
+    voice.gain.linearRampToValueAtTime(STYLE_INFO[style]?.trim ?? 1, now + MusicDirector.FADE);
     voice.connect(bus);
 
     this.voice = voice;
     this.bus = bus;
+    // a different style starts its long-form build from the top; a different
+    // mood of the same style carries on from where the build had got to
+    if (style !== this.style) this.runSeconds = 0;
     this.current = mood;
+    this.style = style;
     this.bar = 0;
     this.nextBarAt = now + 0.08;
 
@@ -369,19 +393,27 @@ export class MusicDirector {
     if (!voice || !name) return;
     const ctx = voice.context;
     const mood = MOODS[name];
-    const barLen = (60 / mood.bpm) * 4;
+    const alt = arrangementFor(this.style, name);
+    const barLen = (60 / (alt ? alt.bpm : mood.bpm)) * 4;
 
-    // If the tab was backgrounded the clock has run on without us. Don't try
-    // to catch up by scheduling a hundred bars at once — just rejoin.
-    if (this.nextBarAt < ctx.currentTime - 1) this.nextBarAt = ctx.currentTime + 0.05;
+    // If the main thread stalled or the tab was frozen the clock has run on
+    // without us. Notes scheduled in the past all sound at once, so never play
+    // a late bar: rejoin on the next beat of the audio clock instead. (The
+    // build clock only counts music actually scheduled, so a skip never
+    // restarts it.)
+    if (this.nextBarAt < ctx.currentTime - MusicDirector.MAX_LATE) this.nextBarAt = ctx.currentTime + 0.05;
 
-    while (this.nextBarAt < ctx.currentTime + MusicDirector.HORIZON) {
-      scheduleBar(mood, this.bar, this.nextBarAt, voice);
-      // a shouted line over the top, every other phrase, once the groove is up
-      if (this.bar > 0 && this.bar % (PHRASE * 2) === 2) {
+    const hidden = typeof document !== "undefined" && document.hidden;
+    const horizon = hidden ? MusicDirector.HORIZON_HIDDEN : MusicDirector.HORIZON;
+    while (this.nextBarAt < ctx.currentTime + horizon) {
+      if (alt) alt.schedule(this.bar, this.nextBarAt, voice, this.runSeconds);
+      else scheduleBar(mood, this.bar, this.nextBarAt, voice);
+      // a shouted line over the top, every phrase (four bars), once the groove is up
+      if (this.bar > 0 && this.bar % PHRASE === 2) {
         shout(name, this.bar, Math.max(0, (this.nextBarAt - ctx.currentTime) * 1000));
       }
       this.bar += 1;
+      this.runSeconds += barLen;
       this.nextBarAt += barLen;
     }
   }
