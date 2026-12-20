@@ -128,6 +128,18 @@ test.describe("fantasy draft", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Confirm pick", exact: true }).click();
     await expect.poll(async () => (await readSave(page))!.draft!.results.some((r) => r.name === first)).toBe(true);
     await expect(page.getByRole("table").getByRole("button", { name: `Draft ${first}`, exact: true })).toHaveCount(0);
-    if (await callout.count()) expect(await suggestion()).not.toBe(first);
+
+    // the CPU turns are swept to my next pick, so I am on the clock again with a replacement suggestion
+    await expect(callout).toBeVisible();
+    const second = await suggestion();
+    expect(second).not.toBe("");
+    expect(second).not.toBe(first);
+    await expect(page.getByRole("table").getByRole("button", { name: `Draft ${second}`, exact: true })).toHaveCount(1);
+    // ...and it is what a fresh mount computes from the same league (no memo history): the same player
+    await page.reload();
+    await expect(callout).toBeVisible();
+    const overlay = page.getByRole("dialog").filter({ hasText: "on the clock" });
+    if (await overlay.count()) await overlay.click();
+    expect(await suggestion()).toBe(second);
   });
 });
