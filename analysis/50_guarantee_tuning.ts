@@ -1,4 +1,3 @@
-// @ts-nocheck -- a measurement harness driving the UI store untyped (any-typed league state); it is run, not imported.
 /**
  * 50_guarantee_tuning.ts -- bounded multi-season CPU cap comparison of two contract-guarantee rule sets.
  *
@@ -26,6 +25,11 @@
  *   free agency        signings and first-year spend in the free-agency stages
  *   rookie retention   share of each draft class still on the drafting team one and two seasons later
  *   cap health         mean cap space at the preseason gate
+ * Added with the cap-legality pass: demotions (a player moving onto his club's practice squad, per season), gateOverCap
+ * (teams over the cap counting contracts + practice squad + dead money, `capUsedOf`, at the free-agency / trade /
+ * mid-season summaries and the preseason gate; `overCap` is the older preseason-only `cap.used` count).
+ * KNOWN, SEPARATE, PRE-EXISTING ISSUE (not in scope here and not fixed by this harness): the store's headless playoff
+ * step stalls on master too; this script works around it for measurement only.
  * HARNESS NOTE: the store's headless playoff step never completes on master either (`npm run franchise:stress` stops at
  * "Season flow did not complete ... stopped at playoffs", with ~4,450 cap_ledger_mismatch alerts because that check ignores
  * dead money), so the bracket is played with MockSimulationService.simulatePlayoffRound, identically in A and B.
@@ -42,8 +46,14 @@ const opt = (n: string, d?: string): string | undefined => {
   return i < 0 ? d : argv[i + 1];
 };
 
-type Row = Record<string, number>;
-interface Result { label: string; seeds: number[]; seasons: number; perSeed: Record<string, Record<string, Row>>; cuts: Record<string, number>; rookie: Record<string, number>; teamSeasons: number; }
+const STAT_KEYS = ["badSize", "minViol", "fillSignings", "faSignings", "faSpend", "cuts", "overCap", "gateOverCap", "demotions", "demotionOwed", "capSpace", "deadMean", "deadP95", "deadMax", "deadLaterMean"] as const;
+type StatKey = (typeof STAT_KEYS)[number];
+type Row = Record<StatKey, number>;
+const newRow = (): Row => Object.fromEntries(STAT_KEYS.map((k) => [k, 0])) as Row;
+/** Rookie-retention counters: the class drafted, and how many are still on the drafting club one (n1/kept1) and two (n2/kept2) seasons on. */
+interface Rookie { drafted: number; kept1: number; n1: number; kept2: number; n2: number; cutYr1: number; anyTeam1: number; }
+interface Result { label: string; seeds: number[]; seasons: number; perSeed: Record<string, Record<string, Row>>; cuts: Record<string, number>; rookie: Rookie; teamSeasons: number; }
+const bump = (m: Record<string, number>, k: string): void => { m[k] = (m[k] ?? 0) + 1; };
 
 const mean = (a: number[]): number => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 const pct = (a: number[], q: number): number => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(q * s.length))]!; };
@@ -67,6 +77,16 @@ async function run(): Promise<void> {
   const { DEFAULT_CONFIG } = await imp("state/seed.ts");
   const { ROSTER_SIZE } = await imp("sim/roster-template.ts");
   const { rosterMinimumViolations } = await imp("state/rosterRepair.ts");
+  const { capUsedOf } = await imp("state/seed.ts");
+  // what the old deal of a demoted player still owed: B charges it (`demotionCharge`); the prior terms had no such rule,
+  // so there it is the release price of the same deal (`releaseCharge`) that was left uncharged, and 0 where neither exists
+  const rc = await imp("state/releaseCost.ts");
+  const owedOnDemotion = (contract: unknown): number => {
+    const f = rc.demotionCharge ?? rc.releaseCharge;
+    if (!f || !contract) return 0;
+    const ch = f({ contract }) as { now: number; later: number[] };
+    return ch.now + ch.later.reduce((a: number, b: number) => a + b, 0);
+  };
   const state = (): any => useStore.getState();
   const setViewer = (team: string): void => { const gm = state().gms.find((g: any) => g.teamCode === team); if (gm) useStore.setState({ viewerGmId: gm.id }); };
   const ready = (): void => { for (const gm of state().gms) if (gm.isHuman) state().setReady(gm.id, true); };
@@ -118,7 +138,7 @@ async function run(): Promise<void> {
   }
 
   const cuts: Record<string, number> = {};
-  const rookie: Record<string, number> = { drafted: 0, kept1: 0, n1: 0, kept2: 0, n2: 0, cutYr1: 0, anyTeam1: 0 };
+  const rookie: Rookie = { drafted: 0, kept1: 0, n1: 0, kept2: 0, n2: 0, cutYr1: 0, anyTeam1: 0 };
   const perSeed: Result["perSeed"] = {};
   let teamSeasons = 0;
   const FA_STAGES = new Set(["freeAgency", "midseasonFreeAgency", "offseasonFreeAgency", "fantasyDraft", "offseasonDraft", "offseasonSignings", "coachingHiring"]);
@@ -128,9 +148,9 @@ async function run(): Promise<void> {
     const gm = state().gms[0]; state().pickTeam(gm.id, Object.keys(state().teams)[0]);
     useStore.setState((s: any) => ({ gms: s.gms.map((g: any) => ({ ...g, isHuman: false })), teams: Object.fromEntries(Object.entries(s.teams).map(([k, t]: any) => [k, { ...t, controlledBy: { kind: "ai" } }])) }));
     const bySeason: Record<string, Row> = (perSeed[seed] = {});
-    const row = (season: number): Row => (bySeason[season] ??= { badSize: 0, minViol: 0, fillSignings: 0, faSignings: 0, faSpend: 0, cuts: 0, overCap: 0, capSpace: 0, deadMean: 0, deadP95: 0, deadMax: 0, deadLaterMean: 0 });
+    const row = (season: number): Row => (bySeason[season] ??= newRow());
     let prev = new Map<string, any>();
-    const snap = (): Map<string, any> => new Map(Object.values(state().players).map((p: any) => [p.id, { t: p.nfl_team, fa: !!p.free_agent, ret: !!p.retired, exs: p.expired_season, exf: p.expired_from }]));
+    const snap = (): Map<string, any> => new Map(Object.values(state().players).map((p: any) => [p.id, { t: p.nfl_team, fa: !!p.free_agent, ret: !!p.retired, exs: p.expired_season, exf: p.expired_from, c: p.contract ? structuredClone(p.contract) : null }]));
     const classes: { season: number; ids: Map<string, string> }[] = [];
     let finished = 0, lastSeason = state().season, guard = seasons * 600 + 100, seenDraft = new Set<string>();
     prev = snap();
@@ -142,21 +162,25 @@ async function run(): Promise<void> {
       for (const [id, now] of cur) {
         const was = prev.get(id); if (!was) continue;
         const p = s.players[id];
-        if (!was.fa && !was.ret && !now.fa && !now.ret && was.t !== now.t) continue; // trade or move
-        if (!was.fa && !was.ret && now.fa && !now.ret && !(now.exf === was.t && now.exs !== was.exs)) { cuts[`cut:${stage}`] = (cuts[`cut:${stage}`] ?? 0) + 1; row(season).cuts++; }
+        if (!was.fa && !was.ret && !now.fa && !now.ret && was.t !== now.t) { if (now.t === `PS:${was.t}`) { row(season).demotions++; row(season).demotionOwed += owedOnDemotion(was.c); } continue; } // a demotion to the practice squad, or a trade
+        if (!was.fa && !was.ret && now.fa && !now.ret && !(now.exf === was.t && now.exs !== was.exs)) { bump(cuts, `cut:${stage}`); row(season).cuts++; }
         if (was.fa && !now.fa && !now.ret) {
           const hit = p?.contract?.cap_hit_by_year?.[0] ?? 0;
           if (/reeAgency|Signings|Hiring/.test(stage) || FA_STAGES.has(stage)) { row(season).faSignings++; row(season).faSpend += hit; }
-          else if (stage !== "fantasyDraftSummary" && stage !== "setup") { row(season).fillSignings++; cuts[`fill:${stage}`] = (cuts[`fill:${stage}`] ?? 0) + 1; }
+          else if (stage !== "fantasyDraftSummary" && stage !== "setup") { row(season).fillSignings++; bump(cuts, `fill:${stage}`); }
         }
       }
       prev = cur;
+      // the reconciliation / preseason gates: teams over the cap counting everything the books hold (contracts + dead money)
+      if (["freeAgencySummary", "tradeDeadlineSummary", "midseasonFreeAgencySummary", "preseason"].includes(stage)) {
+        for (const code of Object.keys(s.teams)) if (capUsedOf(s, code) > s.teams[code].cap.total + 0.05) row(season).gateOverCap++;
+      }
       if (stage === "preseason") {
         const r = row(season);
         const spaces: number[] = [];
         for (const [code, t] of Object.entries<any>(s.teams)) {
           const n = Object.values<any>(s.players).filter((p) => p.nfl_team === code && !p.retired && !p.free_agent).length;
-          if (n !== ROSTER_SIZE) r.badSize++;
+          if (n !== ROSTER_SIZE) { r.badSize++; if (process.env.TRACE_SIZE) process.stderr.write(`BADSIZE seed=${seed} season=${season} team=${code} n=${n} used=${t.cap.used} total=${t.cap.total} booked=${capUsedOf(s, code)} dead=${t.cap.dead} deadLater=${JSON.stringify(t.cap.deadLater ?? [])}\n`); }
           if (rosterMinimumViolations(s, code).length) r.minViol++;
           if (t.cap.used > t.cap.total + 0.05) r.overCap++;
           spaces.push(t.cap.total - t.cap.used);
@@ -167,7 +191,7 @@ async function run(): Promise<void> {
         const r = row(season);
         const dead = Object.values<any>(s.teams).map((t) => (t.cap.dead ?? 0));
         const later = Object.values<any>(s.teams).map((t) => (t.cap.deadLater ?? []).reduce((a: number, b: number) => a + b, 0));
-        const tot = dead.map((d, i) => d + later[i]!);
+        const tot = dead.map((d, i) => d + (later[i] ?? 0));
         r.deadMean = r2(mean(tot)); r.deadP95 = r2(pct(tot, 0.95)); r.deadMax = r2(Math.max(...tot)); r.deadLaterMean = r2(mean(later));
       }
       // rookie retention: how many of each draft class are still on the drafting team at later draft stages
@@ -176,7 +200,7 @@ async function run(): Promise<void> {
           const yrs = season - c.season;
           if (yrs === 1 || yrs === 2) for (const [id, team] of c.ids) {
             const p = s.players[id]; const on = !!p && !p.retired && !p.free_agent && (p.nfl_team === team || p.nfl_team === `PS:${team}`);
-            rookie[`n${yrs}`]++; if (on) rookie[`kept${yrs}`]++;
+            if (yrs === 1) { rookie.n1++; if (on) rookie.kept1++; } else { rookie.n2++; if (on) rookie.kept2++; }
             if (yrs === 1) { if (p && !p.retired && !p.free_agent) rookie.anyTeam1++; else if (p && !p.retired && p.free_agent && p.expired_from !== team) rookie.cutYr1++; }
           }
         }
@@ -204,15 +228,16 @@ async function run(): Promise<void> {
 }
 
 function compare(): void {
-  const [fa, fb] = [argv[1]!, argv[2]!];
+  const [fa, fb] = [argv[1], argv[2]];
+  if (!fa || !fb) throw new Error("usage: compare a.json b.json");
   const A: Result = JSON.parse(readFileSync(fa, "utf8")), B: Result = JSON.parse(readFileSync(fb, "utf8"));
-  const keys = ["badSize", "minViol", "fillSignings", "faSignings", "faSpend", "cuts", "overCap", "capSpace", "deadMean", "deadP95", "deadMax", "deadLaterMean"];
-  const sum = (R: Result, k: string, seed?: number): number => Object.entries(R.perSeed).filter(([s]) => seed === undefined || Number(s) === seed).reduce((n, [, ss]) => n + Object.values(ss).reduce((m, r) => m + (r[k] ?? 0), 0), 0);
+  const keys = STAT_KEYS;
+  const sum = (R: Result, k: StatKey, seed?: number): number => Object.entries(R.perSeed).filter(([s]) => seed === undefined || Number(s) === seed).reduce((n, [, ss]) => n + Object.values(ss).reduce((m, r) => m + r[k], 0), 0);
   const cnt = (R: Result, seed?: number): number => Object.entries(R.perSeed).filter(([s]) => seed === undefined || Number(s) === seed).reduce((n, [, ss]) => n + Object.keys(ss).length, 0);
   console.log(`# A=${A.label} (${fa}) vs B=${B.label} (${fb})  seeds=${A.seeds.join(",")} seasons=${A.seasons}`);
   console.log("metric | " + ["pooled", ...A.seeds.map(String)].map((x) => `A:${x} B:${x}`).join(" | "));
   for (const k of keys) {
-    const additive = ["badSize", "minViol", "fillSignings", "faSignings", "faSpend", "cuts", "overCap"].includes(k);
+    const additive = ["badSize", "minViol", "fillSignings", "faSignings", "faSpend", "cuts", "overCap", "gateOverCap", "demotions", "demotionOwed"].includes(k);
     const f = (R: Result, seed?: number): string => { const t = sum(R, k, seed); return String(r2(additive ? t : t / Math.max(1, cnt(R, seed)))); };
     const cells = [undefined, ...A.seeds].map((s) => `${f(A, s)} / ${f(B, s)}`);
     console.log(`${k}${additive ? " (sum)" : k.includes("dead") && k !== "deadMax" ? " (mean over seasons)" : ""} | ${cells.join(" | ")}`);
