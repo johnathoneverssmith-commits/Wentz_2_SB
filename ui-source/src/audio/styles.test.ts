@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrangementFor, epicProgress, EPIC_BUILD_SECONDS } from "./arrangements.ts";
+import { arrangementFor, epicLayer, epicLevel, epicProgress, epicState, EPIC_BUILD_SECONDS, EPIC_CYCLE_SECONDS, EPIC_RELEASE_SECONDS } from "./arrangements.ts";
 import { AudioEngine } from "./engine.ts";
 import { MusicDirector, MOODS, type MoodName } from "./score.ts";
 import { DEFAULT_STYLE, MUSIC_STYLES, STYLE_INFO, coerceStyle } from "./styleIds.ts";
@@ -28,7 +28,7 @@ function stubWindow(initial?: string) {
 /** A recording stand-in for the bits of Web Audio the voices touch. */
 function fakeCtx() {
   const ctxRef: { c: any } = { c: null };
-  const created = { osc: 0, gains: [] as FakeGain[], buffers: 0 };
+  const created = { osc: 0, gains: [] as FakeGain[], buffers: 0, starts: [] as number[] };
   const param = () => ({
     value: 0,
     calls: [] as Array<[string, number, number?]>,
@@ -43,7 +43,7 @@ function fakeCtx() {
     const n: any = {
       connect: (x: any) => x,
       disconnect() { n.disconnected = true; },
-      start() {}, stop() {}, setPeriodicWave() {},
+      start(t: number) { created.starts.push(t); }, stop() {}, setPeriodicWave() {},
       frequency: param(), detune: param(), Q: param(), gain: param(), curve: null, type: "", oversample: "",
       disconnected: false,
       get context() { return ctxRef.c; },
@@ -275,7 +275,7 @@ describe("chant delivery", () => {
     expect(pitches.size).toBeGreaterThan(5);
   });
 
-  it("ducks the music under a chant and always restores it", () => {
+  it("ducks the music under a chant and always restores it, scaling only the player's own volume", () => {
     stubWindow(JSON.stringify({ enabled: true, musicVolume: 0.5 }));
     const a = new AudioEngine();
     const { ctx } = fakeCtx();
@@ -291,24 +291,153 @@ describe("chant delivery", () => {
     expect(gain.gain.calls.at(-1)).toBeCloseTo(0.5);
     a.setMusicVolume(0.8);
     expect(gain.gain.calls.at(-1)).toBeCloseTo(0.8);
+    expect(Math.max(...gain.gain.calls)).toBeLessThanOrEqual(0.8); // never above the player's setting
+  });
+
+  it("the deepest duck wins, they release independently, and a muted engine ducks nothing", () => {
+    stubWindow(JSON.stringify({ enabled: true, musicVolume: 1 }));
+    const a = new AudioEngine();
+    const { ctx } = fakeCtx();
+    const gain: any = { gain: { calls: [] as any[], setTargetAtTime(v: number) { this.calls.push(v); } } };
+    (a as any).ctx = ctx;
+    (a as any).musicBus = gain;
+    a.duckMusic("cue:touchdown", 0.35, 3);
+    a.duck(true); // chant, 0.4 -> the cue's 0.35 is deeper
+    expect(gain.gain.calls.at(-1)).toBeCloseTo(0.35);
+    vi.advanceTimersByTime(3100); // cue over, chant still going
+    expect(gain.gain.calls.at(-1)).toBeCloseTo(0.4);
+    a.duck(false);
+    expect(gain.gain.calls.at(-1)).toBeCloseTo(1);
+    a.setEnabled(false);
+    const n = gain.gain.calls.length;
+    a.duckMusic("cue:champion", 0.3, 6);
+    expect(gain.gain.calls.length).toBe(n);
+  });
+
+  it("a cue ducks the music only when effects are audible, and never touches the effects level", async () => {
+    stubWindow(JSON.stringify({ enabled: true, sfxVolume: 0.6 }));
+    const { audio } = await import("./engine.ts");
+    const { cue } = await import("./cues.ts");
+    const { ctx } = fakeCtx();
+    const sfx: any = ctx.createGain();
+    (audio as any).prefs = { ...audio.settings, enabled: true, sfxVolume: 0.6 };
+    (audio as any).ctx = ctx;
+    (audio as any).sfxBus = sfx;
+    (audio as any).musicBus = ctx.createGain();
+    const spy = vi.spyOn(audio, "duckMusic");
+    cue("touchdown");
+    expect(spy).toHaveBeenCalledWith("cue:touchdown", expect.any(Number), expect.any(Number));
+    (audio as any).prefs = { ...audio.settings, sfxVolume: 0 };
+    spy.mockClear();
+    cue("touchdown");
+    expect(spy).not.toHaveBeenCalled();
+    (audio as any).prefs = { ...audio.settings, enabled: false, sfxVolume: 0.6 };
+    cue("touchdown"); // muted: no bus at all
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("the output ends in a soft ceiling that leaves normal levels alone and never exceeds about -1.5 dBFS", async () => {
+    const { softCeiling } = await import("./engine.ts");
+    const c = softCeiling();
+    const at = (x: number) => c[Math.round(((x + 1) / 2) * (c.length - 1))]!;
+    for (const x of [0, 0.1, 0.25, 0.4, 0.5, -0.3]) expect(at(x)).toBeCloseTo(x, 3); // transparent below the knee
+    expect(Math.max(...c)).toBeLessThan(0.85); // -1.4 dBFS
+    expect(Math.max(...c)).toBeGreaterThan(0.8);
+    for (let i = 1; i < c.length; i++) expect(c[i]!).toBeGreaterThanOrEqual(c[i - 1]!); // monotonic
+    expect(at(0.5)).toBeCloseTo(0.5, 3);
+    expect(at(-1)).toBeCloseTo(-at(1), 6); // symmetric
+  });
+
+  it("the engine routes the compressor through that ceiling to the master", () => {
+    stubWindow(JSON.stringify({ enabled: true }));
+    const { ctx } = fakeCtx();
+    const shaper: any[] = [];
+    (ctx as any).createDynamicsCompressor = () => {
+      const n: any = ctx.createGain();
+      n.threshold = { value: 0 }; n.knee = { value: 0 }; n.ratio = { value: 0 }; n.attack = { value: 0 }; n.release = { value: 0 };
+      return n;
+    };
+    const origShaper = (ctx as any).createWaveShaper;
+    (ctx as any).createWaveShaper = () => { const n = origShaper(); shaper.push(n); return n; };
+    (ctx as any).destination = ctx.createGain();
+    (ctx as any).resume = () => Promise.resolve();
+    (window as any).AudioContext = function () { return ctx; };
+    new AudioEngine().unlock();
+    expect(shaper.length).toBe(1);
+    expect(shaper[0].curve).toBeInstanceOf(Float32Array);
+    expect(shaper[0].oversample).toBe("4x");
+  });
+
+  it("mute fades the master down, suspends only after the fade, and unmute cancels it", () => {
+    stubWindow(JSON.stringify({ enabled: true }));
+    (window as any).AudioContext = class {};
+    const a = new AudioEngine();
+    const { ctx } = fakeCtx();
+    const suspend = vi.fn(() => Promise.resolve());
+    (ctx as any).suspend = suspend;
+    (ctx as any).resume = () => Promise.resolve();
+    const master: any = ctx.createGain();
+    master.gain.setTargetAtTime = vi.fn();
+    (a as any).ctx = ctx;
+    (a as any).master = master;
+    a.setEnabled(false);
+    expect(master.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, expect.anything(), expect.any(Number));
+    vi.advanceTimersByTime(500);
+    expect(suspend).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(400);
+    expect(suspend).toHaveBeenCalledTimes(1);
+    a.setEnabled(false);
+    a.setEnabled(true); // unmute inside the fade window
+    vi.advanceTimersByTime(2000);
+    expect(suspend).toHaveBeenCalledTimes(1);
+    expect(master.gain.setTargetAtTime).toHaveBeenLastCalledWith(1, expect.anything(), expect.any(Number));
   });
 });
 
 describe("the epic build", () => {
-  it("rises for five minutes without resetting, then starts over", () => {
+  it("builds for exactly five minutes, then releases for twenty seconds before it starts over", () => {
     expect(EPIC_BUILD_SECONDS).toBe(300);
+    expect(EPIC_RELEASE_SECONDS).toBe(20);
+    expect(EPIC_CYCLE_SECONDS).toBe(320);
     let last = -1;
     for (let t = 0; t < 300; t += 5) {
-      const p = epicProgress(t);
+      const { p, rel } = epicState(t);
+      expect(rel).toBe(0);
       expect(p).toBeGreaterThan(last);
       last = p;
     }
     expect(epicProgress(299.9)).toBeGreaterThan(0.99);
-    expect(epicProgress(300)).toBe(0);
-    expect(epicProgress(450)).toBeCloseTo(0.5);
+    expect(epicState(310).rel).toBeCloseTo(0.5);
+    expect(epicState(320)).toEqual({ p: 0, rel: 0 });
+    expect(epicState(320 + 150).p).toBeCloseTo(0.5);
+    expect(epicState(3 * 320 + 10).p).toBeCloseTo(10 / 300);
   });
 
-  it("adds voices as it builds: more sound late than early, with no fall in between", () => {
+  it("the level never jumps: it rises smoothly, eases back to the opening level, and restarts on it", () => {
+    const lv = (t: number) => epicLevel(epicState(t));
+    let prev = lv(0);
+    for (let t = 0.25; t <= 3 * 320; t += 0.25) {
+      const cur = lv(t);
+      expect(Math.abs(cur - prev)).toBeLessThan(0.02); // per quarter second
+      prev = cur;
+    }
+    expect(lv(0)).toBeCloseTo(0.62);
+    expect(lv(299.99)).toBeCloseTo(1, 1);
+    expect(lv(319.999)).toBeCloseTo(lv(0), 2); // the reset lands on the opening level
+    expect(lv(320)).toBeCloseTo(0.62);
+  });
+
+  it("every layer is silent at the start of a cycle and at its end, so loops do not carry voices over", () => {
+    const layers: Array<[number, number, number]> = [[0.08, 0.1, 0.55], [0.2, 0.1, 0.7], [0.36, 0.06, 0.3], [0.8, 0.08, 0.5], [0.66, 0.06, 0.15], [0.3, 0.08, 0.35]];
+    for (const [e, w, x] of layers) {
+      expect(epicLayer(epicState(0), e, w, x)).toBe(0);
+      expect(epicLayer(epicState(319.99), e, w, x)).toBeLessThan(0.001);
+      expect(epicLayer(epicState(299), e, w, x)).toBeGreaterThan(0.99); // all in at the climax
+    }
+  });
+
+  it("adds voices as it builds, then sheds them in the release, with no pile-up across cycles", () => {
     const a = arrangementFor("epic", "frontOffice")!;
     const count = (elapsed: number): number => {
       const { ctx } = fakeCtx();
@@ -317,13 +446,45 @@ describe("the epic build", () => {
       a.schedule(40, 10, g, elapsed);
       return spy.mock.calls.length;
     };
-    const samples = [5, 60, 120, 180, 240, 290].map(count);
-    for (let i = 1; i < samples.length; i++) expect(samples[i]!).toBeGreaterThanOrEqual(samples[i - 1]!);
-    expect(samples.at(-1)!).toBeGreaterThan(samples[0]! * 2);
-    expect(count(305)).toBe(samples[0]); // back to the hush
+    const build = [5, 60, 120, 180, 240, 290].map(count);
+    for (let i = 1; i < build.length; i++) expect(build[i]!).toBeGreaterThanOrEqual(build[i - 1]!);
+    expect(build.at(-1)!).toBeGreaterThan(build[0]! * 2);
+    expect(count(318)).toBeLessThan(count(301)); // letting go
+    for (const t of [5, 150, 290, 310]) for (const k of [1, 2, 5]) expect(count(t + 320 * k)).toBe(count(t)); // nothing accumulates
   });
 
-  it("a change of mood keeps the build going; a change of style restarts it", () => {
+  it("no scheduled note starts before its bar, and a late bar is never played as a burst", () => {
+    stubWindow();
+    const { ctx, created } = fakeCtx();
+    const b: any = ctx.createGain();
+    const d = new MusicDirector();
+    d.play("gameday", b, "epic");
+    vi.advanceTimersByTime(200);
+    const before = created.starts.length;
+    expect(Math.min(...created.starts)).toBeGreaterThanOrEqual(10 - 1e-9);
+    // the tab freezes for ten seconds of audio time, then the timer fires once
+    (ctx as any).currentTime = 20;
+    created.starts.length = 0;
+    vi.advanceTimersByTime(60);
+    expect(created.starts.length).toBeGreaterThan(0);
+    expect(Math.min(...created.starts)).toBeGreaterThanOrEqual(20); // nothing in the past
+    expect(before).toBeGreaterThan(0);
+    d.stop();
+  });
+
+  it("a hidden tab looks further ahead so a once-a-second timer still keeps up", () => {
+    stubWindow();
+    vi.stubGlobal("document", { hidden: true });
+    const { ctx, created } = fakeCtx();
+    const b: any = ctx.createGain();
+    const d = new MusicDirector();
+    d.play("gameday", b, "epic");
+    vi.advanceTimersByTime(60);
+    expect(Math.max(...created.starts)).toBeGreaterThan(10 + 2); // scheduled seconds ahead, not 0.25
+    d.stop();
+  });
+
+  it("a change of mood keeps the build going; a change of style restarts it; mute and unmute keep it", () => {
     stubWindow();
     const { ctx } = fakeCtx();
     const b: any = ctx.createGain();
@@ -331,6 +492,10 @@ describe("the epic build", () => {
     d.play("frontOffice", b, "epic");
     (d as any).runSeconds = 120; // two minutes in
     d.play("draft", b, "epic");
+    expect(d.runTime).toBe(120);
+    d.stop(); // mute
+    expect(d.runTime).toBe(120);
+    d.play("draft", b, "epic"); // unmute
     expect(d.runTime).toBe(120);
     d.play("draft", b, "grunge");
     expect(d.runTime).toBe(0);

@@ -66,7 +66,7 @@ export const STYLE_INFO: Record<MusicStyle, StyleInfo> = {
   },
   epic: {
     id: "epic",
-    trim: 1.0,
+    trim: 1.25,
     label: "Epic orchestral",
     blurb: "One continuous five-minute build: organ pedal and a rolling figure gather choir, timpani and brass.",
     delivery: { pitch: 0.3, rate: 0.9, volume: 0.4 },

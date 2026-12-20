@@ -2258,3 +2258,29 @@ unchanged; `major`, `chant` (a four-part organ hymn through a hall reverb), `gru
 localStorage key, never in a league save; unknown values fall back to the
 default. No audio files, services, credentials or costs. Per-style `trim`
 loudness-matches styles; switching reuses the director's crossfade.
+
+### Epic build: reset, cues, ceiling, mute (music styles follow-up)
+
+- **Cycle.** The epic build is 300 s (`EPIC_BUILD_SECONDS`) followed by a 20 s
+  release (`EPIC_RELEASE_SECONDS`), 320 s in all: brass leaves first, the choir
+  last, and the level eases to exactly the opening level, so the restart is on
+  a sound already playing instead of a cut. Layers ease in and out per note
+  rather than switching. The build clock (`MusicDirector.runTime`) counts only
+  music actually scheduled, survives mood changes, mute/unmute and a freeze, and
+  resets only when the style changes (documented: epic -> other -> epic
+  restarts the build).
+- **Register.** Pedal, chords and timpani had been written below the range of
+  most speakers (the pedal near 18 Hz, the timpani near 9 Hz): inaudible and
+  wasting headroom. They now sit at D1/D2 with a second timpani partial.
+- **Cues.** A cue ducks the music (a fraction of the *player's* music volume,
+  per cue, released by timer) only when effects are audible; chants use the same
+  mechanism. Nothing changes the effects level or the system volume.
+- **Ceiling.** After the glue compressor the output goes through a soft ceiling
+  (`softCeiling`, a 4x-oversampled waveshaper: identity below -6 dBFS, ceiling
+  about -1.6 dBFS). A second compressor was tried and rejected: Web Audio
+  compressors add makeup gain, which made the mix louder and no safer.
+- **Mute.** Muting fades the master down and suspends the context 0.8 s later
+  (no mid-wave cut); an unmute inside that window cancels the suspend. A context
+  the browser suspends re-arms resume on the next gesture. A late bar is skipped
+  (never played as a burst of past-dated notes) and a hidden tab schedules 3 s
+  ahead.

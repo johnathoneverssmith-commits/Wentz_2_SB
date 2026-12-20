@@ -34,12 +34,51 @@ export interface Arrangement {
   schedule(bar: number, at: number, dest: AudioNode, elapsed?: number): void;
 }
 
-/** How long the epic build takes from hush to climax before it starts over. */
+/** How long the epic build takes from the hush to the climax. */
 export const EPIC_BUILD_SECONDS = 300;
+/**
+ * After the climax the music does not cut back to the opening: it spends this
+ * long letting go (brass first, choir last, the level easing down to exactly
+ * the opening level), so the loop restarts on a sound it is already making.
+ */
+export const EPIC_RELEASE_SECONDS = 20;
+export const EPIC_CYCLE_SECONDS = EPIC_BUILD_SECONDS + EPIC_RELEASE_SECONDS;
 
-/** Where the epic build is, 0 (hush) up to just under 1 (the climax), repeating. */
+export interface EpicState {
+  /** 0 at the hush up to 1 at the climax; stays 1 through the release. */
+  p: number;
+  /** 0 until the climax, then 0 -> 1 across the release. */
+  rel: number;
+}
+
+export function epicState(elapsed: number): EpicState {
+  const c = Math.max(0, elapsed) % EPIC_CYCLE_SECONDS;
+  return c < EPIC_BUILD_SECONDS ? { p: c / EPIC_BUILD_SECONDS, rel: 0 } : { p: 1, rel: (c - EPIC_BUILD_SECONDS) / EPIC_RELEASE_SECONDS };
+}
+
+/** Where the epic build is, 0 (hush) up to 1 (climax and release), repeating. */
 export function epicProgress(elapsed: number): number {
-  return (Math.max(0, elapsed) % EPIC_BUILD_SECONDS) / EPIC_BUILD_SECONDS;
+  return epicState(elapsed).p;
+}
+
+const smooth = (x: number): number => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
+
+/** The overall level at a point in the cycle: the build, then the easing back down to the opening level. */
+export function epicLevel({ p, rel }: EpicState): number {
+  return rel > 0 ? 1 - 0.38 * smooth(rel) : 0.62 + 0.38 * Math.pow(p, 1.3);
+}
+
+/** The rolling figure carries the opening (it is the part small speakers can reproduce), so it starts nearer full and grows less. */
+export function epicFigureLevel(st: EpicState): number {
+  return 0.8 + 0.2 * ((epicLevel(st) - 0.62) / 0.38);
+}
+
+/** A voice's gain factor: eases in around `enter`, and out from `exit` during the release. */
+export function epicLayer({ p, rel }: EpicState, enter: number, width: number, exit: number): number {
+  return smooth((p - enter) / width) * (1 - smooth((rel - exit) / 0.3));
 }
 
 type Scale = readonly number[];
@@ -285,11 +324,13 @@ const EPIC = [0, 5, 2, 6, 0, 5, 3, 4];
  * A slow, minimalist build in the organ-and-ostinato tradition, stretched over
  * five minutes: an organ pedal and a rolling eighth-note figure (grouped
  * 3 + 3 + 2) start alone and quiet, then voices join one at a time (shimmer,
- * choir, the figure an octave up, timpani, brass, a high choir) as the level
- * climbs without a break, to a climax in the last bars. Only then does it
- * drop back to the hush and start again. The build clock is `elapsed`, which
- * the director keeps across mood changes, so moving between screens does not
- * restart it. The figure, key and chords are original to this app.
+ * choir, the figure an octave up, timpani, brass, a high choir), each easing
+ * in rather than switching on, as the level climbs without a break to a
+ * climax. Then a 20-second release lets the voices go in reverse order and
+ * eases the level back to the opening level, so the next cycle starts on a
+ * sound already playing instead of a hard cut. The build clock is `elapsed`,
+ * which the director keeps across mood changes, so moving between screens
+ * does not restart it. The figure, key and chords are original to this app.
  */
 function epic(m: MoodName): Arrangement {
   const e = ENERGY[m];
@@ -303,51 +344,64 @@ function epic(m: MoodName): Arrangement {
   // which chord tone each eighth plays, and which eighths are accented
   const FIGURE = [0, 2, 4, 2, 4, 6, 4, 2];
   const ACCENT = new Set([0, 3, 6]);
+  const MIN = 0.004; // below this a voice is not worth scheduling
   return {
     bpm,
     schedule(bar, at, dest, elapsed = bar * barSec) {
       const hallIn = hall(dest);
       const d = prog[bar % 8]!;
       const len = beat * 4;
-      const p = epicProgress(elapsed);
-      const pNext = p + barSec / EPIC_BUILD_SECONDS;
-      const crosses = (th: number): boolean => p < th && pNext >= th;
-      const lastBars = p >= 1 - barSec / EPIC_BUILD_SECONDS * 2;
-      const level = 0.4 + 0.6 * Math.pow(p, 1.3);
-      const start = Math.max(0, at - 0.3);
+      // the state of the build at any moment inside this bar
+      const at0 = (when: number): EpicState => epicState(elapsed + (when - at));
+      const bs = at0(at);
+      const level = epicLevel(bs);
+      // chords start a little before the bar so they have bloomed by its downbeat,
+      // but never in the past (a note in the past sounds at once, with the rest)
+      const start = Math.max(0, hallIn.context.currentTime, at - 0.3);
       const dur = len + 1.6;
       // a held organ chord and a deep pedal, growing the whole way
-      organ(hallIn, { when: start, freq: hz(note(root, scale, d, -2)), dur, gain: 0.3 * level, attack: 0.6, release: 1.6 });
-      for (const t of [0, 2, 4]) organ(hallIn, { when: start, freq: hz(note(root, scale, d + t, -1)), dur, gain: 0.1 * level, attack: 0.7, release: 1.6 });
-      // the rolling figure: alone and quiet at first
+      organ(hallIn, { when: start, freq: hz(note(root, scale, d, -1)), dur, gain: 0.26 * level, attack: 0.6, release: 1.6 });
+      for (const t of [0, 2, 4]) organ(hallIn, { when: start, freq: hz(note(root, scale, d + t, 0)), dur, gain: 0.1 * level, attack: 0.7, release: 1.6 });
+      // the rolling figure: alone and quiet at first; its level is read note by note, so it eases rather than steps
       FIGURE.forEach((deg, i) => {
         const when = at + step * 2 * i;
-        const g = (ACCENT.has(i) ? 0.2 : 0.13) * level;
+        const st = at0(when);
+        const lv = epicFigureLevel(st);
+        const g = (ACCENT.has(i) ? 0.2 : 0.13) * lv;
         organ(hallIn, { when, freq: hz(note(root, scale, d + deg, 1)), dur: step * 2.4, gain: g, attack: 0.01, release: 0.22 });
-        if (p >= 0.38) organ(hallIn, { when, freq: hz(note(root, scale, d + deg, 2)), dur: step * 2.2, gain: g * 0.55, attack: 0.01, release: 0.2 });
+        const up = g * 0.55 * epicLayer(st, 0.36, 0.06, 0.3);
+        if (up > MIN) organ(hallIn, { when, freq: hz(note(root, scale, d + deg, 2)), dur: step * 2.2, gain: up, attack: 0.01, release: 0.2 });
       });
-      // voices arrive one at a time
-      if (p >= 0.1) shimmer(hallIn, { when: start, freq: hz(note(root, scale, d + 4, 1)), dur, gain: 0.05 + 0.1 * p });
-      if (p >= 0.22) {
-        for (const [t, oct] of [[0, 0], [4, 0], [2, 1]] as const) {
-          choir(hallIn, { when: start, freq: hz(note(root, scale, d + t, oct)), dur, gain: 0.06 + 0.16 * p });
-        }
+      // voices arrive one at a time and leave in reverse
+      const shim = epicLayer(bs, 0.08, 0.1, 0.55) * (0.05 + 0.1 * bs.p);
+      if (shim > MIN) shimmer(hallIn, { when: start, freq: hz(note(root, scale, d + 4, 1)), dur, gain: shim });
+      const ch = epicLayer(bs, 0.2, 0.1, 0.7) * (0.06 + 0.16 * bs.p);
+      if (ch > MIN) {
+        for (const [t, oct] of [[0, 0], [4, 0], [2, 1]] as const) choir(hallIn, { when: start, freq: hz(note(root, scale, d + t, oct)), dur, gain: ch });
       }
-      if (p >= 0.82) choir(hallIn, { when: start, freq: hz(note(root, scale, d + 4, 1)), dur, gain: 0.12 * p });
-      if (p >= 0.68) {
-        horn(hallIn, { when: at, freq: hz(note(root, scale, d, -1)), dur: len, gain: 0.12 + 0.1 * p });
-        horn(hallIn, { when: at + beat * 2, freq: hz(note(root, scale, d + 4, 0)), dur: beat * 1.9, gain: 0.1 + 0.1 * p });
+      const hi = epicLayer(bs, 0.8, 0.08, 0.5) * 0.12 * bs.p;
+      if (hi > MIN) choir(hallIn, { when: start, freq: hz(note(root, scale, d + 4, 1)), dur, gain: hi });
+      const br = epicLayer(bs, 0.66, 0.06, 0.15);
+      if (br > 0.02) {
+        horn(hallIn, { when: at, freq: hz(note(root, scale, d, 0)), dur: len, gain: (0.12 + 0.1 * bs.p) * br });
+        horn(hallIn, { when: at + beat * 2, freq: hz(note(root, scale, d + 4, 1)), dur: beat * 1.9, gain: (0.1 + 0.1 * bs.p) * br });
       }
-      // timpani: an occasional low heartbeat, then every bar, then a roll at the end
-      if (p >= 0.3 && (p >= 0.55 || bar % 4 === 0)) timpani(dest, { when: at, freq: hz(note(root, scale, d, -3)), gain: 0.25 + 0.6 * p });
-      if (p >= 0.8) timpani(dest, { when: at + beat * 2, freq: hz(note(root, scale, d, -3)), gain: 0.2 + 0.4 * p });
-      if (lastBars) {
-        for (let s = 8; s < 16; s++) timpani(dest, { when: at + step * s, freq: hz(note(root, scale, d, -3)), gain: 0.14 + 0.04 * (s - 8) });
+      // timpani: an occasional low heartbeat, then every bar, then (late) a second hit
+      const tp = epicLayer(bs, 0.3, 0.08, 0.35);
+      if (tp > 0.05 && (bs.p >= 0.55 || bar % 4 === 0)) timpani(dest, { when: at, freq: hz(note(root, scale, d, 0)), gain: (0.25 + 0.6 * bs.p) * tp });
+      const tp2 = epicLayer(bs, 0.8, 0.06, 0.35);
+      if (tp2 > 0.05) timpani(dest, { when: at + beat * 2, freq: hz(note(root, scale, d, 0)), gain: (0.2 + 0.4 * bs.p) * tp2 });
+      // the last two bars of the build: a roll and a riser into the arrival
+      const cyc = elapsed % EPIC_CYCLE_SECONDS;
+      if (bs.rel === 0 && cyc >= EPIC_BUILD_SECONDS - barSec * 2) {
+        for (let s = 8; s < 16; s++) timpani(dest, { when: at + step * s, freq: hz(note(root, scale, d, 0)), gain: 0.14 + 0.04 * (s - 8) });
         riser(dest, { when: at, dur: len, gain: 0.1 });
       }
-      // cymbal swells mark the stages, and the restart after the climax
-      if (crosses(0.5) || crosses(0.75) || crosses(1 - barSec / EPIC_BUILD_SECONDS * 2)) crash(dest, { when: at, dur: 3.2, gain: 0.12 + 0.1 * p });
-      if (elapsed >= EPIC_BUILD_SECONDS && elapsed % EPIC_BUILD_SECONDS < barSec) crash(dest, { when: at, dur: 3.2, gain: 0.12 });
+      // cymbal swells mark the stages and the arrival at the climax (not the restart: that is a release, not an event)
+      const p0 = bs.p;
+      const crosses = (th: number): boolean => bs.rel === 0 && p0 < th && p0 + barSec / EPIC_BUILD_SECONDS >= th;
+      if (crosses(0.5) || crosses(0.75)) crash(dest, { when: at, dur: 3.2, gain: 0.12 + 0.1 * p0 });
+      if (cyc < EPIC_BUILD_SECONDS && cyc + barSec >= EPIC_BUILD_SECONDS) crash(dest, { when: at + (EPIC_BUILD_SECONDS - cyc), dur: 4, gain: 0.2 });
     },
   };
 }

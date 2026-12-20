@@ -306,6 +306,10 @@ export class MusicDirector {
 
   /** Lookahead: schedule anything starting in the next quarter second. */
   private static readonly HORIZON = 0.25;
+  /** A hidden tab's timers can be held to once a second, so look further ahead there. */
+  private static readonly HORIZON_HIDDEN = 3;
+  /** A bar whose start is already this far in the past is skipped, not played late as a burst. */
+  private static readonly MAX_LATE = 0.15;
   private static readonly TICK_MS = 60;
   private static readonly FADE = 1.4;
 
@@ -392,11 +396,16 @@ export class MusicDirector {
     const alt = arrangementFor(this.style, name);
     const barLen = (60 / (alt ? alt.bpm : mood.bpm)) * 4;
 
-    // If the tab was backgrounded the clock has run on without us. Don't try
-    // to catch up by scheduling a hundred bars at once — just rejoin.
-    if (this.nextBarAt < ctx.currentTime - 1) this.nextBarAt = ctx.currentTime + 0.05;
+    // If the main thread stalled or the tab was frozen the clock has run on
+    // without us. Notes scheduled in the past all sound at once, so never play
+    // a late bar: rejoin on the next beat of the audio clock instead. (The
+    // build clock only counts music actually scheduled, so a skip never
+    // restarts it.)
+    if (this.nextBarAt < ctx.currentTime - MusicDirector.MAX_LATE) this.nextBarAt = ctx.currentTime + 0.05;
 
-    while (this.nextBarAt < ctx.currentTime + MusicDirector.HORIZON) {
+    const hidden = typeof document !== "undefined" && document.hidden;
+    const horizon = hidden ? MusicDirector.HORIZON_HIDDEN : MusicDirector.HORIZON;
+    while (this.nextBarAt < ctx.currentTime + horizon) {
       if (alt) alt.schedule(this.bar, this.nextBarAt, voice, this.runSeconds);
       else scheduleBar(mood, this.bar, this.nextBarAt, voice);
       // a shouted line over the top, every phrase (four bars), once the groove is up

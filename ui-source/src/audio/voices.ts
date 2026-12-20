@@ -543,6 +543,16 @@ export function timpani(dest: AudioNode, o: { when: number; freq: number; gain?:
   osc.connect(g);
   osc.start(o.when);
   osc.stop(o.when + 0.95);
+  // a second, higher, faster-dying partial: the part of a drum a small speaker can actually play
+  const g2 = envelope(ctx, o.when, 0.5, (o.gain ?? 0.6) * 0.45, 0.003, 0.48);
+  g2.connect(dest);
+  const o2 = ctx.createOscillator();
+  o2.type = "sine";
+  o2.frequency.setValueAtTime(o.freq * 2.9, o.when);
+  o2.frequency.exponentialRampToValueAtTime(o.freq * 2.3, o.when + 0.15);
+  o2.connect(g2);
+  o2.start(o.when);
+  o2.stop(o.when + 0.55);
   noise(dest, { when: o.when, dur: 0.03, gain: (o.gain ?? 0.6) * 0.15, center: 1800, q: 0.8 });
 }
 

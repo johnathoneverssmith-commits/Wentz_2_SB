@@ -29,6 +29,11 @@ import { MusicDirector, type MoodName } from "./score.ts";
 
 const director = new MusicDirector();
 
+// Same convention as `window.__audio`: lets a browser check read the build clock.
+if (import.meta.env.DEV && typeof window !== "undefined") {
+  (window as unknown as { __musicDirector: MusicDirector }).__musicDirector = director;
+}
+
 /** Where you are, in one word the score understands. */
 function moodFor(pathname: string, stage: string): MoodName {
   if (pathname.startsWith("/game-day") || pathname.startsWith("/box/")) return "gameday";
