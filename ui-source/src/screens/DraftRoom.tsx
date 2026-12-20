@@ -5,6 +5,9 @@ import { sortDecisionRows, resolveDecision, type DecisionSort } from "@/componen
 import { unitReport } from "@/state/unitReport";
 import { CommissionerTakeTurn } from "@/components/CommissionerTakeTurn";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ListEmpty } from "@/components/ListEmpty";
+import { DisabledReason } from "@/components/DisabledReason";
+import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
 import { projectedRookieRange } from "@/sim/draft-outcomes";
 import { displaySeason } from "@/state/stageMachine";
 import { playerPoolOf } from "@/state/universe";
@@ -46,12 +49,28 @@ export function DraftRoom() {
   const s = useStore();
   const nav = useNavigate();
   const { active, setActive } = useTabs("available");
-  const [sort, setSort] = useState<DecisionSort>("board");
+  const draftMode: string = s.draft?.mode ?? s.stage;
+  // Board view memory: per league, team and draft (season + kind), so the next
+  // draft never inherits this one's filters.
+  const memoryScope = listScope({ seed: s.seed, team: viewerTeamCode(s), generation: `${s.season}:${draftMode}`, list: "draft-board" });
+  const [boardView, rememberBoard] = useListMemory(
+    memoryScope,
+    { sort: "board", limit: 100 },
+    { sort: (v) => ["board", "name", "rating", "age"].includes(v), limit: (v) => v >= 100 && v <= 5000 },
+  );
+  const sort = boardView.sort as DecisionSort;
+  const setSort = (v: DecisionSort) => rememberBoard({ sort: v });
   const [compared, setCompared] = useState<string[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [boardLimit, setBoardLimit] = useState(100);
+  const boardLimit = boardView.limit;
+  const setBoardLimit = (fn: (n: number) => number) => rememberBoard({ limit: fn(boardView.limit) });
   const [overlayDismissed, setOverlayDismissed] = useState(false);
-  const [inspect, setInspect] = useState<Player | null>(null);
+  const profile = useProfileRoute(profileLeague(s.seed));
+  const inspect: Player | null = (profile.id && s.players[profile.id]) || null;
+  const setInspect = (p: Player | null) => (p ? profile.open(p.id) : profile.close());
+  useEffect(() => {
+    if (profile.id && !s.players[profile.id]) profile.close();
+  }, [profile.id, s.players]); // eslint-disable-line react-hooks/exhaustive-deps
   // one pick in flight at a time: on a slow connection a second click used
   // to send a second pick, and a refused one said nothing at all
   // (the ref, because state lags: two clicks before a re-render both passed)
@@ -223,7 +242,8 @@ export function DraftRoom() {
   // the same `position` drives the league draft board tab below.
   // the board is in draft-board order; search and position are the controls
   const sortedAvailable = useMemo(() => sortDecisionRows(available.map(p => ({...p, rating:p.ovr})), sort), [available, sort]);
-  const market = useListFilter<Available>(sortedAvailable, boardLimit);
+  const market = useListFilter<Available>(sortedAvailable, boardLimit, undefined, memoryScope);
+  useScrollMemory(memoryScope, sortedAvailable.length > 0);
   const publicRows = available.map(p => ({id:p.id,name:p.name,position:p.position,rating:p.ovr,ratingLabel:mode === "rookie" ? "College grade" : "OVR",age:p.age,context:[p.sub,p.scout].filter(Boolean).join(" · ")}));
   useEffect(()=>setCompared(ids=>pruneComparison(ids,available)),[available]);
   useEffect(() => setConfirming(null), [draft?.currentPickIndex]);
@@ -446,10 +466,20 @@ export function DraftRoom() {
             {pickError}
           </div>
         )}
-        {filtered.length === 0 && (
-          <div className="emptystate" style={{ marginBottom: 12 }}>
-            No {positionFilterLabel(posFilter)} left on the board.
-          </div>
+        {filtered.length === 0 && (available.length === 0 ? (
+          <ListEmpty kind="none">Nobody is left on the board.</ListEmpty>
+        ) : (
+          <ListEmpty kind="filtered" onClear={market.clear}>
+            {market.query.trim() === ""
+              ? `No ${positionFilterLabel(posFilter)} left on the board.`
+              : `Nobody on the board matches “${market.query.trim()}”${posFilter !== "ALL" ? ` among ${positionFilterLabel(posFilter)}` : ""}.`}{" "}
+            {available.length} {available.length === 1 ? "prospect is" : "prospects are"} hidden by your filters.
+          </ListEmpty>
+        ))}
+        {!complete && !yourPick && (
+          <DisabledReason>
+            Draft buttons unlock on your pick{onClockTeam ? ` — ${TEAMS_BY_CODE[onClockTeam]?.abbr ?? onClockTeam} is on the clock` : ""}. You can search, sort, scout and compare in the meantime.
+          </DisabledReason>
         )}
         {mode === "rookie" && (
           <p className="decision-muted" data-testid="grade-legend">

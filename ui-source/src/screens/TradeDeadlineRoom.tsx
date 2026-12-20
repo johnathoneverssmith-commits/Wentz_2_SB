@@ -30,6 +30,7 @@ import { useLeagueActions } from "@/state/useLeagueActions";
 import { TradeColumn } from "./TradeProposal";
 import { MockSimulationService } from "@/sim/MockSimulationService";
 import { millions, posLabel } from "@/util/format";
+import { TradeAcceptConfirm, describePackage } from "@/components/TradeAcceptConfirm";
 
 const sim = new MockSimulationService();
 
@@ -385,6 +386,7 @@ function RespondTurn({
   const s = useStore();
   const [assetStep,setAssetStep] = useState<AssetStep>("you");
   const [countering, setCountering] = useState(false);
+  const [confirmAccept, setConfirmAccept] = useState(false);
   // a counter is always stated in the original orientation, so the picker
   // edits the proposer's package and the recipient's package by name rather
   // than by "mine" and "theirs" — which flip depending on who is looking
@@ -451,6 +453,27 @@ function RespondTurn({
         </div>
       </div>
 
+      {confirmAccept && (() => {
+        const ev = sim.evaluateTrade(s, offer.fromTeam, offer.toTeam, offer.fromAssets, offer.toAssets);
+        const forYou = Math.round((offer.fromTeam === code ? ev.valueDelta : -ev.valueDelta) * 10) / 10;
+        const mine = offer.fromTeam === code ? offer.fromAssets : offer.toAssets;
+        const theirs = offer.fromTeam === code ? offer.toAssets : offer.fromAssets;
+        return (
+          <TradeAcceptConfirm
+            send={describePackage(s, mine, code)}
+            get={describePackage(s, theirs, other)}
+            valueNote={<>By the league&rsquo;s value chart: <strong>{Math.abs(forYou) < 1 ? "about even" : `${forYou > 0 ? "+" : ""}${forYou} for you`}</strong></>}
+            warning={leagueVoteBlock(s, offer.fromTeam, offer.toTeam, offer.fromAssets, offer.toAssets) ? "The league vote would block this: accepting ends the negotiation with no deal." : undefined}
+            busy={busy}
+            onCancel={() => setConfirmAccept(false)}
+            onConfirm={() => {
+              setConfirmAccept(false);
+              onSubmit({ kind: "accept" });
+            }}
+          />
+        );
+      })()}
+
       {countering && (
         <><AssetNavigation step={assetStep} onChange={setAssetStep} give={oriented.give.length} get={oriented.get.length}/><div className="decision-trade-assets" data-step={assetStep}>
           <TradeColumn
@@ -513,8 +536,7 @@ function RespondTurn({
               className="btn-primary"
               disabled={busy}
               onClick={() => {
-                if (!confirm("Accept this trade? It can't be undone.")) return;
-                onSubmit({ kind: "accept" });
+                setConfirmAccept(true);
               }}
             >
               Accept
