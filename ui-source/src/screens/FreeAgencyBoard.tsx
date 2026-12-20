@@ -3,6 +3,8 @@ import { DecisionFrame, DecisionHeading, DecisionComparison, CompareToggle, Deci
 import { publicDecisionRow, sortDecisionRows, type DecisionSort } from "@/components/decisions/decision-view";
 import { RosterFinance } from "@/components/roster/RosterFinance";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { listScope, useListMemory, useScrollMemory } from "@/state/listMemory";
+import { ListEmpty } from "@/components/ListEmpty";
 import { StaggerList } from "@/motion/Stagger";
 import { careerArc } from "@/state/careerArc";
 import { useNavigate } from "react-router-dom";
@@ -54,9 +56,17 @@ export function FreeAgencyBoard() {
   }, [marketRunning, nav]);
 
   const isWindowStage = s.stage === "offseasonFreeAgency";
-  const [displaySort,setDisplaySort] = useState<DecisionSort>("board");
+  const memoryScope = listScope({ seed: s.seed, team: code, generation: `${s.season}:${s.stage}`, list: "fa-window" });
+  const [boardView, rememberBoard] = useListMemory(
+    memoryScope,
+    { sort: "board", limit: 120 },
+    { sort: (v) => ["board", "name", "rating", "age"].includes(v), limit: (v) => v >= 120 && v <= 5000 },
+  );
+  const displaySort = boardView.sort as DecisionSort;
+  const setDisplaySort = (v: DecisionSort) => rememberBoard({ sort: v });
   const [compared,setCompared] = useState<string[]>([]);
-  const [boardLimit,setBoardLimit] = useState(120);
+  const boardLimit = boardView.limit;
+  const setBoardLimit = (fn: (n: number) => number) => rememberBoard({ limit: fn(boardView.limit) });
   const [negotiating, setNegotiating] = useState<Player | null>(null);
   const [signError, setSignError] = useState<string | null>(null);
   // the guard itself: state lags a render, so two quick clicks both passed it
@@ -103,7 +113,8 @@ export function FreeAgencyBoard() {
   // and showing the top 50 meant the punters, and every depth signing a
   // rebuilding team actually wants, were simply unreachable.
   const sorted = useMemo(()=>sortDecisionRows(freeAgents.map(p=>({...p,rating:p.overall})),displaySort),[freeAgents,displaySort]);
-  const market = useListFilter(sorted,boardLimit);
+  const market = useListFilter(sorted,boardLimit,undefined,memoryScope);
+  useScrollMemory(memoryScope, sorted.length > 0);
   const publicRows = freeAgents.map(p=>publicDecisionRow(p,`${careerArc(p).label} · asks ${millions(isWindowStage ? playerPriorities(p).expectation.baseSalary : standingAsk(s,p))}/yr`));
   useEffect(()=>setCompared(ids=>pruneComparison(ids,freeAgents)),[freeAgents]);
 
@@ -228,13 +239,13 @@ export function FreeAgencyBoard() {
 
       <Panel id="unsigned" open={active === "unsigned"}>
         {freeAgents.length === 0 && (
-          <div className="emptystate">Nobody is on the market right now.</div>
+          <ListEmpty kind="none">Nobody is on the market right now.</ListEmpty>
         )}
         <div className="decision-toolbar">{market.controls}<DecisionSortControl value={displaySort} onChange={setDisplaySort}/></div>
         {freeAgents.length > 0 && market.matched === 0 && (
-          <div className="emptystate">
-            Nobody on the market matches that. Clear the search or pick another position.
-          </div>
+          <ListEmpty kind="filtered" onClear={market.clear}>
+            Nobody on the market matches your search or position. {freeAgents.length} free agents are hidden by your filters.
+          </ListEmpty>
         )}
         <StaggerList className="scroll-list fa-list">
           {market.matched > 0 && (

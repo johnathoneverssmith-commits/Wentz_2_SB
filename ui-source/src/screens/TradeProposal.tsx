@@ -2,6 +2,7 @@ import { DecisionFrame, DecisionHeading, DecisionError } from "@/components/deci
 import { AssetNavigation, AssetSummary, type AssetStep } from "@/components/decisions/TradeAssets";
 import { RosterNeeds } from "@/components/RosterNeeds";
 import { millions } from "@/util/format";
+import { TradeAcceptConfirm, describePackage } from "@/components/TradeAcceptConfirm";
 import { useMemo, useRef, useState } from "react";
 import { GmCard } from "@/components/GmIdentity";
 import { PAST_DEADLINE_MESSAGE, pastTradeDeadline } from "@/state/tradeDeadline";
@@ -60,6 +61,7 @@ export function TradeProposal() {
   const pastDeadline = pastTradeDeadline(s);
   // the guard itself: state lags a render, so two quick clicks both passed it
   const inFlight = useRef(false);
+  const [accepting, setAccepting] = useState<string | null>(null);
   const respond = (id: string, accept: boolean): void => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -288,9 +290,8 @@ export function TradeProposal() {
                     disabled={responding !== null || tradingClosed || pastDeadline}
                     title={tradingClosed ? "Trades complete at the next break in the season" : pastDeadline ? PAST_DEADLINE_MESSAGE : undefined}
                     onClick={() => {
-                      // a trade can't be undone; releasing a rookie asked first, accepting this didn't
-                      if (!confirm(`Accept? You send ${describe(o.toAssets, o.toTeam)} and get ${describe(o.fromAssets, o.fromTeam)}. It can't be undone.`)) return;
-                      respond(o.id, true);
+                      // a trade can't be undone: say what goes each way first
+                      setAccepting(o.id);
                     }}
                   >
                     {responding === o.id ? "Working…" : "Accept"}
@@ -304,6 +305,27 @@ export function TradeProposal() {
           })}
         </div>
       )}
+
+      {(() => {
+        const o = accepting ? offers.find((x) => x.id === accepting) : undefined;
+        if (!o) return null;
+        const ev = sim.evaluateTrade(s, o.fromTeam, o.toTeam, o.fromAssets, o.toAssets);
+        const forYou = Math.round(-ev.valueDelta * 10) / 10;
+        return (
+          <TradeAcceptConfirm
+            send={describePackage(s, o.toAssets, o.toTeam)}
+            get={describePackage(s, o.fromAssets, o.fromTeam)}
+            valueNote={<>By the league&rsquo;s value chart: <strong>{Math.abs(forYou) < 1 ? "about even" : `${forYou > 0 ? "+" : ""}${forYou} for you`}</strong></>}
+            warning={o.blockedReason}
+            busy={responding !== null}
+            onCancel={() => setAccepting(null)}
+            onConfirm={() => {
+              setAccepting(null);
+              respond(o.id, true);
+            }}
+          />
+        );
+      })()}
 
       {pastDeadline && !tradingClosed && (
         <div className="notice" role="status" style={{ margin: "14px 26px 0" }}>

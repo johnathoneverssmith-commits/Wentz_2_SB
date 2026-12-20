@@ -512,3 +512,10 @@
 @media (max-width: 700px) {
   html { scroll-padding-bottom: 76px; }
 }
+
+/* A dialog lives inside the page's own stacking context, so on a phone the sticky
+   top bar (30) and the floating Methodology / Unit Grades buttons (40) painted over
+   its head and its buttons: a player's name was cut off at the top of the profile.
+   While any modal is open, get them out of its way. */
+body:has(.modal-scrim) .rail { z-index: auto; }
+body:has(.modal-scrim) :is(.how-tab, .unitgrades-dock) { visibility: hidden; }
