@@ -274,6 +274,16 @@ export function DraftRoom() {
     if (yourPick) setOverlayDismissed(false);
   }, [yourPick, draft?.currentPickIndex]);
 
+  // The AI-style suggestion walks every player on the board (need per position,
+  // surplus lines, shortlist). It depends on the store alone, not on the search
+  // box or the sort, so typing used to redo it on every keystroke: a lazy,
+  // once-per-state value keeps it off that path and still reads fresh state the
+  // moment `s` changes (a pick, a trade, a sign).
+  const bestPick = useMemo(() => {
+    let v: string | null | undefined;
+    return (): string | null => (v === undefined ? (v = bestAvailable(s)) : v);
+  }, [s]);
+
   const contextUnits = useMemo(() => {
     if (!draft || !code) return [];
     const view = mode === "fantasy" ? {...s,players:Object.fromEntries(draft.results.flatMap(r=>r.selectedId&&s.players[r.selectedId]?[[r.selectedId,s.players[r.selectedId]!]]:[]))} : s;
@@ -321,7 +331,7 @@ export function DraftRoom() {
   const myReports = scoutingOn ? reportsFor(s, code!, draft!.year) : {};
   const pointsLeft = scoutingOn ? HUMAN_POINTS - pointsSpent(s, code!, draft!.year) : 0;
   const topTarget = mode === "rookie" ? myTargets.find((id) => available.some((a) => a.id === id)) : undefined;
-  const suggestedId = yourPick && !complete ? (topTarget ?? bestAvailable(s)) : null;
+  const suggestedId = yourPick && !complete ? (topTarget ?? bestPick()) : null;
   const suggested = suggestedId ? available.find((a) => a.id === suggestedId) : undefined;
 
   return (
