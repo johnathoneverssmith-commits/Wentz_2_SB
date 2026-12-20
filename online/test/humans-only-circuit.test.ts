@@ -1,3 +1,4 @@
+import { currentBlock } from "@/state/revealBlocks.ts";
 import { describe, expect, it } from "vitest";
 
 import type { LeagueState, Stage } from "@/domain";
@@ -113,15 +114,8 @@ function act(s: LeagueState): void {
       break;
     case "preseason":
     case "regularSeason": {
-      // each GM watches the block on their own; the second one ends at the
-      // season's last week, the first at the deadline
-      const shape = seasonShape(s);
-      const last =
-        stage === "preseason"
-          ? shape.preseasonWeeks
-          : s.games.some((x) => x.phase === "REG" && x.played && x.week > shape.deadlineWeek)
-            ? shape.regularSeasonWeeks
-            : shape.deadlineWeek;
+      // each GM watches the block the league is in, on their own
+      const last = currentBlock(s)!.lastWeek;
       for (const g of humans(s)) decideReveal(s, actor(s, g.id), last);
       break;
     }

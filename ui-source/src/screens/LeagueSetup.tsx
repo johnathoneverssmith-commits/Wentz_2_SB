@@ -29,9 +29,8 @@ import {
 } from "@/state/leagueFormat";
 import { currentScreen, STAGE_LABEL } from "@/state/stageMachine";
 import { stepOf } from "@/state/reveal";
-import { engineOf } from "@/sim/engineMode";
 import { SimulatorStatus } from "@/components/SimulatorStatus";
-import { EVENT_FREQUENCIES, EVENT_FREQUENCY_HINT, EVENT_FREQUENCY_LABEL } from "@/state/randomEvents";
+import { eventsUnavailableNotice, EVENT_FREQUENCIES, EVENT_FREQUENCY_HINT, EVENT_FREQUENCY_LABEL } from "@/state/randomEvents";
 import { TALENT_IMPACT_HINT, TALENT_IMPACT_LABEL, type TalentImpact } from "@/state/talentImpact";
 import { useStore } from "@/state/store";
 
@@ -44,7 +43,7 @@ export function LeagueSetup() {
   const stage = useStore((s) => s.stage);
   const step = useStore((s) => stepOf(s, s.viewerGmId));
   const config = useStore((s) => s.config);
-  const onMock = useStore((s) => engineOf(s) === "mock");
+  const eventsNotice = useStore((s) => eventsUnavailableNotice(s));
   const seed = useStore((s) => s.seed);
   const profile = useStore((s) => s.dna?.profile);
   const seedBusy = useSetupCreating();
@@ -451,8 +450,8 @@ export function LeagueSetup() {
         <SettingRow
           label="Random events"
           hint={
-            onMock
-              ? `${EVENT_FREQUENCY_HINT[config.eventFrequency ?? "off"]} This league plays on the simplified simulator, which cannot apply random events, so none will happen in it.`
+            eventsNotice
+              ? `${EVENT_FREQUENCY_HINT[config.eventFrequency ?? "off"]} ${eventsNotice}`
               : EVENT_FREQUENCY_HINT[config.eventFrequency ?? "off"]
           }
         >

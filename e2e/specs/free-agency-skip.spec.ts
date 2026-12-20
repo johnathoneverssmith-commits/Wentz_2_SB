@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 
-import { passThroughCoachingMarket, readMarket } from "../support/market.ts";
-import { expect, test } from "../support/test.ts";
+import { readSaveText } from "../support/idb.ts";
+import { readMarket } from "../support/market.ts";
+import { expect, SAVE_KEY, test } from "../support/test.ts";
 
 /**
  * "Skip free agency" and the market after it (the soft-lock of commit b757e8d, solo play).
@@ -160,10 +161,40 @@ test.describe("the next market", () => {
     await page.getByRole("button", { name: "Fix the roster", exact: true }).click();
     await expect.poll(async () => (await readMarket(page))!.rosterCount, { message: "the roster is legal" }).toBe(53);
     await page.getByRole("button", { name: "Advance to Training Camp" }).click();
-    // the offseason coaching market sits in between: one turn each, and this spec only passes its own
+    // the offseason coaching market sits in between. This GM hands it to the staff: at phone width, with reduced
+    // motion, by keyboard (the delegation is a confirmation, two clicks, never one)
     await expect.poll(async () => (await readMarket(page))!.stage).toBe("coachingHiring");
-    const marketRun = await passThroughCoachingMarket(page);
-    expect(marketRun.turnsPassed, "the coaching market was entered and completed before training camp").toBeGreaterThan(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    if (!(await page.getByTestId("market-delegation").count())) await page.getByText(/Available \(/).first().click();
+    const deleg = page.getByTestId("market-delegation");
+    await expect(deleg).toHaveAttribute("data-delegated", "false");
+    await page.getByRole("button", { name: "Let staff handle the market" }).click();
+    await expect(deleg).toContainText(/only your team/);
+    await page.getByRole("button", { name: "Keep my turns" }).click(); // backing out spends nothing
+    await expect(deleg).toHaveAttribute("data-delegated", "false");
+    await page.getByRole("button", { name: "Let staff handle the market" }).click();
+    await page.getByRole("button", { name: "Yes, let staff handle it" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#\/training-camp$/);
+    const saved = await readSaveText(page, SAVE_KEY);
+    const m = JSON.parse(saved!).state.coachingMarket;
+    expect(m.status).toBe("closed");
+    expect(m.hiring.complete).toBe(true);
+    expect(m.delegated).toEqual([me]);
+    const mine = m.hiring.moves.filter((x: { team: string }) => x.team === me);
+    expect(mine.length, "the staff took my turns").toBeGreaterThan(0);
+    expect(mine.every((x: { by?: string }) => x.by === "staff"), "only the staff took them, once per round").toBe(true);
+    expect(new Set(mine.map((x: { round: number }) => x.round)).size).toBe(mine.length);
+    // the closing summary: shown once, survives a reload until dismissed, and does not overflow a phone
+    const summaryBox = page.getByTestId("market-summary");
+    await expect(summaryBox).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.reload();
+    await expect(summaryBox).toBeVisible();
+    await page.getByRole("button", { name: "Got it" }).click();
+    await page.reload();
+    await expect(summaryBox).toHaveCount(0);
     await expect(page).toHaveURL(/#\/training-camp$/);
     await expect.poll(async () => (await readMarket(page))!.stage).toBe("trainingCamp");
 

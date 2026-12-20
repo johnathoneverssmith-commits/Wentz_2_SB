@@ -1884,6 +1884,12 @@ export function checkCoachHire(
   if (coach.status === "retired") return { ok: false, reason: `${coach.name} has retired.` };
   if (coach.team) return { ok: false, reason: `${coach.name} is under contract at ${coach.team}.` };
   if (!s.teams[teamCode]) return { ok: false, reason: "Unknown team." };
+  // the market's bar on taking back a coach you let go outlasts the market:
+  // the CPU's carousel honours it, and a GM could otherwise undo it the moment
+  // the window closed
+  if (s.coachingMarket?.barred?.[coachId] === teamCode) {
+    return { ok: false, reason: `You let ${coach.name} go this offseason; he won't come back.` };
+  }
   return { ok: true };
 }
 

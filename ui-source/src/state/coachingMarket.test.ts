@@ -17,6 +17,10 @@ import {
   roundOrder,
   runCoachingCpuTurns,
   takeStaffTurn,
+  delegateMarketTurns,
+  resumeMarketTurns,
+  isMarketDelegated,
+  marketSummaryFor,
   COACH_CANDIDATE_SOURCES,
   coachingMarketOpen,
   ensureCoachLifecycle,
@@ -90,6 +94,25 @@ describe("coaching market lifecycle", () => {
     closeCoachingMarket(s);
     expect(Object.values(s.coaches).some((c) => c.team === "KC" && c.role === "HC" && c.id !== hc.id)).toBe(true);
     expect(checkCoachHire(s, hc.id, "GB").ok).toBe(false);
+  });
+
+  it("a coach a GM let go in the market cannot be rehired once the market has closed", () => {
+    const s = league();
+    openCoachingMarket(s);
+    seedCoachingMarket(s);
+    beginCoachingHiring(s);
+    // put GB on the clock and replace its head coach with the best free one
+    s.coachingMarket!.hiring!.order = ["GB"];
+    s.coachingMarket!.hiring!.turnIndex = 0;
+    const old = Object.values(s.coaches).find((c) => c.team === "GB" && c.role === "HC")!;
+    const pick = Object.values(s.coaches).find((c) => c.team === null && c.role === "HC" && c.status !== "retired")!;
+    expect(checkCoachingMarketHire(s, "GB", pick.id).ok).toBe(true);
+    applyCoachingMarketHire(s, "GB", pick.id);
+    expect(s.coaches[old.id]!.team).toBeNull();
+    s.coachingMarket!.status = "closed";
+    expect(checkCoachHire(s, old.id, "GB").ok).toBe(false);
+    // everyone else can still hire him
+    expect(checkCoachHire(s, old.id, "KC").reason ?? "").not.toMatch(/let .* go/);
   });
 
   it("seeds deterministically and closes with every staff full and no duplicate jobs", () => {
@@ -527,3 +550,37 @@ describe("coaching market bounds and identity", () => {
 function isOwnedOnce(s: LeagueState, id: string): boolean {
   return Object.values(s.coaches).filter((c) => c.id === id).length === 1 && auditCoachOwnership(s).length === 0;
 }
+
+describe("coaching market: staff delegation", () => {
+  const started = () => {
+    const s = league();
+    s.teams.NYJ!.wins = 3;
+    openCoachingMarket(s);
+    beginCoachingHiring(s);
+    return s;
+  };
+  it("a delegated GM is played by the staff (by: staff) and the market finishes; an undelegated GM stops the loop", () => {
+    const s = started();
+    const humans = new Set(["GB"]);
+    runCoachingCpuTurns(s, humans);
+    expect(coachingMarketOnTheClock(s)).toBe("GB"); // no delegation: still the GM's turn
+    expect(delegateMarketTurns(s, "GB")).toBe(true);
+    expect(delegateMarketTurns(s, "GB")).toBe(false);
+    runCoachingCpuTurns(s, humans);
+    expect(s.coachingMarket!.hiring!.complete).toBe(true);
+    expect(s.coachingMarket!.hiring!.moves.filter((m) => m.team === "GB").every((m) => m.by === "staff")).toBe(true);
+    closeCoachingMarket(s);
+    full(s);
+    expect(auditCoachOwnership(s)).toEqual([]);
+    expect(marketSummaryFor(s, "GB")!.staffTurns).toBeGreaterThan(0);
+  });
+  it("taking the turns back returns the clock to the GM", () => {
+    const s = started();
+    const humans = new Set(["GB"]);
+    delegateMarketTurns(s, "GB");
+    expect(resumeMarketTurns(s, "GB")).toBe(true);
+    expect(isMarketDelegated(s, "GB")).toBe(false);
+    runCoachingCpuTurns(s, humans);
+    expect(coachingMarketOnTheClock(s)).toBe("GB");
+  });
+});

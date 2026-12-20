@@ -21,6 +21,7 @@ import { teamRoster, viewerTeamCode } from "@/state/selectors";
 import { useStore } from "@/state/store";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { count } from "@/util/format";
+import { CoachingMarketSummary } from "@/components/CoachingMarketSummary";
 
 /**
  * Two choices and two numbers, all four irreversible.
@@ -76,6 +77,7 @@ export function TrainingCamp() {
   if (s.trainingCamp?.plans[code]?.submitted) {
     return (
       <StagePage code={code} kicker="Training Camp" sub="Already run">
+        <CoachingMarketSummary code={code} />
         <div className="emptystate">You already ran camp this season. Opening results will not run it again.</div>
         <DecisionError message={error}/>
         <Footer>
@@ -156,6 +158,7 @@ export function TrainingCamp() {
 
   return (
     <StagePage code={code} kicker="Training Camp" sub={`${displaySeason(s)} · set your focuses`}>
+      <CoachingMarketSummary code={code} />
       <Ticker
         stats={[
           { label: "OC base focus", value: `+${Math.round(offStrength * 100)}%` },

@@ -21,6 +21,7 @@ import { useNavigate } from "react-router-dom";
 
 import type { ContractOffer, LeagueConfig, Position } from "@/domain";
 
+import { reconcileAfterUnanswered } from "./reconcile.ts";
 import { isOnline, lastLeagueId, onLeagueChange, OnlineError, onlineSession, pull, send } from "./online.ts";
 import { useStore } from "./store.ts";
 import { OnlineUnansweredError } from "../sim/OnlineLeagueClient.ts";
@@ -127,6 +128,8 @@ export interface LeagueActions {
   /** Hand this team's remaining coaching-draft picks to the staff. */
   delegateCoaching: () => Promise<ActionResult>;
   hireCoach: (coachId: string) => Promise<ActionResult>;
+  delegateMarket: () => Promise<ActionResult>;
+  resumeMarket: () => Promise<ActionResult>;
   coachingMarketTurn: (move: { coachId?: string; pass?: boolean; turn?: string }) => Promise<ActionResult>;
   readyUp: (ready: boolean) => Promise<ActionResult>;
   /**
@@ -162,6 +165,11 @@ export interface LeagueActions {
  * own button press. Anything within a few seconds of this was them.
  */
 let lastOwnCheckIn = 0;
+/**
+ * A check-in press is in flight (the request, then the wait to learn what it did). One at a time: a second click or a
+ * second screen cannot send another press, or start another polling loop, while the first is unresolved.
+ */
+let pressInFlight = false;
 export const checkedInJustNow = (): boolean => Date.now() - lastOwnCheckIn < 15_000;
 
 /**
@@ -349,6 +357,8 @@ export function useLeagueActions(): LeagueActions {
         draftCoach: async (coachId) => store.draftCoach(coachId),
         delegateCoaching: async () => store.delegateCoaching(),
         hireCoach: async (coachId) => store.hireCoach(coachId),
+        delegateMarket: async () => store.delegateMarket(),
+        resumeMarket: async () => store.resumeMarket(),
         coachingMarketTurn: async (move) => store.coachingMarketTurn(move),
         readyUp: async (ready) => {
           store.setReady(store.viewerGmId, ready);
@@ -480,6 +490,10 @@ export function useLeagueActions(): LeagueActions {
         attempt(() => send((s) => s.client.draftCoach(s.leagueId, coachId, s.version))).then(after),
       delegateCoaching: () =>
         attempt(() => send((s) => s.client.delegateCoaching(s.leagueId))).then(after),
+      delegateMarket: () =>
+        attempt(() => send((s) => s.client.delegateMarket(s.leagueId))).then(after),
+      resumeMarket: () =>
+        attempt(() => send((s) => s.client.resumeMarket(s.leagueId))).then(after),
       coachingMarketTurn: (move) =>
         attempt(() => send((s) => s.client.coachingMarketTurn(s.leagueId, move, s.version))).then(after),
       hireCoach: (coachId) =>
@@ -489,7 +503,57 @@ export function useLeagueActions(): LeagueActions {
         // the stage on screen when pressed, captured now: by the time a
         // conflict retry resends it the store may already show the next one
         const stage = useStore.getState().stage;
-        return attempt(() => send((s) => s.client.readyUp(s.leagueId, ready, stage)))
+        // and the checkpoint on screen, for the same reason: a resend after a lost reply must not advance twice
+        const checkpoint = onlineSession()?.checkpoint ?? null;
+        if (ready && pressInFlight) {
+          return Promise.resolve<ActionResult>({
+            ok: false,
+            pending: true,
+            reason: "Still waiting to hear whether your last press went through \u2014 hold on, it will say.",
+          });
+        }
+        if (ready) pressInFlight = true;
+        const leagueAtPress = onlineSession()?.leagueId ?? null;
+        return attempt(() => send((s) => s.client.readyUp(s.leagueId, ready, stage, checkpoint)))
+          .then(async (first) => {
+            if (!ready) return first;
+            // A refusal for a checkpoint the league has already left (a resend after a lost reply, a second
+            // device): attempt() has already re-read the league. If it really is past that checkpoint, the advance
+            // happened once, somewhere; say that instead of an error.
+            if (!first.ok && !first.pending) {
+              const now = onlineSession();
+              if (/already advanced past that checkpoint/.test(first.reason ?? "") && now && (useStore.getState().stage !== stage || now.checkpoint !== checkpoint)) {
+                return { ...first, ok: true, reason: undefined };
+              }
+              return first;
+            }
+            // No answer: the server may still be playing the block, or may have finished and lost the reply.
+            // Keep reading the league (bounded, one loop) until it has moved or is plainly where it was, instead
+            // of calling a slow success a failure or leaving "Simulating\u2026" up forever.
+            if (first.ok || !first.pending) return first;
+            const read = async () => {
+              const state = (await pull().catch(() => null)) as { stage: string } | null;
+              if (state) useStore.setState(state as never);
+              const sess = onlineSession();
+              return state && sess ? { stage: state.stage, checkpoint: sess.checkpoint } : null;
+            };
+            const verdict = await reconcileAfterUnanswered({
+              before: { stage, checkpoint },
+              read,
+              shouldStop: () => (onlineSession()?.leagueId ?? null) !== leagueAtPress,
+            });
+            if (verdict === "moved") return { ...first, ok: true, pending: false, reason: undefined };
+            if (verdict === "unchanged") {
+              return { ...first, reason: "The league did not move after several minutes, so that press did not go through. It is safe to press again: a repeat can never advance the league twice." };
+            }
+            if (verdict === "unreachable") {
+              return { ...first, reason: "Couldn't reach the league server to find out whether that went through. Reload when the connection is back: if the league has moved, it went through; if not, press again." };
+            }
+            return first;
+          })
+          .finally(() => {
+            if (ready) pressInFlight = false;
+          })
           .then(after)
           .then((res) => {
             // Finding 4, everywhere at once: when this press moved the league
@@ -509,7 +573,9 @@ export function useLeagueActions(): LeagueActions {
         // captured at the press, like readyUp: a retry must still name the
         // stage the commissioner was looking at, not the one it has become
         const stage = useStore.getState().stage;
-        return attempt(() => send((s) => s.client.forceAdvance(s.leagueId, stage))).then(after);
+        // and the checkpoint inside the season (a block or round that leaves the stage unchanged), so a resend is refused
+        const checkpoint = onlineSession()?.checkpoint;
+        return attempt(() => send((s) => s.client.forceAdvance(s.leagueId, stage, checkpoint ?? undefined))).then(after);
       },
       takeTurnForAbsent: () =>
         attempt(() => send((s) => s.client.takeTurnForAbsent(s.leagueId))).then(after),

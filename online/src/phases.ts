@@ -30,6 +30,7 @@ import { formHumansOnlyLeague, humansOnlySchedule, isHumansOnly, seasonShape } f
 import { resolveTransition, STAGE_LABEL } from "@/state/stageMachine.ts";
 import { beginTradeDeadline, runCpuTurns as runDeadlineTurns } from "@/state/tradeDeadline.ts";
 import { currentBlock } from "@/state/revealBlocks.ts";
+import { checkpointToken, inSegmentAdvance, segmentEndsFor } from "@/state/seasonSegments.ts";
 import { emptyReveal } from "@/state/reveal.ts";
 
 import { readyEliminated, runOrDefer } from "./blockJobs.js";
@@ -163,6 +164,9 @@ export interface AdvanceOutcome {
   autopiloted: string[];
 }
 
+/** Stages whose advance is the commissioner's alone, online: they are the season's blocks. */
+export const COMMISSIONER_ADVANCE_STAGES: ReadonlySet<string> = new Set(["preseason", "regularSeason", "playoffs"]);
+
 /**
  * Marks one GM ready and, if that was the last one, advances the stage.
  *
@@ -177,6 +181,8 @@ export async function readyUp(
   seenStage?: string,
   /** Who is asking, when it is a request rather than the server's own doing: re-checked under the lock. */
   seat?: Seat,
+  /** The checkpoint the GM saw (`checkpointToken`): a repeat of a press that already moved the league is refused. */
+  seenCheckpoint?: string,
 ): Promise<AdvanceOutcome> {
   const { result } = await withLeague(leagueId, async ({ state, league }, client) => {
     if (seat) await assertSeatHeld(client, seat, state);
@@ -193,6 +199,19 @@ export async function readyUp(
         409,
       );
     }
+    // A block or round inside the season leaves the stage unchanged, so the stage check above cannot tell a first
+    // press from its repeat (a response lost on the way back, a double click). A person's check-in there must name
+    // the checkpoint it saw, and it is compared here, under the row lock that also commits the advance: a missing,
+    // malformed or earlier token is refused before anything is marked or played. (The server's own sweep and the
+    // commissioner's force-advance pass no seat and are not a press.)
+    if (ready && seat && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
+      if (!seenCheckpoint) {
+        throw new ActionError("This page is out of date \u2014 reload it, then advance.", 409);
+      }
+      if (checkpointToken(state) !== seenCheckpoint) {
+        throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
+      }
+    }
     // The free-agency summaries are where a GM's roster has to be legal to
     // check in. Only the button enforced it: the server took the check-in
     // regardless, so a stale tab or a scripted request left a team a guard
@@ -204,12 +223,21 @@ export async function readyUp(
         throw new ActionError(`Your roster isn't legal yet: ${issues.map((i) => i.message).join(" ")}`);
       }
     }
+    // The season's own checkpoints (preseason, regular season, playoffs) belong to the commissioner: the GMs agree
+    // out loud, and their one press moves the league without waiting on anyone else's check-in.
+    const commissionerAdvance = COMMISSIONER_ADVANCE_STAGES.has(state.stage) && !!seat;
+    if (commissionerAdvance && ready) {
+      if (seat!.userId !== league.commissioner) {
+        throw new ActionError("Only the commissioner advances the league during the season. Tell them you're ready.", 403);
+      }
+      for (const g of state.gms) if (g.isHuman && g.teamCode) state.readiness[g.id] = true;
+    }
     const already = (state.readiness[gmId] ?? false) === ready;
     state.readiness[gmId] = ready;
     // `rosterGate` is what stops one GM starting a league by themselves while
     // the other seats are still empty — see its note in `rules.ts`.
     const gateOpen = ready && humanGate(state) && rosterGate(state);
-    const outcome: { moved: boolean; autopiloted: string[]; playedRound?: boolean } = gateOpen
+    const outcome: { moved: boolean; autopiloted: string[]; playedRound?: boolean; playedSegment?: boolean } = gateOpen
       ? advanceOrTurnDay(state)
       : { moved: false, autopiloted: [] as string[] };
     // Online, each GM already sees their camp results as a step inside
@@ -224,7 +252,7 @@ export async function readyUp(
       state,
       // a repeated press that opened nothing
       unchanged: already && !gateOpen,
-      phaseEndsAt: outcome.moved || outcome.playedRound ? deadlineFor(state, league) : undefined,
+      phaseEndsAt: outcome.moved || outcome.playedRound || outcome.playedSegment ? deadlineFor(state, league) : undefined,
       events: outcome.moved
         ? [{ kind: "phase.advanced", summary: `The league moved on to ${stageName(state.stage)}.` }]
         : outcome.playedRound
@@ -279,7 +307,7 @@ function inSeasonTransition(state: LeagueState) {
  * they are done with it, or when the phase deadline runs out — the same two
  * things that move everything else in an asynchronous league.
  */
-function advanceOrTurnDay(state: LeagueState): { moved: boolean; autopiloted: string[]; playedRound?: boolean } {
+function advanceOrTurnDay(state: LeagueState): { moved: boolean; autopiloted: string[]; playedRound?: boolean; playedSegment?: boolean } {
   const subject =
     state.stage === "coachingHiring"
       ? ("coaches" as const)
@@ -314,7 +342,7 @@ export function advanceIfReadyLocal(state: LeagueState): { stageMoved: boolean; 
   const before = state.stage;
   const out = advanceOrTurnDay(state);
   const stageMoved = state.stage !== before;
-  return { stageMoved, progressed: stageMoved || out.playedRound === true };
+  return { stageMoved, progressed: stageMoved || out.playedRound === true || out.playedSegment === true };
 }
 
 /**
@@ -331,6 +359,21 @@ export function playNextPlayoffRound(state: LeagueState): boolean {
 }
 
 /**
+ * A regular-season checkpoint that is not a stage change (after week 4 and after week 13): play the next block and
+ * stay in the regular season. False when this block ends at the deadline or the season, which leave by stage.
+ */
+export function playNextSegment(state: LeagueState): boolean {
+  if (!inSegmentAdvance(state, seasonShape(state))) return false;
+  const seg = state.seasonSegments!;
+  const from = seg.ends[seg.index]! + 1;
+  const to = seg.ends[seg.index + 1]!;
+  state.seasonSegments = { ends: seg.ends, index: seg.index + 1 };
+  clearReadinessOnline(state);
+  runOrDefer(state, { kind: "block", phase: "REG", from, to });
+  return true;
+}
+
+/**
  * Applies the stage transition to a state in hand.
  *
  * Deliberately thin: the one thing it must not do is re-implement the
@@ -338,8 +381,9 @@ export function playNextPlayoffRound(state: LeagueState): boolean {
  * there. In-season stages are excluded because a week advances by being
  * *simulated*, not by a gate opening — see `simulateWeek`.
  */
-export function advanceStage(state: LeagueState): { moved: boolean; autopiloted: string[]; playedRound?: boolean } {
+export function advanceStage(state: LeagueState): { moved: boolean; autopiloted: string[]; playedRound?: boolean; playedSegment?: boolean } {
   if (playNextPlayoffRound(state)) return { moved: false, autopiloted: [], playedRound: true };
+  if (playNextSegment(state)) return { moved: false, autopiloted: [], playedSegment: true };
   const from = state.stage;
   const t = inSeasonTransition(state);
   if (!t) return { moved: false, autopiloted: [] };
@@ -405,6 +449,7 @@ function rollOverSeason(state: LeagueState): void {
   // the deadline only opens when there isn't one — keep last year's and no
   // season after the first ever has a deadline or a midseason market
   state.tradeDeadline = null;
+  state.seasonSegments = null;
   state.games = [];
   state.draft = null;
   state.draftTargets = {};
@@ -762,7 +807,12 @@ export function onStageEntered(state: LeagueState, from?: string): void {
     archiveSeasonGames(state, { gated: true, only: "PRE" }); // the wipe is deliberate; the games stay reachable, to those who watched them
     wipePreseason(state);
     const alreadyPlayed = state.games.some((g) => g.phase === "REG" && g.played);
-    if (!alreadyPlayed) runOrDefer(state, { kind: "block", phase: "REG", from: 1, to: seasonShape(state).deadlineWeek });
+    // an NFL-shaped season is played as four blocks (weeks 1-4, 5-9, 10-13, 14-18; `seasonSegments.ts`)
+    const ends = segmentEndsFor(seasonShape(state));
+    if (!alreadyPlayed) {
+      if (ends) state.seasonSegments = { ends, index: 0 };
+      runOrDefer(state, { kind: "block", phase: "REG", from: 1, to: ends ? ends[0]! : seasonShape(state).deadlineWeek });
+    }
   }
 
   // Change 8: the deadline builds its order from the week 1-9 standings and
@@ -791,12 +841,20 @@ export function onStageEntered(state: LeagueState, from?: string): void {
       (g) => g.phase === "REG" && g.played && g.week > seasonShape(state).deadlineWeek,
     );
     if (!alreadyPlayed) {
-      runOrDefer(state, {
-        kind: "block",
-        phase: "REG",
-        from: seasonShape(state).deadlineWeek + 1,
-        to: seasonShape(state).regularSeasonWeeks,
-      });
+      const seg = state.seasonSegments;
+      // segmented: the block after the deadline (weeks 10-13), then 14-18 at the next checkpoint
+      const at = seg ? seg.ends.indexOf(seasonShape(state).deadlineWeek) + 1 : -1;
+      if (seg && at > 0 && seg.ends[at] !== undefined) {
+        state.seasonSegments = { ends: seg.ends, index: at };
+        runOrDefer(state, { kind: "block", phase: "REG", from: seasonShape(state).deadlineWeek + 1, to: seg.ends[at]! });
+      } else {
+        runOrDefer(state, {
+          kind: "block",
+          phase: "REG",
+          from: seasonShape(state).deadlineWeek + 1,
+          to: seasonShape(state).regularSeasonWeeks,
+        });
+      }
     }
   }
 
@@ -1175,7 +1233,7 @@ export function requireStage(value: unknown): string {
  * behind) finds the league already moved and is refused instead of moving it
  * again past a stage nobody saw.
  */
-export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string): Promise<AdvanceOutcome> {
+export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string): Promise<AdvanceOutcome> {
   const { result } = await withLeague(leagueId, async ({ state, league }) => {
     if (expectedStage !== undefined && expectedStage !== state.stage) {
       throw new ActionError(
@@ -1183,9 +1241,18 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
         409,
       );
     }
+    // Inside the season a block or round leaves the stage unchanged, so a repeat of this press (its reply lost on the
+    // way back) passes the stage check above and would play the next block. The commissioner's screen names the
+    // checkpoint it saw, compared here under the row lock, exactly as `readyUp` does.
+    if (actorUserId && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
+      if (!seenCheckpoint) throw new ActionError("This page is out of date \u2014 reload it, then advance.", 409);
+      if (checkpointToken(state) !== seenCheckpoint) {
+        throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
+      }
+    }
     const autopiloted = autopilotAbsent(state);
     const outcome = advanceStage(state);
-    if (!outcome.moved && !outcome.playedRound && !autopiloted.length) {
+    if (!outcome.moved && !outcome.playedRound && !outcome.playedSegment && !autopiloted.length) {
       throw new ActionError("There's nothing to advance past right now.");
     }
     return {

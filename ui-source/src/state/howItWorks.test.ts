@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { HOW_BY_ROUTE, HOW_IT_WORKS, topicsFor } from "./howItWorks.ts";
 import { DRAFT_ROUNDS } from "./draftPicks.ts";
 import { FA_ROUNDS_MAX } from "./rules.ts";
+import { MODELED } from "./teamProduction.ts";
 import { FIRE_BELOW } from "./hotSeat.ts";
 
 /**
@@ -36,6 +37,16 @@ describe("how it works", () => {
     expect(text("drafts")).toContain(`${DRAFT_ROUNDS} rounds`);
     expect(text("freeAgency")).toContain(`${FA_ROUNDS_MAX} rounds`);
     expect(text("gmFiring")).toContain(`below ${FIRE_BELOW} is fired`);
+  });
+  it("labels the modelled matchup figures, and the text matches the tags", () => {
+    const gs = HOW_IT_WORKS.find((t) => t.id === "gameSim")!;
+    const sec = gs.sections.find((x) => x.heading.startsWith("Estimated figures"))!;
+    const text = sec.body.join(" ");
+    expect(text).toMatch(/separation is an estimate/);
+    expect(text).toMatch(/no player movement/);
+    expect(MODELED.separation?.tag).toBe("est.");
+    expect(MODELED.separation?.note).toMatch(/not measured/);
+    expect(MODELED.pressure?.note).toMatch(/does not depend on the line/);
   });
 });
 

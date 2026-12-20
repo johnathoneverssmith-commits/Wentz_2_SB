@@ -19,7 +19,7 @@ import { CommandCenterGamePlan } from "@/components/gamePlanning/CommandCenterGa
 import { MatchupBoard, type SubMetric } from "@/components/MatchupBoard";
 import { WaitingStakes } from "@/components/WaitingStakes";
 import { productionRanks } from "@/state/productionRanks";
-import { BETTER, type StatKey, teamProduction } from "@/state/teamProduction";
+import { BETTER, MODELED, type StatKey, teamProduction } from "@/state/teamProduction";
 import { LeagueRoster } from "@/components/LeagueRoster";
 import { ReadinessGate } from "@/components/ReadinessGate";
 import { TEAMS_BY_CODE, teamFullName } from "@/data/teams";
@@ -411,8 +411,8 @@ export function WeeklyTeamHub() {
                   ["rushYds", "Rushing yards per game", f1, "average per game"],
                   ["passYds", "Passing yards per game", f1, "average per game"],
                   ["compPct", "Completion %", pct, "completions per attempt"],
-                  ["separation", "Avg. separation", yd, "Yards of separation on targets. A modelled estimate of the receivers' route running and hands against the coverage; the game doesn't measure it."],
-                  ["pressure", "Pressure % allowed", pct, "Sacks plus quarterback hits per dropback: the offensive line's grade. Lower is better."],
+                  ["separation", "Avg. separation (est.)", yd, MODELED.separation!.note],
+                  ["pressure", "Pressure % allowed (rough)", pct, MODELED.pressure!.note],
                   ["possession", "Avg. time of possession", clock, "average per game"],
                 ]),
                 rank: true,
@@ -731,8 +731,14 @@ function RevealControls() {
       <div className="readiness">
         <div className="readiness-top">
           <p>{phase === "PRE" ? "Preseason complete" : `Watched through Week ${lastWeek}`}</p>
-          <span>{othersWaiting ? "Everyone else has checked in — the league is waiting on you" : "Ready whenever you are"}</span>
+          <span>{onlineSession() ? (onlineSession()!.isCommissioner ? "Advance once everyone has told you they are ready" : "Waiting for the commissioner") : othersWaiting ? "Everyone else has checked in — the league is waiting on you" : "Ready whenever you are"}</span>
         </div>
+        {/* online, the commissioner alone advances the season, once the GMs have said they are ready */}
+        {onlineSession() && !onlineSession()!.isCommissioner ? (
+          <p className="readiness-held" data-testid="commissioner-advances" style={{ margin: 0 }}>
+            The commissioner advances the league when everyone has said they are ready. You don&rsquo;t need to press anything.
+          </p>
+        ) : (
         <button
           className="btn-primary"
           style={{ width: "100%" }}
@@ -758,6 +764,7 @@ function RevealControls() {
         >
           {busy ? "Simulating…" : block.advanceLabel}
         </button>
+        )}
         {slow && (
           <p role="status" style={{ margin: "8px 0 0", fontSize: 11.5, color: "var(--ink-faint)" }}>
             Still working — simulating a block of games can take a minute or two on the league server.
@@ -784,7 +791,7 @@ function RevealControls() {
         Online, this stretch of games is already played on the league server. These buttons only reveal results to
         you, at your own pace; they never check you in or move anyone else. Simulating stops at the end of this
         stretch{block.phase === "REG" ? " (the trade-deadline checkpoint, then the playoffs)" : ""}, and the league moves on only when
-        every GM has pressed the stage button.
+        the commissioner presses the stage button.
       </p>
       <div style={{ display: "flex", gap: 8 }}>
         <button

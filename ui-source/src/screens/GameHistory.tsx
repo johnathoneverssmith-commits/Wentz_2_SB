@@ -6,7 +6,7 @@ import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { roundLabelFor, type GameResult } from "@/domain";
-import { describeTrace } from "@/state/gameHistory";
+import { archivedGameView, describeTrace } from "@/state/gameHistory";
 import { onlineSession } from "@/state/online";
 import { visibleGames } from "@/state/reveal";
 import { viewerTeamCode } from "@/state/selectors";
@@ -58,7 +58,9 @@ export function GameHistory(): JSX.Element {
           const us = home ? g.homeScore : g.awayScore;
           const them = home ? g.awayScore : g.homeScore;
           const opp = home ? g.awayTeam : g.homeTeam;
+          const archived = g.season !== s.season;
           const trace = describeTrace(g);
+          const view = archived ? archivedGameView(g) : null;
           const result = us > them ? "W" : us < them ? "L" : "T";
           return (
             <div key={g.id} className="neg-row gdy-hrow" data-testid="history-row">
@@ -78,7 +80,7 @@ export function GameHistory(): JSX.Element {
                   </button>
                 )}
                 <button type="button" className="btnlink btn-primary" onClick={() => nav(`/watch/${g.id}?back=/games`)}>
-                  {trace === "full" ? "Play-by-play" : trace === "summary" ? "Scoring summary" : "Details"}
+                  {view ? view.watchLabel : trace === "full" ? "Play-by-play" : trace === "summary" ? "Scoring summary" : "Details"}
                 </button>
               </span>
             </div>

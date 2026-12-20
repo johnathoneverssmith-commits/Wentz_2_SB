@@ -43,6 +43,8 @@ import {
   setDepthOrders,
   signFreeAgent,
   delegateCoaching,
+  delegateMarket,
+  resumeMarket,
   deadlineTurn,
   revealRound,
   stepForward,
@@ -62,7 +64,7 @@ import {
 import { regenerateBroadcast } from "./blocks.js";
 import { previewInput } from "./planPreview.js";
 import { runPreviewJob } from "./simPool.js";
-import { ActionError, migrate, pool, readLeague, withLeague } from "./db.js";
+import { ActionError, migrate, pool, readLeague, simulationLimitAsActionError, withLeague } from "./db.js";
 import {
   clearSessionCookie,
   get,
@@ -90,6 +92,7 @@ import {
   commissionerAway,
   touchSeen,
 } from "./leagues.js";
+import { checkpointToken } from "@/state/seasonSegments.ts";
 import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn } from "./phases.js";
 import { clearAttempts, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
 import { simulateWeekForLeague } from "./simulate.js";
@@ -156,19 +159,35 @@ function tooManyMessage(seconds: number): string {
  * GM out of their own league by guessing at their name from the outside,
  * which turns a brake into a weapon.
  */
-function attemptKey(ctx: Ctx, name: string): string {
+function clientAddress(ctx: Ctx): string {
+  // The first X-Forwarded-For entry is whatever the client wrote; a proxy
+  // appends the address it actually saw at the END. Trust only that one.
   const fwd = ctx.req.headers["x-forwarded-for"];
-  const addr =
-    (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() ||
-    ctx.req.socket.remoteAddress ||
-    "unknown";
-  return `${addr}|${name.trim().toLowerCase()}`;
+  const raw = Array.isArray(fwd) ? fwd.join(",") : fwd;
+  const last = raw?.split(",").pop()?.trim();
+  return last || ctx.req.socket.remoteAddress || "unknown";
+}
+
+function attemptKey(ctx: Ctx, name: string): string {
+  return `${clientAddress(ctx)}|${name.trim().toLowerCase()}`;
+}
+
+/** Per-name ceiling across all addresses, so rotating addresses is not free. */
+const NAME_MAX_ATTEMPTS = 100;
+function nameKey(name: string): string {
+  return `*|${name.trim().toLowerCase()}`;
+}
+function overLimit(ctx: Ctx, name: string): boolean {
+  const key = attemptKey(ctx, name);
+  const addr = tooManyAttempts(key);
+  const all = tooManyAttempts(nameKey(name), Date.now(), NAME_MAX_ATTEMPTS);
+  return addr || all;
 }
 
 post("/auth/register", async (ctx) => {
   const name = field<string>(ctx, "name", "string");
   const key = attemptKey(ctx, name);
-  if (tooManyAttempts(key)) {
+  if (overLimit(ctx, name)) {
     ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
     throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
   }
@@ -181,7 +200,7 @@ post("/auth/register", async (ctx) => {
 post("/auth/login", async (ctx) => {
   const name = field<string>(ctx, "name", "string");
   const key = attemptKey(ctx, name);
-  if (tooManyAttempts(key)) {
+  if (overLimit(ctx, name)) {
     ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
     throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
   }
@@ -198,7 +217,7 @@ post("/auth/login", async (ctx) => {
 post("/auth/password", async (ctx) => {
   const user = requireUser(ctx);
   const key = attemptKey(ctx, user.name);
-  if (tooManyAttempts(key)) {
+  if (overLimit(ctx, user.name)) {
     ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
     throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
   }
@@ -213,7 +232,7 @@ post("/auth/password", async (ctx) => {
 post("/auth/reset", async (ctx) => {
   const name = field<string>(ctx, "name", "string");
   const key = attemptKey(ctx, name);
-  if (tooManyAttempts(key)) {
+  if (overLimit(ctx, name)) {
     ctx.res.setHeader("Retry-After", String(retryAfterSeconds(key)));
     throw new ActionError(tooManyMessage(retryAfterSeconds(key)), 429);
   }
@@ -483,6 +502,8 @@ get("/leagues/:id", async (ctx) => {
     version: loaded.version,
     you: franchise?.teamCode.startsWith("unclaimed:") ? null : franchise,
     isCommissioner: commissioner,
+    // which checkpoint the league is at, from the full document: a press names it so a repeat is not a second advance
+    checkpoint: checkpointToken(loaded.state),
     // so whoever is waiting on the rest of the league can chase them from
     // inside it, rather than going back out to the lobby for the code
     inviteCode: commissioner ? loaded.league.inviteCode : null,
@@ -542,7 +563,9 @@ post("/leagues/:id/plan-preview", async (ctx) => {
     revealedWeek(loaded.state, franchise.gmId, "PRE"),
   );
   if (!built) throw new ActionError("No game to preview against.");
-  const preview = await runPreviewJob(built.input);
+  const preview = await runPreviewJob(built.input, { key: ctx.params.id! }).catch((err: unknown) => {
+    throw simulationLimitAsActionError(err) ?? err;
+  });
   return { preview: { ...preview, opponent: built.opponent, game: built.label, snapshot: loaded.version } };
 });
 
@@ -712,6 +735,8 @@ post("/leagues/:id/actions/coach-draft", async (ctx) =>
 
 post("/leagues/:id/actions/coach-draft/delegate", async (ctx) => delegateCoaching(await actor(ctx)));
 
+post("/leagues/:id/actions/coaching-market/delegate", async (ctx) => delegateMarket(await actor(ctx)));
+post("/leagues/:id/actions/coaching-market/resume", async (ctx) => resumeMarket(await actor(ctx)));
 post("/leagues/:id/actions/coaching-market", async (ctx) =>
   coachingMarketTurn(await actor(ctx), {
     coachId: optional<string>(ctx, "coachId"),
@@ -779,6 +804,7 @@ post("/leagues/:id/actions/ready", async (ctx) => {
     optional<boolean>(ctx, "ready") ?? true,
     requireStage(optional<unknown>(ctx, "stage")),
     { leagueId: a.leagueId, userId: a.userId, teamCode: a.teamCode, gmId: a.gmId },
+    optional<string>(ctx, "checkpoint"),
   );
 
   // In season, "everybody is ready" means *play the week* — there is nothing
@@ -948,7 +974,7 @@ post("/leagues/:id/admin/advance", async (ctx) => {
   if (!(await isCommissioner(ctx.params.id!, user.id))) {
     throw new ActionError("Only the commissioner can do that.", 403);
   }
-  return forceAdvance(ctx.params.id!, user.id, requireStage(optional<unknown>(ctx, "stage")));
+  return forceAdvance(ctx.params.id!, user.id, requireStage(optional<unknown>(ctx, "stage")), optional<string>(ctx, "checkpoint"));
 });
 
 // The commissioner has an absent GM's staff take the turn they're holding up.

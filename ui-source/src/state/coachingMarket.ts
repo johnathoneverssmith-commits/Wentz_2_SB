@@ -64,6 +64,12 @@ export interface CoachingMarketState {
   entrants: string[];
   /** The round-and-turn board (absent until the window opens, and in older saves). */
   hiring?: CoachingHiringState;
+  /**
+   * GM teams whose staff takes their turns for the rest of this market
+   * ("Let staff handle the market"). Lives in the league state, so it survives
+   * reloads; a GM may take their turns back while the market is open.
+   */
+  delegated?: string[];
 }
 
 /** One entry of the market's log. */
@@ -536,15 +542,60 @@ export function staffCoachingMove(s: LeagueState, team: string): { kind: "hire";
   return c ? { kind: "hire", coachId: c.id } : { kind: "pass" };
 }
 
-/** Run CPU turns until a human is on the clock or the board ends. Returns turns taken. */
+/** Whether this GM team's staff is taking its market turns. */
+export function isMarketDelegated(s: Pick<LeagueState, "coachingMarket">, team: string): boolean {
+  return !!s.coachingMarket?.delegated?.includes(team);
+}
+
+/** May this team hand its market turns to staff (or take them back) right now? */
+export function checkMarketDelegation(s: LeagueState, team: string): { ok: boolean; reason?: string } {
+  const m = s.coachingMarket;
+  const h = m?.hiring;
+  if (s.stage !== "coachingHiring" || !m || m.status !== "open" || !h || h.complete) {
+    return { ok: false, reason: "The coaching market isn't running." };
+  }
+  if (!h.order.includes(team)) return { ok: false, reason: "Your team isn't in this market." };
+  return { ok: true };
+}
+
+/** Mark the team; the staff plays its turns as they come up. Idempotent. Returns whether it changed. */
+export function delegateMarketTurns(s: LeagueState, team: string): boolean {
+  const m = s.coachingMarket;
+  if (!m) return false;
+  const list = (m.delegated ??= []);
+  if (list.includes(team)) return false;
+  list.push(team);
+  return true;
+}
+
+/** Take the team's turns back. Idempotent. Returns whether it changed. */
+export function resumeMarketTurns(s: LeagueState, team: string): boolean {
+  const m = s.coachingMarket;
+  if (!m?.delegated?.includes(team)) return false;
+  m.delegated = m.delegated.filter((t) => t !== team);
+  return true;
+}
+
+/**
+ * Run turns until a GM who is playing their own turns is on the clock, or the
+ * board ends. CPU teams use the CPU rule; a GM whose staff has been delegated
+ * the market gets the staff's move (the same one a timed-out turn gets: fill
+ * the most important open job, else pass), recorded `by: "staff"`. Returns
+ * turns taken.
+ */
 export function runCoachingCpuTurns(s: LeagueState, humans: Set<string>): number {
   let n = 0;
   for (let guard = 0; guard < 2000; guard++) {
     const team = coachingMarketOnTheClock(s);
-    if (!team || humans.has(team)) break;
-    const mv = chooseCoachingMove(s, team);
-    if (mv.kind === "hire") applyCoachingMarketHire(s, team, mv.coachId);
-    else applyCoachingMarketPass(s, team);
+    if (!team) break;
+    if (humans.has(team)) {
+      if (!isMarketDelegated(s, team)) break;
+      takeStaffTurn(s, team);
+    } else {
+      const mv = chooseCoachingMove(s, team);
+      if (mv.kind === "hire") applyCoachingMarketHire(s, team, mv.coachId);
+      else applyCoachingMarketPass(s, team);
+    }
     n++;
   }
   return n;
@@ -645,4 +696,59 @@ export function closeCoachingMarket(s: LeagueState): void {
   }));
   s.coachingChanges = [...(s.coachingChanges ?? []).filter((c) => c.season > s.season - 3 && c.season !== s.season), ...news];
   m.status = "closed";
+}
+
+// ---- 5. the closing summary ---------------------------------------------------
+
+export interface MarketSummaryLine {
+  role: CoachRole;
+  coach: string;
+  /** who took the turn when it was not the GM's own click */
+  by?: "staff" | "fallback";
+  replaced?: string | null;
+}
+
+export interface MarketSummary {
+  season: number;
+  rounds: number;
+  endedBy: CoachingHiringState["endedBy"];
+  leagueHires: number;
+  /** the viewer's hires, in the order they were made */
+  hires: MarketSummaryLine[];
+  /** jobs the final safety filled for the viewer after the rounds */
+  fallback: MarketSummaryLine[];
+  /** who left the viewer's staff this market */
+  departed: { role: CoachRole; name: string | null; reason: string }[];
+  passes: number;
+  staffTurns: number;
+  /** each current job and who holds it */
+  staff: { role: CoachRole; name: string | null }[];
+}
+
+/** What the closed market did for one team. Undefined until the market has closed. */
+export function marketSummaryFor(s: LeagueState, team: string): MarketSummary | undefined {
+  const m = s.coachingMarket;
+  const h = m?.hiring;
+  if (!m || m.status !== "closed" || !h?.complete) return undefined;
+  const mine = h.moves.filter((x) => x.team === team);
+  const line = (role: CoachRole, coachId: string, by?: "staff" | "fallback", replaced?: string | null): MarketSummaryLine => ({
+    role,
+    coach: s.coaches[coachId]?.name ?? "a coach",
+    ...(by ? { by } : {}),
+    ...(replaced !== undefined ? { replaced } : {}),
+  });
+  return {
+    season: m.season,
+    rounds: h.round,
+    endedBy: h.endedBy,
+    leagueHires: h.moves.filter((x) => x.kind === "hire").length + h.fallback.length,
+    hires: mine.filter((x) => x.kind === "hire").map((x) => line(x.role!, x.coachId!, x.by, x.replaced ?? null)),
+    fallback: h.fallback.filter((f) => f.team === team).map((f) => line(f.role, f.coachId, "fallback")),
+    departed: m.departures
+      .filter((d) => d.team === team)
+      .map((d) => ({ role: d.role, name: d.departed, reason: String(d.reason) })),
+    passes: mine.filter((x) => x.kind === "pass").length,
+    staffTurns: mine.filter((x) => x.by === "staff").length,
+    staff: COACH_ROLES.map((role) => ({ role, name: incumbent(s, team, role)?.name ?? null })),
+  };
 }
