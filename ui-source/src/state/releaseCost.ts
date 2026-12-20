@@ -52,6 +52,20 @@ export function releaseCharge(p: Player): ReleaseCharge {
   return { now: r1(base + (extra - later.reduce((a, b) => a + b, 0))), later };
 }
 
+/**
+ * What demoting a player to the practice squad puts on the books. THE DEMOTION RULE: the squad deal replaces the old
+ * contract, so whatever the old one still owed is charged now, exactly as releasing it would (`releaseCharge`, through
+ * `chargeRelease`). A deal with no guarantee and no unamortized bonus owed nothing and still goes to the squad for
+ * free. The squad deal itself is unguaranteed; promotion does not bring the old guarantee back.
+ */
+export function demotionCharge(p: Player): ReleaseCharge {
+  const c = p.contract;
+  if (!c) return { now: 0, later: [] };
+  const bonus = scheduleOf(c) !== null ? remainingBonus(c) : (c.prorated_per_year ?? 0) * c.years_remaining;
+  if ((c.guaranteed ?? 0) <= 0 && bonus <= 0) return { now: 0, later: [] };
+  return releaseCharge(p);
+}
+
 /** Everything a release leaves owing, this year and after. */
 export function releaseObligation(p: Player): number {
   const ch = releaseCharge(p);
@@ -72,6 +86,16 @@ export function chargeRelease(team: { cap: { dead: number; deadLater?: number[] 
 /** Dead money already owed to a team for next league year, for commitment sums. */
 export function deadNextYearFor(state: LeagueState, teamCode: string): number {
   return state.teams[teamCode]?.cap.deadLater?.[0] ?? 0;
+}
+
+/**
+ * What a team's dead money owes in each league year from this one: index 0 is `cap.dead` (this year), index k the
+ * `deadLater` slot that lands k years ahead. Every multi-year commitment sum adds this row, so a later-year cap check
+ * cannot ignore an obligation a release (or a demotion) already booked.
+ */
+export function deadBySeason(state: LeagueState, teamCode: string): number[] {
+  const c = state.teams[teamCode]?.cap;
+  return c ? [c.dead ?? 0, ...(c.deadLater ?? [])] : [];
 }
 
 function releaseBase(p: Player): number {

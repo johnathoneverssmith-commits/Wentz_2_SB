@@ -25,6 +25,7 @@ import { ROSTER_SIZE } from "@/sim/roster-template";
 import { marketScale } from "./capEconomy.ts";
 import type { ContractMoveResult } from "./contracts";
 import { onInjuredReserve } from "./injuries";
+import { chargeRelease, demotionCharge } from "./releaseCost.ts";
 
 export const PRACTICE_SQUAD_SIZE = 16;
 export const PRACTICE_SQUAD_SALARY_M = 0.2;
@@ -69,6 +70,8 @@ export function toPracticeSquad(s: LeagueState, p: Player): ContractMoveResult {
   const check = checkToPracticeSquad(s, p);
   if (!check.ok) return check;
   const team = p.nfl_team;
+  // the old deal's unpaid guarantee / bonus is owed, not erased (`demotionCharge`); the callers recompute `cap.used`
+  chargeRelease(s.teams[team], demotionCharge(p));
   p.nfl_team = psCode(team);
   p.contract = {
     team_id: team,

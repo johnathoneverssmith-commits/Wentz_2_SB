@@ -7,7 +7,7 @@ import { projectedStrengths } from "./unitReport.ts";
 import { difficultyFor, syncAiGms } from "./aiGms.ts";
 import { commitmentsOf } from "./contractValue.ts";
 import { cpuOfferYears } from "./cpuContracts.ts";
-import { chargeRelease, releaseCharge, releaseObligation, releasePenalty } from "./releaseCost.ts";
+import { chargeRelease, demotionCharge, releaseCharge, releaseObligation, releasePenalty } from "./releaseCost.ts";
 import { departedFrom } from "./departures.ts";
 import { advanceSchedule } from "./contractStructure.ts";
 import { fittedAttributes } from "@/sim/attributeFit";
@@ -764,12 +764,12 @@ function trimToLegalRoster(
   /** Whether a CPU team's cut of him is a practice-squad move (`drop` does it whenever it can), which leaves no dead money. */
   const squadMove = (p: Player): boolean => cpu && practiceSquadEligible(p, priceScale) && checkToPracticeSquad(state, p).ok;
   /**
-   * What a cut really opens. A CPU team's squad move frees his cap hit less the squad pay that stays on the books,
-   * with no dead money; its other releases free the hit less the dead money they leave behind. A person's team
-   * counts the whole hit.
+   * What a cut really opens. A CPU team's squad move frees his cap hit less the squad pay that stays on the books
+   * and whatever his old deal still owed (`demotionCharge`); every other release frees the hit less the dead money
+   * it leaves behind.
    */
   const netFreed = (p: Player): number =>
-    !cpu ? capHitOf(p) : squadMove(p) ? capHitOf(p) - practiceSquadSalaryM(state) : capHitOf(p) - releasePenalty(p);
+    !cpu ? capHitOf(p) : squadMove(p) ? capHitOf(p) - practiceSquadSalaryM(state) - demotionCharge(p).now : capHitOf(p) - releasePenalty(p);
   /** Returns the cap the cut frees; `releaseToMarket` clears the contract. */
   const drop = (p: Player): number => {
     // a CPU staff keeps a young cut on its practice squad rather than lose
@@ -777,8 +777,9 @@ function trimToLegalRoster(
     // The squad move replaces his contract with the squad salary, which stays on the books: what it frees is the
     // hit he had less that salary, so the hit is read before the move.
     const hitBefore = capHitOf(p);
+    const owedNow = demotionCharge(p).now; // read before the move: what the old deal still owes lands on this year's cap
     const toSquad = cpu && practiceSquadEligible(p, priceScale) && toPracticeSquad(state, p).ok;
-    const freed = toSquad ? hitBefore - capHitOf(p) : cpu ? releaseWithDeadMoney(state, p) : capHitOf(p);
+    const freed = toSquad ? hitBefore - capHitOf(p) - owedNow : cpu ? releaseWithDeadMoney(state, p) : capHitOf(p);
     if (!toSquad && !cpu) releaseToMarket(state, p);
     roster.splice(roster.indexOf(p), 1);
     released++;
