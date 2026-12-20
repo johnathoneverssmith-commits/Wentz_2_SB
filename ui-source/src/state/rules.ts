@@ -13,7 +13,7 @@ import { ERAS } from "@/sim/leagueDna";
  * same `LeagueState` it returns the same answer, on a server or in a tab,
  * which is what lets one set of rules govern both.
  */
-import { deadNextYearFor } from "./releaseCost.ts";
+import { deadBySeason, deadNextYearFor } from "./releaseCost.ts";
 import { eventAppealFor, eventCapPendingFor, turnEventCapYear } from "./randomEvents.ts";
 import { marketOfStage } from "./faValue.ts";
 import { onInjuredReserve } from "./injuries";
@@ -2262,7 +2262,11 @@ export function planCoreResign(
     .sort((a, b) => draftValue(b.overall, b.position) - draftValue(a.overall, a.position));
   const out: { player: Player; ask: ReturnType<typeof extensionAsk> }[] = [];
   // What the club will owe in each later season, for the contract evaluator: the deals that run past this one, and each extension as it is planned
+  // plus the dead money a release already booked for the later years
   const owed = [...(commitmentsOf(roster).get(code) ?? [])];
+  deadBySeason(s, code).forEach((d, t) => {
+    if (t > 0 && d > 0) owed[t] = (owed[t] ?? 0) + d;
+  });
   const difficulty = difficultyFor(s, code);
   const outlook = outlookFor(timeline.get(code), difficulty.longTermWeight);
   for (const p of expiring) {

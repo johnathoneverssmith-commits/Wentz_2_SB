@@ -7,7 +7,7 @@
  * is mostly these two.
  */
 import { eventCapPendingFor } from "./randomEvents.ts";
-import { deadNextYearFor } from "./releaseCost.ts";
+import { deadBySeason, deadNextYearFor } from "./releaseCost.ts";
 import type { LeagueState, Player } from "@/domain";
 import { contractValueFor, MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 import { playerPriorities } from "@/sim/priorities";
@@ -227,6 +227,10 @@ export function commitmentsBySeason(state: LeagueState, teamCode: string): numbe
     if (x.nfl_team !== teamCode || x.retired || x.free_agent || !x.contract) continue;
     for (let t = 0; t < x.contract.years_remaining; t++) out[t] = (out[t] ?? 0) + (x.contract.cap_hit_by_year[t] ?? 0);
   }
+  // the dead money a release left owing lands in its years too (`deadLater`), not only next year's
+  deadBySeason(state, teamCode).forEach((d, t) => {
+    if (t > 0 && d > 0) out[t] = (out[t] ?? 0) + d;
+  });
   return out;
 }
 
