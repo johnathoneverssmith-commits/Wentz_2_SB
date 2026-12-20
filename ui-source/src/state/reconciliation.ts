@@ -300,7 +300,8 @@ export function planStaffTrim(s: LeagueState, teamCode: string): Player[] {
   const sim: LeagueState = {
     ...s,
     players: { ...s.players },
-    teams: { ...s.teams, [teamCode]: { ...team, cap: { ...team.cap } } },
+    // (deadLater is an array a release appends to in place: copy it too, or the plan would charge the real league)
+    teams: { ...s.teams, [teamCode]: { ...team, cap: { ...team.cap, ...(team.cap.deadLater ? { deadLater: [...team.cap.deadLater] } : {}) } } },
     standingFreeAgents: [...(s.standingFreeAgents ?? [])],
   };
   const cuts: Player[] = [];
