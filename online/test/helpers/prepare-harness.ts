@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 
 import { deferBlockJobs } from "../../src/blockJobs.js";
+import { readHiddenKey } from "../../src/hiddenDraws.js";
 import { pool, readLeague } from "../../src/db.js";
 import { prepareStats, setPrepWorkerFactoryForTest, shutdownPreparation, startPreparation, type PrepareConfig } from "../../src/prepare.js";
 
@@ -16,7 +17,7 @@ export const realPrepWorker = () =>
 export function startRealPreparation(overrides: Partial<PrepareConfig> = {}): void {
   deferBlockJobs(true);
   setPrepWorkerFactoryForTest(realPrepWorker);
-  startPreparation({ readLeague: (id) => readLeague(id), listCandidates: async () => [] }, { enabled: true, debounceMs: 100, ...overrides });
+  startPreparation({ readLeague: (id) => readLeague(id), readKey: async (id) => (await readHiddenKey(pool, id))?.toString("hex") ?? null, listCandidates: async () => [] }, { enabled: true, debounceMs: 100, ...overrides });
 }
 
 export function stopPreparation(): void {

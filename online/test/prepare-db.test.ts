@@ -129,6 +129,12 @@ describe("a prepared block is the block an ordinary press commits", () => {
 
       expect(differences(withPrepared.doc, ordinary.doc)).toEqual([]);
       expect(withPrepared.doc).toBe(ordinary.doc);
+      // not vacuous: the identical documents carry the keyed server-only replay inputs and the replay book
+      const doc = JSON.parse(withPrepared.doc) as { games?: { replayInputs?: unknown; seedKeyed?: boolean }[]; replayBook?: unknown };
+      const played = (doc.games ?? []).filter((g) => g.replayInputs);
+      expect(played.length).toBeGreaterThan(0);
+      expect(played.every((g) => g.seedKeyed === true)).toBe(true);
+      expect(doc.replayBook).toBeTruthy();
       console.info(`[timing] ${c.name}: prepared press ${preparedMs} ms, ordinary press ${ordinaryMs} ms`);
     });
   }

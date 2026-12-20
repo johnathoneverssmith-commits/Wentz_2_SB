@@ -3,6 +3,7 @@ import { parentPort } from "node:worker_threads";
 import type { LeagueState } from "@/domain";
 
 import { deferBlockJobs, runBlockJob, takeBlockJobs } from "./blockJobs.js";
+import { withHiddenDraws } from "./hiddenDraws.js";
 import { advanceAsIfEveryoneReady } from "./phases.js";
 import { deltaOf, fingerprint, inputParts, isPreparableJob, keyHashes, type PreparedDelta } from "./prepareCore.js";
 
@@ -14,7 +15,7 @@ import { deltaOf, fingerprint, inputParts, isPreparableJob, keyHashes, type Prep
  * that queues, fingerprints the document exactly as the advance transaction will, plays the blocks, and answers with the
  * fingerprint and the delta. It writes nothing anywhere and answers only to its caller.
  */
-export type PrepRequest = { id: number; state: LeagueState; codeTag: string };
+export type PrepRequest = { id: number; state: LeagueState; codeTag: string; key: string };
 export type PrepReply =
   | { id: number; outcome: "prepared"; fingerprint: string; keys: Record<string, string>; delta: PreparedDelta; jobs: string[]; transitionMs: number; simMs: number }
   | { id: number; outcome: "skipped"; reason: string }
@@ -22,7 +23,9 @@ export type PrepReply =
 
 deferBlockJobs(true);
 
-parentPort?.on("message", (msg: PrepRequest) => {
+parentPort?.on("message", (msg: PrepRequest) => withHiddenDraws(Buffer.from(msg.key, "hex"), () => handle(msg)));
+
+function handle(msg: PrepRequest): void {
   const reply = (r: PrepReply) => parentPort!.postMessage(r);
   try {
     const t0 = Date.now();
@@ -51,4 +54,4 @@ parentPort?.on("message", (msg: PrepRequest) => {
   } catch (err) {
     reply({ id: msg.id, outcome: "error", error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
   }
-});
+}

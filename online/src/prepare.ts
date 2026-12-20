@@ -1,3 +1,4 @@
+import { engineStamp } from "./engineStamp.js";
 import { Worker } from "node:worker_threads";
 
 import type { LeagueState } from "@/domain";
@@ -114,6 +115,8 @@ export interface PrepareDeps {
   readLeague: (leagueId: string) => Promise<{ state: LeagueState; version: string } | null>;
   /** leagues sitting at a preparable stage, for the start-up scan */
   listCandidates: (stages: string[], limit: number) => Promise<string[]>;
+  /** the league's hidden-draw key, hex, by a plain read (never creating it); null when the league has none */
+  readKey: (leagueId: string) => Promise<string | null>;
 }
 
 interface Entry {
@@ -135,6 +138,7 @@ interface Run {
   id: number;
   leagueId: string;
   epoch: number;
+  key: string;
   state: LeagueState;
   version: string;
   enqueuedAt: number;
@@ -324,9 +328,16 @@ async function begin(leagueId: string, epoch: number, why: string): Promise<void
   try {
     const loaded = await deps!.readLeague(leagueId);
     if (!loaded) return;
+    // No key row yet means no ordinary advance has run under this league's secret: nothing to match, so nothing to prepare.
+    const key = await deps!.readKey(leagueId);
+    if (!key) {
+      slot.settledEpoch = epoch;
+      log({ event: "skipped", league: leagueId, reason: "no-hidden-key" });
+      return;
+    }
     if (slot.epoch !== epoch) return; // changed while it was being read
     if (!PREPARABLE_STAGES.has(loaded.state.stage) || loaded.state.pause) return;
-    queue.push({ id: nextId++, leagueId, epoch, state: loaded.state, version: loaded.version, enqueuedAt: Date.now() });
+    queue.push({ id: nextId++, leagueId, epoch, key, state: loaded.state, version: loaded.version, enqueuedAt: Date.now() });
     log({ event: "queued", league: leagueId, stage: loaded.state.stage, version: loaded.version, why });
     pump();
   } catch (err) {
@@ -359,7 +370,7 @@ function pump(): void {
     run.timer = setTimeout(() => onTimeout(run), config.jobTimeoutMs);
     run.timer.unref();
     try {
-      w.postMessage({ id: run.id, state: run.state, codeTag: codeTag() });
+      w.postMessage({ id: run.id, state: run.state, key: run.key, codeTag: buildTag() });
     } catch (err) {
       clearTimeout(run.timer);
       active = null;
@@ -514,7 +525,7 @@ export function takePrepared(leagueId: string, state: LeagueState, jobs: readonl
   }
   const started = now;
   const parts = inputParts(state);
-  const print = fingerprint(parts, jobs, codeTag());
+  const print = fingerprint(parts, jobs, buildTag());
   if (print !== entry.fingerprint) {
     // stale for good: whatever it was computed from is not what this transaction holds
     dropEntry(leagueId);
@@ -525,6 +536,11 @@ export function takePrepared(leagueId: string, state: LeagueState, jobs: readonl
   }
   log({ event: "hit", league: leagueId, jobs: entry.jobs, ageMs: now - entry.createdAt, checkMs: Date.now() - started });
   return { delta: entry.delta, ageMs: now - entry.createdAt };
+}
+
+/** The build a prepared block is valid under: the deploy plus the engine's own content stamp (a block from another engine misses). */
+function buildTag(): string {
+  return `${codeTag()}|${engineStamp()}`;
 }
 
 export { applyDelta };

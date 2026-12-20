@@ -7,6 +7,7 @@
 import type { AddressInfo } from "node:net";
 
 import { deferBlockJobs } from "../../src/blockJobs.js";
+import { readHiddenKey } from "../../src/hiddenDraws.js";
 import { pool, readLeague } from "../../src/db.js";
 import { server } from "../../src/index.js";
 import { scanForCandidates, startPreparation } from "../../src/prepare.js";
@@ -14,6 +15,7 @@ import { scanForCandidates, startPreparation } from "../../src/prepare.js";
 deferBlockJobs(true);
 startPreparation({
   readLeague: (id) => readLeague(id),
+  readKey: async (id) => (await readHiddenKey(pool, id))?.toString("hex") ?? null,
   listCandidates: async (stages, limit) =>
     (
       await pool.query<{ league_id: string }>(

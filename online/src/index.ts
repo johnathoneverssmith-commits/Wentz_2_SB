@@ -1053,6 +1053,7 @@ if (process.env.NODE_ENV !== "test") {
   // background precomputation of the preseason / regular-season blocks (prepare.ts); PREPARE_BLOCKS=off turns it off
   startPreparation({
     readLeague: (id) => readLeague(id),
+    readKey: async (id) => (await readHiddenKey(pool, id))?.toString("hex") ?? null,
     listCandidates: async (stages, limit) =>
       (
         await pool.query<{ league_id: string }>(
