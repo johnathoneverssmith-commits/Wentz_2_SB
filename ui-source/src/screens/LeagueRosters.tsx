@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo } from "react";
-import { listScope, useListMemory, useProfileRoute, useScrollMemory } from "@/state/listMemory";
+import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
 import { useNavigate } from "react-router-dom";
 
 import { OvrPill, pressable } from "@/components/bits";
@@ -28,7 +28,7 @@ export function LeagueRosters() {
   const teamCode = view.team;
   const setTeamCode = (team: string) => remember({ team });
   useScrollMemory(memoryScope, true);
-  const profile = useProfileRoute();
+  const profile = useProfileRoute(profileLeague(s.seed));
   const inspect: Player | null = (profile.id && s.players[profile.id]) || null;
   const setInspect = (p: Player | null) => (p ? profile.open(p.id) : profile.close());
   useEffect(() => {

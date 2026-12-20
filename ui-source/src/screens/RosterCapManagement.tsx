@@ -3,7 +3,7 @@ import { getMotionLevel } from "@/motion/level";
 import { StaggerList } from "@/motion/Stagger";
 import { onlineSession } from "@/state/online";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { listScope, useListMemory, useProfileRoute, useScrollMemory } from "@/state/listMemory";
+import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
 import { careerArc } from "@/state/careerArc";
 import { displaySeason, STAGE_LABEL } from "@/state/stageMachine";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -103,7 +103,7 @@ export function RosterCapManagement() {
   };
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const dossierRef = useRef<HTMLElement>(null);
-  const profile = useProfileRoute();
+  const profile = useProfileRoute(profileLeague(s.seed));
   const inspecting = profile.id;
   const setInspecting = (id: string | null) => (id ? profile.open(id) : profile.close());
   const code = viewerTeamCode(s);

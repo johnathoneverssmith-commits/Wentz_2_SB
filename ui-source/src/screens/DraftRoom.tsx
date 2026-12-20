@@ -7,7 +7,7 @@ import { CommissionerTakeTurn } from "@/components/CommissionerTakeTurn";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ListEmpty } from "@/components/ListEmpty";
 import { DisabledReason } from "@/components/DisabledReason";
-import { listScope, useListMemory, useProfileRoute, useScrollMemory } from "@/state/listMemory";
+import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
 import { projectedRookieRange } from "@/sim/draft-outcomes";
 import { displaySeason } from "@/state/stageMachine";
 import { playerPoolOf } from "@/state/universe";
@@ -65,7 +65,7 @@ export function DraftRoom() {
   const boardLimit = boardView.limit;
   const setBoardLimit = (fn: (n: number) => number) => rememberBoard({ limit: fn(boardView.limit) });
   const [overlayDismissed, setOverlayDismissed] = useState(false);
-  const profile = useProfileRoute();
+  const profile = useProfileRoute(profileLeague(s.seed));
   const inspect: Player | null = (profile.id && s.players[profile.id]) || null;
   const setInspect = (p: Player | null) => (p ? profile.open(p.id) : profile.close());
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { forgetList, listScope, recallList, rememberList, restore } from "./listMemory";
 
@@ -57,4 +57,50 @@ describe("restore", () => {
     expect(restore("nope", DEFAULTS)).toBe(DEFAULTS);
     expect(restore({ limit: NaN }, DEFAULTS).limit).toBe(80);
   });
+});
+
+describe("storage that fails or holds garbage", () => {
+  const realWindow = (globalThis as { window?: unknown }).window;
+  const withStorage = (storage: unknown): void => {
+    (globalThis as { window?: unknown }).window = { sessionStorage: storage };
+  };
+  afterEach(() => {
+    (globalThis as { window?: unknown }).window = realWindow;
+  });
+
+  it("reading and writing survive a storage that throws on every call", () => {
+    const boom = () => {
+      throw new Error("SecurityError");
+    };
+    withStorage({ getItem: boom, setItem: boom, removeItem: boom });
+    const scope = "boom|KC|1|list";
+    expect(() => rememberList(scope, { search: "x" })).not.toThrow();
+    // the in-memory copy still serves this tab
+    expect(recallList(scope)).toEqual({ search: "x" });
+    expect(() => forgetList(scope)).not.toThrow();
+    expect(recallList(scope)).toBeUndefined();
+  });
+
+  it("reading survives a storage object that throws when it is only touched", () => {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      get() {
+        throw new Error("storage blocked");
+      },
+    });
+    try {
+      expect(recallList("blocked|x")).toBeUndefined();
+      expect(() => rememberList("blocked|x", { a: 1 })).not.toThrow();
+    } finally {
+      Object.defineProperty(globalThis, "window", { configurable: true, writable: true, value: realWindow });
+    }
+  });
+
+  it.each(["{not json", "", "null", "123", '"str"', "[1,2,3]", '{"search":{"x":1},"limit":"80","pos":null}'])(
+    "malformed stored value %j falls back to the defaults",
+    (raw) => {
+      withStorage({ getItem: () => raw, setItem: () => {}, removeItem: () => {} });
+      expect(restore(recallList("junk|scope"), DEFAULTS)).toEqual(DEFAULTS);
+    },
+  );
 });

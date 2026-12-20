@@ -169,28 +169,54 @@ export function clearScrollMemory(): void {
   scrolls.clear();
 }
 
+/** History entries (by router key) whose profile this page lifetime opened itself. */
+const openedHere = new Set<string>();
+
+/** The league a profile belongs to: an online league's id, else the local league's seed. */
+export function profileLeague(seed: number | undefined): string {
+  return onlineSession()?.leagueId ?? `local-${seed ?? 0}`;
+}
+
 /**
  * The open player profile, kept in the router's history entry so the browser's
- * Back button closes the profile (rather than leaving the screen) and a reload
- * on an open profile reopens it. Opening pushes one entry; closing from the
- * dialog's own button goes back one so the stack does not grow.
+ * Back button closes the profile (rather than leaving the screen) and Forward
+ * reopens it. Opening pushes one entry; closing from the dialog's own button
+ * goes back one so the stack does not grow — but only for an entry this page
+ * pushed itself (after a reload there is no knowing what is behind it, so it
+ * is cleared in place instead).
+ *
+ * The entry is stamped with the league it was opened in, and only reads back
+ * in that league: an old entry can never open another league's player who
+ * happens to share an id.
  */
-export function useProfileRoute(): { id: string | null; open: (id: string) => void; close: () => void } {
+export function useProfileRoute(league: string): { id: string | null; open: (id: string) => void; close: () => void } {
   const loc = useLocation();
   const nav = useNavigate();
-  const st = (loc.state ?? {}) as { profile?: string; profilePushed?: boolean };
-  const id = typeof st.profile === "string" ? st.profile : null;
+  const st = (loc.state ?? {}) as { profile?: string; profileLeague?: string };
+  const id = typeof st.profile === "string" && st.profileLeague === league ? st.profile : null;
   const open = useCallback(
-    (next: string) => nav(loc, { state: { ...st, profile: next, profilePushed: true } }),
-    [nav, loc, st],
+    (next: string) => {
+      // the key of the entry about to be pushed is not known yet: remember the intent,
+      // and claim the entry once the router has made it
+      pendingOpen = true;
+      nav(loc, { state: { ...st, profile: next, profileLeague: league } });
+    },
+    [nav, loc, st, league],
   );
+  useEffect(() => {
+    if (pendingOpen && id) {
+      openedHere.add(loc.key);
+      pendingOpen = false;
+    }
+  }, [id, loc.key]);
   const close = useCallback(() => {
-    if (st.profilePushed) {
+    if (openedHere.has(loc.key)) {
       nav(-1);
     } else {
-      const { profile: _p, profilePushed: _pp, ...rest } = st;
+      const { profile: _p, profileLeague: _l, ...rest } = st;
       nav(loc, { replace: true, state: rest });
     }
   }, [nav, loc, st]);
   return { id, open, close };
 }
+let pendingOpen = false;

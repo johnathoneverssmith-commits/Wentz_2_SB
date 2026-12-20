@@ -11,7 +11,7 @@ import { StageLoading } from "@/components/StageLoading";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { careerArc } from "@/state/careerArc";
 import { useNavigate } from "react-router-dom";
-import { listScope, useListMemory, useProfileRoute, useScrollMemory } from "@/state/listMemory";
+import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
 import { ListEmpty } from "@/components/ListEmpty";
 import { DisabledReason } from "@/components/DisabledReason";
 
@@ -89,7 +89,7 @@ export function FreeAgencyBoardTurns() {
   const setDisplaySort = (v: DecisionSort) => remember({ sort: v });
   const setLimit = (fn: (n: number) => number) => remember({ limit: fn(view.limit) });
   const [compared,setCompared] = useState<string[]>([]);
-  const profile = useProfileRoute();
+  const profile = useProfileRoute(profileLeague(s.seed));
   const inspecting = profile.id;
   const setInspecting = (id: string | null) => (id ? profile.open(id) : profile.close());
 
