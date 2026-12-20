@@ -5,6 +5,7 @@ import { restructureContract } from "@/state/contracts.ts";
 import { releaseCharge, releaseObligation } from "@/state/releaseCost.ts";
 import { capUsedOf, createLeague, DEFAULT_CONFIG, expireContracts, fillRosterGaps, recomputeTeamRatings, releaseWithDeadMoney } from "@/state/seed.ts";
 import { applyRelease } from "@/state/reconciliation.ts";
+import { applyTrade } from "@/state/rules.ts";
 
 /**
  * Releasing a player keeps his unpaid guarantee on the books (state/releaseCost.ts): this year's share on `cap.dead`,
@@ -102,12 +103,12 @@ describe("guaranteed release", () => {
     const p = deal(s, [10, 10, 10], 24);
     const from = p.nfl_team;
     const to = Object.keys(s.teams).find((t) => t !== from)!;
-    p.nfl_team = to;
-    p.contract!.team_id = to;
+    applyTrade(s, { id: "t", fromTeam: from, toTeam: to, fromAssets: [{ kind: "player", playerId: p.id }], toAssets: [], aiValueDelta: 0, aiAcceptLikelihood: 0, status: "accepted" }); // the real transfer (the deadline path is in ui-source guaranteeFlow.test.ts)
+    expect(p.contract!.guaranteed).toBe(24);
     const used = from;
     releaseWithDeadMoney(s, p);
     expect(later(s, to).length).toBeGreaterThan(0);
-    expect(later(s, used)).toEqual(later(s, used)); // untouched
+    expect(later(s, used)).toEqual([]); // the old team owes nothing for him
     expect(s.teams[to]!.cap.dead).toBeGreaterThan(0);
   });
 
