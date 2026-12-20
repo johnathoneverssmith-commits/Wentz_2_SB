@@ -125,9 +125,9 @@ export interface GameResult {
    * The immutable inputs this game was simulated from, so its replay stays the played game after rosters, depth
    * charts, staffs and settings change (`online/src/replayBook.ts`). The squads are references into
    * `LeagueState.replayBook`; both stay on the server (`privacyView.stripReplayInputs`). Absent on older results,
-   * which fall back to `replayCheck`.
+   * which fall back to `replayCheck`. `engine` is the stamp of the engine that played it (`online/src/engineStamp.ts`); an archived copy keeps the inputs for as long as it stays in the archive.
    */
-  replayInputs?: { season: number; talentScale: number; offenseAdjust: number; home: string; away: string };
+  replayInputs?: { season: number; talentScale: number; offenseAdjust: number; home: string; away: string; engine?: string };
 }
 
 /** One player as a simulation reads him. */

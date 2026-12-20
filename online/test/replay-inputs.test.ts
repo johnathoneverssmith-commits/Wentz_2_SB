@@ -92,26 +92,27 @@ describe("a replay is the game that was played, however the league moves on", ()
     }
   }, 600_000);
 
-  it("stays the same game across a season rollover, and the archive stays unreplayable and carries no inputs", () => {
+  it("stays the same game across a season rollover, from the archive, which keeps the inputs of the games it keeps", () => {
     const s = league();
     simulateBlock(s, "REG", 1, 2);
     const ids = s.games.map((g) => g.id);
     const before = snap(s, ids.slice(0, 6));
-    // the rollover's own steps, with the games still held: archive, new season, aging
+    // the rollover's own steps: archive, new season, aging, the season's games cleared, inputs pruned
     archiveSeasonGames(s, { gated: true });
     s.season += 1;
     applySeasonAging(s, s.season);
     moveTheLeagueOn(s);
-    expect(snap(s, ids.slice(0, 6))).toEqual(before);
-    // an archived copy carries no inputs and is not offered a replay (docs/past_season_replay.md)
-    expect(s.gameArchive!.length).toBeGreaterThan(0);
-    expect(s.gameArchive!.every((g) => g.replayInputs === undefined)).toBe(true);
-    // the games go with the season: so do their inputs
     s.games = [];
     pruneReplayBook(s);
-    expect(s.replayBook).toBeUndefined();
-    expect(regenerateBroadcast(s, ids[0]!)).toBeNull();
-    expect(findGame(s, s.gameArchive![0]!.id)).toBeDefined(); // the archive's score and box score remain
+    // the archive holds the human teams' games with their inputs; those replay as played (replay-archive.test.ts)
+    expect(s.gameArchive!.length).toBeGreaterThan(0);
+    expect(s.gameArchive!.every((g) => g.replayInputs !== undefined)).toBe(true);
+    const mine = s.gameArchive!.map((g) => g.id).filter((id) => ids.slice(0, 6).includes(id));
+    expect(snap(s, mine)).toEqual(before.filter((_, i) => mine.includes(ids[i]!)));
+    // a game the archive does not keep (a CPU-only game) is gone with the season, and so are its inputs
+    const cpuOnly = ids.find((id) => !s.gameArchive!.some((g) => g.id === id))!;
+    expect(regenerateBroadcast(s, cpuOnly)).toBeNull();
+    expect(findGame(s, s.gameArchive![0]!.id)).toBeDefined();
   }, 300_000);
 
   it("a game saved before inputs were stored keeps the old rule: replayed while its fingerprint matches, else refused", () => {

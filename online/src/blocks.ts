@@ -2,6 +2,7 @@ import { broadcastGame } from "../../src/engine/broadcast.js";
 import { talentScaleOf } from "@/state/talentImpact.ts";
 import "./hiddenDraws.js"; // installs the provider, in a worker thread too
 import { planPairOf, replayStaffPair, staffPairOf, staffRecordOf } from "./staffs.js";
+import { engineStamp } from "./engineStamp.js";
 import { pruneReplayBook, recordSquad, replayInputsOf, squadOf } from "./replayBook.js";
 import { boxScoreOf, trimStoredBoxScores } from "./boxscore.js";
 import { simulateGame } from "../../src/engine/sim.js";
@@ -113,7 +114,16 @@ function dressedNow(state: LeagueState, game: GameResult, code: string): UiPlaye
  * allowed to replay as it always did). The stored score and box score are unaffected either way.
  */
 export function replayUnavailableReason(state: LeagueState, game: GameResult): string | null {
+  const archived = !state.games.some((g) => g.id === game.id);
+  if (archived && !game.replayInputs) {
+    // a past season's game saved before its inputs were kept: nothing to replay it from
+    return "This game can't be replayed play by play: it was archived without its simulation inputs. The score and box score stand as played.";
+  }
   if (game.replayInputs) {
+    // the same engine, or a refusal: a replay on another engine would be another game
+    if (game.replayInputs.engine !== engineStamp()) {
+      return "This game can't be replayed play by play: it was recorded with a different engine version. The score and box score stand as played.";
+    }
     // the inputs travel with the game: nothing that has changed since can alter it
     return squadOf(state, game.replayInputs.home) && squadOf(state, game.replayInputs.away)
       ? null
@@ -291,8 +301,11 @@ export function simulateBlock(
  * four by watching it.
  */
 export function regenerateBroadcast(state: LeagueState, gameId: string) {
-  const game = state.games.find((g) => g.id === gameId);
+  // this season's games first, then the archive (a past season's game keeps its inputs while the archive keeps it)
+  const game: GameResult | undefined = state.games.find((g) => g.id === gameId) ?? state.gameArchive?.find((g) => g.id === gameId);
   if (!game || !game.played) return null;
+  // an archived game without inputs is never re-run from today's league
+  if (!game.replayInputs && !state.games.some((g) => g.id === gameId)) return null;
 
   const out = new Set([...(game.sidelined?.home ?? []), ...(game.sidelined?.away ?? [])]);
   const inputs = game.replayInputs;

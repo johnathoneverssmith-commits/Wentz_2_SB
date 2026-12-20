@@ -1,19 +1,34 @@
 # Past-season replay
 
-**Status: not offered.** A past-season game (`LeagueState.gameArchive`) cannot be re-simulated faithfully, so the UI
-never offers a replay for one. `state/gameHistory.ts` `archivedGameView` is the single source of what is shown:
-the recorded trace (last season only) as recorded, else the scoring summary or box score plus the line
-"Replay is unavailable for past seasons...". Current-season replay (`online/src/blocks.ts` `regenerateBroadcast`)
-is unaffected.
+**Status: offered online, for the games the archive keeps.** An archived game (`LeagueState.gameArchive`: the human
+teams' games of the last `ARCHIVE_SEASONS_KEPT` = 5 seasons, preseason games of the last 2) keeps its server-only
+simulation inputs (`GameResult.replayInputs` + the content-addressed `LeagueState.replayBook`,
+`online/src/replayBook.ts`) exactly as long as the archive keeps the game. `pruneReplayBook` runs after the archive is
+trimmed (rollover, preseason wipe, block start) and keeps only squads referenced by a game in `state.games` or the
+archive; a dropped archived game takes its squads and players with it. Solo (offline) leagues keep no inputs and are
+unchanged: stored trace, else summary, else score (`archivedGameView`).
 
-**Current season (online):** each game now stores the immutable inputs it was simulated from
-(`GameResult.replayInputs` + the content-addressed `LeagueState.replayBook`, `online/src/replayBook.ts`: both
-squads as simulated, depth order, season, talent scale, offense adjust), so a replay stays the played game after trades,
-cuts, depth, staff and settings changes. They are server-only (`privacyView.stripReplayInputs`), are pruned with the
-season's games at rollover, and are not copied into the archive: the archive policy below is unchanged and past-season
-games still are not replayed. Games saved before this keep the old fingerprint check (refused if inputs moved).
+**Route.** `GET /leagues/:id/games/:gameId/broadcast` finds the game in `state.games`, then the archive. Visibility is not
+widened: a current game needs the GM's reveal markers (`visibleGames`); an archived one must be in `visibleArchive` (the
+GMs who had revealed it when it was archived). A CPU-only game is not archived and so not replayable after rollover.
 
-## Why the archive is not enough
+**Compatibility.** Each game's `replayInputs.engine` is a stamp (`online/src/engineStamp.ts`): sha-256 (16 hex) of the
+engine artifacts (`REQUIRED_ARTIFACTS`), the reference pool version, every `src/engine/*.ts` file's bytes and
+`REPLAY_FORMAT`, computed once per process. If the running stamp differs, or a game has no stamp, the route answers 409
+("recorded with a different engine version ... score and box score stand") instead of producing a different game. Any
+edit to `src/engine/*.ts`, even a comment, therefore refuses older replays; UI-side adapter code is not hashed, so a
+change that alters what it feeds the engine must bump `REPLAY_FORMAT`. An archived game saved without inputs is refused.
+
+**Privacy.** `privacyView.stripReplayInputs` removes the book and every reference (games and archive) from each
+client copy; replay and refusal paths log nothing of the inputs (tests spy on console and scan pull, poll, feed, errors).
+
+**Storage (measured, 32 teams, 2 human GMs, full 17-week season + playoffs, 5 archived seasons).** Per season the book adds about
+0.45 MB raw JSON (about 20 squads, about 1,000 rating lines) plus ~5 KB of references. At full retention: 2.2 MB raw JSON
+added to a 3.8 MB league (6.0 MB total); JSONB `pg_column_size` 1.36 MB -> 2.20 MB; `withLeague` round trip about
+404 ms -> 505 ms, read 22 -> 47 ms. More human GMs mean more archived games and more distinct opponents; the cost is
+bounded by 32 teams x seasons kept x distinct ratings.
+
+## History: why the archive alone is not enough
 A replay is `broadcastGame(seed, ...)` with the rosters, depth charts, weather, plans, staffs, scale and event
 state of that day. The archive keeps (from `GameResult`): score, totals, scoring plays, player lines, `plans`,
 `staffs`, `weather` (display string only), `sidelined`, `eventRatings`, and, for the previous season only, the

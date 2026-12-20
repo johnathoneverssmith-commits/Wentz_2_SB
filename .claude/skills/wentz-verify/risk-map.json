@@ -43,6 +43,7 @@
     "poll-unchanged.test.ts",
     "potential-privacy.test.ts",
     "pull-staff-snapshots.test.ts",
+    "replay-archive-db.test.ts",
     "replay-inputs-db.test.ts",
     "reliability-audit.test.ts",
     "reliability-mp1.test.ts",

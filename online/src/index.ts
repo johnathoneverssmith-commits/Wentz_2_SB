@@ -556,11 +556,14 @@ get("/leagues/:id/games/:gameId/broadcast", async (ctx) => {
   if (!franchise) throw new ActionError("You're not in this league.", 403);
 
   const gameId = ctx.params.gameId!;
+  // this season's games by what the GM has revealed; a past season's by the archive, which keeps a game only
+  // for the GMs who had revealed it when it was archived (`visibleArchive`)
   const seen = visibleGames(loaded.state, franchise.gmId);
-  if (!seen.some((g) => g.id === gameId)) {
+  const seenArchived = visibleArchive(loaded.state.gameArchive, franchise.gmId);
+  if (!seen.some((g) => g.id === gameId) && !seenArchived.some((g) => g.id === gameId)) {
     throw new ActionError("You haven't watched that game yet.", 403);
   }
-  const played = loaded.state.games.find((g) => g.id === gameId);
+  const played = loaded.state.games.find((g) => g.id === gameId) ?? loaded.state.gameArchive?.find((g) => g.id === gameId);
   // never show a different game as this one: when its inputs have moved on the replay is refused (the box score stands)
   const unavailable = played ? replayUnavailableReason(loaded.state, played) : null;
   if (unavailable) throw new ActionError(unavailable, 409);
