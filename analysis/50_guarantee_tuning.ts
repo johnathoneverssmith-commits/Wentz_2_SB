@@ -1,3 +1,4 @@
+// @ts-nocheck -- a measurement harness driving the UI store untyped (any-typed league state); it is run, not imported.
 /**
  * 50_guarantee_tuning.ts -- bounded multi-season CPU cap comparison of two contract-guarantee rule sets.
  *
