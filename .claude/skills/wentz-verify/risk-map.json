@@ -18,6 +18,7 @@
   ],
 
   "databaseSuites": [
+    "readmit-rules.test.ts",
     "commissioner-away.test.ts",
     "session-revocation.test.ts",
     "login-throttle-http.test.ts",

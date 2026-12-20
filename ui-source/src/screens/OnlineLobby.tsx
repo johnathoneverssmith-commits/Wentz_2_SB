@@ -1,4 +1,5 @@
 import { ManualPicksInput } from "@/components/ManualPicksInput";
+import { ReadmitRemoved } from "../components/ReadmitRemoved";
 import { CopyButton, inviteLink } from "@/components/CopyButton";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { displaySeasonFor } from "@/state/stageMachine";
@@ -1429,6 +1430,7 @@ function ManageGms({
           )}
         </div>
       ))}
+      <ReadmitRemoved leagueId={leagueId} client={client} />
       {note && (
         <p className="lobby-sub online-gms-note" role="status">
           {note}
