@@ -13,6 +13,7 @@
  * ever writes structured fields (event id, tier, target, duration, deltas);
  * the screens render text from those fields, never the other way around.
  */
+import { hiddenSeed } from "./hiddenDraws.ts";
 import type {
   HoodedFigureBranch,
   HoodedFigureEncounter,
@@ -181,7 +182,9 @@ export function updateHoodedFigureStreaks(s: LeagueState): void {
 // ---- §8: deterministic hidden thresholds ----
 
 function generateThresholds(teamCode: string, season: number): HoodedFigureThresholds {
-  const rng = mulberry(hashString(`${teamCode}|${season}|hoodedFigureThresholds`));
+  // the figure's price points are hidden: a hash of two public strings would let any GM compute them (`hiddenDraws.ts`)
+  const label = `${teamCode}|${season}|hoodedFigureThresholds`;
+  const rng = mulberry(hiddenSeed(`figure|${label}`) ?? hashString(label));
   const raw = (
     [
       THRESHOLD_CENTERS.t1 + gaussian(rng) * THRESHOLD_SPREAD,
@@ -746,7 +749,9 @@ export function resolveHoodedFigureEncounter(s: LeagueState, teamCode: string, p
     return encounter;
   }
 
-  const rng = mulberry(hashString(`${teamCode}|${s.season}|hoodedFigureResolve|${payment}`));
+  // ...and so is the outcome of a payment, which a GM could otherwise try every amount against before paying
+  const label = `${teamCode}|${s.season}|hoodedFigureResolve|${payment}`;
+  const rng = mulberry(hiddenSeed(`figure|${label}`) ?? hashString(label));
   const swindle = rng() < SWINDLE_RATE;
   encounter.swindle = swindle;
   if (swindle) return encounter;

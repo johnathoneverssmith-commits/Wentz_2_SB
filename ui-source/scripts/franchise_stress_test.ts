@@ -6,7 +6,7 @@ import { performance } from "node:perf_hooks";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { LeagueState, Player, Stage } from "../src/domain/index.ts";
-import { DEFAULT_CONFIG } from "../src/state/seed.ts";
+import { DEFAULT_CONFIG, capUsedOf } from "../src/state/seed.ts";
 import { ROSTER_SIZE } from "../src/sim/roster-template.ts";
 
 // The store's browser save is kept in memory. Disable the optional HTTP adapter
@@ -150,7 +150,8 @@ function validate(s: LeagueState, li: number, seed: number, phase: string): void
   for (const [code, team] of Object.entries(s.teams)) {
     const players = roster(s, code);
     if (![team.cap.total, team.cap.used, team.cap.dead].every(Number.isFinite)) failure(li, seed, phase, "nonfinite_cap", { code, cap: team.cap });
-    const contractTotal = players.reduce((n,p) => n + (p.contract?.cap_hit_by_year[0] ?? 0), 0);
+    // the ledger is everything the books hold: contracts, the practice squad and this year's dead money (`capUsedOf`)
+    const contractTotal = capUsedOf(s, code);
     if (Math.abs(contractTotal - team.cap.used) > 0.11) failure(li, seed, phase, "cap_ledger_mismatch", { code, used: team.cap.used, contractTotal });
     if (players.length < 0 || (phase === "preseason" && players.length !== ROSTER_SIZE)) failure(li, seed, phase, "roster_size", { code, size: players.length });
     for (const list of Object.values(s.depthChart[code] ?? {})) for (const id of list ?? []) {

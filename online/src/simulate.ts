@@ -12,7 +12,7 @@
  * only who calls it and where the answer goes.
  */
 import { talentScaleOf } from "@/state/talentImpact.ts";
-import { eventRatingsField } from "./blocks.js";
+import { eventRatingsField, gameSeed } from "./blocks.js";
 import { planPairOf, staffPairOf, staffRecordOf } from "./staffs.js";
 import { boxScoreOf, trimStoredBoxScores } from "./boxscore.js";
 import { simulateGame } from "../../src/engine/sim.js";
@@ -31,22 +31,6 @@ import { deadlineFor, finishPlayedWeek, stageName } from "./phases.js";
 /** The engine spells the Rams "LA"; this UI spells them "LAR". */
 const toEngine = (code: string): string => (code === "LAR" ? "LA" : code);
 
-/**
- * Deterministic per league, season, week and matchup.
- *
- * Two GMs hitting "simulate" a second apart must not produce two different
- * weeks, and a week replayed after a crash must come out identical — both
- * fall out of the seed being a function of the fixture rather than the clock.
- */
-function gameSeed(state: LeagueState, week: number, phase: string, home: string, away: string): number {
-  const key = `${state.season}|${week}|${phase}|${home}|${away}`;
-  let h = 0x811c9dc5;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
 
 /**
  * Runs the current week for a league, if every human GM has readied up.
@@ -73,6 +57,8 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
       return {
         result: { played: false, reason: "It isn't a game week.", week: state.week, results: 0 },
         state,
+        // nothing was played or moved: no version bump, no commit notification, no 409 for a GM holding the old view
+        unchanged: true,
       } satisfies { result: WeekOutcome } & Applied;
     }
     if (!humanGate(state)) {
@@ -85,6 +71,8 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
           results: 0,
         },
         state,
+        // nothing was played or moved: no version bump, no commit notification, no 409 for a GM holding the old view
+        unchanged: true,
       } satisfies { result: WeekOutcome } & Applied;
     }
 
@@ -122,6 +110,8 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
           results: 0,
         },
         state,
+        // nothing was played or moved: no version bump, no commit notification, no 409 for a GM holding the old view
+        unchanged: true,
       } satisfies { result: WeekOutcome } & Applied;
     }
 
@@ -166,7 +156,7 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
 
     const results: GameResult[] = [];
     for (const g of todo) {
-      const seed = gameSeed(state, state.week, phase, g.homeTeam, g.awayTeam);
+      const { seed, keyed } = gameSeed(state, state.week, phase, g.homeTeam, g.awayTeam);
       const homeRoster = rosterFor(g.homeTeam);
       const awayRoster = rosterFor(g.awayTeam);
       const sim = simulateGame(seed, toEngine(g.homeTeam), toEngine(g.awayTeam), {
@@ -202,6 +192,7 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
         sidelined: { home: sidelinedOf.get(g.homeTeam) ?? [], away: sidelinedOf.get(g.awayTeam) ?? [] },
         ...eventRatingsField(deltasOf.get(g.homeTeam) ?? {}, deltasOf.get(g.awayTeam) ?? {}),
         weather: describeWeather(sim.weather),
+        ...(keyed ? { seedKeyed: true as const } : {}),
         // same seed and the same rosters, so the drives it walks through are
         // the drives that produced the score above
         ...(watched

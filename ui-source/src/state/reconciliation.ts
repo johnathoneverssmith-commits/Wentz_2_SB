@@ -1,8 +1,8 @@
 import { minSalaryM } from "./capEconomy.ts";
-import { eventCapReliefFor } from "./randomEvents.ts";
 import type { LeagueState, Player } from "@/domain";
 import { onInjuredReserve } from "./injuries";
-import { releasePenalty, releaseToMarket } from "./seed";
+import { capUsedOf, releasePenalty, releaseToMarket } from "./seed";
+import { chargeRelease, releaseCharge } from "./releaseCost.ts";
 import { recordDeparture } from "./departures.ts";
 export { recordDeparture, recentReleasesOf } from "./departures.ts";
 import { POSITIONS } from "@/domain";
@@ -35,20 +35,22 @@ export function rosterOf(s: LeagueState, teamCode: string): Player[] {
 }
 
 /**
- * The roster's contracts this year — what reconciliation holds to the cap.
- *
- * Dead money (`cap.dead`) is left out on purpose. It is on the books and it
- * shrinks the room to add anyone (`cap.used` carries it), but it can't make a
- * roster illegal: counting it here meant each cut freed only part of its hit,
- * and a CPU team $46M over after a fantasy draft cut itself to 42 players.
+ * What the books hold against the cap: THE authoritative cap figure for legality, signing room and every plan that
+ * decides how much to cut. Every roster and practice-squad contract plus this year's dead money, less any event relief.
+ * It is `capUsedOf` (the same sum `cap.used` keeps), so a staff plan, a CPU trim, the reconciliation gate and the
+ * screens agree on one number; a team whose contracts fit but whose contracts and dead money do not is over the cap.
+ * Next year's equivalent is `nextYearCommitments` (it adds `deadLater[0]`); later years add `deadBySeason`.
+ */
+export function capBooked(s: LeagueState, teamCode: string): number {
+  return capUsedOf(s, teamCode);
+}
+
+/**
+ * The contracts alone this year (roster and practice squad), without dead money: what the screens show as "used" before
+ * adding the dead line. Legality is `capBooked`, not this.
  */
 export function capUsed(s: LeagueState, teamCode: string): number {
-  return (
-    Math.round(
-      // room a random event handed back this year counts for the team, as it does on the cap screen
-      (rosterOf(s, teamCode).reduce((n, p) => n + (p.contract?.cap_hit_by_year[0] ?? 0), 0) - eventCapReliefFor(s, teamCode)) * 10,
-    ) / 10
-  );
+  return Math.round((capBooked(s, teamCode) - (s.teams[teamCode]?.cap.dead ?? 0)) * 10) / 10;
 }
 
 /** The minimum this game needs at each position to field a legal lineup. */
@@ -71,11 +73,12 @@ export function reconciliationIssues(s: LeagueState, teamCode: string): Reconcil
   const team = s.teams[teamCode];
 
   if (team) {
-    const used = Math.round((everyone.reduce((n, p) => n + (p.contract?.cap_hit_by_year[0] ?? 0), 0) - eventCapReliefFor(s, teamCode)) * 10) / 10;
-    if (used > team.cap.total) {
+    const used = capBooked(s, teamCode);
+    if (used > team.cap.total + 1e-6) {
+      const dead = team.cap.dead ?? 0;
       issues.push({
         kind: "cap",
-        message: `$${(used - team.cap.total).toFixed(1)}M over the salary cap.`,
+        message: `$${(used - team.cap.total).toFixed(1)}M over the salary cap${dead > 0 ? ` (counting $${dead.toFixed(1)}M of dead money)` : ""}.`,
       });
     }
   }
@@ -156,12 +159,13 @@ export function applyRelease(s: LeagueState, teamCode: string, playerId: string)
   const p = s.players[playerId];
   const team = s.teams[teamCode];
   if (!p || !team) return;
-  const penalty = releasePenalty(p);
+  const charge = releaseCharge(p);
+  const penalty = charge.now;
   recordDeparture(s, teamCode, playerId);
   // onto the open market (a cut used to vanish from it)
   releaseToMarket(s, p);
   // dead money: the cost of the release stays on this year's books
-  team.cap.dead = Math.round(((team.cap.dead ?? 0) + penalty) * 10) / 10;
+  chargeRelease(team, charge);
   team.cap.used = Math.round((team.cap.used + penalty) * 10) / 10;
 }
 
@@ -174,7 +178,7 @@ export function applyRelease(s: LeagueState, teamCode: string, playerId: string)
  * that fills its secondary this way will be visibly terrible at it.
  */
 export function makeEmergencyPlayer(
-  s: LeagueState,
+  s: Pick<LeagueState, "season">,
   teamCode: string,
   position: string,
   index: number,
@@ -246,7 +250,7 @@ export function fillPositionalGaps(s: LeagueState, teamCode: string): number {
     let have = counts.get(pos) ?? 0;
     while (have < need) {
       const MIN_SALARY_M = minSalaryM(s);
-      const room = team ? team.cap.total - capUsed(s, teamCode) : 0;
+      const room = team ? team.cap.total - capBooked(s, teamCode) : 0;
       const street =
         room >= MIN_SALARY_M
           ? Object.values(s.players)
@@ -298,7 +302,8 @@ export function planStaffTrim(s: LeagueState, teamCode: string): Player[] {
   const sim: LeagueState = {
     ...s,
     players: { ...s.players },
-    teams: { ...s.teams, [teamCode]: { ...team, cap: { ...team.cap } } },
+    // (deadLater is an array a release appends to in place: copy it too, or the plan would charge the real league)
+    teams: { ...s.teams, [teamCode]: { ...team, cap: { ...team.cap, ...(team.cap.deadLater ? { deadLater: [...team.cap.deadLater] } : {}) } } },
     standingFreeAgents: [...(s.standingFreeAgents ?? [])],
   };
   const cuts: Player[] = [];

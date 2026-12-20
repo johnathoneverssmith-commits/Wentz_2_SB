@@ -5,6 +5,7 @@ import type { LeagueState, Player } from "@/domain";
 
 import { unitGainer } from "./unitValue.ts";
 import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
+import { termsProblem } from "./contractTerms.ts";
 import { contractTermsFor, humanFaRounds, isAiTeam, offerToContract, readTeamTimeline } from "./rules";
 import { capUsedOf } from "./seed.ts";
 import { marketScale, minSalaryM } from "./capEconomy.ts";
@@ -114,6 +115,15 @@ export function onTheClock(s: LeagueState): string | undefined {
   return e.order[e.turnIndex];
 }
 
+/**
+ * Names the turn a move was made for (stage, season, round, seat in the order). A request that carries it is applied
+ * only while that turn is still the one on the clock, so a retry after a lost reply cannot spend the next round's turn.
+ */
+export function freeAgencyTurnToken(s: LeagueState): string {
+  const e = s.freeAgencyEvent;
+  return e ? `fa${s.stage}.${s.season}.${e.round}.${e.turnIndex}` : "";
+}
+
 /** The leading offer for a player right now, for the board to show. */
 export function leadingOffer(s: LeagueState, playerId: string, index?: RosterRatings): Offer | null {
   const e = s.freeAgencyEvent;
@@ -152,14 +162,11 @@ export function checkOffer(
   if (e.signed.some((x) => x.playerId === playerId)) {
     return { ok: false, reason: "He's already signed." };
   }
-  if (!Number.isFinite(salary) || salary <= 0) return { ok: false, reason: "Enter a salary." };
+  // the figures may be whatever a client sent: real numbers only, and a salary that is still money once rounded to a tenth
   const maxDeal = Math.round(MAX_CONTRACT_M * marketScale(s) * 10) / 10;
-  if (salary > maxDeal) {
-    return { ok: false, reason: `No deal can pay more than $${maxDeal}M a year.` };
-  }
-  if (!Number.isInteger(years) || years < 1 || years > 5) {
-    return { ok: false, reason: "Contracts run one to five years." };
-  }
+  const problem = termsProblem({ salary, years }, maxDeal);
+  if (problem) return { ok: false, reason: problem };
+  if (Math.round(salary * 10) / 10 <= 0) return { ok: false, reason: "Enter a salary." };
   return { ok: true };
 }
 

@@ -7,13 +7,14 @@
  * is no lobby, no matchmaking and no public directory, because none of those
  * are what this is for.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type pg from "pg";
 
 import type { DeadlineChoice, LeagueConfig, LeagueState } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { cleanConfigPatch } from "@/state/rules.ts";
-import { ensureScoutSalt, onlineScoutingAllowed } from "./scouting.js";
+import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
+import { SALT_BYTES, ensureScoutSalt, onlineScoutingAllowed } from "./scouting.js";
 import { createLeague, DEFAULT_CONFIG } from "@/state/seed.ts";
 import { syncAiGms } from "@/state/aiGms.ts";
 
@@ -81,7 +82,10 @@ export async function createOnlineLeague(
     humanGmCount: humanSlots,
     ...(wantScouting === true ? { scouting: true } : {}),
   };
-  const state: LeagueState = createLeague(Date.now() % 100_000, config);
+  // the league's secret is made first: the opening draft class and (in a DNA league) every player's ceiling are drawn
+  // from it, not from the seed the pull carries (`hiddenDraws.ts`)
+  const salt = randomBytes(SALT_BYTES);
+  const state: LeagueState = withHiddenDraws(hiddenKeyFrom(salt), () => createLeague(Date.now() % 100_000, config));
 
   // Nobody has claimed anything yet, so every GM slot starts unowned. The
   // single-player seed hands GM 1 to "You" and pre-assigns the rest; online,
@@ -120,7 +124,7 @@ export async function createOnlineLeague(
       ],
     );
     // the scouting salt is made in the same transaction as the league: it exists or the league does not
-    if (config.scouting) await ensureScoutSalt(client, id);
+    await ensureScoutSalt(client, id, salt);
     await client.query(
       `INSERT INTO league_state (league_id, state, season, stage, week)
        VALUES ($1, $2, $3, $4, $5)`,
@@ -179,10 +183,22 @@ export async function leagueByInvite(
  * the second insert fails rather than both succeeding. The check before it is
  * there to give the loser a sentence rather than a constraint violation.
  */
+function sameInvite(a: string, b: string): boolean {
+  const x = Buffer.from(a), y = Buffer.from(b.toUpperCase());
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
 export async function claimTeam(
   leagueId: string,
   userId: string,
   teamCode: string,
+  /**
+   * Admission, checked under the league lock. The HTTP route always passes it: a seat is taken with the league's invite
+   * code (what `/invites/:code` and the join screen use) or by the commissioner. A league id alone — which every
+   * current and former member, and anyone shown a lobby, knows — admits nobody. Internal callers that omit it have
+   * already decided who may sit.
+   */
+  admission?: { inviteCode?: string | undefined },
 ): Promise<{ teamCode: string; gmId: string }> {
   // Through `withLeague`, like every other change to a league: it used to
   // write the document on its own, so the other GMs' open pages weren't told
@@ -191,12 +207,36 @@ export async function claimTeam(
   try {
     const { result } = await withLeague(
       leagueId,
-      async ({ state }, client) => {
+      async ({ state, league }, client) => {
+        // an archived league "can't be joined" (`archiveLeague`) — that held for the invite code and not for this
+        const live = await client.query(`SELECT 1 FROM leagues WHERE id = $1 AND archived_at IS NULL`, [leagueId]);
+        if (!live.rows[0]) throw new ActionError("That league has been archived, so it can't be joined.", 409);
+        if (admission) {
+          const typed = (admission.inviteCode ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+          const ok = typed.length > 0 && sameInvite(typed, league.inviteCode);
+          if (!ok && league.commissioner !== userId) {
+            throw new ActionError("Joining a league takes its invite code.", 403);
+          }
+        }
         const already = await client.query(
           `SELECT team_code FROM franchises WHERE league_id = $1 AND user_id = $2`,
           [leagueId, userId],
         );
         if (already.rows[0]) throw new ActionError("You already have a team in this league.");
+
+        // Someone the commissioner removed does not get back in by knowing the (unchanged) invite code: the
+        // commissioner must re-admit them first. A member who simply left is not in this table's `removed` state and
+        // rejoins with the invite and an open seat. The commissioner's own claim needs no permission.
+        if (league.commissioner !== userId) {
+          const exit = await client.query<{ how: string; readmitted_at: Date | null }>(
+            `SELECT how, readmitted_at FROM league_exits WHERE league_id = $1 AND user_id = $2 FOR UPDATE`,
+            [leagueId, userId],
+          );
+          const e = exit.rows[0];
+          if (e && e.how === "removed" && !e.readmitted_at) {
+            throw new ActionError("The commissioner removed you from this league. Ask them to re-admit you before you can rejoin.", 403);
+          }
+        }
 
         const taken = await client.query(
           `SELECT 1 FROM franchises WHERE league_id = $1 AND team_code = $2 AND user_id IS NOT NULL`,
@@ -248,6 +288,8 @@ export async function claimTeam(
           if (played.length > 0) gm.joinedSeason = Math.max(...played) + 1;
           else delete gm.joinedSeason;
         }
+        // back in a seat: any earlier exit (and its re-admission) is spent
+        await client.query(`DELETE FROM league_exits WHERE league_id = $1 AND user_id = $2`, [leagueId, userId]);
         if (state.teams[teamCode]) {
           state.teams[teamCode]!.controlledBy = { kind: "human", gmId: open.gm_id };
           syncAiGms(state);
@@ -385,12 +427,32 @@ export async function vacateSeat(
       leagueId,
       teamCode,
     ]);
+    // how this membership ended, durably: leaving may rejoin with the invite; being removed needs re-admission
+    await client.query(
+      `INSERT INTO league_exits (league_id, user_id, how, team_code, removed_by)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (league_id, user_id) DO UPDATE
+         SET how = EXCLUDED.how, team_code = EXCLUDED.team_code, ended_at = now(),
+             removed_by = EXCLUDED.removed_by, readmitted_at = NULL, readmitted_by = NULL`,
+      [leagueId, row.user_id, leaving ? "left" : "removed", teamCode, leaving ? null : commissionerId],
+    );
     const gm = state.gms.find((g) => g.id === row.gm_id);
     const was = gm?.name ?? teamCode;
     if (gm) {
       gm.isHuman = false;
       gm.name = "Open seat";
+      // the identity the person chose was theirs, not the seat's: the CPU runs the team on its own GM's, and the next
+      // person to take the seat does not inherit (or get to read) their predecessor's private pick
+      delete gm.strategy;
       delete state.readiness[gm.id];
+      // Ownership on a vacated seat. TEAM-owned stays with the franchise and passes to its next GM: the game plan
+      // (`gamePlans[team]`), the camp plan and its results (`trainingCamp`), the scouting reports bought for the team
+      // (`scouting.reports[team]`), the roster, depth chart and finances. PERSON-owned goes with the person: their
+      // strategy (above), their starred draft prospects (keyed by this seat's GM id, so the next GM would otherwise
+      // read them), their readiness, their push subscriptions and session (keyed to the account, and a push goes to
+      // whoever holds the seat now), and their access to the league (the seat row, the stream, every pull).
+      if (state.draftTargets) delete state.draftTargets[gm.id];
+      if (state.draft?.targetsByGm) delete state.draft.targetsByGm[gm.id];
     }
     if (state.teams[teamCode]) state.teams[teamCode]!.controlledBy = { kind: "ai" };
     syncAiGms(state);
@@ -414,7 +476,49 @@ export async function vacateSeat(
         },
       ],
     };
-  }, { actorUserId: commissionerId, allowWhilePaused: true });
+  }, { actorUserId: commissionerId, allowWhilePaused: true, ...(leaving ? {} : { commissionerOnly: commissionerId }) });
+  return { ok: true };
+}
+
+/** Who the commissioner has removed, and whether each may come back; for the commissioner's controls. */
+export async function removedMembers(
+  leagueId: string,
+): Promise<Array<{ userId: string; name: string; teamCode: string | null; removedAt: string; readmitted: boolean }>> {
+  const rows = await pool.query<{ user_id: string; name: string; team_code: string | null; ended_at: Date; readmitted_at: Date | null }>(
+    `SELECT e.user_id, u.name, e.team_code, e.ended_at, e.readmitted_at
+       FROM league_exits e JOIN users u ON u.id = e.user_id
+      WHERE e.league_id = $1 AND e.how = 'removed' ORDER BY e.ended_at`,
+    [leagueId],
+  );
+  return rows.rows.map((r) => ({
+    userId: r.user_id,
+    name: r.name,
+    teamCode: r.team_code,
+    removedAt: r.ended_at.toISOString(),
+    readmitted: r.readmitted_at != null,
+  }));
+}
+
+/**
+ * The commissioner lets a removed member come back. It is permission only: the person still needs the invite code and
+ * an open seat. Checked against the commissioner under the league lock, like every other commissioner action.
+ */
+export async function readmitMember(leagueId: string, commissionerId: string, userId: string): Promise<{ ok: true }> {
+  await withLeague(leagueId, async ({ state }, client) => {
+    const done = await client.query(
+      `UPDATE league_exits SET readmitted_at = now(), readmitted_by = $3
+        WHERE league_id = $1 AND user_id = $2 AND how = 'removed'`,
+      [leagueId, userId, commissionerId],
+    );
+    if (done.rowCount === 0) throw new ActionError("That person hasn't been removed from this league.", 404);
+    const named = await client.query<{ name: string }>(`SELECT name FROM users WHERE id = $1`, [userId]);
+    // a real commit (not `unchanged`, which rolls back): the permission is the write
+    return {
+      result: null,
+      state,
+      events: [{ kind: "league.readmitted", summary: `The commissioner let ${named.rows[0]?.name ?? "a former GM"} rejoin the league.` }],
+    };
+  }, { actorUserId: commissionerId, commissionerOnly: commissionerId, allowWhilePaused: true });
   return { ok: true };
 }
 

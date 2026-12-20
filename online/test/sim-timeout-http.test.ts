@@ -120,7 +120,9 @@ describe("a hung simulation worker, over real HTTP", () => {
     const created = await a.call("POST", "/leagues", { name: `Sim timeout ${stamp}`, humanSlots: 2 });
     leagueId = created.body.leagueId ?? created.body.id;
     expect((await a.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "GB" })).status).toBe(200);
-    expect((await b.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "KC" })).status).toBe(200);
+    // a seat is taken with the invite code (admission, #152)
+    const invite = (await db!.query("SELECT invite_code FROM leagues WHERE id = $1", [leagueId])).rows[0].invite_code as string;
+    expect((await b.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "KC", inviteCode: invite })).status).toBe(200);
     // the fixture: the first regular-season checkpoint (as in the database suites); everything after is the real server
     const seeded = (await read()).state;
     seeded.stage = "regularSeason";

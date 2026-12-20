@@ -18,9 +18,14 @@
   ],
 
   "databaseSuites": [
+    "readmit-rules.test.ts",
     "commissioner-away.test.ts",
+    "session-revocation.test.ts",
+    "login-throttle-http.test.ts",
+    "membership-removal.test.ts",
     "commissioner-recovery.test.ts",
     "commissioner-transfer.test.ts",
+    "coaching-delegation-sweep-race.test.ts",
     "coaching-market-db.test.ts",
     "coaching-market-inbox.test.ts",
     "concurrency.test.ts",
@@ -40,6 +45,8 @@
     "poll-unchanged.test.ts",
     "potential-privacy.test.ts",
     "pull-staff-snapshots.test.ts",
+    "replay-archive-db.test.ts",
+    "replay-inputs-db.test.ts",
     "reliability-audit.test.ts",
     "reliability-mp1.test.ts",
     "reliability-mp3.test.ts",
@@ -51,7 +58,17 @@
     "two-account-http.test.ts",
     "universe.test.ts",
     "vacate-advances.test.ts",
-    "vacate-seat.test.ts"
+    "guarantee-flow-db.test.ts",
+    "vacate-seat.test.ts",
+    "authz-lifecycle.test.ts",
+    "hidden-info-audit.test.ts",
+    "hidden-info-regression.test.ts",
+    "reliability-interleave.test.ts",
+    "results-forecast.test.ts",
+    "rollover-failure.test.ts",
+    "seed-exposure.test.ts",
+    "simulate-week-noop.test.ts",
+    "take-turn-stale.test.ts"
   ],
 
   "scratch": [
