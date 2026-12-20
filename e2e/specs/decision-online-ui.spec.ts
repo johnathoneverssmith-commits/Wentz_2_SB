@@ -95,8 +95,9 @@ test.describe('UI-4 controlled deadline counter presentation',()=>{
   await expect(page.getByRole('button',{name:'Send Counter',exact:true})).toHaveCount(0);
   transport.setViewer({teamCode:otherCode,gmId:proposer.id});await page.reload();await expect(page.getByText('They countered.',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Counter',exact:true})).toHaveCount(0);
-  page.once('dialog',async dialog=>{expect(dialog.message()).toContain('Accept this trade');await dialog.accept();});
-  await page.getByRole('button',{name:'Accept',exact:true}).click();await expect.poll(()=>transport.requests.length).toBe(2);
+  await page.getByRole('button',{name:'Accept',exact:true}).click();
+  const confirmDialog=page.getByRole('alertdialog',{name:'Accept this trade?'});await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole('button',{name:'Accept trade'}).click();await expect.poll(()=>transport.requests.length).toBe(2);
   {const {turn,...move}=transport.requests[1]!.payload.move as Record<string,unknown>;expect(move).toEqual({kind:'accept'});expect(turn).toMatch(/^td\d+\./);}expect(transport.unexpected).toEqual([]);
   await expect(page.getByRole('status').filter({hasText:'Your last negotiation'})).toContainText('trade made with');
  });

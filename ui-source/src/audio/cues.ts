@@ -45,7 +45,27 @@ export function cue(name: Cue): void {
   if (!bus) return;
   const t = audio.now() + 0.02;
   CUES[name](bus, t);
+  // The music steps back while the cue sounds, so it is heard over the
+  // climax of the build. Only when the player can hear effects at all.
+  const duck = DUCK[name];
+  if (audio.settings.sfxVolume > 0) audio.duckMusic(`cue:${name}`, duck.depth, duck.seconds);
 }
+
+/** How far the music drops (a fraction of the player's setting) and for how long, per cue. */
+const DUCK: Record<Cue, { depth: number; seconds: number }> = {
+  onTheClock: { depth: 0.5, seconds: 2.2 },
+  pickMade: { depth: 0.75, seconds: 0.9 },
+  touchdown: { depth: 0.35, seconds: 3.2 },
+  fieldGoal: { depth: 0.55, seconds: 1.8 },
+  turnover: { depth: 0.6, seconds: 1.9 },
+  injury: { depth: 0.7, seconds: 1.3 },
+  tradeOffer: { depth: 0.8, seconds: 0.9 },
+  signed: { depth: 0.8, seconds: 0.9 },
+  newJob: { depth: 0.6, seconds: 1.4 },
+  gameWon: { depth: 0.45, seconds: 2.6 },
+  gameLost: { depth: 0.65, seconds: 1.4 },
+  champion: { depth: 0.3, seconds: 6.2 },
+};
 
 type Player = (dest: AudioNode, t: number) => void;
 

@@ -93,7 +93,7 @@ test.describe('UI-4 deadline',()=>{
   await page.setViewportSize({width:390,height:844});await page.goto('/');const before=await saved(page);
   const accept=page.getByRole('button',{name:'Accept',exact:true});
   if(await accept.count()){
-   page.once('dialog',async dialog=>{expect(dialog.message()).toContain('Accept this trade');await dialog.accept();});await accept.click();
+   await accept.click();const confirmDialog=page.getByRole('alertdialog',{name:'Accept this trade?'});await expect(confirmDialog).toBeVisible();await confirmDialog.getByRole('button',{name:'Accept trade'}).click();
   }else{
    const pass=page.getByRole('button',{name:'Pass this turn',exact:true});
    page.once('dialog',async dialog=>{expect(dialog.message()).toContain('Pass');await dialog.accept();});await pass.click();
