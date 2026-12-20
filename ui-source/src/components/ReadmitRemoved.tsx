@@ -65,7 +65,16 @@ export function RemovedMembersView({
   );
 }
 
-export function ReadmitRemoved({ leagueId, client }: { leagueId: string; client: OnlineLeagueClient }) {
+export function ReadmitRemoved({
+  leagueId,
+  client,
+  reloadKey = 0,
+}: {
+  leagueId: string;
+  client: OnlineLeagueClient;
+  /** Bump to re-read the list: opening a seat (the removal itself) happens beside this block, not inside it. */
+  reloadKey?: number;
+}) {
   const [removed, setRemoved] = useState<RemovedMember[]>([]);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,7 +84,8 @@ export function ReadmitRemoved({ leagueId, client }: { leagueId: string; client:
       .then((r) => setRemoved(r.removed ?? []))
       .catch(() => {});
   }, [client, leagueId]);
-  useEffect(load, [load]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(load, [load, reloadKey]);
   const readmit = (m: RemovedMember): void => {
     setBusy(true);
     setNote(null);

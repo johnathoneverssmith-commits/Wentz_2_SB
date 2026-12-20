@@ -1297,10 +1297,13 @@ function ManageGms({
   const [turnHours, setTurnHoursState] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // a seat opened here makes a removed member the re-admission list must show now
+  const [removedRev, setRemovedRev] = useState(0);
   const load = useCallback(() => {
     void client
       .leagueGms(leagueId)
       .then((r) => {
+        setRemovedRev((v) => v + 1);
         setGms(r.gms);
         setTurnHoursState(r.turnHours ?? null);
       })
@@ -1430,7 +1433,7 @@ function ManageGms({
           )}
         </div>
       ))}
-      <ReadmitRemoved leagueId={leagueId} client={client} />
+      <ReadmitRemoved leagueId={leagueId} client={client} reloadKey={removedRev} />
       {note && (
         <p className="lobby-sub online-gms-note" role="status">
           {note}

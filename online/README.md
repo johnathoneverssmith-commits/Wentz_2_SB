@@ -174,6 +174,11 @@ test/               decisions and phases run without a database; concurrency
 npm run online:test
 ```
 
+Not in CI: `online/dev/readmit-browser-journey.mjs` drives commissioner re-admission through the real screens in
+four browser contexts (it registers accounts, so loopback and a disposable database only). Start the server with
+the built UI as in `docs/MULTIPLAYER_RELIABILITY.md` ("browser journey"), then
+`BASE_URL=http://127.0.0.1:8790 CHROMIUM=/opt/pw-browsers/chromium SHOTS=/tmp/readmit-shots node online/dev/readmit-browser-journey.mjs`.
+
 47 pass without a database. The five concurrency tests need one — set
 `DATABASE_URL` and they'll run; without it they report themselves as skipped
 in the test name rather than passing quietly.
