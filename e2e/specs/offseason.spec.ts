@@ -222,6 +222,8 @@ test.describe("the offseason", () => {
     const over = rosterOf(afterMarket, me);
     expect(over.length, "the human roster is over the limit before the fix").toBeGreaterThan(53);
     await lastRole(page, "Let my staff fix the roster").click();
+    // the plan names what the releases cost before anything goes: this year's dead money (and any guarantee still owed later)
+    await expect(page.getByText(/Release .*of dead money/)).toBeVisible();
     await page.getByRole("button", { name: "Fix the roster", exact: true }).click();
     await expect.poll(async () => rosterOf(await readLeague(page), me).length).toBe(53);
     const fixed = await readLeague(page);

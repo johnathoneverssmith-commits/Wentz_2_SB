@@ -21,6 +21,7 @@ import {
   releasePenalty,
   rosterOf,
 } from "@/state/reconciliation";
+import { releaseTotals } from "@/state/releaseCost";
 import { ROSTER_SIZE } from "@/sim/roster-template";
 import { viewerTeamCode } from "@/state/selectors";
 import { useStore } from "@/state/store";
@@ -412,10 +413,11 @@ export function FreeAgencySummary() {
               // can't be undone and cost dead money
               const cuts = planStaffTrim(useStore.getState(), code);
               const short = issues.some((i) => i.kind === "position");
-              const cost = Math.round(cuts.reduce((n, p) => n + releasePenalty(p), 0) * 10) / 10;
+              // what the cuts leave owing: this year's dead money, and the guaranteed money that outlives the season
+              const { now: cost, later } = releaseTotals(cuts);
               const list = cuts.map((p) => `${p.name} (${posLabel(p.position)} ${p.overall})`).join(", ");
               const plan = [
-                cuts.length > 0 ? `Release ${list} (${millions(cost)} of dead money)` : "",
+                cuts.length > 0 ? `Release ${list} (${millions(cost)} of dead money${later > 0 ? `, and ${millions(later)} of guaranteed money still owed in later years` : ""})` : "",
                 // a hole at a position can't be cut away: the staff signs a
                 // street free agent into it, as it does for the CPU teams
                 short ? "Sign a one-year minimum free agent into each empty position" : "",

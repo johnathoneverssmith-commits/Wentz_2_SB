@@ -123,3 +123,19 @@ function releaseBase(p: Player): number {
   const acceleratedProration = structured ? remainingBonus(c) : (c.prorated_per_year ?? 0) * c.years_remaining;
   return Math.round(Math.max(base, acceleratedProration) * 10) / 10;
 }
+
+/**
+ * What a set of releases leaves owing, rounded to $0.1M: `now` is this year's dead money, `later` the guaranteed money
+ * that outlives the season. Read on the players as they stand BEFORE the cuts (the staff's plan), it is exactly what
+ * committing them charges (`chargeRelease`), so an approval dialog can name the cost it is about to book.
+ */
+export function releaseTotals(players: readonly Player[]): { now: number; later: number } {
+  let now = 0;
+  let later = 0;
+  for (const p of players) {
+    const c = releaseCharge(p);
+    now += c.now;
+    later += c.later.reduce((a, b) => a + b, 0);
+  }
+  return { now: r1(now), later: r1(later) };
+}
