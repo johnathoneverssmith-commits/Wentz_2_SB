@@ -108,6 +108,7 @@ import { rewindInjuries } from "@/state/injuries.ts";
 import { openStream, pruneWatchers } from "./stream.js";
 import { registerBettingRoutes } from "./betting/routes.js";
 import { bettingEnabled } from "./betting/config.js";
+import { checkActivation } from "./betting/prerequisites.js";
 import { isPushService, vapidKeys } from "./push.js";
 
 const serverStartedAt = new Date().toISOString();
@@ -122,7 +123,7 @@ const serverStartedAt = new Date().toISOString();
 /** What this server offers a new league. Public; a switch that is off is simply absent from the form. */
 registerBettingRoutes();
 
-get("/features", async () => ({ scouting: onlineScoutingAllowed(), betting: bettingEnabled() }));
+get("/features", async () => ({ scouting: onlineScoutingAllowed(), betting: bettingEnabled() && (await checkActivation(null)).ok }));
 
 get("/version", async () => ({
   service: "online-api",

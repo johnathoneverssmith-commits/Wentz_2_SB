@@ -16,7 +16,8 @@ import { claimTeam, createOnlineLeague } from "../src/leagues.js";
 import { MAX_OPEN_EXPOSURE, MAX_STAKE } from "../src/betting/config.js";
 import { ECONOMY_CONFIG } from "../src/economy/config.js";
 const STARTING_BALANCE = ECONOMY_CONFIG.startingBalance;
-import { assertNoDependentOpenBets, board, openBetsAgainst, correctSettledBet, placeBet, quoteBet, recordEventPurchaseExclusion, voidGame } from "../src/betting/service.js";
+import { assertNoDependentOpenBets, board, openBetsAgainst, correctSettledBet, placeBet, quoteBet, recordEventPurchaseExclusion, revealSealed, voidGame } from "../src/betting/service.js";
+import { setPrerequisitesForTest, type Prerequisite } from "../src/betting/prerequisites.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
 /**
@@ -52,7 +53,15 @@ const maybe = (name: string, fn: () => Promise<void>) =>
     await fn();
   });
 
+/** Every prerequisite satisfied: what a server with #152 and #155 installed answers. The real probe is exercised in betting-activation.test.ts. */
+export const allPrerequisites = async (): Promise<Prerequisite[]> => [
+  { id: "private_randomness_module", label: "Private per-league randomness (#152)", ok: true, detail: "test" },
+  { id: "private_randomness_league", label: "This league plays under its own secret", ok: true, detail: "test" },
+  { id: "precompute_interface", label: "Precompute interface (#155)", ok: true, detail: "test" },
+];
+
 beforeAll(async () => {
+  setPrerequisitesForTest(allPrerequisites);
   if (!url) return requireDatabaseInCi("DATABASE_URL is not set");
   const attempt = await prepareDatabase(pool);
   reachable = attempt.reachable;
@@ -569,16 +578,75 @@ describe("seasons, seats and logs", () => {
     }
     expect((await pool.query(`SELECT status FROM bets WHERE id=$1`, [placed.bet.id])).rows[0].status).toBe("open");
   });
-  maybe("futures across a rollover: an unsettled future is returned in full when the season rolls, and next season's market is fresh", async () => {
-    const { placed } = await bet(users.a, [{ kind: "champion", team: aTeam }], 40);
-    await mutate((st) => void (st.season += 1));
-    const v = await board(leagueId, users.a);
-    const row = v.bets.find((x) => x.id === placed.bet.id)!;
-    expect([row.status, row.returned]).toEqual(["void", 40]);
-    expect(v.balance).toMatchObject({ available: STARTING_BALANCE, reserved: 0 });
-    expect(await ledgerSum(users.a)).toEqual({ available: STARTING_BALANCE, reserved: 0 });
-    await board(leagueId, users.a);
-    expect((await pool.query(`SELECT 1 FROM points_ledger WHERE league_id=$1 AND user_id=$2 AND kind='release'`, [leagueId, users.a])).rowCount).toBe(1);
+  maybe("rollover: nothing is refunded for having waited; a bet its owner has watched settles, the rest is sealed from the authoritative season and posts only on the owner's own reveal", async () => {
+    const sim = new MockSimulationService();
+    const { placed: aFut } = await bet(users.a, [{ kind: "champion", team: aTeam }], 40);
+    const { placed: aDiv } = await bet(users.a, [{ kind: "division", team: aTeam }], 40);
+    const { placed: bFut } = await bet(users.b, [{ kind: "champion", team: bTeam }], 40);
+    const { placed: bDiv } = await bet(users.b, [{ kind: "division", team: bTeam }], 30);
+    await mutate((st) => {
+      simulateBlock(st, "REG", 1, 18);
+      st.stage = "playoffs";
+      st.bracket = sim.seedBracket(st);
+      simulatePlayoffBlock(st);
+    });
+    const pre = await raw();
+    const champion = pre.bracket!.champion!;
+    // A watched the whole season; B watched none of it
+    const gmA = aGm;
+    await mutate((st) => {
+      markRevealed(st, gmA, "REG", 18);
+      for (const r of ["WC", "DIV", "CONF", "SB"]) markRoundRevealed(st, gmA, r);
+      st.stage = "offseasonDepthChart";
+    });
+    const balB0 = await acct(users.b);
+    const ledgerB0 = (await pool.query(`SELECT count(*)::int AS n FROM points_ledger WHERE league_id=$1 AND user_id=$2`, [leagueId, users.b])).rows[0]!.n;
+
+    // the real rollover, through withLeague: finalization runs first, under the same lock
+    const { advanceStage } = await import("../src/phases.js");
+    const out = await withLeague(leagueId, async ({ state }) => ({ result: advanceStage(state), state, events: [] }));
+    expect(out.result.moved).toBe(true);
+    const after = await raw();
+    expect(after.season).toBe(pre.season + 1);
+    expect(after.games.filter((g) => g.phase === "REG" && g.played).length).toBe(0); // last season's results are gone: only finalization could have read them
+
+    // A: settled from what A had watched, never refunded, never sealed
+    const rows = async (u: string) => (await pool.query<{ id: string; status: string; returned: string | null; sealed_status: string | null }>(`SELECT id, status, returned, sealed_status FROM bets WHERE league_id=$1 AND user_id=$2 ORDER BY placed_at`, [leagueId, u])).rows;
+    const aRows = await rows(users.a);
+    expect(aRows.map((r) => r.status).every((x) => x === "won" || x === "lost")).toBe(true);
+    expect(aRows.find((r) => r.id === aFut.bet.id)!.status).toBe(champion === aTeam ? "won" : "lost");
+
+    // B: sealed, with the authoritative outcome stored but not posted: the wallet, the ledger and the API say nothing
+    const bRows = await rows(users.b);
+    expect(bRows.map((r) => r.status)).toEqual(["sealed", "sealed"]);
+    expect(bRows.find((r) => r.id === bFut.bet.id)!.sealed_status).toBe(champion === bTeam ? "won" : "lost");
+    const balB1 = await acct(users.b);
+    expect([balB1.available, balB1.reserved, balB1.settled_net]).toEqual([balB0.available, balB0.reserved, balB0.settled_net]);
+    expect((await pool.query(`SELECT count(*)::int AS n FROM points_ledger WHERE league_id=$1 AND user_id=$2`, [leagueId, users.b])).rows[0]!.n).toBe(ledgerB0);
+    const viewB = await board(leagueId, users.b);
+    const text = JSON.stringify(viewB);
+    expect(text).not.toMatch(/sealed_|"won"|"lost"/);
+    expect(viewB.bets.every((x) => x.status === "sealed" && x.returned === null && x.net === null && x.legs.every((l) => l.result === null))).toBe(true);
+    expect(viewB.balance.reserved).toBe(70);
+    expect(viewB.balance.exposureLeft).toBe(viewB.balance.maxExposure); // a past season's bets do not use up this season's room
+    // nobody else can post B's bets
+    expect((await board(leagueId, users.a)).bets.length).toBe(2);
+    expect((await revealSealed(leagueId, users.a)).revealed).toBe(0);
+    expect((await acct(users.b)).reserved).toBe("70");
+
+    // B reveals (their choice): posted exactly once, equal to the authoritative outcome
+    const rev = await revealSealed(leagueId, users.b, { season: pre.season });
+    expect(rev.revealed).toBe(2);
+        const bAfter = await rows(users.b);
+    expect(bAfter.every((r) => r.status === "won" || r.status === "lost")).toBe(true);
+    expect(bAfter.find((r) => r.id === bFut.bet.id)!.status).toBe(champion === bTeam ? "won" : "lost");
+    expect((await acct(users.b)).reserved).toBe("0");
+    expect((await revealSealed(leagueId, users.b)).revealed).toBe(0);
+    const inv = await ledgerSum(users.b);
+    expect(inv.reserved).toBe(0);
+    expect(inv.available).toBe(Number((await acct(users.b)).available));
+    void bDiv;
+    void aDiv;
   });
   maybe("no log line written while betting carries a score, a seed or a token", async () => {
     const lines: string[] = [];
@@ -599,6 +667,123 @@ describe("seasons, seats and logs", () => {
       console.error = orig[1]!;
       console.warn = orig[2]!;
     }
+  });
+});
+
+describe("finalization at rollover: correct outcomes, no leak, no refund by default", () => {
+  /** Plays a whole season and its playoffs, puts the league at the stage the rollover leaves from, and rolls it. */
+  const season = async (opts: { revealA?: boolean; beforeRoll?: () => Promise<void> } = {}) => {
+    const sim = new MockSimulationService();
+    await mutate((st) => {
+      simulateBlock(st, "REG", 1, 18);
+      st.stage = "playoffs";
+      st.bracket = sim.seedBracket(st);
+      simulatePlayoffBlock(st);
+    });
+    const pre = await raw();
+    await mutate((st) => {
+      if (opts.revealA) {
+        markRevealed(st, aGm, "REG", 18);
+        for (const r of ["WC", "DIV", "CONF", "SB"]) markRoundRevealed(st, aGm, r);
+      }
+      st.stage = "offseasonDepthChart";
+    });
+    await opts.beforeRoll?.();
+    const { advanceStage } = await import("../src/phases.js");
+    await withLeague(leagueId, async ({ state }) => ({ result: advanceStage(state), state, events: [] }));
+    return pre;
+  };
+  const status = async (user: string) => (await pool.query<{ id: string; status: string; sealed_status: string | null; returned: string | null }>(`SELECT id, status, sealed_status, returned FROM bets WHERE league_id=$1 AND user_id=$2 ORDER BY placed_at`, [leagueId, user])).rows;
+
+  maybe("sealed division and title outcomes equal the season's real standings and bracket, for every team backed", async () => {
+    const { authoritativeStandings } = await import("@/state/standings.ts");
+    const teams = ["GB", "KC"];
+    // the two participants back different teams; B (KC) never watches
+    await bet(users.b, [{ kind: "division", team: bTeam }], 30);
+    await bet(users.b, [{ kind: "champion", team: bTeam }], 30);
+    await bet(users.b, [{ kind: "division", team: "NE" }], 30);
+    await bet(users.b, [{ kind: "division", team: "DAL" }], 30);
+    const pre = await season();
+    const st = authoritativeStandings({ teams: pre.teams, config: pre.config, games: pre.games })!;
+    const winners = [...st.AFC.divisionWinners, ...st.NFC.divisionWinners];
+    const rows = await status(users.b);
+    expect(rows.every((r) => r.status === "sealed")).toBe(true);
+    const bets = (await pool.query<{ id: string; legs: { kind: string; team: string }[] }>(`SELECT id, legs FROM bets WHERE league_id=$1 AND user_id=$2 ORDER BY placed_at`, [leagueId, users.b])).rows;
+    for (const b of bets) {
+      const leg = b.legs[0]!;
+      const want = leg.kind === "champion" ? (pre.bracket!.champion === leg.team ? "won" : "lost") : winners.includes(leg.team) ? "won" : "lost";
+      expect(rows.find((r) => r.id === b.id)!.sealed_status, `${leg.kind} ${leg.team}`).toBe(want);
+    }
+    void teams;
+  });
+
+  maybe("a sealed bet leaks nothing: not through the ledger, the account, another participant, or a repeat of the sealing step", async () => {
+    await bet(users.b, [{ kind: "champion", team: bTeam }], 40);
+    await bet(users.a, [{ kind: "champion", team: aTeam }], 40);
+    await season({ revealA: true });
+    const ledger = JSON.stringify((await pool.query(`SELECT kind, meta, available_delta, reserved_delta FROM points_ledger WHERE league_id=$1 AND user_id=$2 ORDER BY id`, [leagueId, users.b])).rows);
+    expect(ledger).not.toMatch(/payout|forfeit|release|settle/);
+    // sealing again (any later action at that stage, a retry) changes nothing and posts nothing
+    const { sealEndedSeason } = await import("../src/betting/service.js");
+    const c = await pool.connect();
+    try {
+      const st = await raw();
+      st.season -= 1; // as if the stage had not yet rolled
+      expect(await sealEndedSeason(c, leagueId, st)).toEqual({ settled: 0, sealed: 0 });
+    } finally {
+      c.release();
+    }
+    // the other participant's board and a stranger's request show nothing of B's bets
+    const viewA = JSON.stringify(await board(leagueId, users.a));
+    expect(viewA).not.toMatch(/"status":"sealed"|Sealed\./);
+    await rejects(revealSealed(leagueId, users.out), /GMs in this league/);
+    // and B's sealed status is not a pricing, acceptance or market input: this season's board is the same shape for both
+    const b = await board(leagueId, users.b);
+    expect(b.sealedCount).toBe(1);
+    expect(b.games.length).toBeGreaterThan(0);
+  });
+
+  maybe("a participant who no longer holds a seat has their bets posted directly from the authoritative outcome (no one to keep it from)", async () => {
+    await bet(users.b, [{ kind: "champion", team: bTeam }], 40);
+    const pre = await season({ beforeRoll: async () => void (await pool.query(`UPDATE franchises SET user_id = NULL WHERE league_id=$1 AND user_id=$2`, [leagueId, users.b])) });
+    const rows = await status(users.b);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.status).toBe(pre.bracket!.champion === bTeam ? "won" : "lost");
+    expect((await acct(users.b)).reserved).toBe("0");
+  });
+
+  maybe("a parlay is sealed with every leg's real result: a canceled game drops out, a loss loses the parlay", async () => {
+    const s0 = await raw();
+    const g1 = game(s0, 1, [aTeam, bTeam]);
+    const g2 = game(s0, 2, [aTeam, bTeam, g1.homeTeam, g1.awayTeam]);
+    await bet(users.b, [{ kind: "moneyline", game: key(g1), side: "home" }, { kind: "total", game: key(g2), side: "over" }], 40);
+    await bet(users.b, [{ kind: "moneyline", game: key(g1), side: "away" }], 30);
+    await mutate((st) => void st); // (no-op: the voids below are betting's own rows)
+    await pool.query(`INSERT INTO betting_game_voids (league_id, season, game_key, reason) VALUES ($1,$2,$3,'test')`, [leagueId, s0.season, key(g2)]);
+    const pre = await season();
+    const played = (g: typeof g1) => pre.games.find((x) => x.phase === "REG" && x.week === g.week && x.homeTeam === g.homeTeam && x.awayTeam === g.awayTeam)!;
+    const res1 = played(g1);
+    const rows = await status(users.b);
+    const parlay = rows[0]!;
+    const single = rows[1]!;
+    expect([parlay.status, single.status]).toEqual(["sealed", "sealed"]);
+    // leg 2 was voided, so the parlay is decided by leg 1 alone, at leg 1's own odds
+    const homeWon = res1.homeScore > res1.awayScore;
+    const tie = res1.homeScore === res1.awayScore;
+    expect(parlay.sealed_status).toBe(tie ? "push" : homeWon ? "won" : "lost");
+    expect(single.sealed_status).toBe(tie ? "push" : homeWon ? "lost" : "won");
+  });
+
+  maybe("a bet from a past season that was never finalized is held as unresolved, not refunded, and takes no part in this season's limits", async () => {
+    await bet(users.b, [{ kind: "champion", team: bTeam }], 40);
+    await mutate((st) => void (st.season += 1)); // a rollover that bypassed finalization
+    const v = await board(leagueId, users.b);
+    const row = v.bets[0]!;
+    expect(row.status).toBe("open");
+    expect(row.explanation).toMatch(/Unresolved/);
+    expect(row.returned).toBeNull();
+    expect(v.balance).toMatchObject({ reserved: 40, futuresExposure: 0, futuresExposureLeft: v.balance.maxFuturesExposure });
+    expect((await pool.query(`SELECT 1 FROM points_ledger WHERE league_id=$1 AND user_id=$2 AND kind IN ('release','payout','forfeit')`, [leagueId, users.b])).rowCount).toBe(0);
   });
 });
 void teamsOf;

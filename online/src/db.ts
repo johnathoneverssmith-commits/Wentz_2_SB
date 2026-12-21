@@ -12,6 +12,7 @@ import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs } from "./blockJobs.js";
 import { closeMarketsForJobs } from "./betting/close.js";
+import { sealEndedSeason } from "./betting/service.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { ScoutingUnavailable, scoutContextFor, withScoutContext } from "./scouting.js";
 import { takeNotes } from "./notes.js";
@@ -484,6 +485,20 @@ async function withLeagueLocked<T>(
     }
     // Scouting: the secret is read (and made, once) here, under the row lock, and stays in scope for everything the
     // action does, including the CPU teams buying their reports as a draft opens (`scouting.ts`).
+    // Betting: the stage the season rolls over from is the last moment its games and bracket still exist, so any open bet of
+    // the ending season is finalized now (settled if its owner has watched what it depends on, otherwise sealed), BEFORE the
+    // action runs. Under a savepoint: a fault here is logged and rolled back to, never a reason a league cannot advance.
+    if (loaded.state.stage === "offseasonDepthChart") {
+      await client.query("SAVEPOINT betting_seal");
+      try {
+        await sealEndedSeason(client, leagueId, loaded.state);
+        await client.query("RELEASE SAVEPOINT betting_seal");
+      } catch (err) {
+        await client.query("ROLLBACK TO SAVEPOINT betting_seal");
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: betting could not finalize the ending season (its bets are held, not refunded)`, err instanceof Error ? err.message : err);
+      }
+    }
     const scout = await scoutContextFor(client, leagueId, loaded.state, isConnectionError);
     const out = await withScoutContext(scout, () => apply(loaded, client));
     // a stage that opened a block of games queued it rather than playing it

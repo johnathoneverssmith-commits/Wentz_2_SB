@@ -203,16 +203,29 @@ CREATE TABLE IF NOT EXISTS bets (
   capped        BOOLEAN NOT NULL,
   legs          JSONB NOT NULL,
   affects       TEXT[] NOT NULL,  -- every NFL team its settlement depends on
-  status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','won','lost','push','void')),
+  status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','sealed','won','lost','push','void')),
   returned      BIGINT,
   leg_results   JSONB,
+  -- 'sealed': the season ended before the owner had revealed what the bet depends on. The authoritative outcome is kept here,
+  -- never sent to anyone and never posted to the wallet, until the owner reveals it (betting/service.ts revealSealed).
+  sealed_status  TEXT CHECK (sealed_status IN ('won','lost','push','void')),
+  sealed_return  BIGINT,
+  sealed_legs    JSONB,
+  sealed_at      TIMESTAMPTZ,
   placement_key TEXT NOT NULL,
   placed_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   settled_at    TIMESTAMPTZ,
   UNIQUE (league_id, user_id, placement_key),
   FOREIGN KEY (league_id, user_id) REFERENCES points_accounts(league_id, user_id) ON DELETE CASCADE
 );
+ALTER TABLE bets ADD COLUMN IF NOT EXISTS sealed_status TEXT;
+ALTER TABLE bets ADD COLUMN IF NOT EXISTS sealed_return BIGINT;
+ALTER TABLE bets ADD COLUMN IF NOT EXISTS sealed_legs JSONB;
+ALTER TABLE bets ADD COLUMN IF NOT EXISTS sealed_at TIMESTAMPTZ;
+ALTER TABLE bets DROP CONSTRAINT IF EXISTS bets_status_check;
+ALTER TABLE bets ADD CONSTRAINT bets_status_check CHECK (status IN ('open','sealed','won','lost','push','void'));
 CREATE INDEX IF NOT EXISTS bets_open_idx ON bets (league_id, user_id) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS bets_sealed_idx ON bets (league_id, user_id) WHERE status = 'sealed';
 
 -- Season-scoped record of who may not newly bet on which NFL team, because they bought an event for or against it.
 -- Never deleted: a canceled wager, a departure or a team change leaves it standing.
@@ -227,13 +240,17 @@ CREATE TABLE IF NOT EXISTS betting_team_exclusions (
   PRIMARY KEY (league_id, season, user_id, team_code, source_ref)
 );
 
--- Written in the same transaction, under the same row lock, as the advancement that opens a block of games.
+-- One row per market window. Placement takes it FOR SHARE NOWAIT (never waits through a simulation); the advancement that
+-- simulates the window's block UPDATEs it to 'closed' inside its own transaction, which holds it until commit. A row that
+-- does not exist yet is created 'open' by whoever needs it first. Nothing in a window row is read by pricing or by the sim.
 CREATE TABLE IF NOT EXISTS betting_market_locks (
   league_id TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
   lock_key  TEXT NOT NULL,
+  status    TEXT NOT NULL DEFAULT 'closed',
   locked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (league_id, lock_key)
 );
+ALTER TABLE betting_market_locks ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'closed';
 
 -- A game that will not be played (or was voided): every leg on it settles as void, odds 1.00.
 CREATE TABLE IF NOT EXISTS betting_game_voids (

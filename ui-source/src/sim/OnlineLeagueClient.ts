@@ -121,7 +121,7 @@ export interface BettingMarket {
 export interface BettingBet {
   id: string;
   type: string;
-  status: "open" | "won" | "lost" | "push" | "void";
+  status: "open" | "sealed" | "won" | "lost" | "push" | "void";
   stake: number;
   odds: number;
   totalReturn: number;
@@ -150,10 +150,14 @@ export interface BettingQuote {
 export interface BettingBoard {
   season: number;
   ownTeam: string;
-  balance: { available: number; reserved: number; settledNet: number; maxExposure: number; exposureLeft: number };
+  balance: { available: number; reserved: number; settledNet: number; maxExposure: number; exposureLeft: number; futuresExposure: number; maxFuturesExposure: number; futuresExposureLeft: number };
   limits: { minStake: number; maxStake: number; maxPayout: number; parlayLegs: [number, number]; startingBalance: number; provisional: boolean };
   window: { weeks: [number, number]; closesAt: string; rule: string; futures: boolean } | null;
   closedReason: string | null;
+  /** which kinds of market this server has opened (each has its own gate), and whether betting may be activated here at all */
+  markets: { enabled: string[] };
+  activation: { ok: boolean; missing: string[] };
+  sealedCount: number;
   games: { game: string; week: number; home: string; away: string; markets: BettingMarket[] }[];
   futures: { division: (BettingMarket & { team: string; division: string })[]; champion: (BettingMarket & { team: string; division: string })[] } | null;
   excludedTeams: { team: string; reason: string }[];
@@ -398,6 +402,9 @@ export class OnlineLeagueClient {
   bettingQuote = (leagueId: string, legs: BettingLegRequest[], stake: number) =>
     this.call<BettingQuote>(`/leagues/${leagueId}/betting/quote`, { legs, stake });
   /** `key` makes a retry the same bet: send the same one again after a dropped answer, a new one for a new bet. */
+  /** The owner reveals their own sealed bets (a past season's results they had not watched). */
+  bettingReveal = (leagueId: string, season?: number) =>
+    this.call<{ revealed: number; bets: BettingBet[] }>(`/leagues/${leagueId}/betting/reveal`, season === undefined ? {} : { season });
   bettingPlace = (leagueId: string, token: string, key: string) =>
     this.call<{ bet: BettingBet; replay: boolean }>(`/leagues/${leagueId}/betting/place`, { token, key });
 

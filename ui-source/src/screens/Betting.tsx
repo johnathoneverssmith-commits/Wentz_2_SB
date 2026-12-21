@@ -113,7 +113,20 @@ export function Betting() {
 
   const team = board?.ownTeam ?? session.teamCode;
   const open = board?.bets.filter((b) => b.status === "open") ?? [];
-  const settled = board?.bets.filter((b) => b.status !== "open") ?? [];
+  const sealed = board?.bets.filter((b) => b.status === "sealed") ?? [];
+  const settled = board?.bets.filter((b) => b.status !== "open" && b.status !== "sealed") ?? [];
+  const reveal = async () => {
+    setBusy(true);
+    try {
+      const out = await session.client.bettingReveal(session.leagueId);
+      setNotice(out.revealed === 1 ? "1 sealed bet revealed and settled." : `${out.revealed} sealed bets revealed and settled.`);
+      await load();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Nothing was revealed.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <GdPage code={team} className="betting">
@@ -126,6 +139,7 @@ export function Betting() {
               { label: "Available", value: pts(board.balance.available) },
               { label: "Reserved on open bets", value: pts(board.balance.reserved) },
               { label: "Most you can have at risk", value: `${pts(board.balance.maxExposure)} (${pts(board.balance.exposureLeft)} left)` },
+              { label: "Season futures at risk, at most", value: `${pts(board.balance.maxFuturesExposure)} (${pts(board.balance.futuresExposureLeft)} left)` },
               { label: "Net on settled bets", value: pts(board.balance.settledNet) },
             ]}
           />
@@ -201,6 +215,18 @@ export function Betting() {
                 {open.map((b) => (
                   <BetCard key={b.id} b={b} />
                 ))}
+                {sealed.length > 0 && (
+                  <>
+                    <h3>Sealed</h3>
+                    <p className="bet-note">These bets depended on games you had not watched when their season ended. Their results are kept from you, and your points stay set aside, until you reveal them.</p>
+                    <button type="button" className="gd-btn" disabled={busy} onClick={() => void reveal()}>
+                      Reveal my sealed bets
+                    </button>
+                    {sealed.map((b) => (
+                      <BetCard key={b.id} b={b} />
+                    ))}
+                  </>
+                )}
                 <h3>Settled</h3>
                 {settled.length === 0 && <p className="bet-note">Nothing has settled yet. A bet settles when you reveal its result.</p>}
                 {settled.map((b) => (

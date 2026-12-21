@@ -191,7 +191,7 @@ export const submitHoodedFigurePayment = (
     const outcome = hoodedFigureEncounterFor(s, actor.teamCode)?.outcome as { targetTeam?: string } | null | undefined;
     const target = outcome?.targetTeam;
     const teams = [{ team: actor.teamCode, relation: "for" as const }, ...(target && target !== actor.teamCode ? [{ team: target, relation: "against" as const }] : [])];
-    await assertNoDependentOpenBets(client, actor.leagueId, actor.userId, teams.map((t) => t.team));
+    await assertNoDependentOpenBets(client, actor.leagueId, actor.userId, teams.map((t) => t.team), s.season);
     await recordEventPurchaseExclusion(client, { leagueId: actor.leagueId, season: s.season, userId: actor.userId, teams, sourceRef: `hooded-figure:${s.season}` });
   });
 

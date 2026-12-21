@@ -386,8 +386,8 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What you can bet",
         body: [
-          "Moneylines, point spreads and totals on the next block of games, parlays of two to six of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
-          "Everyone starts with the same points. Stakes, how much you can have at risk, and the most any bet can pay are limited, and the betting screen shows the current limits. Those numbers are provisional.",
+          "Moneylines, point spreads and totals on the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
+          "Everyone starts with the same points. Stakes, how much you can have at risk, and the most any bet can pay are limited, and the betting screen shows the current limits. Season futures have their own, separate limit, so a future never uses up your room for single games. Those numbers are provisional. Each kind of market (moneyline, spread, total, future, parlay) is opened separately, so a server may offer only some of them, and betting only opens on a server that has the protections it depends on.",
         ],
       },
       {
@@ -408,6 +408,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "How bets settle",
         body: [
           "A bet settles when you have revealed the result, never earlier. A tie on the moneyline, or a result exactly on a spread or total, is returned. In a parlay a returned leg drops out; any lost leg loses the parlay. A canceled game returns the stake.",
+          "If a season ends before you have watched the games a bet depended on, it is not refunded and nothing is posted: the result is settled privately from the real season, sealed, and your points stay set aside until you choose to reveal it on the betting screen.",
         ],
       },
     ],

@@ -56,14 +56,60 @@ Refused rather than multiplied: two legs on one game, any future in a parlay.
 * **Limits.** This does not stop collusion between two participants (A buys against T, B bets on T's opponent), and teams
   outside a future's division can still move its price. A third participant's events are not seen.
 
-## Privacy and the checkpoint
+## Locking, privacy and the checkpoint
 
-Placement takes the league's row lock, the same one every advancement takes. So a bet is accepted before the checkpoint
-or refused after it, with nothing debited. `withLeagueLocked` writes `betting_market_locks` rows under that lock, before the
-block is simulated and before the commit, from the job list alone. A prepared-result hit, a miss, a failure or no
-preparation make no difference: preparation is never consulted, and bet rows live in their own tables and never touch
-`league_state`. Settlement is posted when the owner's own reveal marker covers the game (`visibleGames`), not when the
-block is simulated.
+One order everywhere: **league row** (advancement and league actions only) -> **market window row** -> **wallet row(s)**
+(ascending user id) -> **exclusion rows** (read as committed).
+
+* **Placement never takes the league row.** It reads the committed league (plain read), prices outside any transaction,
+  then in its own short transaction takes each window row `FOR SHARE NOWAIT`, then the wallet `FOR UPDATE`, then reads the
+  committed exclusions and open exposure, then inserts the bet and reserves the stake. A window being closed is refused at
+  once with a 409 and nothing debited; placement never waits through a simulation, and an advancement is delayed only by a
+  placement already holding the window (a few milliseconds).
+* **The advancement closes the window.** `withLeague` calls `closeMarketsForJobs` under the league row, before the
+  simulation and before commit; it UPDATEs `betting_market_locks.status` to `closed` and holds that row to commit. The job
+  list is its only input. A bet is accepted before the checkpoint or refused after it, in every interleaving.
+* **An event purchase takes the buyer's wallet row first** (`assertNoDependentOpenBets`), then checks open bets, then records
+  the exclusion. Bet-first and purchase-first both end with exactly one of them standing.
+* **Preparation (#155).** Betting writes only its own tables, fires no league-commit event, and never reads or changes a
+  prepared entry, its version or the debounce. A prepared-result hit, a miss, a failure or no preparation make no
+  difference to any quote, acceptance, market or settlement. Settlement is posted when the owner's own reveal marker
+  covers the result (`visibleGames`), not when a block is simulated.
+
+## Per-market gates and activation
+
+Every kind of market has its own gate: `moneyline`, `spread`, `total`, `future`, `parlay`. All are off unless named in
+`BETTING_MARKETS` (comma list; `all` opens everything and is what tests use). Opening one never opens another; a parlay
+needs its own gate and each leg's. A gate that closes later never strands a bet already placed.
+
+Betting also refuses to activate (no quote, placement or market; the board says so; `/features` reports `betting: false`;
+no account is opened by looking) unless `prerequisites.ts` finds: private per-league randomness (#152: `hiddenDraws`
+module and this league's stored secret) and the precompute interface (#155: `prepare` module exporting `prepareStats`,
+`noteCommit`, `invalidate`, `takePrepared`). The probe reads the installed code and the database; no environment variable can
+claim a prerequisite. Bets already placed still settle and read.
+
+## Exposure limits
+
+Singles and parlays share `maxOpenExposure` (250). Season futures have their own `maxOpenFuturesExposure` (200) and share
+of available (25%), so neither uses the other's room. Both are overridable per server with
+`BETTING_MAX_OPEN_EXPOSURE` / `BETTING_MAX_FUTURES_EXPOSURE` (whole numbers; a bad value is ignored). All provisional.
+
+## Finalization before rollover (no blanket refund)
+
+The stage the season rolls over from (`offseasonDepthChart`) is the last moment its games and bracket exist. In that stage,
+before any action runs and under the league row, `sealEndedSeason` finalizes every open bet of the ending season:
+
+1. a bet the owner's own reveals already cover is settled as usual;
+2. every other bet of a seated owner is **sealed**: its authoritative outcome (from the season's saved games and bracket,
+   never from reveal state) is stored on the bet and posted nowhere. The wallet, the ledger, the board, the API and every
+   other participant are unchanged by it; the points stay reserved, and a sealed bet does not count toward this season's
+   exposure limits. It posts only when the owner reveals it (`POST .../betting/reveal`), which is their own reveal of
+   their own bets;
+3. a participant with no seat has no one to keep it from, so their outcome posts directly.
+
+A game never played, or a postseason that produced no champion, settles void (the canceled-game rule). A fault in this step
+is rolled back to a savepoint and logged; the league still advances, and the bets are held as "unresolved" (open, past
+season), never refunded.
 
 ## Ledger
 
@@ -74,12 +120,12 @@ will not be played is voided with `voidGame`; its legs return at 1.00. The same 
 ## Departure, removal, firing
 
 The wallet belongs to (user, league) and is kept. Open bets stay live and settle by the reveals of every human GM when the
-owner has no seat. A bet is never canceled by a seat change. A bet still open when the season rolls over cannot be read against its season's games, so it is returned in full (never lost, never paid); this means a participant who never reveals gets a refund rather than a loss, a known gap. `openBetsAgainst` reports open bets that touch a newly taken
+owner has no seat. A bet is never canceled by a seat change. A bet still open when the season ends is sealed (above), not refunded. `openBetsAgainst` reports open bets that touch a newly taken
 team; nothing is hooked to it yet (see limits).
 
 ## Not done / limits
 
 Not calibrated; the exclusion hook covers only the Hooded Figure purchase (no general event shop exists on master);
-no per-block stake budget (one total exposure cap); no hot-seat team-change hook; no early settlement of futures when
+no per-block stake budget (an exposure cap per bucket); no hot-seat team-change hook; no early settlement of futures when
 a team is eliminated mid-season except the title future after the regular season; no humans-only futures; the browser
 journey runs by hand (`online/dev/betting-browser-journey.ts`), not in CI.

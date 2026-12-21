@@ -12,6 +12,13 @@ export const BETTING_CONFIG = {
   maxShareOfAvailable: 0.25,
   /** The most a participant may have reserved across every open bet at once. */
   maxOpenExposure: 250,
+  /**
+   * Season futures reserve against their OWN limit, so a future never uses up single-game room (and the other way round).
+   * `maxOpenExposure` above counts only singles and parlays.
+   */
+  maxOpenFuturesExposure: 200,
+  /** A future's stake may not exceed this share of available points (the single-game share is `maxShareOfAvailable`). */
+  maxFuturesShareOfAvailable: 0.25,
   /** The most any one bet can return in total (stake included); a bet that would pay more is capped and says so. */
   maxPayout: 800,
   /** Parlay size. Legs must be in different games (see rules.ts). */
@@ -50,3 +57,35 @@ export const PRICING = BETTING_CONFIG.pricing;
 
 /** Betting is off unless a server turns it on (BETTING_ENABLED=1), and always on under test. Release 1 ships it off. */
 export const bettingEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.BETTING_ENABLED === "1" || env.NODE_ENV === "test" || env.VITEST === "true";
+
+/* ------------------------------ per-market gates ------------------------------ */
+
+/**
+ * Every kind of market has its OWN gate. Validating or approving one never turns on another: the gate list is a plain
+ * allow-list of names, off by default. `BETTING_MARKETS=moneyline,total` opens exactly those two. `all` is accepted and
+ * means every kind (the tests use it). A parlay needs the `parlay` gate AND the gate of every leg's own market.
+ */
+export const MARKET_KINDS = ["moneyline", "spread", "total", "future", "parlay"] as const;
+export type MarketKind = (typeof MARKET_KINDS)[number];
+
+export function enabledMarkets(env: NodeJS.ProcessEnv = process.env): ReadonlySet<MarketKind> {
+  const raw = (env.BETTING_MARKETS ?? (env.NODE_ENV === "test" || env.VITEST === "true" ? "all" : "")).toLowerCase();
+  const names = raw.split(",").map((x) => x.trim()).filter(Boolean);
+  if (names.includes("all")) return new Set(MARKET_KINDS);
+  return new Set(MARKET_KINDS.filter((k) => names.includes(k)));
+}
+
+/** The gate a leg belongs to: both season futures share the one `future` gate. */
+export const gateOfLeg = (kind: "moneyline" | "spread" | "total" | "division" | "champion"): MarketKind => (kind === "division" || kind === "champion" ? "future" : kind);
+
+/**
+ * The two exposure limits, with optional per-server overrides (whole numbers only; a bad value is ignored). Every number
+ * stays provisional; these exist so an operator can tune one without a code change.
+ */
+export function exposureLimits(env: NodeJS.ProcessEnv = process.env): { singles: number; futures: number } {
+  const pick = (raw: string | undefined, dflt: number): number => {
+    const n = Number(raw);
+    return raw !== undefined && Number.isInteger(n) && n >= 0 && n <= 100_000 ? n : dflt;
+  };
+  return { singles: pick(env.BETTING_MAX_OPEN_EXPOSURE, BETTING_CONFIG.maxOpenExposure), futures: pick(env.BETTING_MAX_FUTURES_EXPOSURE, BETTING_CONFIG.maxOpenFuturesExposure) };
+}

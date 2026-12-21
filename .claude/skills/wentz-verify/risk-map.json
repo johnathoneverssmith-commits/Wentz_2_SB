@@ -28,6 +28,8 @@
     "hooded-figure-availability.test.ts",
     "hot-seat.test.ts",
     "betting.test.ts",
+    "betting-gates.test.ts",
+    "betting-locking.test.ts",
     "economy-ledger.test.ts",
     "advance-failure.test.ts",
     "sim-timeout-db.test.ts",

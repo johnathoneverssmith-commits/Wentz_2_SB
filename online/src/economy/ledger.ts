@@ -40,6 +40,18 @@ export async function ensureAccount(c: pg.PoolClient, w: Wallet): Promise<Balanc
   return balanceOf(c, w);
 }
 
+/**
+ * Takes the wallet row's lock (FOR UPDATE) and returns the balance read under it. Betting and event purchases both call this
+ * FIRST, before any check that depends on the wallet or on the participant's open bets, so two of them cannot interleave.
+ * Creates the account (with the starting grant) if there is none.
+ */
+export async function lockAccount(c: pg.PoolClient, w: Wallet): Promise<Balance> {
+  await ensureAccount(c, w);
+  const r = await c.query<{ available: string; reserved: string; settled_net: string }>(`SELECT available, reserved, settled_net FROM points_accounts WHERE league_id = $1 AND user_id = $2 FOR UPDATE`, [w.leagueId, w.userId]);
+  const row = r.rows[0]!;
+  return { available: Number(row.available), reserved: Number(row.reserved), settledNet: Number(row.settled_net) };
+}
+
 export async function balanceOf(c: pg.PoolClient, w: Wallet): Promise<Balance> {
   const r = await c.query<{ available: string; reserved: string; settled_net: string }>(`SELECT available, reserved, settled_net FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [w.leagueId, w.userId]);
   const row = r.rows[0];
