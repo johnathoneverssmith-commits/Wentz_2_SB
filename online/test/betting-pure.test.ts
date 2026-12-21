@@ -197,3 +197,13 @@ describe("windows are a function of the stage and the schedule only", () => {
     expect(windowOf(shape({ stage: "playoffs" }))).toBeNull();
   });
 });
+
+describe("the feature flag", () => {
+  it("is off in production unless a server turns it on, and on under test", async () => {
+    const { bettingEnabled } = await import("../src/betting/config.js");
+    expect(bettingEnabled({ NODE_ENV: "production" })).toBe(false);
+    expect(bettingEnabled({})).toBe(false);
+    expect(bettingEnabled({ BETTING_ENABLED: "1" })).toBe(true);
+    expect(bettingEnabled({ BETTING_ENABLED: "true" })).toBe(false);
+  });
+});

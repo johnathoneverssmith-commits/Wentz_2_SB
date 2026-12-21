@@ -569,6 +569,17 @@ describe("seasons, seats and logs", () => {
     }
     expect((await pool.query(`SELECT status FROM bets WHERE id=$1`, [placed.bet.id])).rows[0].status).toBe("open");
   });
+  maybe("futures across a rollover: an unsettled future is returned in full when the season rolls, and next season's market is fresh", async () => {
+    const { placed } = await bet(users.a, [{ kind: "champion", team: aTeam }], 40);
+    await mutate((st) => void (st.season += 1));
+    const v = await board(leagueId, users.a);
+    const row = v.bets.find((x) => x.id === placed.bet.id)!;
+    expect([row.status, row.returned]).toEqual(["void", 40]);
+    expect(v.balance).toMatchObject({ available: STARTING_BALANCE, reserved: 0 });
+    expect(await ledgerSum(users.a)).toEqual({ available: STARTING_BALANCE, reserved: 0 });
+    await board(leagueId, users.a);
+    expect((await pool.query(`SELECT 1 FROM points_ledger WHERE league_id=$1 AND user_id=$2 AND kind='release'`, [leagueId, users.a])).rowCount).toBe(1);
+  });
   maybe("no log line written while betting carries a score, a seed or a token", async () => {
     const lines: string[] = [];
     const orig = [console.log, console.error, console.warn];

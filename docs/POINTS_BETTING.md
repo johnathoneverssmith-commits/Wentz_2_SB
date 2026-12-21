@@ -74,7 +74,7 @@ will not be played is voided with `voidGame`; its legs return at 1.00. The same 
 ## Departure, removal, firing
 
 The wallet belongs to (user, league) and is kept. Open bets stay live and settle by the reveals of every human GM when the
-owner has no seat. A bet is never canceled by a seat change. `openBetsAgainst` reports open bets that touch a newly taken
+owner has no seat. A bet is never canceled by a seat change. A bet still open when the season rolls over cannot be read against its season's games, so it is returned in full (never lost, never paid); this means a participant who never reveals gets a refund rather than a loss, a known gap. `openBetsAgainst` reports open bets that touch a newly taken
 team; nothing is hooked to it yet (see limits).
 
 ## Not done / limits

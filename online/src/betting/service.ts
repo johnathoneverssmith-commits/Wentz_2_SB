@@ -521,17 +521,27 @@ function legResult(leg: Leg, s: LeagueState, rv: Revealed, voids: Set<string>): 
 }
 
 export async function settleOpenBets(c: pg.PoolClient, leagueId: string, s: LeagueState, userId?: string): Promise<number> {
+  // A bet from a season the league has since rolled past can no longer be read against that season's games. It is returned in
+  // full, never lost: a result nobody could reveal is not a result. (The season's own reveals normally settle everything first.)
+  const stale = await c.query<{ id: string; user_id: string; stake: string; legs: Leg[] }>(
+    `SELECT id, user_id, stake, legs FROM bets WHERE league_id = $1 AND status = 'open' AND season < $2 ${userId ? "AND user_id = $3" : ""}`,
+    userId ? [leagueId, s.season, userId] : [leagueId, s.season],
+  );
+  let refunded = 0;
+  for (const b of stale.rows) {
+    if (await applySettlement(c, leagueId, b.user_id, b.id, Number(b.stake), "void", Number(b.stake), b.legs.map(() => "void" as const))) refunded++;
+  }
   const open = await c.query<BetRow & { user_id: string; bettor_gm: string | null }>(
     `SELECT * FROM bets WHERE league_id = $1 AND status = 'open' AND season = $2 ${userId ? "AND user_id = $3" : ""} ORDER BY placed_at`,
     userId ? [leagueId, s.season, userId] : [leagueId, s.season],
   );
-  if (!open.rowCount) return 0;
+  if (!open.rowCount) return refunded;
   const voidRows = await c.query<{ game_key: string }>(`SELECT game_key FROM betting_game_voids WHERE league_id = $1 AND season = $2`, [leagueId, s.season]);
   const voids = new Set(voidRows.rows.map((r) => r.game_key));
   const humans = s.gms.filter((g) => g.isHuman).map((g) => g.id);
   const seats = await c.query<{ user_id: string; gm_id: string }>(`SELECT user_id, gm_id FROM franchises WHERE league_id = $1 AND user_id IS NOT NULL`, [leagueId]);
   const gmOf = new Map(seats.rows.map((r) => [r.user_id, r.gm_id]));
-  let settled = 0;
+  let settled = refunded;
   for (const b of open.rows) {
     const gm = gmOf.get(b.user_id);
     const rv = revealedFor(s, gm && humans.includes(gm) ? [gm] : humans);
