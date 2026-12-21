@@ -321,13 +321,30 @@ export function fifthYearPrice(state: LeagueState, p: Player): number {
   return round1(Math.max(avg, capHit(p) * 1.1, minSalaryM(state)));
 }
 
-/** Next year's cap with this player's next-year hit replaced by `price`. */
+/**
+ * Next year's cap with this player's deal replaced by `price`: the same baseline `extendContract` uses.
+ *
+ * Next year's commitments are every deal that runs past this one (`nextYearCommitments`: it adds the dead money a
+ * release already deferred into next year and the event cap news that lands then), plus the tender of any other
+ * player already tagged this season (a tag is a one-year deal that exists only once the contract expires), plus
+ * `price`. A tag or an option applies in the player's LAST year, so he has no next-year hit in the commitments to
+ * take out; if he somehow did, it is replaced. This used to start from THIS year's payroll (`cap.used`), which holds
+ * the contracts that are about to expire (including his own, so his old deal and his tender were both counted) and
+ * this year's non-recurring dead money, and misses the deferred dead money that does land next year.
+ */
 function fitsNextYear(state: LeagueState, p: Player, price: number): ContractMoveResult {
   const team = state.teams[p.nfl_team];
   const c = p.contract;
   if (!team || !c) return { ok: true };
-  const capNextYear = team.cap.used - (c.cap_hit_by_year[1] ?? 0) + price;
-  if (capNextYear > team.cap.total) {
+  const otherTags = Object.values(state.players).reduce(
+    (n, x) =>
+      x.id !== p.id && x.nfl_team === p.nfl_team && !x.retired && !x.free_agent && x.contract?.franchise_tag_season === state.season && (x.contract.years_remaining ?? 0) === 1
+        ? n + (x.contract.franchise_tag_price ?? 0)
+        : n,
+    0,
+  );
+  const capNextYear = nextYearCommitments(state, p.nfl_team) - (c.years_remaining >= 2 ? (c.cap_hit_by_year[1] ?? 0) : 0) + otherTags + price;
+  if (capNextYear > team.cap.total + 1e-6) {
     return {
       ok: false,
       reason: `That puts next year's cap $${round1(capNextYear - team.cap.total).toFixed(1)}M over. Clear room first.`,

@@ -765,26 +765,26 @@ function trimToLegalRoster(
   sizeLimit: number = ROSTER_SIZE,
   /** also cap each position at its `ROSTER_TEMPLATE` count */
   shapeToTemplate = true,
-  /** whose roster this is: a CPU team's cuts are charged like a GM's release (`releaseWithDeadMoney`) */
+  /** whose roster this is: every team's cuts are charged like a GM's release (`releaseWithDeadMoney`), a GM's included */
   teamCode = "",
 ): { used: number; released: number } {
   const cpu = state.teams[teamCode]?.controlledBy.kind === "ai";
   const priceScale = marketScale(state);
   const MIN_SALARY_M = minSalaryM(state);
   const CAP_WORKING_ROOM = BASE_CAP_WORKING_ROOM * priceScale;
-  // a CPU team's dead money is on its books, so it counts against the room the cuts are making
-  let used = roster.reduce((n, p) => n + capHitOf(p), 0) + (cpu ? (state.teams[teamCode]?.cap.dead ?? 0) : 0) - eventCapReliefFor(state, teamCode);
+  // a team's dead money is on its books (a GM's too), so it counts against the room the cuts are making
+  let used = roster.reduce((n, p) => n + capHitOf(p), 0) + (state.teams[teamCode]?.cap.dead ?? 0) - eventCapReliefFor(state, teamCode);
   let released = 0;
   /** Whether a CPU team's cut of him is a practice-squad move (`drop` does it whenever it can), which leaves no dead money. */
   const squadMove = (p: Player): boolean => cpu && practiceSquadEligible(p, priceScale) && checkToPracticeSquad(state, p).ok;
   /**
    * What a cut really opens. A CPU team's squad move frees his cap hit less the squad pay that stays on the books
-   * and whatever his old deal still owed (`demotionCharge`); every other release frees the hit less the dead money
-   * it leaves behind.
+   * and whatever his old deal still owed (`demotionCharge`); every other release, a GM's included, frees the hit
+   * less the dead money it leaves behind.
    */
   const netFreed = (p: Player): number =>
-    !cpu ? capHitOf(p) : squadMove(p) ? capHitOf(p) - practiceSquadSalaryM(state) - demotionCharge(p).now : capHitOf(p) - releasePenalty(p);
-  /** Returns the cap the cut frees; `releaseToMarket` clears the contract. */
+    squadMove(p) ? capHitOf(p) - practiceSquadSalaryM(state) - demotionCharge(p).now : capHitOf(p) - releasePenalty(p);
+  /** Returns the cap the cut frees (the hit less what the release leaves owing); the contract is cleared as it is charged. */
   const drop = (p: Player): number => {
     // a CPU staff keeps a young cut on its practice squad rather than lose
     // him for nothing; a GM decides that for themselves on Roster & Cap
@@ -793,8 +793,9 @@ function trimToLegalRoster(
     const hitBefore = capHitOf(p);
     const owedNow = demotionCharge(p).now; // read before the move: what the old deal still owes lands on this year's cap
     const toSquad = cpu && practiceSquadEligible(p, priceScale) && toPracticeSquad(state, p).ok;
-    const freed = toSquad ? hitBefore - capHitOf(p) - owedNow : cpu ? releaseWithDeadMoney(state, p) : capHitOf(p);
-    if (!toSquad && !cpu) releaseToMarket(state, p);
+    // a release is charged once, here, as the contract leaves the roster (`releaseWithDeadMoney` clears it), so a
+    // retry or a second pass finds nothing left to charge
+    const freed = toSquad ? hitBefore - capHitOf(p) - owedNow : releaseWithDeadMoney(state, p);
     roster.splice(roster.indexOf(p), 1);
     released++;
     return freed;
@@ -905,7 +906,12 @@ function trimToLegalRoster(
       // 3. the untouchables. A person's team gives them up when nothing else is left. A CPU team does too, but only
       // while it is still over what it can carry once its empty spots are refilled (`limit()`), and it pays for them
       // like any release: the way a GM who cannot get legal any other way moves a star.
-      () => (cpu ? (used > limit() ? onRealMoney(roster.filter((p) => coreIds().has(p.id))) : []) : roster.filter((p) => capHitOf(p) > 0)),
+      () =>
+        cpu
+          ? used > limit()
+            ? onRealMoney(roster.filter((p) => coreIds().has(p.id)))
+            : []
+          : onRealMoney(roster.filter((p) => capHitOf(p) > 0)), // a GM's cut now costs dead money: only one that opens room
     ];
     let pool: Player[] = [];
     let rung = 0;
@@ -1141,7 +1147,7 @@ export function fillRosterGaps(
     // The preseason fill still brings every roster to 53.
     const trimmed =
       human && spareGm
-        ? { used: roster.reduce((n, p) => n + capHitOf(p), 0), released: 0 }
+        ? { used: roster.reduce((n, p) => n + capHitOf(p), 0) + (state.teams[code]?.cap.dead ?? 0) - eventCapReliefFor(state, code), released: 0 }
         : trimToLegalRoster(state, roster, capTotal, ROSTER_SIZE, !human, code);
     let used = trimmed.used;
     marketSize += trimmed.released; // the cuts are on the market now
