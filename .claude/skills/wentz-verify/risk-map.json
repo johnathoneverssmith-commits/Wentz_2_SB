@@ -27,6 +27,8 @@
     "game-plan-route-privacy.test.ts",
     "hooded-figure-availability.test.ts",
     "hot-seat.test.ts",
+    "betting.test.ts",
+    "economy-ledger.test.ts",
     "advance-failure.test.ts",
     "sim-timeout-db.test.ts",
     "sim-timeout-http.test.ts",
