@@ -191,7 +191,7 @@ export function Betting() {
                 ))}
               </Panel>
               <Panel open={tabs.active === "futures"} id="futures">
-                {!board.futures && <p className="bet-note">Season futures are sold only before the season's first games are simulated.</p>}
+                {!board.futures && <p className="bet-note">Season futures aren't on offer right now. They are sold only before the season's first games are simulated, and only where this server has opened them.</p>}
                 {board.futures && (
                   <>
                     <h3>League champion</h3>
