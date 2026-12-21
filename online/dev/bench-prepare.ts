@@ -12,6 +12,7 @@ import { fillRosterGaps } from "@/state/seed.ts";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { DEFAULT_PLAN } from "@/state/gamePlan.ts";
 
+import { readHiddenKey } from "../src/hiddenDraws.js";
 import { deferBlockJobs } from "../src/blockJobs.js";
 import { pool, readLeague } from "../src/db.js";
 import { actorFor, saveGamePlan } from "../src/actions.js";
@@ -76,7 +77,7 @@ async function press(kind: "PRE" | "REG"): Promise<number> {
   return Date.now() - t;
 }
 const start = (on: boolean) =>
-  startPreparation({ readLeague: (id) => readLeague(id), listCandidates: async () => [] }, { enabled: on, debounceMs: 100 });
+  startPreparation({ readLeague: (id) => readLeague(id), readKey: async (id) => (await readHiddenKey(pool, id))?.toString("hex") ?? null, listCandidates: async () => [] }, { enabled: on, debounceMs: 100 });
 
 say(`block precomputation benchmark: ${runs} runs per row, native PostgreSQL, one process, real worker threads\n`);
 const rows: Record<string, Record<string, number[]>> = { PRE: {}, REG: {} };
