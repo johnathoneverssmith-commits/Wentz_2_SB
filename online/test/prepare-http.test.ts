@@ -197,7 +197,7 @@ describe("block precomputation, through real server processes", () => {
     const pressed = await a.call("POST", `/leagues/${leagueId}/actions/ready`, { ready: true, stage: "regularSeason", checkpoint: token });
     const hitMs = Date.now() - t0;
     expect(pressed.status).toBe(200);
-    expect(A.count("hit")).toBe(1);
+    expect(A.count("hit"), JSON.stringify(A.events().slice(-12))).toBe(1);
     expect(A.out).toMatch(/league-tx \{[^\n]*"jobs":\["REG5-9"\][^\n]*"sim":"prepared"/);
     const after = await read();
     expect(Number(after.version)).toBeGreaterThan(Number(before.version));
@@ -231,7 +231,7 @@ describe("block precomputation, through real server processes", () => {
     const pressed = await a.call("POST", `/leagues/${leagueId}/actions/ready`, { ready: true, stage: "regularSeason", checkpoint: token });
     expect(pressed.status).toBe(200);
     expect(JSON.stringify(A.events("miss"))).toContain('"reason":"fingerprint-mismatch","differingKeys":["players"]');
-    expect(A.count("hit")).toBe(1); // still only the first test's
+    expect(A.count("hit"), JSON.stringify(A.events().slice(-12))).toBe(1); // still only the first test's
     const ids = (await gamesNow()).map((g) => g.id);
     expect(new Set(ids).size).toBe(ids.length);
     await B.stop();
@@ -244,7 +244,7 @@ describe("block precomputation, through real server processes", () => {
     expect(A.count("startup-scan")).toBe(1);
     const t = (await a.call("GET", `/leagues/${leagueId}`)).body.checkpoint;
     expect((await a.call("POST", `/leagues/${leagueId}/actions/ready`, { ready: true, stage: "regularSeason", checkpoint: t })).status).toBe(200);
-    expect(A.count("hit")).toBe(1);
+    expect(A.count("hit"), JSON.stringify(A.events().slice(-12))).toBe(1);
   });
 
   maybe("with the switch off the server prepares nothing and presses as it always did", async () => {

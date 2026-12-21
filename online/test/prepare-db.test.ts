@@ -313,15 +313,15 @@ describe("what a press commits when preparation cannot help", () => {
     ];
     for (const [name, factory, timeout] of broken) {
       prepLog.length = 0;
-      startRealPreparation({ debounceMs: 50, jobTimeoutMs: timeout });
+      startRealPreparation({ debounceMs: 400, jobTimeoutMs: timeout });
       setPrepWorkerFactoryForTest(factory);
       await park("regularSeason", regSegment(0));
       const v = (await now()).version;
       await touch();
       await until(() => prepLog.some((e) => e.event === "failed"), 30_000, `the ${name} failure`);
       expect(hasEntry(f.leagueId)).toBe(false);
-      await settle(300);
-      expect(prepLog.filter((e) => e.event === "queued"), `${name}: no retry loop`).toHaveLength(1);
+      await settle(1200);
+      expect(prepLog.filter((e) => e.event === "queued"), `${name}: no retry loop: ${JSON.stringify(prepLog.map((e) => e.event))}`).toHaveLength(1);
       expect((await now()).version).not.toBe(v); // only the touch committed: the failed run changed nothing
       expect((await now()).state.games).toHaveLength(0);
       await ordinaryAfter(() => undefined);
