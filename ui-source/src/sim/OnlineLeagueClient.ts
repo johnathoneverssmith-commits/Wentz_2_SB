@@ -104,6 +104,63 @@ const ACTION_TIMEOUT_MS = 300_000;
  * after it was sent, so the server may or may not have acted on it. Distinct
  * from `OnlineError`, which is the server saying no.
  */
+export interface BettingLegRequest {
+  kind: "moneyline" | "spread" | "total" | "division" | "champion";
+  game?: string;
+  side?: "home" | "away" | "over" | "under";
+  team?: string;
+}
+export interface BettingMarket {
+  req: BettingLegRequest;
+  text: string;
+  odds: number;
+  line: number | null;
+  /** why this participant may not take it, or null */
+  blocked: string | null;
+}
+export interface BettingBet {
+  id: string;
+  type: string;
+  status: "open" | "won" | "lost" | "push" | "void";
+  stake: number;
+  odds: number;
+  totalReturn: number;
+  netProfitIfWon: number;
+  capped: boolean;
+  legs: { text: string; odds: number; line: number | null; result: string | null }[];
+  returned: number | null;
+  net: number | null;
+  explanation: string;
+  placedAt: string;
+  settledAt: string | null;
+}
+export interface BettingQuote {
+  type: string;
+  stake: number;
+  legs: { kind: string; text: string; line: number | null; odds: number; affects: string[] }[];
+  odds: number;
+  totalReturn: number;
+  netProfit: number;
+  capped: boolean;
+  expiresAt: string;
+  window: { weeks: [number, number]; closesAt: string; rule: string } | null;
+  settlement: string[];
+  token: string;
+}
+export interface BettingBoard {
+  season: number;
+  ownTeam: string;
+  balance: { available: number; reserved: number; settledNet: number; maxExposure: number; exposureLeft: number };
+  limits: { minStake: number; maxStake: number; maxPayout: number; parlayLegs: [number, number]; startingBalance: number; provisional: boolean };
+  window: { weeks: [number, number]; closesAt: string; rule: string; futures: boolean } | null;
+  closedReason: string | null;
+  games: { game: string; week: number; home: string; away: string; markets: BettingMarket[] }[];
+  futures: { division: (BettingMarket & { team: string; division: string })[]; champion: (BettingMarket & { team: string; division: string })[] } | null;
+  excludedTeams: { team: string; reason: string }[];
+  bets: BettingBet[];
+  settlement: string[];
+}
+
 export class OnlineUnansweredError extends Error {}
 
 export class OnlineLeagueClient {
@@ -232,7 +289,7 @@ export class OnlineLeagueClient {
     this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/draft-target`, { prospectId });
 
   /** What the server offers a new league (a switch that is off is false). */
-  features = () => this.call<{ scouting: boolean }>("/features");
+  features = () => this.call<{ scouting: boolean; betting?: boolean }>("/features");
 
   /** Buy scouting reports: a list of prospect ids, or `needs` for the server's own suggestions. */
   scout = (leagueId: string, request: { prospectIds: string[] } | { needs: true }) =>
@@ -334,6 +391,15 @@ export class OnlineLeagueClient {
     this.call<{ broadcast: GameBroadcast }>(
       `/leagues/${leagueId}/games/${encodeURIComponent(gameId)}/broadcast`,
     );
+
+  /* ---- points betting (online/src/betting) -------------------------- */
+
+  betting = (leagueId: string) => this.call<BettingBoard>(`/leagues/${leagueId}/betting`);
+  bettingQuote = (leagueId: string, legs: BettingLegRequest[], stake: number) =>
+    this.call<BettingQuote>(`/leagues/${leagueId}/betting/quote`, { legs, stake });
+  /** `key` makes a retry the same bet: send the same one again after a dropped answer, a new one for a new bet. */
+  bettingPlace = (leagueId: string, token: string, key: string) =>
+    this.call<{ bet: BettingBet; replay: boolean }>(`/leagues/${leagueId}/betting/place`, { token, key });
 
   /** What's waiting on you, across every league you're in. */
   inbox = () => this.call<{ leagues: InboxLeague[] }>("/inbox");

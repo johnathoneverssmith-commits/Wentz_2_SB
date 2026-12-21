@@ -1,3 +1,4 @@
+import { Betting } from "@/screens/Betting";
 import { UpdateAvailable } from "@/components/UpdateAvailable";
 import { openSlots as countOpenSlots } from "@/state/rules";
 import { useEffect, useRef, useState } from "react";
@@ -486,6 +487,7 @@ function AppInner() {
           <Route path="/end-of-season" element={<EndOfSeasonAnnounce />} />
           <Route path="/season-complete" element={<SeasonComplete />} />
           <Route path="/history" element={<LeagueHistory />} />
+          <Route path="/betting" element={<Betting />} />
           <Route path="/online" element={<OnlineLobby />} />
           {/* dev-only, like its link: a typed-in URL reached it in production */}
           {import.meta.env.DEV && <Route path="/gallery" element={<ScreenGallery />} />}

@@ -379,6 +379,40 @@ export const HOW_IT_WORKS: HowTopic[] = [
     ],
   },
   {
+    id: "betting",
+    title: "Points betting",
+    summary: "Online leagues only. Wager points on games and the season. Points have no cash value and cannot be bought, sold or moved between people.",
+    sections: [
+      {
+        heading: "What you can bet",
+        body: [
+          "Moneylines, point spreads and totals on the next block of games, parlays of two to six of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
+          "Everyone starts with the same points. Stakes, how much you can have at risk, and the most any bet can pay are limited, and the betting screen shows the current limits. Those numbers are provisional.",
+        ],
+      },
+      {
+        heading: "When betting closes",
+        body: [
+          "A market is open for the next block of games and closes the moment the league advances past the checkpoint that simulates it. It is a checkpoint, not a clock. A bet is either accepted before that, with its odds fixed, or refused with no points taken.",
+          "Prices come only from public rosters and the schedule. They never depend on results, and a price you were quoted holds only while nothing it was built from has changed.",
+        ],
+      },
+      {
+        heading: "Your own team, and events you buy",
+        body: [
+          "You can back your own team to win a game, its division or the title, never bet against it. Spreads and totals on its games, its opponent, a division rival, or another team to win the title are all refused.",
+          "If you buy an event for or against a team, you can't bet on anything that depends on that team for the rest of the season, and you can't buy one while an open bet of yours depends on the team. Open bets are never canceled to make room.",
+        ],
+      },
+      {
+        heading: "How bets settle",
+        body: [
+          "A bet settles when you have revealed the result, never earlier. A tie on the moneyline, or a result exactly on a spread or total, is returned. In a parlay a returned leg drops out; any lost leg loses the parlay. A canceled game returns the stake.",
+        ],
+      },
+    ],
+  },
+  {
     id: "gmFiring",
     title: "Job security",
     summary: "How a human GM loses a team, and how CPU GMs do.",
@@ -495,6 +529,7 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/game-plan": ["strategyEffects", "gameSim"],
   "/game-day": ["gameSim"],
   "/bracket": ["playoffOdds", "strategyEffects", "gameSim"],
+  "/betting": ["betting"],
   "/hot-seat": ["gmFiring", "randomEvents"],
   "/league-developments": ["randomEvents"],
   "/end-of-season": ["awards"],

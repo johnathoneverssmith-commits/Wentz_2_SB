@@ -11,6 +11,7 @@ import type { LeagueState } from "@/domain";
 import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs } from "./blockJobs.js";
+import { closeMarketsForJobs } from "./betting/close.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { ScoutingUnavailable, scoutContextFor, withScoutContext } from "./scouting.js";
 import { takeNotes } from "./notes.js";
@@ -489,6 +490,9 @@ async function withLeagueLocked<T>(
     // on the event loop; play it now, off-thread, before anything is written
     const jobs = takeBlockJobs(out.state);
     const notes = takeNotes(out.state);
+    // Betting: the markets for the block about to be simulated close HERE, in this transaction, under this row lock, before
+    // the simulation runs and before anything commits (online/src/betting/close.ts). It looks at nothing but the job list.
+    if (jobs.length > 0) await closeMarketsForJobs(client, leagueId, out.state.season, jobs);
     if (jobs.length > 0) {
       // the row lock and this connection are held, idle in the transaction, for as long as this takes
       trace.jobs = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind));

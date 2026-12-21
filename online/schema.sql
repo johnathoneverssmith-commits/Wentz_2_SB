@@ -187,3 +187,60 @@ CREATE TABLE IF NOT EXISTS points_ledger (
   UNIQUE (league_id, user_id, idempotency_key),
   FOREIGN KEY (league_id, user_id) REFERENCES points_accounts(league_id, user_id) ON DELETE CASCADE
 );
+
+-- An accepted bet. The terms (odds, lines, legs, the teams it depends on) are written once, at acceptance, and never changed.
+CREATE TABLE IF NOT EXISTS bets (
+  id            TEXT PRIMARY KEY,
+  league_id     TEXT NOT NULL,
+  user_id       TEXT NOT NULL,
+  season        INTEGER NOT NULL,
+  bettor_team   TEXT,             -- the NFL team the bettor held when it was accepted
+  bettor_gm     TEXT,
+  type          TEXT NOT NULL CHECK (type IN ('single','parlay','future')),
+  stake         BIGINT NOT NULL CHECK (stake > 0),
+  odds_x100     INTEGER NOT NULL,
+  total_return  BIGINT NOT NULL,  -- if it wins, stake included, after the payout cap
+  capped        BOOLEAN NOT NULL,
+  legs          JSONB NOT NULL,
+  affects       TEXT[] NOT NULL,  -- every NFL team its settlement depends on
+  status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','won','lost','push','void')),
+  returned      BIGINT,
+  leg_results   JSONB,
+  placement_key TEXT NOT NULL,
+  placed_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  settled_at    TIMESTAMPTZ,
+  UNIQUE (league_id, user_id, placement_key),
+  FOREIGN KEY (league_id, user_id) REFERENCES points_accounts(league_id, user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS bets_open_idx ON bets (league_id, user_id) WHERE status = 'open';
+
+-- Season-scoped record of who may not newly bet on which NFL team, because they bought an event for or against it.
+-- Never deleted: a canceled wager, a departure or a team change leaves it standing.
+CREATE TABLE IF NOT EXISTS betting_team_exclusions (
+  league_id  TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  season     INTEGER NOT NULL,
+  user_id    TEXT NOT NULL,
+  team_code  TEXT NOT NULL,
+  relation   TEXT NOT NULL CHECK (relation IN ('for','against')),
+  source_ref TEXT NOT NULL,
+  at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, season, user_id, team_code, source_ref)
+);
+
+-- Written in the same transaction, under the same row lock, as the advancement that opens a block of games.
+CREATE TABLE IF NOT EXISTS betting_market_locks (
+  league_id TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  lock_key  TEXT NOT NULL,
+  locked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, lock_key)
+);
+
+-- A game that will not be played (or was voided): every leg on it settles as void, odds 1.00.
+CREATE TABLE IF NOT EXISTS betting_game_voids (
+  league_id TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  season    INTEGER NOT NULL,
+  game_key  TEXT NOT NULL,
+  reason    TEXT NOT NULL,
+  at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, season, game_key)
+);

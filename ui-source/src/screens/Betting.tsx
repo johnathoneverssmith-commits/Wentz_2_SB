@@ -1,0 +1,306 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { Panel, Tabs, Ticker, useTabs } from "@/components/primitives";
+import { TEAMS_BY_CODE } from "@/data/teams";
+import { GameDayMasthead } from "@/design/GameDayMasthead";
+import { GdPage } from "@/design/GdPage";
+import "@/design/gameday.css";
+import "@/design/gameday-blocks.css";
+import "./betting-gameday.css";
+import { OnlineError, onlineSession } from "@/state/online";
+import type { BettingBet, BettingBoard, BettingLegRequest, BettingMarket, BettingQuote } from "@/sim/OnlineLeagueClient";
+
+const label = (c: string) => TEAMS_BY_CODE[c]?.label ?? c;
+const pts = (n: number) => `${n.toLocaleString()} pts`;
+const sameReq = (a: BettingLegRequest, b: BettingLegRequest) => a.kind === b.kind && a.game === b.game && a.side === b.side && a.team === b.team;
+
+interface SlipLeg {
+  req: BettingLegRequest;
+  text: string;
+  odds: number;
+}
+
+/**
+ * Points betting. Points only: nothing here can be bought, redeemed or transferred. Every price, limit and reason on
+ * this screen comes from the server; this file decides nothing about eligibility or odds.
+ */
+export function Betting() {
+  const session = onlineSession();
+  const [board, setBoard] = useState<BettingBoard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [slip, setSlip] = useState<SlipLeg[]>([]);
+  const [stake, setStake] = useState(25);
+  const [quote, setQuote] = useState<BettingQuote | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const placeKey = useRef<string | null>(null);
+  const tabs = useTabs("games");
+
+  const load = useCallback(async () => {
+    if (!session) return;
+    try {
+      setBoard(await session.client.betting(session.leagueId));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load the betting board.");
+    }
+  }, [session]);
+
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), 20_000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  // any change to the slip or stake voids the quote and the key that went with it
+  useEffect(() => {
+    setQuote(null);
+    placeKey.current = null;
+  }, [slip, stake]);
+
+  if (!session) {
+    return (
+      <GdPage code="" className="betting">
+        <p className="bet-note">Betting is part of online leagues. Open an online league to use it.</p>
+      </GdPage>
+    );
+  }
+
+  const toggle = (m: BettingMarket) => {
+    setNotice(null);
+    setSlip((cur) => {
+      if (cur.some((l) => sameReq(l.req, m.req))) return cur.filter((l) => !sameReq(l.req, m.req));
+      const isFuture = m.req.kind === "division" || m.req.kind === "champion";
+      const next = { req: m.req, text: m.text, odds: m.odds };
+      // a future stands alone; a game leg can't share a slip with one
+      if (isFuture || cur.some((l) => l.req.kind === "division" || l.req.kind === "champion")) return [next];
+      return [...cur, next];
+    });
+  };
+
+  const getQuote = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const q = await session.client.bettingQuote(session.leagueId, slip.map((l) => l.req), stake);
+      placeKey.current = crypto.randomUUID();
+      setQuote(q);
+    } catch (e) {
+      setQuote(null);
+      setNotice(e instanceof OnlineError || e instanceof Error ? e.message : "No quote.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const place = async () => {
+    if (!quote || !placeKey.current) return;
+    setBusy(true);
+    try {
+      // the same key on a retry is the same bet: a dropped answer can never place it twice
+      await session.client.bettingPlace(session.leagueId, quote.token, placeKey.current);
+      setNotice("Bet accepted. Its odds are fixed.");
+      setSlip([]);
+      await load();
+      tabs.setActive("bets");
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "The bet was not placed.");
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const team = board?.ownTeam ?? session.teamCode;
+  const open = board?.bets.filter((b) => b.status === "open") ?? [];
+  const settled = board?.bets.filter((b) => b.status !== "open") ?? [];
+
+  return (
+    <GdPage code={team} className="betting">
+      <GameDayMasthead code={team} title="Points betting" heading="Betting" sub="Points only. No cash value, no purchases, no transfers." compact />
+      {error && <p role="alert" className="bet-error">{error}</p>}
+      {board && (
+        <>
+          <Ticker
+            stats={[
+              { label: "Available", value: pts(board.balance.available) },
+              { label: "Reserved on open bets", value: pts(board.balance.reserved) },
+              { label: "Most you can have at risk", value: `${pts(board.balance.maxExposure)} (${pts(board.balance.exposureLeft)} left)` },
+              { label: "Net on settled bets", value: pts(board.balance.settledNet) },
+            ]}
+          />
+          <section className="ui-surface bet-lock" aria-label="When betting closes">
+            {board.window ? (
+              <p>
+                <strong>Open: weeks {board.window.weeks[0]}–{board.window.weeks[1]}.</strong> {board.window.rule}
+              </p>
+            ) : (
+              <p>{board.closedReason}</p>
+            )}
+            <p className="bet-note">
+              Limits (provisional): stake {board.limits.minStake}–{board.limits.maxStake} pts, parlays {board.limits.parlayLegs[0]}–{board.limits.parlayLegs[1]} legs, no bet pays more than {pts(board.limits.maxPayout)}.
+            </p>
+            {board.excludedTeams.length > 0 && (
+              <ul className="bet-note">
+                {board.excludedTeams.map((e) => (
+                  <li key={e.team}>{e.reason} You can't bet on anything that depends on {label(e.team)} until the season ends.</li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <div className="bet-layout">
+            <div>
+              <Tabs
+                tabs={[
+                  { id: "games", label: "Games" },
+                  { id: "futures", label: "Futures" },
+                  { id: "bets", label: `My bets${open.length ? ` (${open.length} open)` : ""}` },
+                ]}
+                active={tabs.active}
+                onChange={tabs.setActive}
+                label="Betting sections"
+              />
+              <Panel open={tabs.active === "games"} id="games">
+                {board.games.length === 0 && <p className="bet-note">{board.closedReason ?? "No games are open."}</p>}
+                {board.games.map((g) => (
+                  <article key={g.game} className="ui-surface bet-game">
+                    <h3>
+                      Week {g.week}: {label(g.away)} at {label(g.home)}
+                    </h3>
+                    <div className="bet-markets">
+                      {g.markets.map((m) => (
+                        <MarketButton key={JSON.stringify(m.req)} m={m} on={slip.some((l) => sameReq(l.req, m.req))} onPick={toggle} />
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </Panel>
+              <Panel open={tabs.active === "futures"} id="futures">
+                {!board.futures && <p className="bet-note">Season futures are sold only before the season's first games are simulated.</p>}
+                {board.futures && (
+                  <>
+                    <h3>League champion</h3>
+                    <div className="bet-markets">
+                      {board.futures.champion.map((m) => (
+                        <MarketButton key={`c${m.team}`} m={m} on={slip.some((l) => sameReq(l.req, m.req))} onPick={toggle} />
+                      ))}
+                    </div>
+                    <h3>Division winner</h3>
+                    <div className="bet-markets">
+                      {board.futures.division.map((m) => (
+                        <MarketButton key={`d${m.team}`} m={m} on={slip.some((l) => sameReq(l.req, m.req))} onPick={toggle} />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </Panel>
+              <Panel open={tabs.active === "bets"} id="bets">
+                <h3>Open</h3>
+                {open.length === 0 && <p className="bet-note">No open bets.</p>}
+                {open.map((b) => (
+                  <BetCard key={b.id} b={b} />
+                ))}
+                <h3>Settled</h3>
+                {settled.length === 0 && <p className="bet-note">Nothing has settled yet. A bet settles when you reveal its result.</p>}
+                {settled.map((b) => (
+                  <BetCard key={b.id} b={b} />
+                ))}
+              </Panel>
+            </div>
+
+            <aside className="ui-surface bet-slip" aria-label="Bet slip">
+              <h2>Bet slip</h2>
+              {slip.length === 0 && <p className="bet-note">Pick a price. Two or more game legs in different games make a parlay.</p>}
+              <ul>
+                {slip.map((l) => (
+                  <li key={JSON.stringify(l.req)}>
+                    {l.text} <span className="bet-odds">{l.odds.toFixed(2)}</span>
+                    <button type="button" className="gd-btn" onClick={() => setSlip((c) => c.filter((x) => x !== l))} aria-label={`Remove ${l.text}`}>
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <label>
+                Stake (points)
+                <input type="number" min={board.limits.minStake} max={board.limits.maxStake} step={1} value={stake} onChange={(e) => setStake(Math.trunc(Number(e.target.value)))} />
+              </label>
+              <button type="button" className="gd-btn" disabled={busy || slip.length === 0} onClick={() => void getQuote()}>
+                Get quote
+              </button>
+              {quote && (
+                <div className="bet-quote" aria-live="polite">
+                  <dl>
+                    <dt>Type</dt>
+                    <dd>{quote.type}</dd>
+                    <dt>Odds (decimal)</dt>
+                    <dd>{quote.odds.toFixed(2)}</dd>
+                    <dt>Stake</dt>
+                    <dd>{pts(quote.stake)}</dd>
+                    <dt>Total return if it wins</dt>
+                    <dd>
+                      {pts(quote.totalReturn)}
+                      {quote.capped ? ` (capped at ${pts(board.limits.maxPayout)})` : ""}
+                    </dd>
+                    <dt>Net profit if it wins</dt>
+                    <dd>{pts(quote.netProfit)}</dd>
+                    <dt>Closes</dt>
+                    <dd>{quote.window?.rule}</dd>
+                  </dl>
+                  <details>
+                    <summary>How it settles</summary>
+                    <ul>
+                      {quote.settlement.map((s) => (
+                        <li key={s}>{s}</li>
+                      ))}
+                    </ul>
+                  </details>
+                  <button type="button" className="gd-btn gd-go" disabled={busy} onClick={() => void place()}>
+                    Place bet
+                  </button>
+                </div>
+              )}
+              <p role="status" className="bet-note">{notice}</p>
+            </aside>
+          </div>
+        </>
+      )}
+    </GdPage>
+  );
+}
+
+function MarketButton({ m, on, onPick }: { m: BettingMarket; on: boolean; onPick: (m: BettingMarket) => void }) {
+  const why = m.blocked;
+  return (
+    <div className="bet-market">
+      <button type="button" className="gd-btn" aria-pressed={on} disabled={!!why} aria-describedby={why ? `why-${btoa(JSON.stringify(m.req)).slice(0, 24)}` : undefined} onClick={() => onPick(m)}>
+        <span>{m.text}</span> <span className="bet-odds">{m.odds.toFixed(2)}</span>
+      </button>
+      {why && (
+        <p id={`why-${btoa(JSON.stringify(m.req)).slice(0, 24)}`} className="bet-why">
+          {why}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function BetCard({ b }: { b: BettingBet }) {
+  const label = useMemo(() => (b.type === "parlay" ? `${b.legs.length}-leg parlay` : b.type === "future" ? "Future" : "Single"), [b]);
+  return (
+    <article className="ui-surface bet-card" data-status={b.status}>
+      <h4>
+        {label}: {b.stake} pts at {b.odds.toFixed(2)} <span className="bet-status">{b.status}</span>
+      </h4>
+      <ul>
+        {b.legs.map((l, i) => (
+          <li key={i}>
+            {l.text} ({l.odds.toFixed(2)}){l.result ? `: ${l.result}` : ""}
+          </li>
+        ))}
+      </ul>
+      <p>{b.explanation}</p>
+    </article>
+  );
+}

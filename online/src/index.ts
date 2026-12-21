@@ -106,6 +106,8 @@ import { redactRandomEventsFor } from "@/state/randomEvents.ts";
 import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
 import { openStream, pruneWatchers } from "./stream.js";
+import { registerBettingRoutes } from "./betting/routes.js";
+import { bettingEnabled } from "./betting/config.js";
 import { isPushService, vapidKeys } from "./push.js";
 
 const serverStartedAt = new Date().toISOString();
@@ -118,7 +120,9 @@ const serverStartedAt = new Date().toISOString();
  * catch a stale API independently of the static UI.
  */
 /** What this server offers a new league. Public; a switch that is off is simply absent from the form. */
-get("/features", async () => ({ scouting: onlineScoutingAllowed() }));
+registerBettingRoutes();
+
+get("/features", async () => ({ scouting: onlineScoutingAllowed(), betting: bettingEnabled() }));
 
 get("/version", async () => ({
   service: "online-api",
