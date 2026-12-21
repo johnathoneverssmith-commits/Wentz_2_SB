@@ -107,6 +107,7 @@ import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
 import { openStream, pruneWatchers } from "./stream.js";
 import { isPushService, vapidKeys } from "./push.js";
+import "./fantasy/routes.js"; // optional fantasy football (prototype); a no-op for a league that has not switched it on
 
 const serverStartedAt = new Date().toISOString();
 

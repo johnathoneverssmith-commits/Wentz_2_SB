@@ -110,6 +110,21 @@ export interface Applied {
 type CommitListener = (leagueId: string, version: string) => void;
 const commitListeners = new Set<CommitListener>();
 
+/**
+ * Work that must commit atomically WITH a league write but is not part of it: the fantasy-football
+ * prototype snapshots the block's committed statistics here (`fantasy/store.ts`). It runs inside a
+ * SAVEPOINT, after the league row is written and before COMMIT, with the row lock still held; if it
+ * throws, only its own writes are undone and the NFL transaction commits unchanged. It receives the
+ * state to READ; it must not mutate it, and a league row it does not own is never touched.
+ */
+export type TransactionHook = (client: pg.PoolClient, ctx: { leagueId: string; state: LeagueState; version: string }) => Promise<void>;
+const transactionHooks = new Set<TransactionHook>();
+
+export function onLeagueTransaction(fn: TransactionHook): () => void {
+  transactionHooks.add(fn);
+  return () => transactionHooks.delete(fn);
+}
+
 export function onLeagueCommit(fn: CommitListener): () => void {
   commitListeners.add(fn);
   return () => commitListeners.delete(fn);
@@ -559,6 +574,19 @@ async function withLeagueLocked<T>(
          VALUES ($1, $2, $3, $4, $5, $6)`,
         [leagueId, opts.actorUserId ?? null, e.teamCode ?? null, e.kind, e.summary, e.detail ?? null],
       );
+    }
+
+    for (const hook of transactionHooks) {
+      await client.query("SAVEPOINT league_hook");
+      try {
+        await hook(client, { leagueId, state: next, version: newVersion });
+        await client.query("RELEASE SAVEPOINT league_hook");
+      } catch (err) {
+        if (isConnectionError(err) || guard.lost()) throw err;
+        await client.query("ROLLBACK TO SAVEPOINT league_hook");
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: a post-write hook failed and was skipped (the league change still commits)`, err instanceof Error ? err.message : err);
+      }
     }
 
     // The budget is checked again here, the last moment before COMMIT is sent: statements that were delayed by the

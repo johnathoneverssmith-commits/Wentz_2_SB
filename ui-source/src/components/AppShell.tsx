@@ -84,6 +84,7 @@ const IN_SEASON_NAV: NavItem[] = [
   { to: "/league-stats", label: "League Stats" },
   { to: "/player-stats", label: "Player Statistics" },
   { to: "/history", label: "League History" },
+  { to: "/fantasy", label: "Fantasy Football" },
 ];
 
 /**
@@ -103,6 +104,7 @@ const OFFSEASON_REFERENCE_NAV: NavItem[] = [
   { to: "/free-agency", label: "Free Agent Market" },
   { to: "/coaching", label: "Coaching Staff" },
   { to: "/history", label: "League History" },
+  { to: "/fantasy", label: "Fantasy Football" },
 ];
 
 const active = ({ isActive }: { isActive: boolean }) => (isActive ? "active" : "");

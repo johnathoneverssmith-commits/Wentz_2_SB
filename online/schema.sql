@@ -150,3 +150,91 @@ CREATE TABLE IF NOT EXISTS league_secrets (
   scout_salt BYTEA NOT NULL CHECK (octet_length(scout_salt) = 32),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Fantasy football prototype (online/src/fantasy/*, docs/fantasy_football.md).
+-- Entirely additive and separate from `league_state`: a fantasy write never bumps a league version, so it cannot
+-- invalidate a prepared block or wake every open tab. Per-league serialisation is `fantasy_leagues FOR UPDATE`
+-- (taken after a `league_state FOR SHARE`, which is what orders a lineup against NFL advancement).
+CREATE TABLE IF NOT EXISTS fantasy_leagues (
+  league_id        TEXT PRIMARY KEY REFERENCES leagues(id) ON DELETE CASCADE,
+  season           INTEGER NOT NULL,
+  status           TEXT NOT NULL CHECK (status IN ('enrollment','drafting','active','closed')),
+  draft_seed       BIGINT,                         -- private: never sent to a client
+  draft_completion TEXT,                           -- 'draft' (finished by the teams) | 'rule' (finished by the regular-season rule)
+  pick_no          INTEGER NOT NULL DEFAULT 0,     -- the draft's turn token: the next overall pick, 0-based
+  pick_deadline    TIMESTAMPTZ,
+  plan             JSONB,                          -- {"ends":[4,9,13,18],"weeks":18}: the lineup blocks
+  note             TEXT,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_teams (
+  league_id    TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  team_id      TEXT NOT NULL,
+  kind         TEXT NOT NULL CHECK (kind IN ('human','ai')),
+  user_id      TEXT REFERENCES users(id) ON DELETE SET NULL,   -- ownership follows the ACCOUNT, never an NFL seat
+  manager_key  TEXT,
+  name         TEXT NOT NULL,
+  slot         INTEGER CHECK (slot BETWEEN 0 AND 9),           -- draft position and schedule slot, set when the draft starts
+  autopilot    BOOLEAN NOT NULL DEFAULT FALSE,
+  autopilot_note TEXT,
+  enrolled_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, team_id),
+  UNIQUE (league_id, user_id),
+  UNIQUE (league_id, slot)
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_players (
+  league_id   TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  player_id   TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  position    TEXT NOT NULL,
+  age         INTEGER NOT NULL,
+  team        TEXT NOT NULL,
+  overall     INTEGER NOT NULL,
+  career_ppg  DOUBLE PRECISION,
+  PRIMARY KEY (league_id, player_id)
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_picks (
+  league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  pick_no    INTEGER NOT NULL,
+  team_id    TEXT NOT NULL,
+  player_id  TEXT NOT NULL,
+  source     TEXT NOT NULL CHECK (source IN ('human','ai','autopick','rule')),
+  at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, pick_no),
+  UNIQUE (league_id, player_id),                    -- one NFL player, one fantasy roster
+  FOREIGN KEY (league_id, team_id) REFERENCES fantasy_teams(league_id, team_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_blocks (
+  league_id   TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  first_week  INTEGER NOT NULL,
+  last_week   INTEGER NOT NULL,
+  snapshot    JSONB NOT NULL,                       -- LockSnapshot: teams, byes, officially-out at the lock point
+  stats_ok    BOOLEAN NOT NULL,
+  locked_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, first_week)
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_week_stats (
+  league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  week       INTEGER NOT NULL,
+  player_id  TEXT NOT NULL,
+  stats      JSONB NOT NULL,                        -- supported categories only (scoring.ts)
+  PRIMARY KEY (league_id, week, player_id)
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_lineups (
+  league_id   TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  team_id     TEXT NOT NULL,
+  block_first INTEGER NOT NULL,
+  starters    JSONB NOT NULL,
+  bench       JSONB NOT NULL,
+  rev         INTEGER NOT NULL DEFAULT 1,           -- the lineup's own token: a submit names the rev it saw
+  source      TEXT NOT NULL CHECK (source IN ('human','ai','autopilot','carry')),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, team_id, block_first),
+  FOREIGN KEY (league_id, team_id) REFERENCES fantasy_teams(league_id, team_id) ON DELETE CASCADE
+);
