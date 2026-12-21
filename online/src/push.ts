@@ -20,6 +20,7 @@ import type pg from "pg";
 
 import type { LeagueState } from "@/domain";
 import { coachingOnTheClock } from "@/state/coachingDraft.ts";
+import { coachingMarketOnTheClock } from "@/state/coachingMarket.ts";
 import { onTheClock as faOnTheClock } from "@/state/freeAgencyEvent.ts";
 import { STAGE_LABEL } from "@/state/stageMachine.ts";
 import { pendingFor } from "@/state/tradeDeadline.ts";
@@ -195,6 +196,10 @@ export function attentionOf(s: LeagueState): Attention {
     if (t) turn.add(t);
   } else if (s.stage === "coachingDraft") {
     const t = coachingOnTheClock(s);
+    if (t) turn.add(t);
+  } else if (s.stage === "coachingHiring") {
+    // the inbox lists this turn (`inbox.ts`), so the phone must ring for it too
+    const t = coachingMarketOnTheClock(s);
     if (t) turn.add(t);
   } else if (s.stage === "tradeDeadline") {
     for (const t of humans) if (pendingFor(s, t) != null) turn.add(t);

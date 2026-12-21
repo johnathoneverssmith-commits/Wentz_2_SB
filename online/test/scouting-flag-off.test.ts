@@ -11,10 +11,12 @@ import { createLeague, DEFAULT_CONFIG, fillRosterGaps, recomputeTeamRatings } fr
 import { cleanConfigPatch, runAiPicks, signAiDraftPicks, signUnresolvedHumanPicks } from "@/state/rules.ts";
 import { onStageEntered } from "../src/phases.js";
 
+// Re-measured when releases began to owe the unpaid guarantee (contract.guaranteed of seeded veterans and rookies changed;
+// nothing else in the draft did). The property pinned is still: flag off === scouting code absent.
 const GOLDEN: Record<number, string> = {
-  9901: "24fe218e7da3d22818babc5f71ed357bb637c0c1ab594ecb5defa8c9e77db0ab",
-  9902: "07a944f58fbf39e007aa7c1604cb1fc9342cd64ba1fb39d36f3a0b2cca38ee9d",
-  9903: "44aaf8445d54ac8cbb00f1680aed8a85a158a40a4dd1cc29f56503f00c1c1e27",
+  9901: "5b3d2f38b8271c174774e882bd25da2140c9d498ef54d2e21a288c1604d26412",
+  9902: "08ea6463eb2fb1f2a1ce4149cfc51e57306d98b9fe000b925676c28d7c04de31",
+  9903: "e81ad18578c2de55eab4339fc1faea1f93cd55234696ad69cfc8bce59a80d25f",
 };
 
 // The golden hashes were measured on the fictional pool (the default when they were taken), so that is what they pin.

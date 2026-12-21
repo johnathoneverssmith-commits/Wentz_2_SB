@@ -38,7 +38,10 @@ import {
   runAiPicks,
   type Subject,
 } from "@/state/rules.ts";
-import { minSalaryM } from "@/state/capEconomy.ts";
+import { marketScale, minSalaryM } from "@/state/capEconomy.ts";
+import { termsProblem } from "@/state/contractTerms.ts";
+import { isStructure } from "@/state/contractStructure.ts";
+import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 import { exerciseFifthYearOption, extendContract, franchiseTag, restructureContract } from "@/state/contracts.ts";
 import { cleanPlan, type GamePlan } from "@/state/gamePlan.ts";
 import { takeNewJob } from "@/state/hotSeat.ts";
@@ -49,6 +52,7 @@ import {
   checkOffer,
   onTheClock,
   runCpuTurns,
+  freeAgencyTurnToken,
 } from "@/state/freeAgencyEvent.ts";
 import {
   beginCoachingHiring,
@@ -100,6 +104,7 @@ import {
   respondAtDeadline,
   runCpuTurns as runDeadlineTurns,
   skipTurn,
+  deadlineTurnToken,
 } from "@/state/tradeDeadline.ts";
 
 import { clearReadinessOnline, onStageEntered } from "./phases.js";
@@ -163,6 +168,14 @@ export function decidePlaceBid(
   // The old open-bid window is gone (nothing opens it); offers are made on the
   // GM's own turn in the rounds. Refuse by name rather than by accident.
   if (subject === "players") throw new ActionError(FREE_AGENCY_WINDOW_MESSAGE, 409);
+  // the offer is whatever the client sent: every figure is checked before it is stored or added up
+  const o = (offer ?? {}) as Record<string, unknown>;
+  const problem = termsProblem(
+    { salary: o.baseSalary, years: o.years, guaranteed: o.guaranteed, bonus: o.signingBonus },
+    Math.round(MAX_CONTRACT_M * marketScale(state) * 10) / 10,
+  );
+  if (problem) throw new ActionError(problem);
+  if (o.structure !== undefined && !isStructure(o.structure)) throw new ActionError("Unknown contract structure.");
   const full: ContractOffer = { ...offer, teamCode: actor.teamCode };
   const check = checkBid(state, subject, targetId, full);
   if (!check.ok) throw new ActionError(check.reason ?? "That bid isn't allowed.");
@@ -189,6 +202,9 @@ export function decidePlaceBid(
 }
 
 function assetsFrom(state: LeagueState, ids: string[]): TradeAsset[] {
+  // a package is a list of distinct ids; the client is not trusted to send one
+  if (!Array.isArray(ids) || ids.some((x) => typeof x !== "string")) throw new ActionError("That offer is malformed.");
+  if (new Set(ids).size !== ids.length) throw new ActionError("An offer can't list the same asset twice.");
   return ids.map((x) => {
     if (!x.startsWith("pick:")) return { kind: "player" as const, playerId: x };
     const pick = state.draftPicks[x.slice(5)];
@@ -383,11 +399,16 @@ export function decideFreeAgencyTurn(
     /** how the money is spread over the years; absent = flat (state/contractStructure.ts) */
     structure?: "even" | "backloaded" | "frontloaded" | undefined;
     pass?: boolean | undefined;
+    /** the turn this move was made for (`freeAgencyTurnToken`); absent from older clients, which are not guarded */
+    turn?: string | undefined;
   },
 ): Decision {
   const e = state.freeAgencyEvent;
   if (!e || e.complete) throw new ActionError("Free agency isn't running.");
   if (onTheClock(state) !== actor.teamCode) throw new ActionError("It isn't your turn.", 409);
+  if (move.turn !== undefined && move.turn !== freeAgencyTurnToken(state)) {
+    throw new ActionError("That was for an earlier turn — free agency has moved on.", 409);
+  }
 
   const roundBefore = e.round;
   let summary: string;
@@ -396,8 +417,9 @@ export function decideFreeAgencyTurn(
     applyPass(state, actor.teamCode);
     summary = `${city(actor.teamCode)} passed.`;
   } else {
-    const salary = Number(move.salary);
-    const years = Number(move.years);
+    // checked as sent: a string, `true` or an array is not a number just because `Number()` can read it
+    const salary = move.salary as number;
+    const years = move.years as number;
     const check = checkOffer(state, actor.teamCode, move.playerId, salary, years);
     if (!check.ok) throw new ActionError(check.reason ?? "That offer isn't valid.");
     const name = state.players[move.playerId]?.name ?? "a free agent";
@@ -1018,7 +1040,9 @@ export function decideContractMove(
             ? toPracticeSquad(state, p)
             : move.kind === "promote"
               ? promoteFromPracticeSquad(state, p)
-              : extendContract(state, p, move);
+              : move.kind === "extend"
+                ? extendContract(state, p, move)
+                : { ok: false as const, reason: "That isn't a contract move." };
   if (!out.ok) throw new ActionError(out.reason ?? "That contract move isn't allowed.");
   recomputeTeamRatings(state);
   return {
@@ -1056,24 +1080,29 @@ export function decideDeadlineTurn(
   state: LeagueState,
   actor: Actor,
   move:
-    | { kind: "propose"; toTeam: string; give: string[]; get: string[] }
-    | { kind: "skip" }
-    | { kind: "accept" }
-    | { kind: "deny" }
+    | { kind: "propose"; toTeam: string; give: string[]; get: string[]; turn?: string }
+    | { kind: "skip"; turn?: string }
+    | { kind: "accept"; turn?: string }
+    | { kind: "deny"; turn?: string }
     /**
      * A counter replaces the whole package, and always in the original
      * orientation: `proposerGives` is what the team that opened the
      * negotiation sends, whichever side is doing the countering. Stating it
      * that way is the only version that survives the offer changing hands.
      */
-    | { kind: "modify"; proposerGives: string[]; proposerGets: string[] },
+    | { kind: "modify"; proposerGives: string[]; proposerGets: string[]; turn?: string },
 ): Decision {
   if (state.stage !== "tradeDeadline") throw new ActionError("The deadline isn't open.");
+  // a move that names its turn is applied only at that turn: a retry after a lost reply lands on a later one
+  if (move.turn !== undefined && move.turn !== deadlineTurnToken(state)) {
+    throw new ActionError("That was for an earlier turn — the deadline has moved on.", 409);
+  }
 
   let result: { ok: boolean; reason?: string };
   let summary: string;
   switch (move.kind) {
     case "propose":
+      if (typeof move.toTeam !== "string" || !state.teams[move.toTeam]) throw new ActionError("No such team.");
       result = proposeAtDeadline(
         state,
         actor.teamCode,

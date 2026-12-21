@@ -18,6 +18,7 @@
  * idempotent and takes the same row lock the action endpoints do, so running
  * it twice, or while somebody is mid-action, is safe.
  */
+import { pruneReplayBook } from "./replayBook.js";
 import { coachingMarketOnTheClock, coachingTurnToken, beginCoachingHiring, closeCoachingMarket, coachingMarketOpen, runCoachingCpuTurns } from "@/state/coachingMarket.ts";
 import { checkTrade,
   signUnresolvedHumanPicks,
@@ -400,6 +401,21 @@ export function advanceStage(state: LeagueState): { moved: boolean; autopiloted:
 }
 
 /**
+ * What the commissioner's press does to a document at a season checkpoint, applied to a COPY, for block precomputation
+ * (`prepare.ts`). The same `advanceOrTurnDay` / `advanceStage` the press runs, with every human GM checked in, so the
+ * block jobs it queues (`takeBlockJobs`) are the ones the real press will queue. False when the gates would refuse a press.
+ * Nothing here is written anywhere: the caller owns the copy and discards it.
+ */
+export function advanceAsIfEveryoneReady(state: LeagueState): boolean {
+  for (const g of state.gms) if (g.isHuman && g.teamCode) state.readiness[g.id] = true;
+  if (!humanGate(state) || !rosterGate(state)) return false;
+  const outcome = advanceOrTurnDay(state);
+  // `readyUp` carries on past the league-wide camp results the same way
+  if (outcome.moved && state.stage === "trainingCampResults") advanceStage(state);
+  return true;
+}
+
+/**
  * Turn the page on a season.
  *
  * The single-player `tryAdvance` does all of this and online none of it ran,
@@ -451,6 +467,7 @@ function rollOverSeason(state: LeagueState): void {
   state.tradeDeadline = null;
   state.seasonSegments = null;
   state.games = [];
+  pruneReplayBook(state); // the season's replay inputs go with its games (past seasons are not replayed)
   state.draft = null;
   state.draftTargets = {};
   state.freeAgency = null;
@@ -1128,7 +1145,8 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
 export async function expiredLeagues(): Promise<string[]> {
   const rows = await pool.query<{ league_id: string }>(
     `SELECT league_id FROM league_state
-      WHERE phase_ends_at IS NOT NULL AND phase_ends_at <= now()`,
+      WHERE phase_ends_at IS NOT NULL AND phase_ends_at <= now()
+        AND league_id NOT IN (SELECT id FROM leagues WHERE archived_at IS NOT NULL)`,
   );
   return rows.rows.map((r) => r.league_id);
 }
@@ -1233,7 +1251,7 @@ export function requireStage(value: unknown): string {
  * behind) finds the league already moved and is refused instead of moving it
  * again past a stage nobody saw.
  */
-export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string): Promise<AdvanceOutcome> {
+export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string, commissionerOnly = false): Promise<AdvanceOutcome> {
   const { result } = await withLeague(leagueId, async ({ state, league }) => {
     if (expectedStage !== undefined && expectedStage !== state.stage) {
       throw new ActionError(
@@ -1266,8 +1284,25 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
         },
       ],
     } satisfies { result: AdvanceOutcome } & Applied;
-  }, actorUserId ? { actorUserId } : {});
+  }, actorUserId ? { actorUserId, commissionerOnly: commissionerOnly ? actorUserId : undefined } : {});
   return result;
+}
+
+/**
+ * The commissioner's staff turn, for the team the commissioner SAW on the clock (`expectedTeam`).
+ *
+ * Without that, a repeat of the press (a double click, a retry after a lost reply) lands after the first one has already
+ * moved the clock to the next GM, and takes THAT GM's turn, who was never overdue and may be mid-decision. When the
+ * team named is not the one that would be played, nothing is played: this throws, and the caller's transaction rolls
+ * back whatever the attempt did to the state.
+ */
+export function takeTurnChecked(state: LeagueState, expectedTeam?: string): string[] {
+  const played = autopilotAbsent(state, "commissioner");
+  if (played.length === 0) throw new ActionError("No GM's turn is holding the league up right now.");
+  if (expectedTeam !== undefined && played[0] !== expectedTeam) {
+    throw new ActionError("The turn you were looking at has already been played \u2014 reload to see who is on the clock now.", 409);
+  }
+  return played;
 }
 
 /**
@@ -1278,11 +1313,10 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
  * the length of a turn's clock, every turn; the only lever was forcing the
  * whole stage past, which skipped every other GM's turns as well.
  */
-export async function takeTurnForAbsent(leagueId: string, actorUserId?: string): Promise<{ played: string[] }> {
+export async function takeTurnForAbsent(leagueId: string, actorUserId?: string, expectedTeam?: string, commissionerOnly = false): Promise<{ played: string[] }> {
   const { result } = await withLeague(leagueId, async ({ state, league }) => {
     if (!isTurnStage(state.stage)) throw new ActionError("Nobody is on a turn clock right now.");
-    const played = autopilotAbsent(state, "commissioner");
-    if (played.length === 0) throw new ActionError("No GM's turn is holding the league up right now.");
+    const played = takeTurnChecked(state, expectedTeam);
     return {
       result: { played },
       state,
@@ -1290,7 +1324,7 @@ export async function takeTurnForAbsent(leagueId: string, actorUserId?: string):
       phaseEndsAt: deadlineFor(state, league),
       events: [],
     } satisfies { result: { played: string[] } } & Applied;
-  }, actorUserId ? { actorUserId } : {});
+  }, actorUserId ? { actorUserId, commissionerOnly: commissionerOnly ? actorUserId : undefined } : {});
   return result;
 }
 

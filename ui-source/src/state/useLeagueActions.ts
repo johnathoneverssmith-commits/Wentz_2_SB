@@ -120,6 +120,8 @@ export interface LeagueActions {
     years?: number;
     structure?: "even" | "backloaded" | "frontloaded";
     pass?: boolean;
+    /** the turn it was made for (`freeAgencyTurnToken`): online, a repeat of a move already played is refused */
+    turn?: string;
   }) => Promise<ActionResult>;
   /** Sit out free agency or the deadline: your own turns in it are passed for you. */
   setSkip: (kind: "freeAgency" | "tradeDeadline", on: boolean) => Promise<ActionResult>;
@@ -138,7 +140,7 @@ export interface LeagueActions {
    */
   forceAdvance: () => Promise<ActionResult>;
   /** Commissioner: the GM holding a turn has their staff take it now. */
-  takeTurnForAbsent: () => Promise<ActionResult>;
+  takeTurnForAbsent: (team?: string) => Promise<ActionResult>;
   /** Commissioner: hand a GM's team to the CPU and reopen the seat. */
   vacateSeat: (teamCode: string) => Promise<ActionResult>;
   /** Pull the server's copy and replace the local one. No-op offline. */
@@ -577,8 +579,8 @@ export function useLeagueActions(): LeagueActions {
         const checkpoint = onlineSession()?.checkpoint;
         return attempt(() => send((s) => s.client.forceAdvance(s.leagueId, stage, checkpoint ?? undefined))).then(after);
       },
-      takeTurnForAbsent: () =>
-        attempt(() => send((s) => s.client.takeTurnForAbsent(s.leagueId))).then(after),
+      takeTurnForAbsent: (team?: string) =>
+        attempt(() => send((s) => s.client.takeTurnForAbsent(s.leagueId, team))).then(after),
       vacateSeat: (teamCode) =>
         attempt(() => send((s) => s.client.vacateSeat(s.leagueId, teamCode))).then(after),
       // awaited, and allowed to fail: the checkpoint's backstop poll counts

@@ -51,7 +51,8 @@ function weeksPlayed(s: LeagueState): number {
 
 function capSpace(s: LeagueState, code: string): number {
   const c = s.teams[code]?.cap;
-  return c ? c.total - c.used - (c.dead ?? 0) : 0;
+  // `cap.used` already carries this year's dead money (`recomputeTeamRatings`); subtracting it again counted it twice
+  return c ? c.total - c.used : 0;
 }
 
 function rankByOverall(s: LeagueState, code: string): { rank: number; of: number } {

@@ -8,6 +8,7 @@ import type { LeagueState, Player } from "@/domain";
 import { marketScale, minSalaryM } from "./capEconomy.ts";
 import { type ContractStructure, MIN_STRUCTURE_YEARS, buildSchedule } from "./contractStructure.ts";
 import { type TermContext, commitmentsOf, discountRateFor, extensionSalaryAt, extensionTerms, offerYears, termSubject } from "./contractValue.ts";
+import { deadBySeason } from "./releaseCost.ts";
 import { contractValueFor } from "@/sim/MockSimulationService";
 
 export interface CpuTermOptions {
@@ -115,7 +116,11 @@ export function chooseStructure(
   const team = s.teams[teamCode];
   if (!team) return undefined;
   const cap = team.cap.total;
-  const owed = commitmentsOf(Object.values(s.players).filter((x) => x.nfl_team === teamCode)).get(teamCode) ?? [];
+  const owed = [...(commitmentsOf(Object.values(s.players).filter((x) => x.nfl_team === teamCode)).get(teamCode) ?? [])];
+  // the dead money a release left for the later years is owed too
+  deadBySeason(s, teamCode).forEach((d, t) => {
+    if (t > 0 && d > 0) owed[t] = (owed[t] ?? 0) + d;
+  });
   const minSalary = minSalaryM(s);
   const fits = (structure: ContractStructure): boolean => {
     const hits = buildSchedule({ salary, years, structure, minSalary }).cap_hit_by_year;

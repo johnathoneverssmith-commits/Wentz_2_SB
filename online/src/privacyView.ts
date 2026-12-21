@@ -39,3 +39,14 @@ export function stripOthersGamePlans(state: LeagueState): void {
   for (const g of state.games) delete g.plans;
   for (const g of state.gameArchive ?? []) delete g.plans;
 }
+
+/**
+ * The inputs a game was simulated from (`replayBook`, `GameResult.replayInputs`) are the answer key to every result
+ * not yet watched: full rosters, ratings and depth charts of every team, with the references that say which game used
+ * what. They live in the stored league for the server's replays and never leave it. Mutates the per-request copy only.
+ */
+export function stripReplayInputs(state: LeagueState): void {
+  delete state.replayBook;
+  for (const g of state.games) delete g.replayInputs;
+  for (const g of state.gameArchive ?? []) delete g.replayInputs;
+}

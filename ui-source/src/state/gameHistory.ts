@@ -57,6 +57,8 @@ export function archiveSeasonGames(s: LeagueState, opts: ArchiveOptions = {}): v
   }
   for (const g of mine) {
     if (archive.some((a) => a.id === g.id)) continue;
+    // `replayInputs` (server-only references into `LeagueState.replayBook`) stay on the archived copy: the archive
+    // keeps the inputs of exactly the games it keeps, and they are pruned together (online/src/replayBook.ts)
     const { broadcast: trace, ...rest } = g;
     // a preseason trace is never worth keeping; the others keep theirs until the next rollover
     const entry: ArchivedGame = { ...(g.phase === "PRE" ? rest : { ...rest, ...(trace ? { broadcast: trace } : {}) }), season: s.season };
@@ -122,11 +124,10 @@ export function withLeagueArchive<T>(partial: T): T {
 /**
  * What the game-history and watch screens may offer for an archived (past-season) game.
  *
- * A past-season game is never re-simulated. A faithful replay needs the season's seed, both rosters as they
- * were (ratings, depth chart, lineup), the weather inputs and the random-event availability; the archive keeps
- * only the result, the stored trace (last season only) and a few replay inputs (plans, staffs, sidelined ids,
- * event rating shifts). So the stored trace is shown as recorded, and without one the screen says replay is
- * unavailable. See `docs/past_season_replay.md`. There is deliberately no replay action here.
+ * Solo (offline) leagues keep no simulation inputs, so a past-season game is shown as recorded: the stored trace
+ * (last season only), else the scoring summary, else the score and box score. Online, the server keeps the inputs of
+ * every game the archive keeps, and rebuilds the play-by-play on request (`online/src/replayBook.ts`); it refuses,
+ * and the box score stands, when the engine has changed since. See `docs/past_season_replay.md`.
  */
 export interface ArchivedGameView {
   trace: TraceKind;
@@ -134,14 +135,17 @@ export interface ArchivedGameView {
   watchLabel: string;
   /** short plain statement shown on the detail screen; null when the recorded trace is complete */
   note: string | null;
-  /** a replay is never offered for an archived game */
-  canReplay: false;
+  /** online, and no stored trace: the server can rebuild the play-by-play from the inputs it kept */
+  canReplay: boolean;
 }
 
-export function archivedGameView(g: GameResult | undefined): ArchivedGameView {
+export function archivedGameView(g: GameResult | undefined, opts: { online?: boolean } = {}): ArchivedGameView {
   const trace = describeTrace(g);
-  const base = "Replay is unavailable for past seasons: the archive does not keep the rosters, seed and weather the game was played with, so re-running it would not be the same game.";
+  const online = opts.online === true;
+  const base = online
+    ? "This past game is rebuilt play by play from the inputs the league kept when it was played; if the engine has changed since, the replay is refused and the score and box score stand."
+    : "Replay is unavailable for past seasons: the archive does not keep the rosters, seed and weather the game was played with, so re-running it would not be the same game.";
   if (trace === "full") return { trace, canReplay: false, watchLabel: "Recorded play-by-play", note: "This is the play-by-play recorded when the game was played." };
-  if (trace === "summary") return { trace, canReplay: false, watchLabel: "Scoring summary", note: `${base} Only the scoring summary was kept.` };
-  return { trace, canReplay: false, watchLabel: "Details", note: `${base} Only the final score and box score were kept.` };
+  if (trace === "summary") return { trace, canReplay: online, watchLabel: online ? "Play-by-play" : "Scoring summary", note: online ? base : `${base} Only the scoring summary was kept.` };
+  return { trace, canReplay: online, watchLabel: online ? "Play-by-play" : "Details", note: online ? base : `${base} Only the final score and box score were kept.` };
 }
