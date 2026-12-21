@@ -150,3 +150,40 @@ CREATE TABLE IF NOT EXISTS league_secrets (
   scout_salt BYTEA NOT NULL CHECK (octet_length(scout_salt) = 32),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Points betting (online/src/betting/). Points only: no purchase, cash value, redemption or transfer exists anywhere.
+--
+-- OWNERSHIP: `points_accounts` and `points_ledger` are the shared points wallet. They are the economy design's
+-- to own and extend; betting ships this minimal, provisional shape so that it never needs a second wallet, and
+-- is the only writer with ref_kind = 'bet'. Every change to a balance is one ledger row with a unique
+-- idempotency key, written in the same transaction as the balance it moves (src/economy/ledger.ts).
+CREATE TABLE IF NOT EXISTS points_accounts (
+  league_id   TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  available   BIGINT NOT NULL CHECK (available >= 0),
+  reserved    BIGINT NOT NULL CHECK (reserved >= 0),
+  -- net points won or lost on settled bets, kept apart from what can be spent
+  settled_net BIGINT NOT NULL DEFAULT 0,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS points_ledger (
+  id              BIGSERIAL PRIMARY KEY,
+  league_id       TEXT NOT NULL,
+  user_id         TEXT NOT NULL,
+  kind            TEXT NOT NULL,   -- grant | reserve | release | payout | forfeit | spend | refund_spend | correction
+  available_delta BIGINT NOT NULL, -- signed change to spendable points
+  reserved_delta  BIGINT NOT NULL, -- signed change to reserved points
+  available_after BIGINT NOT NULL,
+  reserved_after  BIGINT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  ref_kind        TEXT,
+  ref_id          TEXT,
+  meta            JSONB,
+  at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- when the entry may be shown and spent; a reveal-gated entry is posted with a later time
+  visible_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (league_id, user_id, idempotency_key),
+  FOREIGN KEY (league_id, user_id) REFERENCES points_accounts(league_id, user_id) ON DELETE CASCADE
+);

@@ -1,0 +1,137 @@
+/**
+ * The shared points wallet: `points_accounts` (a same-transaction cache of the ledger) and `points_ledger` (append-only,
+ * one row per movement, unique idempotency key). Points only: nothing here has cash value, and there is no purchase,
+ * redemption or transfer between participants.
+ *
+ * OWNERSHIP: written for betting, owned as the shared wallet. Fantasy earnings, event purchases and betting are CLIENTS of
+ * this module; none of them may keep a second balance. Every function takes a client that is ALREADY inside the
+ * transaction that should own the change (for betting and events: the league's row lock) and is idempotent on `key`.
+ * Posted rows are never updated or deleted; a correction is a new row.
+ */
+import type pg from "pg";
+
+import { ECONOMY_CONFIG } from "./config.js";
+
+export class WalletRefusal extends Error {
+  constructor(
+    message: string,
+    readonly code: "insufficient" | "no_account" | "ledger" | "unknown_reservation",
+  ) {
+    super(message);
+  }
+}
+
+export interface Wallet {
+  leagueId: string;
+  userId: string;
+}
+export interface Balance {
+  available: number;
+  reserved: number;
+  settledNet: number;
+}
+
+type Ref = [string, string];
+type Kind = "grant" | "reserve" | "release" | "payout" | "forfeit" | "spend" | "refund_spend" | "correction";
+
+export async function ensureAccount(c: pg.PoolClient, w: Wallet): Promise<Balance> {
+  const made = await c.query(`INSERT INTO points_accounts (league_id, user_id, available, reserved) VALUES ($1, $2, 0, 0) ON CONFLICT DO NOTHING RETURNING 1`, [w.leagueId, w.userId]);
+  if (made.rowCount) await post(c, w, { kind: "grant", availableDelta: ECONOMY_CONFIG.startingBalance, key: "grant:start", ref: ["grant", "start"] });
+  return balanceOf(c, w);
+}
+
+export async function balanceOf(c: pg.PoolClient, w: Wallet): Promise<Balance> {
+  const r = await c.query<{ available: string; reserved: string; settled_net: string }>(`SELECT available, reserved, settled_net FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [w.leagueId, w.userId]);
+  const row = r.rows[0];
+  if (!row) throw new WalletRefusal("No points account.", "no_account");
+  return { available: Number(row.available), reserved: Number(row.reserved), settledNet: Number(row.settled_net) };
+}
+
+interface Posting {
+  kind: Kind;
+  availableDelta?: number;
+  reservedDelta?: number;
+  netDelta?: number;
+  key: string;
+  ref?: Ref;
+  meta?: unknown;
+  visibleAt?: Date;
+}
+
+/** One ledger row and its balance change. A repeated key changes nothing and returns false. */
+async function post(c: pg.PoolClient, w: Wallet, m: Posting): Promise<boolean> {
+  // the account row is the lock that serialises every movement of one wallet, whoever the caller is
+  const row = await c.query<{ available: string; reserved: string }>(`SELECT available, reserved FROM points_accounts WHERE league_id = $1 AND user_id = $2 FOR UPDATE`, [w.leagueId, w.userId]);
+  const cur = row.rows[0];
+  if (!cur) throw new WalletRefusal("No points account.", "no_account");
+  const dup = await c.query(`SELECT 1 FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key = $3`, [w.leagueId, w.userId, m.key]);
+  if (dup.rowCount) return false;
+  const dA = m.availableDelta ?? 0;
+  const dR = m.reservedDelta ?? 0;
+  const a = Number(cur.available) + dA;
+  const r = Number(cur.reserved) + dR;
+  if (a < 0) throw new WalletRefusal("You don't have enough available points for that.", "insufficient");
+  if (r < 0) throw new WalletRefusal("That would release more points than are reserved.", "ledger");
+  await c.query(`UPDATE points_accounts SET available = $3, reserved = $4, settled_net = settled_net + $5 WHERE league_id = $1 AND user_id = $2`, [w.leagueId, w.userId, a, r, m.netDelta ?? 0]);
+  await c.query(
+    `INSERT INTO points_ledger (league_id, user_id, kind, available_delta, reserved_delta, available_after, reserved_after, idempotency_key, ref_kind, ref_id, meta, visible_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, COALESCE($12, now()))`,
+    [w.leagueId, w.userId, m.kind, dA, dR, a, r, m.key, m.ref?.[0] ?? null, m.ref?.[1] ?? null, m.meta == null ? null : JSON.stringify(m.meta), m.visibleAt ?? null],
+  );
+  return true;
+}
+
+/** Points earned elsewhere (fantasy, a prize): available += amount. */
+export const grant = (c: pg.PoolClient, w: Wallet, a: { amount: number; key: string; kind?: string; ref?: Ref; visibleAt?: Date }) =>
+  post(c, w, { kind: "grant", availableDelta: a.amount, key: a.key, ...(a.ref ? { ref: a.ref } : {}), meta: { as: a.kind ?? "grant" }, ...(a.visibleAt ? { visibleAt: a.visibleAt } : {}) });
+
+/** Holds `amount` against an open wager: available -= amount, reserved += amount. */
+export const reserve = (c: pg.PoolClient, w: Wallet, a: { amount: number; key: string; ref?: Ref }) =>
+  post(c, w, { kind: "reserve", availableDelta: -a.amount, reservedDelta: a.amount, key: a.key, ...(a.ref ? { ref: a.ref } : {}) });
+
+async function reservation(c: pg.PoolClient, w: Wallet, key: string): Promise<number> {
+  const r = await c.query<{ reserved_delta: string }>(`SELECT reserved_delta FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key = $3 AND kind = 'reserve'`, [w.leagueId, w.userId, key]);
+  if (!r.rows[0]) throw new WalletRefusal("No such reservation.", "unknown_reservation");
+  return Number(r.rows[0].reserved_delta);
+}
+
+/** Full refund of an unsettled reservation. A reservation that was already settled or released is left alone (false). */
+export async function release(c: pg.PoolClient, w: Wallet, key: string): Promise<boolean> {
+  const amount = await reservation(c, w, key);
+  const settled = await c.query(`SELECT 1 FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key = ANY($3)`, [w.leagueId, w.userId, [`${key}:settle`, `${key}:release`]]);
+  if (settled.rowCount) return false;
+  return post(c, w, { kind: "release", availableDelta: amount, reservedDelta: -amount, key: `${key}:release`, meta: { of: key } });
+}
+
+/**
+ * Closes a reservation with its payout (0 = lost). Once per reservation: a repeat, or a settle after a release, does nothing.
+ * `payout` is the total returned, stake included.
+ */
+export async function settle(c: pg.PoolClient, w: Wallet, key: string, payout: number): Promise<boolean> {
+  const amount = await reservation(c, w, key);
+  const released = await c.query(`SELECT 1 FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key = $3`, [w.leagueId, w.userId, `${key}:release`]);
+  if (released.rowCount) return false;
+  const lost = payout <= 0;
+  return post(c, w, { kind: lost ? "forfeit" : "payout", availableDelta: payout, reservedDelta: -amount, netDelta: payout - amount, key: `${key}:settle`, meta: { of: key, payout } });
+}
+
+/** A purchase (an event): available -= amount. */
+export const spend = (c: pg.PoolClient, w: Wallet, a: { amount: number; key: string; ref?: Ref }) =>
+  post(c, w, { kind: "spend", availableDelta: -a.amount, key: a.key, ...(a.ref ? { ref: a.ref } : {}) });
+
+/** Gives back a spend that was never applied. Once per spend. */
+export async function refundSpend(c: pg.PoolClient, w: Wallet, key: string): Promise<boolean> {
+  const r = await c.query<{ available_delta: string }>(`SELECT available_delta FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key = $3 AND kind = 'spend'`, [w.leagueId, w.userId, key]);
+  if (!r.rows[0]) throw new WalletRefusal("No such spend.", "unknown_reservation");
+  return post(c, w, { kind: "refund_spend", availableDelta: -Number(r.rows[0].available_delta), key: `${key}:refund`, meta: { of: key } });
+}
+
+/**
+ * A correction after the fact: a new row moving available by `delta` (and the settled net by the same). It floors at zero, never
+ * negative: a clawback larger than what is available takes what is there and records the shortfall on the row.
+ */
+export async function correct(c: pg.PoolClient, w: Wallet, a: { delta: number; key: string; ref?: Ref; meta?: unknown }): Promise<boolean> {
+  const bal = await balanceOf(c, w);
+  const applied = Math.max(a.delta, -bal.available);
+  return post(c, w, { kind: "correction", availableDelta: applied, netDelta: a.delta, key: a.key, ...(a.ref ? { ref: a.ref } : {}), meta: { ...(a.meta as object | undefined), delta: a.delta, shortfall: a.delta - applied } });
+}
