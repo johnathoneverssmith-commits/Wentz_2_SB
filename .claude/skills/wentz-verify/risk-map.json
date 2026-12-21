@@ -30,6 +30,7 @@
     "betting.test.ts",
     "betting-gates.test.ts",
     "betting-locking.test.ts",
+    "betting-prepare-compat.test.ts",
     "economy-ledger.test.ts",
     "advance-failure.test.ts",
     "sim-timeout-db.test.ts",

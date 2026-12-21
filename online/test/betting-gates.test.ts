@@ -174,6 +174,36 @@ describe("activation requires the protections it depends on", () => {
   });
 });
 
+describe("the real probe where #152 and #155 are installed (skipped where they are not)", () => {
+  const installed = existsSync(new URL("../src/hiddenDraws.ts", import.meta.url)) && existsSync(new URL("../src/prepare.ts", import.meta.url));
+  it.skipIf(!installed || !process.env.DATABASE_URL)("is satisfied for a league that plays under its secret, and refuses one that has none", async () => {
+    if (!f.reachable) return;
+    setPrerequisitesForTest(null);
+    try {
+      await f.mutate(() => undefined); // any league action makes the league's secret
+      const ok = await checkActivation(f.leagueId);
+      expect(ok.missing.map((m) => m.id)).toEqual([]);
+      expect(ok.ok).toBe(true);
+      const salt = (await pool.query(`SELECT scout_salt FROM league_secrets WHERE league_id = $1`, [f.leagueId])).rows[0]?.scout_salt as Buffer;
+      expect(salt).toBeTruthy();
+      await pool.query(`DELETE FROM league_secrets WHERE league_id = $1`, [f.leagueId]);
+      try {
+        const no = await checkActivation(f.leagueId);
+        expect(no.ok).toBe(false);
+        expect(no.missing.map((m) => m.id)).toEqual(["private_randomness_league"]);
+        // and the participant-facing refusal is the same plain sentence, with nothing written
+        const s = await f.raw();
+        const g = game(s, 1, [f.aTeam, f.bTeam]);
+        expect(await refusal(quoteBet(f.leagueId, f.users.a, { legs: [{ kind: "moneyline", game: key(g), side: "home" }], stake: 20 }))).toMatch(/isn't available on this server yet/);
+      } finally {
+        await pool.query(`INSERT INTO league_secrets (league_id, scout_salt) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [f.leagueId, salt]);
+      }
+    } finally {
+      setPrerequisitesForTest(allPrerequisites);
+    }
+  });
+});
+
 describe("season futures have their own limit", () => {
   maybe("a future does not use up single-game room, and singles do not use up the futures room", async () => {
     const s = await f.raw();

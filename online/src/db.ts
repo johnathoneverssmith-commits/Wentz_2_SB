@@ -10,7 +10,7 @@ import pg from "pg";
 import type { LeagueState } from "@/domain";
 import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
-import { takeBlockJobs } from "./blockJobs.js";
+import { takeBlockJobs, takeStartedBlocks } from "./blockJobs.js";
 import { closeMarketsForJobs } from "./betting/close.js";
 import { sealEndedSeason } from "./betting/service.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
@@ -507,7 +507,9 @@ async function withLeagueLocked<T>(
     const notes = takeNotes(out.state);
     // Betting: the markets for the block about to be simulated close HERE, in this transaction, under this row lock, before
     // the simulation runs and before anything commits (online/src/betting/close.ts). It looks at nothing but the job list.
-    if (jobs.length > 0) await closeMarketsForJobs(client, leagueId, out.state.season, jobs);
+    // (every block that STARTED, whether it was deferred to the worker below or, outside the server, already ran on the spot)
+    const startedBlocks = takeStartedBlocks(out.state);
+    if (startedBlocks.length > 0) await closeMarketsForJobs(client, leagueId, out.state.season, startedBlocks);
     if (jobs.length > 0) {
       // the row lock and this connection are held, idle in the transaction, for as long as this takes
       trace.jobs = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind));

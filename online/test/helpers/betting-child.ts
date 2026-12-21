@@ -19,15 +19,15 @@ const count = Number(process.env.COUNT ?? 1);
 const start = Number(process.env.START_AT ?? 0);
 await pool.query("SELECT 1");
 await new Promise((r) => setTimeout(r, Math.max(0, start - Date.now())));
-const results: { ok: boolean; status?: number | undefined; message?: string; ms: number }[] = [];
+const results: { ok: boolean; status?: number | undefined; message?: string; ms: number; at: number }[] = [];
 for (let i = 0; i < count; i++) {
   const t = Date.now();
   try {
     const q = await quoteBet(league, user, { legs, stake });
     await placeBet(league, user, { token: q.token, key: `child-${process.pid}-${i}-${t}` });
-    results.push({ ok: true, ms: Date.now() - t });
+    results.push({ ok: true, ms: Date.now() - t, at: t });
   } catch (e) {
-    results.push({ ok: false, status: (e as { status?: number }).status, message: (e as Error).message, ms: Date.now() - t });
+    results.push({ ok: false, status: (e as { status?: number }).status, message: (e as Error).message, ms: Date.now() - t, at: t });
   }
 }
 console.log(`RESULT ${JSON.stringify(results)}`);

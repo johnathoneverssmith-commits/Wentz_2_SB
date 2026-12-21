@@ -156,6 +156,28 @@ describe("placement never takes the league row lock, and never waits through a s
     expect(after).toEqual(before);
   });
 
+  maybe("a block that runs on the spot (outside the server's deferred mode) closes its market too, exactly as a deferred one does", async () => {
+    const s = await f.raw();
+    const g = game(s, 1, [f.aTeam, f.bTeam]);
+    const legs = [{ kind: "moneyline", game: key(g), side: "home" }];
+    await f.bet(f.users.a, legs, 20);
+    const { deferBlockJobs, runOrDefer } = await import("../src/blockJobs.js");
+    deferBlockJobs(false);
+    try {
+      await withLeague(f.leagueId, async ({ state }) => {
+        state.stage = "regularSeason";
+        runOrDefer(state, { kind: "block", phase: "REG", from: 1, to: 2 }); // simulated here, inline
+        return { result: null, state, events: [] };
+      });
+    } finally {
+      deferBlockJobs(false); // the test default
+    }
+    expect((await pool.query(`SELECT status FROM betting_market_locks WHERE league_id=$1 AND lock_key=$2`, [f.leagueId, `${s.season}:reg:w1`])).rows[0].status).toBe("closed");
+    const before = await f.snapshot(f.users.a);
+    expect(await board(f.leagueId, f.users.a).then((v) => v.games.some((x) => x.game === key(g)))).toBe(false);
+    expect(before!.bets).toBe(1);
+  });
+
   it.skipIf(!process.env.DATABASE_URL)("with #155's preparation present: a placement leaves every prepared entry, its version and the debounce untouched (skipped where the module is absent)", async () => {
     if (!f.reachable) return;
     const prep = (await import(/* @vite-ignore */ ["..", "src", "prepare.js"].join("/")).catch(() => null)) as null | { prepareStats: () => { entries: string[]; versions: Record<string, string>; queued: string[]; running: string | null } };
