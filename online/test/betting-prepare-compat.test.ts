@@ -175,6 +175,7 @@ describe("measurement: placement latency and advancement duration", () => {
       const closedAfter: number[] = [];
       for (let round = 0; round < 6; round++) {
         H.prepLog.length = 0;
+        deferBlockJobs(true); // the production shape in both modes (stopPreparation resets it)
         if (mode === "prepare-on") H.startRealPreparation();
         const s = await park();
         await saveGamePlan(gb, { ...DEFAULT_PLAN, blitz: 3 + round });
@@ -224,6 +225,12 @@ describe("measurement: placement latency and advancement duration", () => {
         const lockedRow = (await pool.query(`SELECT (extract(epoch from locked_at) * 1000)::bigint AS ms FROM betting_market_locks WHERE league_id = $1 AND lock_key LIKE '%:reg:w1'`, [fx.leagueId])).rows[0];
         if (loaded && lockedRow) closedAfter.push(Number(lockedRow.ms) - t0);
         const child = await burst;
+        if (loaded && process.env.BETTING_MEASURE_TRACE === "1") {
+          // the first attempt of each kind of outcome, as an offset from the press: when the window closed and what each side saw
+          const kinds = new Map<string, number>();
+          for (const r of child) if (!kinds.has(`${r.ok}:${(r.message ?? "ok").slice(0, 28)}`)) kinds.set(`${r.ok}:${(r.message ?? "ok").slice(0, 28)}`, r.at - t0);
+          process.stdout.write(`TRACE ${mode} round ${round} adv=${adv} ${JSON.stringify([...kinds])} closedAt=${closedAfter.at(-1)}\n`);
+        }
         for (const r of child.filter((x) => x.at >= t0 && x.at <= t0 + adv)) {
           underLoad.push(r.ms);
           if (r.ok) accepted++;

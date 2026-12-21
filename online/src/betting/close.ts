@@ -6,7 +6,7 @@ import { futuresLockKey, lockKeyFor } from "./windows.js";
 export async function closeWindow(c: pg.PoolClient, leagueId: string, lockKey: string): Promise<void> {
   await c.query(
     `INSERT INTO betting_market_locks (league_id, lock_key, status) VALUES ($1,$2,'closed')
-     ON CONFLICT (league_id, lock_key) DO UPDATE SET status = 'closed', locked_at = now()`,
+     ON CONFLICT (league_id, lock_key) DO UPDATE SET status = 'closed', locked_at = clock_timestamp()`,
     [leagueId, lockKey],
   );
 }
