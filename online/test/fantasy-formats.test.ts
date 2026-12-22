@@ -125,7 +125,7 @@ describe("fantasy refuses a league too small to hold a ten-team draft", () => {
 });
 
 describe("a complete season, finalized week by week, in every format that can hold fantasy", () => {
-  for (const key of ["8", "10"]) {
+  for (const key of ["10", "12"]) {
     maybe(`${key === "nfl" ? "NFL format" : `${key}-team humans-only`}: every scheduled week captured once, locks align, completion only after the last week`, async () => {
       const fx = await makeLeague(`full${key}`, key === "nfl" ? "nfl" : Number(key));
       await enableFantasy(fx.leagueId, fx.users[0]!, true);

@@ -120,9 +120,9 @@ Plan and length come from `seasonShape` / `blockPlan`, never assumed. Verified b
 | NFL | 18 | 4, 9, 13, 18 | full season tested in fantasy-checkpoints.test.ts |
 | humans-only, 4 teams | 18 | 4, 9, 13, 18 | **refused**: 64 eligible players |
 | humans-only, 6 teams | 15 | 7, 15 | **refused**: 96 eligible players |
-| humans-only, 8 teams | 14 | 7, 14 | full season tested |
+| humans-only, 8 teams | 14 | 7, 14 | plan verified; **marginal**: 128 eligible players against 120 needed, so some leagues (ambiguous names, thin positions) are closed by the pool check. No full season run |
 | humans-only, 10 teams | 18 | 4, 9, 13, 18 | full season tested |
-| humans-only, 12 teams | 22 | 11, 22 | plan verified; no full season run |
+| humans-only, 12 teams | 22 | 11, 22 | full season tested (the non-18-week complete season) |
 
 A ten-team draft needs 120 distinct players and enough at every position, so a league whose NFL teams hold fewer eligible players cannot run it. Enablement
 is refused in plain words (409, "not available in a league this small"); the draft start re-checks and closes fantasy with that note rather than stalling.
