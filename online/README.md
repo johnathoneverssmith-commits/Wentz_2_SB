@@ -159,6 +159,7 @@ src/decide.ts       what each action *decides* — pure, no database
 src/actions.ts      the same actions as endpoints: lock, decide, persist, log
 src/phases.ts       readiness, deadlines, and the AI taking an absent GM's turn
 src/simulate.ts     running a week once every human GM is ready
+src/prepare.ts      background precomputation of preseason / regular-season blocks (see DEPLOY.md)
 src/inbox.ts        "what's waiting on me", and the league's event feed
 src/stream.ts       server-sent events: telling an open tab the league moved
 src/leagues.ts      create, invite, claim

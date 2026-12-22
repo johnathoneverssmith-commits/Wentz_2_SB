@@ -11,6 +11,7 @@ import type { LeagueState } from "@/domain";
 import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs } from "./blockJobs.js";
+import { applyDelta, invalidate as invalidatePrepared, noteCommit, takePrepared } from "./prepare.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
 import { ScoutingUnavailable, ensureScoutSalt, scoutContextFor, withScoutContext } from "./scouting.js";
@@ -523,7 +524,16 @@ async function withLeagueLocked<T>(
       trace.jobs = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind));
       const simStarted = Date.now();
       try {
-        out.state = await runBlockJobs(out.state, jobs, { key: leagueId, budgetMs: Math.max(0, budgetEnd - Date.now()) });
+        // A block prepared in the background, if the document this transaction holds is exactly the one it was prepared
+        // from (prepare.ts): applied here, under the lock, by this transaction, so it is committed once or not at all.
+        // Otherwise (the usual miss) the block is simulated now, from the current document, as it always was.
+        const prepared = takePrepared(leagueId, out.state, jobs);
+        if (prepared) {
+          applyDelta(out.state, prepared.delta);
+          trace.sim = "prepared";
+        } else {
+          out.state = await runBlockJobs(out.state, jobs, { key: leagueId, budgetMs: Math.max(0, budgetEnd - Date.now()) });
+        }
         // a main-thread fallback cannot be interrupted, so it can return after the budget: do not go on to write it
         throwIfBudgetSpent(budgetEnd, "simulating");
       } catch (err) {
@@ -602,6 +612,8 @@ async function withLeagueLocked<T>(
     leagueText.delete(leagueId);
     leagueText.set(leagueId, { version: newVersion, text: nextText });
     if (leagueText.size > LEAGUE_TEXT_KEPT) leagueText.delete(leagueText.keys().next().value!);
+    // any committed change to a simulation input unprepares the block and starts it again from this document
+    noteCommit(leagueId, next, row.version, newVersion);
     for (const fn of commitListeners) {
       try {
         fn(leagueId, newVersion);
@@ -634,6 +646,8 @@ async function withLeagueLocked<T>(
       // eslint-disable-next-line no-console
       console.error(`league ${leagueId}: transaction aborted by a database connection failure`, err);
       if (committing) {
+        // what a prepared result was prepared against is now unknown
+        invalidatePrepared(leagueId, "commit-unknown");
         // The connection went while COMMIT was in flight: the database may
         // have committed and the acknowledgement been lost. Don't claim
         // "not saved". Tell watchers to re-read (they compare versions, so a

@@ -13,6 +13,7 @@ import { redactTrainingCamp } from "./campView.js";
 import { maskUnsettledProspects, stripOthersGamePlans, stripReplayInputs, stripPrivatePlayerFields } from "./privacyView.js";
 import { applyScoutingView, onlineScoutingAllowed } from "./scouting.js";
 import { deferBlockJobs } from "./blockJobs.js";
+import { scanForCandidates, startPreparation } from "./prepare.js";
 import { createServer } from "node:http";
 
 import {
@@ -1049,6 +1050,19 @@ server.headersTimeout = 66_000;
 if (process.env.NODE_ENV !== "test") {
   // blocks of games play on a worker thread, not the event loop (blockJobs.ts)
   deferBlockJobs(true);
+  // background precomputation of the preseason / regular-season blocks (prepare.ts); PREPARE_BLOCKS=off turns it off
+  startPreparation({
+    readLeague: (id) => readLeague(id),
+    readKey: async (id) => (await readHiddenKey(pool, id))?.toString("hex") ?? null,
+    listCandidates: async (stages, limit) =>
+      (
+        await pool.query<{ league_id: string }>(
+          `SELECT s.league_id FROM league_state s JOIN leagues l ON l.id = s.league_id
+            WHERE l.archived_at IS NULL AND s.stage = ANY($1) ORDER BY s.updated_at DESC LIMIT $2`,
+          [stages, limit],
+        )
+      ).rows.map((r) => r.league_id),
+  });
   // Listen first, unconditionally. This used to await `migrate()`, so a
   // database that refused the connection took the process down with it —
   // Render marked the deploy failed and served nothing at all, which looks
@@ -1069,6 +1083,7 @@ if (process.env.NODE_ENV !== "test") {
       .then(() => {
         // eslint-disable-next-line no-console
         console.log("schema ready");
+        void scanForCandidates();
         // A server woken from sleep has deadlines that passed while it was
         // down; resolve them now rather than a minute after the GM arrived.
         sweep().catch((err: unknown) => {

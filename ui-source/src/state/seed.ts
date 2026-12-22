@@ -198,15 +198,29 @@ export function marketDeal(teamCode: string, p: Player, years: number, scale = 1
   return dealFor(teamCode, salary, Math.max(1, years));
 }
 
-let depthSeq = 0;
+/**
+ * The next free camp-body id for a season: one past the highest already in the document. It used to come from a counter
+ * in this module, which made the ids (and so the document) depend on how many camp bodies the PROCESS had ever made — two
+ * runs of the same advance from the same document disagreed, and a restarted server began again at 1 and could reuse an
+ * id a live player already held. Derived from the document alone, the same advance always makes the same players.
+ */
+function nextDepthId(state: Pick<LeagueState, "players">, season: number): string {
+  const prefix = `p_depth_${season}_`;
+  let highest = 0;
+  for (const id of Object.keys(state.players)) {
+    if (!id.startsWith(prefix)) continue;
+    const n = Number(id.slice(prefix.length));
+    if (Number.isInteger(n) && n > highest) highest = n;
+  }
+  return `${prefix}${highest + 1}`;
+}
 
 /**
  * A camp body: fictional, bottom-tier, minimum salary. Strictly below every
  * real player in the pool, so it fills a roster spot without ever displacing
  * a ranked player or showing up anywhere near a depth chart's top.
  */
-function makeDepthPlayer(position: Position, season: number, rng: Rng): Player {
-  const id = `p_depth_${season}_${++depthSeq}`;
+function makeDepthPlayer(position: Position, rng: Rng, id: string): Player {
   const overall = clamp(Math.round(rng.normal(56, 4)), 48, 63);
   const age = clamp(Math.round(rng.normal(25, 2)), 21, 31);
   return {
@@ -1231,7 +1245,7 @@ export function fillRosterGaps(
           break;
         }
         if (!p) {
-          p = makeDepthPlayer(pos, state.season, rng);
+          p = makeDepthPlayer(pos, rng, nextDepthId(state, state.season));
           state.players[p.id] = p;
         }
         sign(p, code, salary, DEPTH_YEARS);

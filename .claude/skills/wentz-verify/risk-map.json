@@ -33,6 +33,8 @@
     "hooded-figure-availability.test.ts",
     "hot-seat.test.ts",
     "advance-failure.test.ts",
+    "prepare-db.test.ts",
+    "prepare-http.test.ts",
     "sim-timeout-db.test.ts",
     "sim-timeout-http.test.ts",
     "commissioner-advance.test.ts",
