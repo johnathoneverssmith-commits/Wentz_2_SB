@@ -24,8 +24,17 @@ Also approved (owner message in the economy session, 2026-12-22 03:41 UTC):
   results are withheld until every contributing game may be disclosed.
 - Division futures settle at the end of the regular season, championship futures at the end of the playoffs.
 
-**The 50% recovery rate is approved. No income amount, price, margin, cap or limit is.** The designer reports one open
-timing gap: proceeds from blocks 1 and 3 cannot fund the betting window that closes at their own checkpoint.
+Approved (owner message in the economy session, 2026-12-22 04:36 UTC):
+
+- Stake only Credits available at your betting turn. Proceeds never fund a window that has closed, including one closing
+  in the same advance. No new stage.
+- Every eligible human gets the same seasonal allowance total, whatever the block count, split deterministically so the
+  installments sum exactly. The designer's split: installment i of n is floor(S·i/n) − floor(S·(i−1)/n), credited when
+  window i opens. **S is unapproved**; the earlier 240 proposal is withdrawn as a baseline.
+
+**The 50% recovery rate is approved. No income amount, price, margin, cap or limit is.** Also undecided: allowance
+eligibility (late join, inactivity, departure, delegation) and whether fantasy placement pays by rank among all ten teams
+(designer's recommendation, AI never paid) or among humans only. Scenarios for it: 1 human + 9 AI, 2 + 8, 10 humans.
 
 The designer sent its proposed defaults on 2026-12-22. They are not copied here (the design is the source of truth, and
 they are unapproved). Where they differ from the #156 code (margin, stake floor, futures budget), model both as scenarios.
@@ -50,7 +59,7 @@ Each needs a value or rule, its owner-approval status, and the spec SHA.
 
 ### 1. Income (economy designer)
 - Starting balance, and what a late joiner or rejoining user receives.
-- Allowance: amount, cadence (per block or per season), and whether an absent or delegating user receives it.
+- Allowance: the seasonal total S, and whether a late, absent, departed or delegating user receives it.
 - Fantasy weekly and season-placement rewards: what earns them (result, high score, rank). Whether rank counts AI
   teams, and what happens to a prize an AI team wins.
 - Which lineup provenance earns: `human_submitted`, `human_delegated`, `automatic_fallback`. This decides whether
@@ -78,7 +87,7 @@ Each needs a value or rule, its owner-approval status, and the spec SHA.
 Until this exists, betting scenarios are labelled hypothetical.
 
 ### 5. Corrections and timing (owner)
-- Policies are approved (above). Still needed: the answer to the block 1 and 3 timing gap.
+- Correction, disclosure and timing policies are approved (above).
 - Scenario range for how often corrections happen and how large they are (economy designer and fantasy agent).
 
 ### 6. League shapes to cover (economy designer)
