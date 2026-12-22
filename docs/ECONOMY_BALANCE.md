@@ -57,16 +57,19 @@ Median end-of-season balance:
 ## Findings, in priority order
 
 ### 1. The betting margin cannot absorb the pricing error being discussed
-A bet pays better than break-even when the true probability exceeds the quoted one by more than `p × margin`:
+A bet pays better than break-even when the true probability exceeds the quoted one by more than a threshold that
+depends on how odds are built: `p × m` for the design's `1/(p(1+m))`, and `p × h/(1−h)` for the #156 code's `(1−h)/p`.
 
-| Quoted p | Break-even error at 8% (design) | at 4.5% (#156 code) |
-|---|---|---|
-| 75% | 6.0 points | 3.4 |
-| 50% | 4.0 | 2.3 |
-| 25% | 2.0 | 1.1 |
+| Quoted p | Design, 8% | #156 singles, 4.5% | #156 two-leg parlay, about 8.8% compounded |
+|---|---|---|---|
+| 75% | 6.0 points | 3.5 | 7.2 |
+| 50% | 4.0 | 2.4 | 4.8 |
+| 25% | 2.0 | 1.2 | 2.4 |
 
-This is arithmetic, not simulation. The calibration plan's proposed tolerance is ±5 points on the mean, which allows
-profitable 50% and 25% offerings. In the model, a GM who sees the true probability and bets only good offerings gains
+This is arithmetic, not simulation. A flat ±5-point tolerance on the mean would allow
+profitable 50% and 25% offerings (the calibration analyst has replaced it with an expected-value rule, `976dd73` on
+their branch). Mean calibration alone also understates the edge, because an exclusive draft takes the most underpriced
+offerings first; the model's selective bettor does that, with a simple random error per offering. In the model, a GM who sees the true probability and bets only good offerings gains
 about 40, 175 or 270 a season at an offering-level error spread of 3, 7 or 10 points (100 stakes, no events). At 10
 points that exceeds fantasy weekly income. Seeing the error exactly is an upper bound.
 
@@ -146,7 +149,7 @@ Also open: `correct()` on #156 (`852f1ba`) still records a shortfall without kee
 ## Proposed tuning (not approved; for the designer and owner)
 
 1. **Keep betting off** until calibration shows no band with positive expected value. State the acceptance rule per band
-   as `error < p × margin`, not a flat ±5 points.
+   as on expected value at the quoted odds, not a flat ±5 points.
 2. **Decide the absent-member rules** before rewards go on. Requiring a human-set (or delegated) lineup for weekly
    rewards is the smaller change; it also lowers casual income by about 160.
 3. **Playtest 160 per ticket with a limit of 3** as they stand. Treat price and limit as the first knobs to turn.
