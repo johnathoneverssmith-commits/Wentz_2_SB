@@ -2,8 +2,8 @@
 
 Owner of this file: the economy balance analyst. Written 2026-12-22.
 
-**Status: blocked. No modelling has been run.** It starts when (1) the owner approves the numerical defaults and
-(2) the economy designer supplies a stable specification at a commit SHA. This file is not a specification and sets no
+**Status: baseline modelled against spec `fc22b2a`; results in `docs/ECONOMY_BALANCE.md`.** The sections below record
+what was needed beforehand, and the values still unapproved. This file is not a specification and sets no
 value. The economy design is the single source of truth; the model will read its values from that spec.
 
 Heads read: `claude/points-betting` (#156) `852f1ba`, `claude/elegant-noether-gfx4z6` (#157) `ec63efa`.

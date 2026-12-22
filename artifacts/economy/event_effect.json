@@ -1,0 +1,44 @@
+{
+ "delta": 3,
+ "talent_scale": 1.5,
+ "seeds_per_team_and_slot": 800,
+ "note": "paired games; 95% interval from the 32 team means; franchise staffs, weather and carried injuries omitted",
+ "slots": {
+  "QB": {
+   "teams": 32,
+   "games": 25600,
+   "dMargin": {
+    "mean": 1.9048,
+    "ci95": [
+     1.6415,
+     2.1682
+    ]
+   },
+   "dWin": {
+    "mean": 0.0474,
+    "ci95": [
+     0.0397,
+     0.055
+    ]
+   }
+  },
+  "WR": {
+   "teams": 32,
+   "games": 25600,
+   "dMargin": {
+    "mean": 0.9931,
+    "ci95": [
+     0.783,
+     1.2033
+    ]
+   },
+   "dWin": {
+    "mean": 0.0245,
+    "ci95": [
+     0.0167,
+     0.0323
+    ]
+   }
+  }
+ }
+}
