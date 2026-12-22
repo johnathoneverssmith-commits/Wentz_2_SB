@@ -160,7 +160,23 @@ describe("a complete season, finalized week by week, in every format that can ho
           const e = disclosed[k - 1]!;
           expect(e.facts.every((x: any) => x.week >= blocks[k - 1]![0] && x.week <= blocks[k - 1]![1])).toBe(true);
           expect(e.facts).toHaveLength((blocks[k - 1]![1] - blocks[k - 1]![0] + 1) * 10);
-          expect(e.exitVersion).toBe(nflVersion); // the checkpoint that left the block is the one that started this one
+          if (blocks[k - 1]![1] === seasonShape(state).deadlineWeek) expect(Number(e.exitVersion)).toBeLessThan(Number(nflVersion)); // left by entering the deadline stage, earlier
+          else expect(e.exitVersion).toBe(nflVersion); // the checkpoint that left the block is the one that started this one
+        }
+        // the block that ends at the trade deadline is left by ENTERING the deadline stage, with no further block simulated
+        if (to === seasonShape(state).deadlineWeek && to < plan.weeks) {
+          expect((await readEvents(fx.leagueId, 0, 500)).filter((e) => e.kind === "block.disclosable")).toHaveLength(k); // not yet: nothing has left it
+          await withLeague(fx.leagueId, async (loaded) => {
+            (loaded.state as { stage: string }).stage = "tradeDeadline";
+            return { result: null, state: loaded.state };
+          }, { actorUserId: fx.users[0]! });
+          const atDeadline = (await readEvents(fx.leagueId, 0, 500)).filter((e) => e.kind === "block.disclosable");
+          expect(atDeadline.map((e) => [e.block!.first, e.block!.last]), `disclosures on entering the deadline after ${from}-${to}`).toEqual(blocks.slice(0, k + 1));
+          expect(atDeadline[k]!.exitVersion).not.toBe(nflVersion); // a later commit than the one that simulated it
+          await withLeague(fx.leagueId, async (loaded) => {
+            (loaded.state as { stage: string }).stage = "regularSeason";
+            return { result: null, state: loaded.state };
+          }, { actorUserId: fx.users[0]! });
         }
         const done = (await pool.query(`SELECT completed_at FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rows[0].completed_at;
         if (to < plan.weeks) expect(done).toBeNull(); // not before the final required week

@@ -174,7 +174,7 @@ it(url ? "a ten-team humans-only league: real setup, player draft, turn-based fa
 
   const mutate = (fn: (s: LeagueState) => void) => withLeague(leagueId, async ({ state }) => { fn(state); return { result: null, state }; }, { actorUserId: USERS[0]! });
   const seen: Stage[] = [];
-  let refused = false, enabled = false, drafted = false;
+  let refused = false, enabled = false, drafted = false, deadlineChecked = false;
   let state = await readState(leagueId);
 
   for (let guard = 0; guard < 700 && BEFORE_PLAYOFFS.has(state.stage) || guard < 700 && !seen.includes("regularSeason" as Stage); guard++) {
@@ -228,6 +228,13 @@ it(url ? "a ten-team humans-only league: real setup, player draft, turn-based fa
       }
       state = await readState(leagueId);
     }
+    if (state.stage === "tradeDeadline" && !deadlineChecked) {
+      // entering the deadline stage LEAVES the block that ends at the deadline (weeks 5-9): disclosed now, before weeks 10-13 are simulated
+      deadlineChecked = true;
+      const now = (await readEvents(leagueId, 0, 500)).filter((e) => e.kind === "block.disclosable").map((e) => [e.block!.first, e.block!.last]);
+      expect(now).toEqual([[1, 4], [5, 9]]);
+      expect(Math.max(...(await currentWeekFacts(leagueId)).map((w) => w.week))).toBe(9);
+    }
     if (!BEFORE_PLAYOFFS.has(state.stage) && seen.includes("regularSeason" as Stage)) break;
     if (seen.length > 8 && seen.slice(-8).every((x) => x === stage) && state.stage === stage) throw new Error(`stuck at ${stage}; saw ${seen.slice(-12).join(" -> ")}`);
   }
@@ -235,7 +242,7 @@ it(url ? "a ten-team humans-only league: real setup, player draft, turn-based fa
   // ---- what happened -------------------------------------------------------------------------------------------------
   expect(["playoffs", "playoffsSummary"].includes(state.stage) || !BEFORE_PLAYOFFS.has(state.stage), `ended at ${state.stage}; saw ${seen.slice(-12).join(" -> ")}`).toBe(true);
   for (const st of ["fantasyDraft", "coachingDraft", "trainingCamp", "preseason", "regularSeason"] as Stage[]) expect(seen, `never played ${st}`).toContain(st);
-  expect(refused && enabled && drafted).toBe(true);
+  expect(refused && enabled && drafted && deadlineChecked).toBe(true);
   expect(Object.keys(state.teams)).toHaveLength(10);
   const plan = blockPlan(state);
   expect(plan).toEqual({ ends: [4, 9, 13, 18], weeks: 18 });

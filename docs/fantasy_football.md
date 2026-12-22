@@ -178,11 +178,11 @@ Five different moments, never conflated:
 | lineup lock | the NFL advance that SIMULATES block k, in its transaction | every team's lineup for block k is frozen (provenance recorded) | `fantasy_lineups.locked_at`, `fantasy_blocks` row |
 | stats capture | the same transaction | the block's persisted statistics are journaled from the saved league, never estimated | `fantasy_journal`, `fantasy_week_stats` |
 | internal finality | the same transaction | each week of block k is scored; week facts r1 and `week.finalized` events are written | `fantasy_week_facts`, outbox |
-| disclosure | the NFL advance that LEAVES block k: the one that starts block k+1 (its first week is played), or for the last block the advance out of the regular season | `block.disclosable` event, carrying the current revision of every fact of the block (plus the season facts for the last block) | outbox, `fantasy_blocks.exit_version` |
+| disclosure | the checkpoint that LEAVES block k: the advance that starts block k+1 (its first week is played); for the block that ENDS AT THE TRADE DEADLINE (`seasonShape.deadlineWeek`: block 2 of `[4,9,13,18]`, block 1 of `[7,15]`, `[7,14]`, `[11,22]`) the advance INTO the deadline stage, where nothing is simulated; for the last block the advance out of the regular season | `block.disclosable` event, carrying the current revision of every fact of the block (plus the season facts for the last block) | outbox, `fantasy_blocks.exit_version` |
 | Credit eligibility | the wallet's decision, **keyed on `block.disclosable` only** | not computed in fantasy; no amount exists here; rewards stay disabled | the wallet |
 
 Simulating a block therefore publishes nothing rewardable: its facts are final but not disclosable until the league has moved past it. This matches the betting module's own
-funds timeline (a bet on block k settles at the checkpoint that leaves block k). Tested for the 10- and 12-team seasons (a block is absent from the disclosures after its own advance,
+funds timeline (a bet on block k settles at the checkpoint that leaves block k). Tested for the 10- and 12-team seasons, including the deadline-entry disclosure (a block is absent from the disclosures after its own advance,
 present with exact weeks and the exit version after the next one, and the last block after the stage reaches the playoffs), and in the real-path journey below.
 
 ### A complete journey through the real paths (10 teams)

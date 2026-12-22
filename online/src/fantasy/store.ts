@@ -1121,11 +1121,12 @@ async function latestWeekFacts(c: Pick<pg.PoolClient, "query">, leagueId: string
  * `week.finalized` outbox row carrying all of them, in this transaction. Idempotent: a week that has facts is skipped.
  */
 // the stages that are still before the playoffs; windows.ts of the betting module uses the same sets
-const BEFORE_PLAYOFFS = new Set(["preseason", "leagueDevelopments", "regularSeason", "tradeDeadline", "tradeDeadlineSummary", "midseasonFreeAgency", "midseasonFreeAgencySummary", "midseasonDepthChart"]);
+const DEADLINE_STAGES = new Set(["tradeDeadline", "tradeDeadlineSummary", "midseasonFreeAgency", "midseasonFreeAgencySummary", "midseasonDepthChart"]);
+const BEFORE_PLAYOFFS = new Set(["preseason", "leagueDevelopments", "regularSeason", ...DEADLINE_STAGES]);
 
 /**
  * DISCLOSURE: a block is disclosable at the checkpoint that LEAVES it: the advance that starts the next block (the next block's first
- * week has been played), or, for the last block, the advance out of the regular season. Until then its facts are final (see
+ * week has been played), for the block that ends at the trade deadline the advance INTO the deadline stage, or, for the last block, the advance out of the regular season. Until then its facts are final (see
  * finalizeBlockWeeks) but not disclosable, so a consumer that credits on `block.disclosable` can never pay for a block a GM has not
  * yet been allowed to see the end of. Derived from the saved league alone (played games and stage), so a recovery computes the same
  * answer, and the event carries the current revision of every fact it discloses.
@@ -1133,10 +1134,16 @@ const BEFORE_PLAYOFFS = new Set(["preseason", "leagueDevelopments", "regularSeas
 async function discloseExitedBlocks(c: pg.PoolClient, leagueId: string, f: FantasyRow, state: LeagueState, plan: { ends: number[]; weeks: number }, version: string | null): Promise<void> {
   const played = new Set(state.games.filter((g) => g.phase === "REG" && g.played).map((g) => g.week));
   const left = !BEFORE_PLAYOFFS.has(state.stage);
+  const deadlineWeek = seasonShape(state).deadlineWeek;
   const open = (await c.query<{ first_week: number; last_week: number }>(`SELECT first_week, last_week FROM fantasy_blocks WHERE league_id = $1 AND exit_version IS NULL ORDER BY first_week`, [leagueId])).rows;
   for (const b of open) {
     const isLast = b.last_week >= plan.weeks;
-    if (!(isLast ? left && played.has(plan.weeks) : played.has(b.last_week + 1))) continue;
+    // The checkpoint that LEAVES a block is a STAGE transition, not only the dispatch of the next block's games: the block that ends at
+    // the trade deadline is left by ENTERING the deadline stage (nothing is simulated by that advance); the last block by leaving the
+    // regular season; any other block by the advance that starts the next one.
+    const atDeadline = b.last_week === deadlineWeek;
+    const exited = isLast ? left && played.has(plan.weeks) : played.has(b.last_week + 1) || (atDeadline && played.has(b.last_week) && DEADLINE_STAGES.has(state.stage));
+    if (!exited) continue;
     const latest = await latestWeekFacts(c, leagueId, f.season);
     const facts: (WeekFact | SeasonFact)[] = [...latest.values()].filter((w) => w.week >= b.first_week && w.week <= b.last_week).sort((x, y) => x.week - y.week || x.teamId.localeCompare(y.teamId));
     if (isLast) {
