@@ -36,6 +36,8 @@ From reading the code plus normal-distribution arithmetic. **No engine simulatio
 * **Sample size:** from a pilot on fit leagues, sized so the held-out 95% interval on each band-by-market mean error is at most ±2 points. Cells that cannot reach it are reported as inconclusive.
 * **Metrics:** quoted minus empirical frequency (signed and absolute), reliability table, Brier score against the base-rate reference, share of offerings whose true probability falls outside its band, bettor expected value at the quoted odds.
 * **Futures:** whole-season engine replications per league, including the real tiebreakers and bracket, not the pricing module's simplified one.
+* **Informed bettor:** re-score each offering with what a GM can see and the pricing cannot (own depth chart, injuries, game plan), and report the expected value of the best selections made that way, per market.
+* **Output for the economy study** (`docs/economy_balance_inputs.md` section 4, `claude/dreamy-wozniak-ksdsf9` at `70deb4c`): a machine-readable table in `artifacts/betting/` with quoted and empirical win and push per market and band, intervals, sample sizes, seeds, parlay correlation, informed-bettor edge and failed-board rate.
 * **Feasibility:** share of (league, window, N) cases that fill exactly N per band, and why the others fail. No replenishment and no parlay minimum is assumed.
 
 ## Proposed activation rule (needs owner approval)
