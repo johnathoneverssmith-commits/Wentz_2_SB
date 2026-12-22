@@ -127,6 +127,9 @@ def jobs():
         kinds = ["engaged"] * min(humans, 10) + ["no_fantasy"] * max(0, humans - 10)
         for s in ("release1", "betting"):                 # E: real formats with a human count they support
             J.append((f"real|{s}|{humans}h|{lay}", lay, settings[s], kinds))
+    for lay, humans in (("18w4", 4), ("15w2", 6), ("14w2", 8)):     # F: no fantasy (leagues too small for a draft)
+        for s in ("release1", "betting"):
+            J.append((f"nofantasy|{s}|{humans}h|{lay}", lay, {**settings[s], "fantasy_off": True}, ["engaged"] * humans))
     return J
 
 

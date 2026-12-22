@@ -11,12 +11,18 @@ the first window's board and use a pick), so no figure here covers them.
   Standard errors of the paired differences quoted are under 6 Credits. Ranges are the 10th to 90th percentile of
   individual players in season 10. None of this covers uncertainty in the behaviour assumptions.
 
-| Layout | Weeks / betting windows | League |
-|---|---|---|
-| 18/4 | 18 / 4 | NFL; humans-only 4 and 10 teams |
-| 15/2 | 15 / 2 | humans-only 6 |
-| 14/2 | 14 / 2 | humans-only 8 |
-| 22/2 | 22 / 2 | humans-only 12 |
+| Layout | Weeks / betting windows | League | Fantasy in the real game |
+|---|---|---|---|
+| 18/4 | 18 / 4 | NFL; humans-only 10 teams | yes |
+| 18/4 | 18 / 4 | humans-only 4 teams | **no** (too few players) |
+| 15/2 | 15 / 2 | humans-only 6 | **no** |
+| 14/2 | 14 / 2 | humans-only 8 | **marginal**, depends on the league |
+| 22/2 | 22 / 2 | humans-only 12 | yes |
+
+A fantasy draft needs 120 eligible players with enough at each position (`poolShortfall` on #157, `e147478`). The fantasy
+agent estimates about 64, 96 and 128 players in 4, 6 and 8-team leagues (not measured here), and has run full seasons
+only for 10 and 12 teams. **Every fantasy figure below for 6 and 8 teams is hypothetical: fantasy forced on.** The
+4-team, 6-team and unsupported 8-team cases are covered under "Without fantasy".
 
 ## Answer
 
@@ -27,7 +33,7 @@ the first window's board and use a pick), so no figure here covers them.
 |---|---|---|---|
 | 18 -> 14 weeks only (4 windows) | -251 | -200 | -199 |
 | 4 -> 2 windows only (18 weeks) | 0 | +90 | +114 |
-| both (the real 8-team shape) | -244 | -128 | -114 |
+| both (the 8-team shape) | -244 | -128 | -114 |
 
 With betting, fewer windows mean fewer picks and so less expected loss, which offsets part of the shortfall. Betting
 starts from a lower base (696, or 663 with pricing error). The two effects are not exactly additive (-18, -29).
@@ -43,7 +49,7 @@ fixed, that mix *raises* the 14/2 engaged mean by about 24, so it was not the ca
 Same ten people in each layout (3 casual, 3 engaged, 1 skilled, 1 weak, 1 hoarder, 1 inactive; fantasy has no AI).
 The figures are for the engaged profile, per season, without betting unless stated.
 
-| Measure | 18/4 | 15/2 | 14/2 | 22/2 |
+| Measure | 18/4 | 15/2 (hypothetical) | 14/2 (hypothetical or marginal) | 22/2 |
 |---|---|---|---|---|
 | 1. Weekly fantasy Credits | 249.8 | 208.2 | 194.3 | 305.4 |
 | 2. Per played week | 13.87 | 13.88 | 13.88 | 13.88 |
@@ -74,23 +80,44 @@ the ticket limit binds in every format.
 The short formats feel a debt for longer, because they have less surplus to rebuild with. Random weekly corrections
 (10% flipped) changed nothing material and created no debt.
 
-## Real formats with the human counts they support
+## Formats with fantasy, with the human counts they support
 
-A humans-only league has as many teams as its managers, rounded up to even, at least four. So one and two humans exist
-only in the NFL and 4-team leagues; 6, 8 and 12 teams need that many managers (or one fewer). AI fills fantasy to ten.
+A humans-only league has as many teams as its managers, rounded up to even, at least four; 10 and 12 teams need that
+many managers (or one fewer). So one, two and four humans have fantasy only in the NFL format. AI fills fantasy to ten.
 All humans here are engaged.
 
 | Humans, league | Weekly | Per week | Placement | Median, no betting | Median, betting |
 |---|---|---|---|---|---|
-| 1, NFL or 4-team | 258 | 14.3 | 75 | 930 | 788 |
-| 2, NFL or 4-team | 256 | 14.2 | 73 | 917 | 772 |
-| 4, NFL or 4-team | 253 | 14.1 | 68 | 908 | 735 |
+| 1, NFL | 258 | 14.3 | 75 | 930 | 788 |
+| 2, NFL | 256 | 14.2 | 73 | 917 | 772 |
+| 4, NFL | 253 | 14.1 | 68 | 908 | 735 |
 | 10, NFL or 10-team | 243 | 13.5 | 54 | 853 | 634 |
-| 6, 6-team | 208 | 13.9 | 62 | 760 | 626 |
-| 8, 8-team | 191 | 13.7 | 58 | 640 | 511 |
+| *6, 6-team (hypothetical)* | 208 | 13.9 | 62 | 760 | 626 |
+| *8, 8-team (hypothetical or marginal)* | 191 | 13.7 | 58 | 640 | 511 |
 | 12, 12-team (10 in fantasy) | 297 | 13.5 | 54 | 965 | 916 |
 
 The two GMs left out of fantasy in a 12-team league are not in that row; they receive the allowance only.
+
+## Without fantasy: allowance and betting only
+
+The 4 and 6-team leagues, and an 8-team league whose pool falls short. All humans engaged; 240 allowance, no weekly or
+placement pay.
+
+| Per season | 4 teams (18/4) | 6 teams (15/2) | 8 teams (14/2) |
+|---|---|---|---|
+| Gross issuance, no betting (of which relief) | 304 (64) | 240 (0) | 240 (0) |
+| Event tickets, no betting / betting | 2.2 / 1.8 | 1.8 / 1.8 | 1.8 / 1.8 |
+| Stakes / net result | 247 / -21 | 107 / -9 | 108 / -9 |
+| Peak outstanding reservation | 151 | 91 | 92 |
+| Removed by carryover | 0 | 0 | 0 |
+| Season-10 median, no betting | 120 | 120 | 120 |
+| Season-10 median, betting (p10-p90) | 128 (52-235) | 97 (23-199) | 98 (24-200) |
+
+- Without fantasy an engaged player buys about 1.5 tickets a season in the long run (240 against 160), not 3. The ten-
+  season average of 1.8 includes spending the starting balance.
+- **Relief depends on the window count.** It tops a low balance up to 120 at a window opening. Four-window leagues pay
+  it; two-window leagues never do, because each 120 allowance installment already reaches that floor. Relief amounts are
+  provisional, not approved.
 
 ## Other factors, one at a time
 
@@ -116,6 +143,7 @@ skilled than autopilot -281; the 8-manager mix -234; lineup required -244. The d
 
 ## Normalisation (separate from the approved baseline; not tested, not proposed for now)
 
-Keep the approved per-week amounts for the first playtest and watch the 8-team league. Event access holds up there;
-what differs is how much surplus accumulates. If equivalence is wanted later, the thing to equalise is the expected
+Keep the approved per-week amounts for the first playtest. The larger difference is not season length but whether a
+league has fantasy at all: without it, event access roughly halves. That is worth an owner decision before small leagues
+are offered an economy. It is separate from weekly-pay normalisation. If equivalence is wanted later, the thing to equalise is the expected
 season total of weekly pay, and the rounding and tie rules would need their own approval.
