@@ -7,9 +7,10 @@ import { pool, withLeague } from "../src/db.js";
 import { claimTeam, createOnlineLeague, leaveLeague } from "../src/leagues.js";
 import { readyUp } from "../src/phases.js";
 import { runBlockJob } from "../src/blockJobs.js";
-import { enableFantasy, enroll, fantasyView, finalFacts, humanPick, onNflCommit, processCheckpoints, reconcileBlock, setAutopilot, settleDraft, startDraft, submitLineup, withdraw } from "../src/fantasy/store.js";
+import { enableFantasy, enroll, fantasyView, humanPick, onNflCommit, processCheckpoints, reconcileBlock, setAutopilot, settleDraft, startDraft, submitLineup, withdraw } from "../src/fantasy/store.js";
 import { journalOf, stripFantasyJournal } from "../src/fantasy/journal.js";
-import { REWARDS_APPROVED, settleRewards } from "../src/fantasy/rewards.js";
+import { REWARDS_APPROVED } from "../src/fantasy/rewards.js";
+import { advanceCursor, currentSeasonFacts, currentWeekFacts, getCursor, leaguesWithUnread, readEvents, weekFactHistory } from "../src/fantasy/facts.js";
 import { unavailableReason } from "../src/fantasy/lineup.js";
 import { TOTAL_PICKS, countsOf, validateLineup } from "../src/fantasy/rules.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
@@ -158,34 +159,57 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
     expect(await snap()).toBe(a);
   });
 
-  maybe("finality is reveal-safe: nothing is visible or payable before the weeks are revealed", async () => {
+  maybe("finality: facts exist from the checkpoint; the client sees nothing until its own reveal", async () => {
     let v = await view(fx, 0);
     expect(v.seasonComplete).toBe(false);
     expect(v.matchups).toEqual([]);
     expect(v.standings.every((s: any) => s.wins === 0 && s.losses === 0)).toBe(true);
-    const f0 = await finalFacts(fx.leagueId);
-    expect(f0.payableThrough).toBe(0);
-    expect(f0.weeks.length).toBe(180);
-    expect(f0.weeks.every((w) => !w.payable)).toBe(true);
-    expect(f0.seasons).toHaveLength(10);
-    expect(new Set(f0.weeks.map((w) => w.key)).size).toBe(180); // a key per (league, season, week, team, revision)
-    expect(f0.weeks.every((w) => w.human === (w.userId !== null))).toBe(true);
-    expect(f0.weeks.filter((w) => !w.human)).toHaveLength(8 * 18); // AI teams: flagged, no wallet owner
-    await revealThrough(fx, 0, 18); // only ONE of the two enrolled accounts has watched
-    expect((await finalFacts(fx.leagueId)).payableThrough).toBe(0);
+    // server-side facts are final at the checkpoint, before anyone has watched
+    const weeks = await currentWeekFacts(fx.leagueId);
+    expect(weeks).toHaveLength(180);
+    expect(new Set(weeks.map((w) => w.key)).size).toBe(180);
+    expect(weeks.every((w) => w.revision === 1 && w.supersedes === null && w.visibleAt.week === w.week && w.visibleAt.phase === "REG")).toBe(true);
+    expect(weeks.filter((w) => w.owner.kind === "ai")).toHaveLength(8 * 18);
+    expect(weeks.filter((w) => w.owner.kind === "ai").every((w) => !("userId" in w.owner))).toBe(true); // no wallet-addressable owner for an AI team
+    expect(weeks.filter((w) => w.owner.kind === "user")).toHaveLength(2 * 18);
+    expect(weeks.every((w) => !("amount" in w) && !("entitlement" in w))).toBe(true);
+    const events = await readEvents(fx.leagueId);
+    expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1)); // gapless
+    expect(events.filter((e) => e.kind === "week.finalized")).toHaveLength(18); // one batch per week, all ten teams in it
+    expect(events.every((e) => e.kind !== "week.finalized" || e.facts.length === 10)).toBe(true);
+    expect(events.filter((e) => e.kind === "season.completed")).toHaveLength(1);
+    expect(new Set(events.map((e) => e.eventId)).size).toBe(events.length);
+    expect(new Set(events.map((e) => e.batchId)).size).toBe(events.length);
+    // and nothing of it reaches a client: not through the view, whatever has been revealed
+    expect(JSON.stringify(v)).not.toMatch(/batchId|finalisedAt|visibleAt|fantasy_events/);
+    await revealThrough(fx, 0, 18);
     v = await view(fx, 1);
     expect(v.seasonComplete).toBe(false); // the other account has watched nothing
-    await revealThrough(fx, 1, 9);
-    expect((await finalFacts(fx.leagueId)).payableThrough).toBe(9);
     await revealThrough(fx, 1, 18);
-    const f1 = await finalFacts(fx.leagueId);
-    expect(f1.payableThrough).toBe(18);
-    expect(f1.weeks.every((w) => w.payable) && f1.seasons.every((s) => s.payable)).toBe(true);
     v = await view(fx, 0);
     expect(v.seasonComplete).toBe(true);
     expect(v.matchups.length).toBe(5);
     expect(v.matchups[0]).toMatchObject({ final: true, revision: 1 });
     expect(v.standings).toHaveLength(10);
+    expect(JSON.stringify(v)).not.toMatch(/batchId|finalisedAt|visibleAt/);
+  });
+
+  maybe("the consumer cursor: reads are idempotent, a cursor only moves forward, and a hole is detectable", async () => {
+    const all = await readEvents(fx.leagueId);
+    const first = await readEvents(fx.leagueId, 0, 5);
+    expect(first.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5]);
+    expect(await getCursor("c1", fx.leagueId)).toBe(0);
+    expect(await advanceCursor("c1", fx.leagueId, 5)).toBe(5);
+    expect(await advanceCursor("c1", fx.leagueId, 3)).toBe(5); // never backwards
+    expect(await advanceCursor("c1", fx.leagueId, 5)).toBe(5); // repeating is a no-op
+    expect(await advanceCursor("c1", fx.leagueId, 9999)).toBe(all.length); // never past the last event
+    expect(await getCursor("c2", fx.leagueId)).toBe(0); // another consumer is independent
+    expect((await leaguesWithUnread("c2")).some((x) => x.leagueId === fx.leagueId)).toBe(true);
+    expect((await leaguesWithUnread("c1")).some((x) => x.leagueId === fx.leagueId)).toBe(false);
+    await expect(pool.query(`UPDATE fantasy_events SET kind = 'week.revised' WHERE league_id = $1`, [fx.leagueId])).rejects.toThrow(/append-only/);
+    await expect(pool.query(`UPDATE fantasy_week_facts SET hundredths = 1 WHERE league_id = $1`, [fx.leagueId])).rejects.toThrow(/append-only/);
+    await expect(pool.query(`INSERT INTO fantasy_week_facts (league_id, season, week, team_id, revision, batch_id, owner_kind, owner_user_id, hundredths, opponent_team_id, result, high_score, lineup_provenance, lineup_actor)
+      SELECT league_id, season, 99, team_id, 1, 'x', 'ai', 'someone', 0, team_id, 'T', false, 'automatic_fallback', 'system' FROM fantasy_week_facts WHERE league_id = $1 LIMIT 1`, [fx.leagueId])).rejects.toThrow(); // a user id on an AI row is refused by the database
   });
 
   maybe("lineup provenance: who set each lineup and when it locked", async () => {
@@ -197,39 +221,76 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
     const v = await view(fx, 0, 1);
     expect(v.matchups.every((m: any) => ["ai", "default", "carried-over", "owner"].includes(m.home.lineup.by) && m.home.lineup.lockedAt)).toBe(true);
     expect(JSON.stringify(v.matchups.map((m: any) => [m.home.lineup, m.away.lineup]))).not.toContain(fx.users[1]!); // provenance never names an account
+    const facts = await currentWeekFacts(fx.leagueId);
+    expect(facts.every((w) => ["human_submitted", "human_delegated", "automatic_fallback"].includes(w.lineup.provenance))).toBe(true);
+    expect(facts.filter((w) => w.owner.kind === "ai").every((w) => w.lineup.provenance === "automatic_fallback" && w.lineup.actor === "system")).toBe(true);
+    await expect(pool.query(`UPDATE fantasy_lineups SET starters = '{}' WHERE league_id = $1`, [fx.leagueId])).rejects.toThrow(/immutable/); // a locked lineup is immutable
   });
 
-  maybe("an audited correction: commissioner only, re-derived from the committed block, revision bumped, new reward key", async () => {
+  maybe("an audited repair: one batch, complete restated facts, original kept, idempotent, season restated", async () => {
     const wk = (await weekRows(fx.leagueId)).find((r) => r.week <= 4 && (r.stats.recYds ?? 0) > 0)!;
-    const keys0 = new Set((await finalFacts(fx.leagueId)).weeks.map((w) => w.key));
+    // a past defect: one stored fact disagrees with what the committed block produces (facts are immutable, so the trigger is skipped for this setup only)
+    const victim = (await currentWeekFacts(fx.leagueId)).find((w) => w.week === wk.week)!;
+    const tc = await pool.connect();
+    try {
+      await tc.query("BEGIN");
+      await tc.query("SET LOCAL session_replication_role = replica"); // skips the append-only trigger for this setup transaction only
+      await tc.query(`UPDATE fantasy_week_facts SET hundredths = hundredths + 700 WHERE league_id = $1 AND week = $2 AND team_id = $3`, [fx.leagueId, victim.week, victim.teamId]);
+      await tc.query("COMMIT");
+    } finally { tc.release(); }
+    const before = await currentWeekFacts(fx.leagueId);
+    const eventsBefore = (await readEvents(fx.leagueId)).length;
     await expect(reconcileBlock(fx.leagueId, fx.users[1]!, 1, "not allowed")).rejects.toThrow(/Only the commissioner/);
     await expect(reconcileBlock(fx.leagueId, fx.users[0]!, 1, "x")).rejects.toThrow(/audited/);
     await expect(reconcileBlock(fx.leagueId, fx.users[0]!, 3, "no such block")).rejects.toThrow(/not been locked/);
-    expect(await reconcileBlock(fx.leagueId, fx.users[0]!, 1, "nothing differs yet")).toMatchObject({ changed: 0, revision: 1 });
+    expect(await reconcileBlock(fx.leagueId, fx.users[0]!, 1, "nothing differs yet", "req-0")).toMatchObject({ changed: 0, revision: 1 });
+    expect((await readEvents(fx.leagueId)).length).toBe(eventsBefore); // nothing written for a no-op
     await pool.query(`UPDATE fantasy_week_stats SET stats = jsonb_set(stats, '{recYds}', '9999') WHERE league_id = $1 AND week = $2 AND player_id = $3`, [fx.leagueId, wk.week, wk.player_id]); // damage
-    expect(await reconcileBlock(fx.leagueId, fx.users[0]!, 1, "restore after a bad write")).toMatchObject({ changed: 1, revision: 2 });
-    expect((await weekRows(fx.leagueId)).find((r) => r.week === wk.week && r.player_id === wk.player_id)!.stats).toEqual(wk.stats); // back to what the block produced
-    const audit = (await pool.query(`SELECT old_stats, new_stats, revision, reason, actor FROM fantasy_corrections WHERE league_id = $1`, [fx.leagueId])).rows;
+    const damagedFacts = await currentWeekFacts(fx.leagueId);
+    const r1 = await reconcileBlock(fx.leagueId, fx.users[0]!, 1, "restore after a bad write", "req-1");
+    expect(r1).toMatchObject({ changed: 1, revision: 2, seasonRevised: true });
+    expect(r1.weeksRevised.length).toBeGreaterThan(0);
+    expect((await weekRows(fx.leagueId)).find((r) => r.week === wk.week && r.player_id === wk.player_id)!.stats).toEqual(wk.stats);
+    // the same request again returns the first answer and writes nothing
+    const countAfter = (await readEvents(fx.leagueId)).length;
+    expect(await reconcileBlock(fx.leagueId, fx.users[0]!, 1, "restore after a bad write", "req-1")).toMatchObject({ repeated: true, repairId: r1.repairId, revision: 2 });
+    expect((await readEvents(fx.leagueId)).length).toBe(countAfter);
+    const audit = (await pool.query(`SELECT old_stats, new_stats, revision, reason, actor, repair_id FROM fantasy_corrections WHERE league_id = $1`, [fx.leagueId])).rows;
     expect(audit).toHaveLength(1);
-    expect(audit[0]).toMatchObject({ revision: 2, reason: "restore after a bad write", actor: fx.users[0] });
+    expect(audit[0]).toMatchObject({ revision: 2, reason: "restore after a bad write", actor: fx.users[0], repair_id: r1.repairId });
     expect(audit[0].old_stats.recYds).toBe(9999);
-    const facts = await finalFacts(fx.leagueId);
-    const w1 = facts.weeks.filter((w) => w.week <= 4);
-    expect(w1.every((w) => w.revision === 2 && w.key.endsWith(":r2"))).toBe(true);
-    expect(facts.weeks.filter((w) => w.week > 4).every((w) => w.revision === 1)).toBe(true);
-    expect(w1.some((w) => keys0.has(w.key))).toBe(false); // a correction never reuses an old key
-    expect(await reconcileBlock(fx.leagueId, fx.users[0]!, 1, "again, nothing differs")).toMatchObject({ changed: 0, revision: 2 });
+    // facts: the original is preserved, the new revision supersedes it, and a week's revision is ONE outbox row
+    const events = (await readEvents(fx.leagueId)).slice(eventsBefore);
+    const revised = events.filter((e) => e.kind === "week.revised");
+    expect(revised.length).toBe(r1.weeksRevised.length);
+    expect(events.filter((e) => e.kind === "season.revised")).toHaveLength(1);
+    const season = events.find((e) => e.kind === "season.revised")!;
+    expect(season.facts).toHaveLength(10); // every team restated, complete
+    expect(season.facts.every((f: any) => f.revision === 2 && f.supersedes === 1)).toBe(true);
+    for (const e of revised) {
+      expect(e.facts.length).toBeGreaterThanOrEqual(1);
+      for (const f of e.facts as any[]) {
+        expect(f.revision).toBe(2);
+        expect(f.supersedes).toBe(1);
+        expect(f.key.endsWith(":r2")).toBe(true);
+        expect(f.batchId).toBe(e.batchId);
+        const orig = (await weekFactHistory(fx.leagueId, f.week, f.teamId)).find((h) => h.revision === 1)!;
+        expect(orig.hundredths).toBe(before.find((b) => b.week === f.week && b.teamId === f.teamId)!.hundredths); // original kept verbatim
+      }
+    }
+    const touched = new Set(revised.flatMap((e) => (e.facts as any[]).map((f) => `${f.week}|${f.teamId}`)));
+    const now = await currentWeekFacts(fx.leagueId);
+    expect(now.filter((w) => w.revision === 2).every((w) => touched.has(`${w.week}|${w.teamId}`))).toBe(true);
+    expect(now.length).toBe(before.length);
+    void damagedFacts;
+    expect(await reconcileBlock(fx.leagueId, fx.users[0]!, 1, "again, nothing differs", "req-2")).toMatchObject({ changed: 0, revision: 2 });
   });
 
-  maybe("rewards are off: the wallet port is never called, whatever it is handed", async () => {
+  maybe("rewards are off: no amount, wallet or grant exists anywhere in fantasy", async () => {
     expect(REWARDS_APPROVED).toBe(false);
-    const grants: unknown[] = [];
-    const facts = await finalFacts(fx.leagueId);
-    const out = await settleRewards({ grant: async (r) => { grants.push(r); return { applied: true }; } }, [...facts.weeks, ...facts.seasons], () => 100);
-    expect(out.granted).toBe(0);
-    expect(out.skipped).toMatch(/not enabled/);
-    expect(grants).toEqual([]);
-    expect(Object.keys(facts.seasons[0]!)).not.toContain("amount");
+    const f = (await currentSeasonFacts(fx.leagueId))[0]!;
+    expect(Object.keys(f)).not.toContain("amount");
+    expect(Object.keys(f)).not.toContain("entitlement");
   });
 
   maybe("account permissions", async () => {
@@ -245,6 +306,48 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
     expect(v.isCommissioner).toBe(false);
     // a submit for a locked block is refused for everybody, owner included
     await expect(submitLineup(fx.leagueId, fx.users[1]!, { blockFirst: 1, rev: 1, starters: {}, bench: [] })).rejects.toThrow();
+  });
+
+  maybe("ownership vs access: the account keeps its team across a leave, but every read and write needs a current seat", async () => {
+    const u = fx.users[1]!;
+    const teamBefore = (await pool.query(`SELECT team_id, user_id FROM fantasy_teams WHERE league_id = $1 AND user_id = $2`, [fx.leagueId, u])).rows[0];
+    expect(teamBefore).toBeTruthy();
+    await leaveLeague(fx.leagueId, u);
+    await expect(fantasyView(fx.leagueId, u)).rejects.toThrow(/not a member/);
+    await expect(submitLineup(fx.leagueId, u, { blockFirst: 1, rev: 0, starters: {}, bench: [] })).rejects.toThrow(/not a member/);
+    await expect(setAutopilot(fx.leagueId, u, true)).rejects.toThrow(/not a member/);
+    expect((await pool.query(`SELECT user_id FROM fantasy_teams WHERE league_id = $1 AND team_id = $2`, [fx.leagueId, teamBefore.team_id])).rows[0].user_id).toBe(u); // ownership kept
+    const owned = (await currentWeekFacts(fx.leagueId)).filter((w) => w.teamId === teamBefore.team_id);
+    expect(owned.length).toBe(18);
+    expect(owned.every((w) => w.owner.kind === "user" && (w.owner as { userId: string }).userId === u)).toBe(true); // facts still name the account
+    const back = await claimTeam(fx.leagueId, u, TEAMS[1]!);
+    fx.gms[1] = back.gmId;
+    expect((await fantasyView(fx.leagueId, u) as View).team?.id ?? teamBefore.team_id).toBeTruthy(); // access restored
+  });
+
+  maybe("season completion follows the league's own schedule length, not 18", async () => {
+    const state = await readState(fx.leagueId);
+    const run = async () => { const c = await pool.connect(); try { await c.query("BEGIN"); await onNflCommit(c, { leagueId: fx.leagueId, state }); await c.query("COMMIT"); } finally { c.release(); } };
+    const wipe = async () => {
+      await pool.query(`DELETE FROM fantasy_events WHERE league_id = $1 AND kind IN ('season.completed','season.revised')`, [fx.leagueId]);
+      await pool.query(`DELETE FROM fantasy_season_facts WHERE league_id = $1`, [fx.leagueId]);
+      await pool.query(`UPDATE fantasy_leagues SET completed_at = NULL, season_revision = 0 WHERE league_id = $1`, [fx.leagueId]);
+    };
+    await wipe();
+    await pool.query(`DELETE FROM fantasy_week_facts WHERE league_id = $1 AND week >= 12`, [fx.leagueId]);
+    await pool.query(`UPDATE fantasy_leagues SET plan = jsonb_set(plan, '{weeks}', '12') WHERE league_id = $1`, [fx.leagueId]);
+    await run();
+    expect((await pool.query(`SELECT completed_at FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rows[0].completed_at).toBeNull(); // week 12 has no facts: not complete
+    await pool.query(`UPDATE fantasy_leagues SET plan = jsonb_set(plan, '{weeks}', '11') WHERE league_id = $1`, [fx.leagueId]);
+    await run();
+    await run(); // restart-safe
+    expect((await pool.query(`SELECT completed_at FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rows[0].completed_at).not.toBeNull();
+    const done = (await readEvents(fx.leagueId)).filter((e) => e.kind === "season.completed");
+    expect(done).toHaveLength(1);
+    expect(done[0]!.facts).toHaveLength(10);
+    expect((done[0]!.facts as any[]).every((f) => f.visibleAt.week === 11)).toBe(true);
+    const games = (done[0]!.facts as any[]).reduce((n, f) => n + f.wins + f.losses + f.ties, 0);
+    expect(games).toBe(11 * 10); // 11 weeks of 5 matchups, two teams each: only the schedule's own weeks count
   });
 });
 
@@ -398,4 +501,5 @@ describe("the checkpoint journal is private and optional", () => {
     stripFantasyJournal(s2);
     expect(JSON.stringify(s2)).not.toContain("fantasyJournal");
   }, 300_000);
+
 });

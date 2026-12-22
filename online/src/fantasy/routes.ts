@@ -15,6 +15,9 @@ function str(ctx: Ctx, name: string): string {
   if (typeof v !== "string" || v.length === 0 || v.length > 200) throw new ActionError(`That request was missing something (${name}) — reload and try again.`, 400);
   return v;
 }
+function optStr(ctx: Ctx, name: string): string | undefined {
+  return body(ctx)[name] === undefined ? undefined : str(ctx, name);
+}
 function int(ctx: Ctx, name: string): number {
   const v = body(ctx)[name];
   if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 100000) throw new ActionError(`That request was missing something (${name}) — reload and try again.`, 400);
@@ -51,4 +54,4 @@ post("/leagues/:id/fantasy/lineup", async (ctx) => {
   }
   return submitLineup(ctx.params.id!, requireUser(ctx).id, { blockFirst: int(ctx, "blockFirst"), rev: int(ctx, "rev"), starters: clean, bench: bench as string[] });
 });
-post("/leagues/:id/fantasy/correct", async (ctx) => reconcileBlock(ctx.params.id!, requireUser(ctx).id, int(ctx, "blockFirst"), str(ctx, "reason")));
+post("/leagues/:id/fantasy/correct", async (ctx) => reconcileBlock(ctx.params.id!, requireUser(ctx).id, int(ctx, "blockFirst"), str(ctx, "reason"), optStr(ctx, "requestId")));

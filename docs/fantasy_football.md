@@ -75,22 +75,36 @@ repeats: it locks *every* played, unlocked block, in order, from each block's ow
 
 ## Finality, corrections, completion, provenance
 
-- **Finality.** A week is final once its block is locked with statistics (committed results do not change). The view shows scores and `final` only for weeks
-  the viewer has revealed. Server-side facts (`finalFacts`) are true earlier, so each carries `payable`: every enrolled account that still holds a seat has
-  revealed the week (`payableThrough`).
-- **Audited corrections.** `POST /leagues/:id/fantasy/correct {blockFirst, reason}`, commissioner only: re-derives the block's statistics from the journal and,
-  if stored rows differ, rewrites them, records each change in `fantasy_corrections` (old, new, actor, reason), and bumps `fantasy_blocks.revision`. Nobody can
-  enter a number; lock inputs and lineups are never touched. Idempotent.
-- **Season completion.** `fantasy_leagues.completed_at` is set when every block is locked with statistics; shown to a viewer (`seasonComplete`) only after they reveal the last week.
-- **Lineup provenance.** `fantasy_lineups.source/set_by/locked_at/lock_version`; the view says owner / carry-over rule / default rule / AI manager and when it locked, never an account.
-- **Permissions.** View: league members. Enroll/withdraw/autopilot/lineup: the account's own team only, members only. Enable, start draft, correct: commissioner (enable re-checks it under the row lock).
+Three states, kept separate. **Recorded**: the block's statistics snapshot (`fantasy_week_stats`), taken at the lock from the checkpoint journal in the
+committed document, never from a prepared cache. **Revealed**: per account (`reveal.regularWeek[gm]`); it gates the fantasy *view* only. **Finalized**: a
+`fantasy_week_facts` row exists for the week, which happens in the same transaction that records the statistics. Nobody has to watch anything for a week to finalize.
 
-## Shared-wallet interface (not enabled)
+- **Lineups.** Set during the decision window; the advance that opens the block locks them atomically. Setting or not setting one never affects readiness.
+  Fantasy adds no stage, clock or readiness. Fantasy tables are separate from `league_state`; the only fantasy keys in the league document are `fantasyFootball` (the enable flag) and `fantasyJournal` (see above), neither of which a lineup edit touches.
+- **Provenance** per (team, week), immutable once locked (a trigger refuses an UPDATE of a locked lineup): `human_submitted` (the owner submitted it),
+  `human_delegated` (the owner switched autopilot on, recorded with who and when), `automatic_fallback` (an AI manager, or an owner who set and delegated nothing).
+  The facts carry the actor and timestamp; the view shows only owner / carry-over / default / AI, never an account. Fantasy does not decide what any of them earns.
+- **Season completion** is derived from the league's own schedule (`plan.weeks`, from `seasonShape`, so a humans-only league is shorter than 18): complete only
+  when every scheduled week has facts. It is durable (`completed_at`, season facts, one `season.completed` outbox row). The view shows `seasonComplete` only after the viewer reveals the last week.
+- **Permissions.** View: league members. Enroll/withdraw/autopilot/lineup: the account's own team only, members only. Enable, start draft, repair: commissioner.
+  **Ownership is not access**: a team stays owned by its account across a leave or a GM change (facts still name the account), but every read and write checks the *current* seat; re-claiming one restores access.
 
-`online/src/fantasy/rewards.ts` is a port: week facts keyed `fantasy:{league}:{season}:w{week}:{team}:r{revision}` and season facts
-`fantasy:{league}:{season}:final:{team}` (`finalFacts`), human accounts only (AI flagged, no wallet), `grant(wallet, amount, key, kind, refs)` as the call
-the wallet owner provides. **`REWARDS_APPROVED` is `false`, no amount exists anywhere, and `settleRewards` refuses to grant**; a test pins it. A correction
-produces a new revision key rather than rewriting an old one.
+### The facts interface (read-only; for a reward layer or any consumer)
+
+`online/src/fantasy/facts.ts`. Server-only: no HTTP route returns any of it, and the view never reads these tables. There is no wallet, balance, amount,
+entitlement or reward-rule version in fantasy, and no `grant()` call anywhere. `REWARDS_APPROVED` is `false` (`rewards.ts` holds only that constant), and a test pins it.
+
+- **Week fact** (`fantasy_week_facts`, one per team per week per revision): `key` = `fantasy:{league}:{season}:w{week}:{team}:r{revision}`, `leagueId`, `season`,
+  `week`, `teamId`, `owner`, `hundredths`, `opponentTeamId`, `result` (W/L/T), `highScore`, `lineup {provenance, actor, at}`, `revision`, `supersedes`, `batchId`,
+  `finalisedAt`, `visibleAt {phase:'REG', week}`.
+- **Season fact** (`fantasy_season_facts`): `key` = `fantasy:{league}:{season}:final:{team}:r{revision}`, rank, W/L/T, points, revision, supersedes, batchId, finalisedAt, `visibleAt`.
+- **Owner**: `{kind:'user', userId}` or `{kind:'ai'}` (no `userId` property at all). One builder (`ownerOf`) makes it, and a CHECK constraint makes a user id on a non-user row impossible.
+- **Immutable and monotonic.** A trigger refuses UPDATE on facts and events. A logical reward is (league, season, kind, week, team); revisions only go up, are never reused, and the original and every revision are kept. A revision is a *complete restated fact*, never a patch.
+- **Outbox** (`fantasy_events`): kinds `week.finalized`, `week.revised`, `season.completed`, `season.revised`. Append-only, unique `eventId`, unique `batchId`, gapless `seq` per league (assigned under the fantasy row lock, so a consumer cannot skip a late commit and a hole is detectable). The payload is the complete facts for every affected team.
+- **A correction is one batch.** Both matchup teams, the old and new high-score holder, and every re-ranked team are restated together: one `week.revised` row per week, plus one `season.revised` row if the season had completed (all ten teams, complete), all in one transaction. A consumer never sees half a batch.
+- **Reads**: `currentWeekFacts`, `weekFactHistory`, `currentSeasonFacts`, `readEvents(league, afterSeq)`, and per-consumer cursors (`getCursor`, `advanceCursor`: forward only, never past the last event, idempotent; `leaguesWithUnread`). Reading never writes a wallet.
+- **Repairs**: `POST /leagues/:id/fantasy/correct {blockFirst, reason, requestId?}`, commissioner only. It re-derives the block's statistics from the journal (nobody can enter a number), rewrites any that differ with an audit row each (old, new, actor, reason, `repair_id`), bumps the block revision, and restates only the facts whose content changed. A repeated `requestId` returns the first answer and writes nothing; a repair that finds nothing different writes nothing.
+- **Not built / agreed with nobody**: the consumer itself, a wallet, reward amounts and rule versions are another workstream's. This interface was specified by the economy session and **not yet agreed with the betting session**; it is a proposal.
 
 ## Draft
 

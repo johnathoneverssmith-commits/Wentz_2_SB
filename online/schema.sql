@@ -290,3 +290,103 @@ CREATE TABLE IF NOT EXISTS fantasy_corrections (
   at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS fantasy_corrections_league ON fantasy_corrections (league_id, block_first);
+
+-- Fantasy: integration facts for a reward consumer (this is a READ interface; nothing here is a wallet, balance or amount).
+-- Facts are immutable once written (UPDATE is refused by trigger); a correction writes revision n+1 that supersedes n.
+-- The outbox is append-only, with a gapless per-league `seq` assigned under the fantasy row lock, so a consumer keeps one
+-- cursor per league and can never skip an event that committed late.
+ALTER TABLE fantasy_teams   ADD COLUMN IF NOT EXISTS autopilot_by TEXT;
+ALTER TABLE fantasy_teams   ADD COLUMN IF NOT EXISTS autopilot_at TIMESTAMPTZ;
+ALTER TABLE fantasy_leagues ADD COLUMN IF NOT EXISTS season_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS provenance TEXT;     -- human_submitted | human_delegated | automatic_fallback
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS actor TEXT;          -- the user id, or 'system'
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS provenance_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS fantasy_week_facts (
+  league_id     TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  season        INTEGER NOT NULL,
+  week          INTEGER NOT NULL,
+  team_id       TEXT NOT NULL,
+  revision      INTEGER NOT NULL,
+  supersedes    INTEGER,
+  batch_id      TEXT NOT NULL,
+  owner_kind    TEXT NOT NULL CHECK (owner_kind IN ('user','ai','none')),
+  owner_user_id TEXT,
+  hundredths    INTEGER NOT NULL,
+  opponent_team_id TEXT NOT NULL,
+  result        TEXT NOT NULL CHECK (result IN ('W','L','T')),
+  high_score    BOOLEAN NOT NULL,
+  lineup_provenance TEXT NOT NULL,
+  lineup_actor  TEXT NOT NULL,
+  lineup_at     TIMESTAMPTZ,
+  finalised_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, season, week, team_id, revision),
+  CHECK ((owner_kind = 'user') = (owner_user_id IS NOT NULL))     -- an AI team can never carry a user id
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_season_facts (
+  league_id     TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  season        INTEGER NOT NULL,
+  team_id       TEXT NOT NULL,
+  revision      INTEGER NOT NULL,
+  supersedes    INTEGER,
+  batch_id      TEXT NOT NULL,
+  owner_kind    TEXT NOT NULL CHECK (owner_kind IN ('user','ai','none')),
+  owner_user_id TEXT,
+  rank          INTEGER NOT NULL,
+  wins          INTEGER NOT NULL,
+  losses        INTEGER NOT NULL,
+  ties          INTEGER NOT NULL,
+  points_hundredths INTEGER NOT NULL,
+  finalised_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, season, team_id, revision),
+  CHECK ((owner_kind = 'user') = (owner_user_id IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_events (
+  league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  seq        INTEGER NOT NULL,                          -- gapless per league, assigned under the fantasy row lock
+  event_id   TEXT NOT NULL UNIQUE,
+  kind       TEXT NOT NULL CHECK (kind IN ('week.finalized','week.revised','season.completed','season.revised')),
+  batch_id   TEXT NOT NULL UNIQUE,
+  dedupe_key TEXT NOT NULL,
+  season     INTEGER NOT NULL,
+  week       INTEGER,
+  payload    JSONB NOT NULL,                            -- complete facts for every affected team; never an amount
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, seq),
+  UNIQUE (league_id, dedupe_key)
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_event_cursors (
+  consumer   TEXT NOT NULL,
+  league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  last_seq   INTEGER NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (consumer, league_id)
+);
+
+-- a repair request is idempotent: the same (league, request id) returns the first answer and writes nothing
+CREATE TABLE IF NOT EXISTS fantasy_repairs (
+  league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  request_id TEXT NOT NULL,
+  repair_id  TEXT NOT NULL,
+  result     JSONB NOT NULL,
+  at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, request_id)
+);
+ALTER TABLE fantasy_corrections ADD COLUMN IF NOT EXISTS repair_id TEXT;
+
+-- immutability: a fact, an event and a locked lineup are never edited (a league's deletion still cascades)
+CREATE OR REPLACE FUNCTION fantasy_refuse_update() RETURNS trigger AS $$
+BEGIN RAISE EXCEPTION 'fantasy: % rows are append-only', TG_TABLE_NAME; END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS fantasy_week_facts_immutable ON fantasy_week_facts;
+CREATE TRIGGER fantasy_week_facts_immutable BEFORE UPDATE ON fantasy_week_facts FOR EACH ROW EXECUTE FUNCTION fantasy_refuse_update();
+DROP TRIGGER IF EXISTS fantasy_season_facts_immutable ON fantasy_season_facts;
+CREATE TRIGGER fantasy_season_facts_immutable BEFORE UPDATE ON fantasy_season_facts FOR EACH ROW EXECUTE FUNCTION fantasy_refuse_update();
+DROP TRIGGER IF EXISTS fantasy_events_immutable ON fantasy_events;
+CREATE TRIGGER fantasy_events_immutable BEFORE UPDATE ON fantasy_events FOR EACH ROW EXECUTE FUNCTION fantasy_refuse_update();
+CREATE OR REPLACE FUNCTION fantasy_refuse_locked_lineup_update() RETURNS trigger AS $$
+BEGIN IF OLD.locked_at IS NOT NULL THEN RAISE EXCEPTION 'fantasy: a locked lineup is immutable'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS fantasy_lineups_locked ON fantasy_lineups;
+CREATE TRIGGER fantasy_lineups_locked BEFORE UPDATE ON fantasy_lineups FOR EACH ROW EXECUTE FUNCTION fantasy_refuse_locked_lineup_update();
