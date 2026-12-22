@@ -1,0 +1,82 @@
+# Economy balance analysis: required inputs
+
+Owner of this file: the economy balance analyst. Written 2026-12-22.
+
+**Status: blocked. No modelling has been run.** It starts when (1) the owner approves the numerical defaults and
+(2) the economy designer supplies a stable specification at a commit SHA. This file is not a specification and sets no
+value. The economy design is the single source of truth; the model will read its values from that spec.
+
+Heads read: `claude/points-betting` (#156) `852f1ba`, `claude/elegant-noether-gfx4z6` (#157) `ec63efa`.
+
+## What counts as approved today
+
+Structure only, as recorded in the economy session: points have no cash value; fantasy earnings and positive
+self-targeted events ship before betting; every human gets the same starting balance (amount not approved); betting is
+an exclusive draft with three selections each from a 3×N board split around 75/50/25% estimated success, parlays
+counting as one selection; a pass leaves the window; own-team bets are win-only; settlement is at league checkpoints.
+
+**No amount, price, rate, cap or limit is approved.**
+
+## Provisional values found in code (not approved, do not model as baseline)
+
+| Value | Provisional | Where (#156) |
+|---|---|---|
+| Starting balance | 600 | `online/src/economy/config.ts` |
+| Stake min / max / parlay max | 10 / 100 / 50 | `online/src/betting/config.ts` |
+| Max stake share of available | 25% | same |
+| Open exposure, singles+parlays / futures | 250 / 200 | same |
+| Max total return per bet | 800 | same |
+| Book margin, game / future | 4.5% / 15% | same |
+
+Pricing in `pricing.ts` states it is not calibrated against the engine. #157 has no reward amounts
+(`REWARDS_APPROVED = false`).
+
+## Inputs needed
+
+Each needs a value or rule, its owner-approval status, and the spec SHA.
+
+### 1. Income (economy designer)
+- Starting balance, and what a late joiner or rejoining user receives.
+- Allowance: amount, cadence (per block or per season), and whether an absent or delegating user receives it.
+- Fantasy weekly and season-placement rewards: what earns them (result, high score, rank). Whether rank counts AI
+  teams, and what happens to a prize an AI team wins.
+- Which lineup provenance earns: `human_submitted`, `human_delegated`, `automatic_fallback`. This decides whether
+  delegating or doing nothing can beat playing.
+- Relief grants: trigger, amount, frequency.
+- Income for GMs beyond fantasy's 10-human limit, and in leagues with fantasy or betting off.
+
+### 2. Spending and carryover (economy designer)
+- Event catalogue: price, effect (in units the engine can be run with), duration, stacking, per-user and per-team
+  limits, targeting, refund rule.
+- Carryover, balance cap, expiry and season-rollover rules.
+
+### 3. Betting (economy designer and betting agent)
+- Stake, exposure, payout-cap, margin and futures limits, under the current 3×N draft rules.
+- Probability-band tolerances, parlays per board, leftover and fail-closed behaviour.
+- Draft-order record metric and tie-breakers.
+
+### 4. Probabilities (betting calibration analyst)
+- Per market and band: quoted against empirical win and push frequency, with confidence intervals, sample sizes and
+  seeds; correlation for parlay legs.
+- Whether a user with better information than the public pricing inputs (their own depth chart, injuries, plans) can
+  find positive expected value, and how large it is.
+- How often a valid 3×N board cannot be formed.
+
+Until this exists, betting scenarios are labelled hypothetical.
+
+### 5. Corrections and timing (owner)
+- D13a–d (collect or forgive, rate, which income is offset, forgiveness deadline), D14a–b, D15, D16.
+- Scenario range for how often corrections happen and how large they are (economy designer and fantasy agent).
+
+### 6. League shapes to cover (economy designer)
+- Range of human GMs (1 to 32), NFL and humans-only formats, blocks per season.
+- From the #156 code: the current windows are one per regular-season block, so at most 12 selections per user per
+  season in a four-block league. To be confirmed in the spec.
+
+## Planned model (after the gate)
+
+Deterministic worked examples plus seeded stochastic multi-season runs over casual, engaged, successful, unlucky,
+inactive, late-joining, hoarding and coordinated users, and strategy search (pass, abstain, selective, reward timing).
+Outputs: inflation, concentration, event affordability, recovery time, Credits↔NFL-success feedback, with sensitivity
+and uncertainty. A finite set of strategies cannot show the economy is exploit-proof, and the report will say so.
+Proposed tuning stays separate from approved values. Model code stays outside wallet and event code.
