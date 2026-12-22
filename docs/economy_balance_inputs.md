@@ -32,9 +32,21 @@ Approved (owner message in the economy session, 2026-12-22 04:36 UTC):
   installments sum exactly. The designer's split: installment i of n is floor(S·i/n) − floor(S·(i−1)/n), credited when
   window i opens. **S is unapproved**; the earlier 240 proposal is withdrawn as a baseline.
 
+Approved (owner message in the economy session, 2026-12-22 04:39 UTC):
+
+- Placement pays by the published overall rank among all ten fantasy teams; no shared places or splitting. AI teams rank
+  but are never paid, and their awards are unissued, not redistributed.
+- Weekly results against AI count. The high score is judged across all ten; an AI holder's award is unissued. Weekly
+  head-to-head ties stay ties.
+- Placement goes only to accounts that are league members at the season-completion checkpoint (delegated and fallback
+  teams included). Losing an NFL seat or GM job does not disqualify.
+
 **The 50% recovery rate is approved. No income amount, price, margin, cap or limit is.** Also undecided: allowance
-eligibility (late join, inactivity, departure, delegation) and whether fantasy placement pays by rank among all ten teams
-(designer's recommendation, AI never paid) or among humans only. Scenarios for it: 1 human + 9 AI, 2 + 8, 10 humans.
+eligibility (late join, inactivity, departure, delegation), weekly participation rewards by lineup provenance, and ties
+for weekly high score (scenarios: each paid in full, split, none).
+
+Model: 1 human + 9 AI, 2 + 8, 10 humans; a membership-loss rate; issued fantasy Credits varying with the number of
+humans.
 
 The designer sent its proposed defaults on 2026-12-22. They are not copied here (the design is the source of truth, and
 they are unapproved). Where they differ from the #156 code (margin, stake floor, futures budget), model both as scenarios.
@@ -60,8 +72,7 @@ Each needs a value or rule, its owner-approval status, and the spec SHA.
 ### 1. Income (economy designer)
 - Starting balance, and what a late joiner or rejoining user receives.
 - Allowance: the seasonal total S, and whether a late, absent, departed or delegating user receives it.
-- Fantasy weekly and season-placement rewards: what earns them (result, high score, rank). Whether rank counts AI
-  teams, and what happens to a prize an AI team wins.
+- Fantasy weekly and season-placement reward amounts, and the weekly high-score tie rule.
 - Which lineup provenance earns: `human_submitted`, `human_delegated`, `automatic_fallback`. This decides whether
   delegating or doing nothing can beat playing.
 - Relief grants: trigger, amount, frequency.
