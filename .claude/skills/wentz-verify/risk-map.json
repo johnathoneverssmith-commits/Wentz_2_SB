@@ -36,6 +36,7 @@
     "betting-gates.test.ts",
     "betting-locking.test.ts",
     "betting-prepare-compat.test.ts",
+    "betting-draft.test.ts",
     "economy-ledger.test.ts",
     "advance-failure.test.ts",
     "prepare-db.test.ts",
