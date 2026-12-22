@@ -17,7 +17,7 @@ import sys
 from multiprocessing import Pool
 from pathlib import Path
 
-SPEC_SHA = "fc22b2a07e8e596222e46b2bc780735f6bc19dd4"
+SPEC_SHA = "a4518e3097718b69b7fd4504808587dd75a8031c"
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -33,9 +33,8 @@ APPROVED = {"allowance_total", "win", "tie", "loss", "high_score", "place"}   # 
 
 BASE = spec_params()
 BASE.update(
-    mint_clamp=1000,          # design 3.2, provisional (the spec's own script omits it)
     nfl_weeks=[4, 5, 4, 5],   # weeks per block, windows.ts
-    ho_weeks=[9, 8],          # HYPOTHETICAL split of a 17-week humans-only season
+    ho_weeks=[7, 7],          # 8-team humans-only: 14 weeks, deadline 7 (seasonShapeFor). 4 and 10 teams use the NFL 18/9 shape
     w3_sees_b2=0.5,           # HYPOTHETICAL share of W3 turns taken after the deadline-stage checkpoint
     score_sd=22.0,            # HYPOTHETICAL weekly fantasy team score noise (points)
     autopilot_gap=0.0,        # HYPOTHETICAL skill of autopilot/AI lineups; active humans are measured against it
@@ -83,16 +82,14 @@ class User:
         s.season_reset()
 
     def season_reset(s):
-        s.minted = 0
         s.inc = dict(allow=0, weekly=0, place=0, relief=0)
         s.spent = s.bet_net = s.capped = s.recovered = 0
         s.tickets = s.relief = 0
         s.block_net = 0
 
     def earn(s, p, amt, source):
-        """A faucet: mint clamp, D13 offset on eligible income (not relief), then the balance cap."""
-        amt = max(0, min(amt, p["mint_clamp"] - s.minted))
-        s.minted += amt
+        """A faucet: D13 offset on eligible income (not relief), then the balance cap. No issuance clamp (approved)."""
+        amt = max(0, amt)
         s.inc[source] += amt
         if source != "relief" and s.owed:
             off = min(amt // 2, s.owed)
@@ -127,7 +124,7 @@ def place_bets(p, users, rng, wi):
             if id(u) in out or not board:
                 continue
             a = u.a
-            room = p["block_stake"] - staked.get(id(u), 0)
+            room = p["window_exposure"] - staked.get(id(u), 0)
             stake = min(a["stake"], p["stake_abs"], int(p["stake_cap_frac"] * u.bal), room)
             if stake < 10:
                 out.add(id(u))
@@ -157,7 +154,7 @@ def place_bets(p, users, rng, wi):
             payout = 0
             if rng.random() < min(0.99, max(0.01, band + err)):
                 payout = min(int(stake * odds_for(band, p["vig"])), p["max_payout"])
-                profit = min(payout - stake, max(0, p["block_profit_cap"] - max(u.block_net, 0)))
+                profit = min(payout - stake, max(0, p["window_profit_cap"] - max(u.block_net, 0)))
                 payout = stake + profit
             u.block_net += payout - stake
             u.bet_net += payout - stake
@@ -184,7 +181,7 @@ def fantasy_week(p, teams, pairs, rng, table):
             own = u.a["active"] and rng.random() < u.a["lineup"]
             skill = u.skill if own else p["autopilot_gap"]
             ran = own
-        scores.append((round(95 + skill + rng.gauss(0, p["score_sd"]), 2), ran))
+        scores.append((round((95 + skill + rng.gauss(0, p["score_sd"])) * 50) / 50, ran))   # scoring granularity 0.02
     top = max(s for s, _ in scores)
     pay = {}
     for x, y in pairs:
@@ -234,7 +231,9 @@ def season(p, users, rng, season_no, stats):
             if w == 2 and rng.random() < p["w3_sees_b2"]:
                 settle(1)
         else:
-            settle(w - 1)
+            settle(w - 2)
+            if w == 1 and rng.random() < p["w3_sees_b2"]:      # two windows: only late W2 turns see block 1
+                settle(0)
         for u in live:
             if u.a["active"] or p["allowance_to_inactive"]:
                 u.earn(p, installment(p["allowance_total"], n, w + 1), "allow")
@@ -348,6 +347,9 @@ def run(job):
     return name, out
 
 
+MIX8 = ["casual"] * 2 + ["engaged"] * 2 + ["skilled", "weak", "hoarder", "inactive"]
+
+
 def jobs(reps, seasons):
     J = []
 
@@ -358,7 +360,7 @@ def jobs(reps, seasons):
     add("release1_lineup_required", {"lineup_required": True})
     add("release1_inactive_no_allowance", {"allowance_to_inactive": False})
     add("release1_both_gates", {"lineup_required": True, "allowance_to_inactive": False})
-    add("release1_humans_only", {"format": "ho"})
+    add("release1_humans_only_8", {"format": "ho"}, kinds=MIX8)
     add("betting", {"betting": True})
     for s in (0.03, 0.07):
         add(f"betting_cal{int(s*100)}", {"betting": True, "sigma_cal": s})
@@ -428,7 +430,7 @@ def self_check():
     users = [User(p, k, rng) for k in MIX10]
     for s in range(20):
         season(p, users, rng, s, {})
-        assert all(0 <= x.bal <= p["cap"] and x.owed >= 0 and x.minted <= p["mint_clamp"] and x.tickets <= p["event_max"] for x in users)
+        assert all(0 <= x.bal <= p["cap"] and x.owed >= 0 and x.tickets <= p["event_max"] for x in users)
     assert all(sorted(i for pair in rnd for i in pair) == list(range(10)) for rnd in schedule(18))
 
 

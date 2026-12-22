@@ -2,7 +2,8 @@
 
 Analysis only. Nothing here enables rewards, betting or events, and nothing here is owner-approved.
 
-- **Spec:** `docs/points_economy_design.md` and `points_economy_model.py` at `fc22b2a` (`claude/dreamy-mendel-jfpg6q`).
+- **Spec:** `docs/points_economy_design.md` and `points_economy_model.py` at `a4518e3` (`claude/dreamy-mendel-jfpg6q`). Results were first run against `fc22b2a`;
+  on the new spec no mean moved by more than 9 Credits (within noise). The 8-team humans-only case replaces a wrong one.
 - **Approved for modelling and playtesting:** allowance 240 per season; weekly win 20, tie 10, loss 5, high score +10;
   placement 200/120/70/70/40/20/10/10/0/0. Approved rules (equal allowance, funds timing, AI never paid, 50% recovery)
   are followed.
@@ -38,7 +39,7 @@ Median end-of-season balance:
 | casual | 940 | 1313 | 1390 | 1291–1539 | 1 |
 | skilled | 710 | 935 | 1020 | 851–1188 | 3 |
 | engaged | 655 | 790 | 895 | 702–1080 | 3 |
-| weak | 580 | 550 | 470 | 200–823 | 3 |
+| weak | 580 | 550 | 470 | 205–824 | 3 |
 
 - **Income** for an engaged GM is about 550 a season (240 allowance, 250 weekly, 62 placement); three tickets cost 480.
 - **Inflation:** net inflow before carryover decay is 249 per GM per season and does not fall. Balances still level off,
@@ -50,7 +51,11 @@ Median end-of-season balance:
   balance is close to a veteran's holding, so a newcomer is not far behind, and is ahead of weak veterans.
 - **League size:** fantasy takes 10 humans. In a 16-GM league the other six end each season at 120 against a median of
   852 for those enrolled (Gini 0.33).
-- **Humans-only** (two blocks) behaves like the NFL format.
+- **Humans-only, 4 or 10 teams** has the NFL's 18 weeks and four windows, so the baseline above applies.
+- **Humans-only, other sizes** have shorter seasons and two windows. In an 8-team league (14 weeks) an engaged GM
+  earns 195 in weekly pay, not 250, and ends season 10 at a median 716 (mean 671 against 889 in the NFL shape); the
+  weak profile ends at 250. The allowance is equal across formats; weekly pay is not. This assumes fantasy runs the
+  league's own regular season with AI filling ten teams.
 - **1, 2 or 10 humans** (the rest AI): an engaged human earns about 335, 328 and 297 in fantasy a season, falling as
   stronger humans replace autopilot opponents. Total issuance scales with the number of humans, as approved.
 
@@ -74,7 +79,7 @@ about 40, 175 or 270 a season at an offering-level error spread of 3, 7 or 10 po
 points that exceeds fantasy weekly income. Seeing the error exactly is an upper bound.
 
 With no edge, **passing beats every betting policy tested**. Random betting loses the profiles about 27 to 45 a
-season (up to about 120 at 100 stakes on 25% offerings), and takes the weak profile's season-10 median from 470 to 288.
+season (up to about 120 at 100 stakes on 25% offerings), and takes the weak profile's season-10 median from 470 to 290.
 
 ### 2. Who gets paid while absent is the largest open balance choice
 
@@ -101,8 +106,8 @@ not buying tickets (compare the hoarder, 1714). Even with both gates an absent m
 | carry rate above 800: 0% / 100% (mean) | 837 / 1223; hoarder 1347 / 1926 |
 | balance cap 1,200 / 4,000 (mean) | 889 / 890; hoarder 1200 / 1708 |
 
-The 2,000 cap almost never binds, and the 1,000 mint clamp is above the largest possible income without relief (980).
-The carryover rule is what bounds hoarding.
+The 2,000 cap almost never binds in ten seasons. There is no issuance clamp (approved); allowance, weekly and
+placement pay cannot exceed 980 a season. The carryover rule is what bounds hoarding.
 
 ### 4. Credits to football: the effect is real, the loop back is weak
 Engine probe, 51,200 paired games, talent scale 1.5, without staffs, weather or carried injuries:
@@ -135,18 +140,13 @@ Checkpoints (four a season) to clear a debt at 50% of eligible income:
 outstanding at season ends, because balances are rarely near zero; debt needs a large downward correction after
 spending, such as a placement restated from 200 to 70. After an ordinary loss (not a debt), 100 is earned back within one window and 250 in three.
 
-### 6. Problems found in the spec's own model and text
-For the economy designer. Its balance tables should not be relied on until these are fixed.
-1. The script places **six bets per block**; the approved rule is three selections per window.
-2. It pays all weekly fantasy income after the last block, although rewards become spendable per checkpoint.
-3. It assumes a 3% fantasy tie rate. Scores are kept in hundredths, so ties are far rarer (this model: about 0.01%).
-4. Design §3.5 still says placement is paid on **human-only** rank, against the approved overall rank; two rows in the
-   decision register still call approved amounts unapproved.
-5. The 1,000 mint clamp is in the design but not in the script.
-6. It draws the weekly high score independently of the matchup result, and season placement independently of the
-   weekly results.
+### 6. Spec problems, now fixed
+The six problems first reported against `fc22b2a` (bets per window, payment timing, assumed tie rate, stale text,
+missing clamp in the script, independent reward draws) are addressed in `a4518e3`; its `check` command passes here.
+Its earlier tables are withdrawn by the designer. Its model and this one make different behaviour assumptions, so their
+balances are not directly comparable.
 
-Also open: `correct()` on #156 (`852f1ba`) still records a shortfall without keeping an amount owed.
+Still open: `correct()` on #156 (`852f1ba`) records a shortfall without keeping an amount owed.
 
 ## Proposed tuning (not approved; for the designer and owner)
 
@@ -156,15 +156,15 @@ Also open: `correct()` on #156 (`852f1ba`) still records a shortfall without kee
    rewards is the smaller change; it also lowers casual income by about 160.
 3. **Playtest 160 per ticket with a limit of 3** as they stand. Treat price and limit as the first knobs to turn.
 4. Decide what a GM beyond fantasy's 10 places earns.
-5. Carryover as proposed does its job. The 2,000 cap and 1,000 clamp can stay as safety limits; they are not tuning
-   tools.
+5. Carryover as proposed does its job. The 2,000 cap can stay as a safety limit; it is not a tuning tool.
+6. Decide whether weekly pay should differ between season lengths.
 
 ## Limits
 
 - Six fixed profiles and a small strategy grid **do not show the economy is exploit-proof**. No adaptive or learning
   adversary, reward-timing search, tanking, parlay, futures or multi-account draft blocking was modelled.
 - Not modelled: the worst-record draft order after the first window, parlays and futures, own-team stake halving,
-  relief beyond the profiles' behaviour, members leaving (the approved forfeiture), opponent-targeted events, and the
+  futures (approved: they sit in the first window's board and use a pick), relief beyond the profiles' behaviour, members leaving (the approved forfeiture), opponent-targeted events, and the
   non-rating events (cap, injury return, appeal, fan goodwill).
 - Fantasy scores are a random-draw stand-in, not engine box scores. Skill differences are assumed.
 - No real account or financial data was used.
