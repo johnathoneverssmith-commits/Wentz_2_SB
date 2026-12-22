@@ -19,7 +19,7 @@ npx tsx analysis/economy/event_effect.ts --seeds 800 --shards 4 --shard 0  # sha
 ```
 
 **League formats** are compared, factor by factor, in `docs/ECONOMY_FORMATS.md`; it supersedes the humans-only
-figures below where they differ. In particular, 4 and 6-team leagues have no fantasy and 8-team fantasy is marginal.
+figures below where they differ. In particular, 4, 6 and 8-team humans-only leagues have no fantasy.
 
 ## Model
 

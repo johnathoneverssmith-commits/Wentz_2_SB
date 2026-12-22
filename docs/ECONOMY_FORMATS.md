@@ -16,13 +16,13 @@ the first window's board and use a pick), so no figure here covers them.
 | 18/4 | 18 / 4 | NFL; humans-only 10 teams | yes |
 | 18/4 | 18 / 4 | humans-only 4 teams | **no** (too few players) |
 | 15/2 | 15 / 2 | humans-only 6 | **no** |
-| 14/2 | 14 / 2 | humans-only 8 | **marginal**, depends on the league |
+| 14/2 | 14 / 2 | humans-only 8 | **no** (refused under 150 players) |
 | 22/2 | 22 / 2 | humans-only 12 | yes |
 
-A fantasy draft needs 120 eligible players with enough at each position (`poolShortfall` on #157, `e147478`). The fantasy
-agent estimates about 64, 96 and 128 players in 4, 6 and 8-team leagues (not measured here), and has run full seasons
-only for 10 and 12 teams. **Every fantasy figure below for 6 and 8 teams is hypothetical: fantasy forced on.** The
-4-team, 6-team and unsupported 8-team cases are covered under "Without fantasy".
+A fantasy draft needs 150 eligible players (120 picks plus a margin) and enough at each position (`poolShortfall` on
+#157, `a8a6621`). The fantasy agent reports 16 eligible players per NFL team, so 64, 96 and 128 in 4, 6 and 8-team
+leagues (not measured here). **4, 6 and 8-team humans-only leagues have no fantasy. Every fantasy figure below for 6 and
+8 teams is hypothetical: fantasy forced on.** Their real case is under "Without fantasy".
 
 ## Answer
 
@@ -49,7 +49,7 @@ fixed, that mix *raises* the 14/2 engaged mean by about 24, so it was not the ca
 Same ten people in each layout (3 casual, 3 engaged, 1 skilled, 1 weak, 1 hoarder, 1 inactive; fantasy has no AI).
 The figures are for the engaged profile, per season, without betting unless stated.
 
-| Measure | 18/4 | 15/2 (hypothetical) | 14/2 (hypothetical or marginal) | 22/2 |
+| Measure | 18/4 | 15/2 (hypothetical) | 14/2 (hypothetical) | 22/2 |
 |---|---|---|---|---|
 | 1. Weekly fantasy Credits | 249.8 | 208.2 | 194.3 | 305.4 |
 | 2. Per played week | 13.87 | 13.88 | 13.88 | 13.88 |
@@ -93,14 +93,14 @@ All humans here are engaged.
 | 4, NFL | 253 | 14.1 | 68 | 908 | 735 |
 | 10, NFL or 10-team | 243 | 13.5 | 54 | 853 | 634 |
 | *6, 6-team (hypothetical)* | 208 | 13.9 | 62 | 760 | 626 |
-| *8, 8-team (hypothetical or marginal)* | 191 | 13.7 | 58 | 640 | 511 |
+| *8, 8-team (hypothetical)* | 191 | 13.7 | 58 | 640 | 511 |
 | 12, 12-team (10 in fantasy) | 297 | 13.5 | 54 | 965 | 916 |
 
 The two GMs left out of fantasy in a 12-team league are not in that row; they receive the allowance only.
 
 ## Without fantasy: allowance and betting only
 
-The 4 and 6-team leagues, and an 8-team league whose pool falls short. All humans engaged; 240 allowance, no weekly or
+The 4, 6 and 8-team humans-only leagues. All humans engaged; 240 allowance, no weekly or
 placement pay.
 
 | Per season | 4 teams (18/4) | 6 teams (15/2) | 8 teams (14/2) |
