@@ -49,6 +49,8 @@ export interface DraftHooks {
   offerings: (participants: number, teams: readonly string[]) => Offering[];
   /** each participant's DISCLOSED betting record (net points; lower is worse), or null for the season's first window */
   records: (users: readonly string[]) => Promise<Map<string, number> | null>;
+  /** Once per window, before its draft is created, with the participants in ascending id: credits the window's allowance. Idempotent. */
+  opened?: (users: string[]) => Promise<void>;
 }
 
 /** Creates the window's draft row (order and fixed board) if it does not exist yet. Idempotent and race-safe; reads only committed rows and the document. */
@@ -60,6 +62,7 @@ export async function ensureDraft(leagueId: string, s: LeagueState, windowKey: s
   const teamOf = await seatedHumans(pool, leagueId, s);
   if (teamOf.size === 0) return;
   const users = [...teamOf.keys()];
+  await hooks.opened?.([...users].sort());
   const order = draftOrder(users, leagueId, windowKey, await hooks.records(users));
   const offerings = hooks.offerings(users.length, [...teamOf.values()]);
   const cursor: DraftCursor = { order, turn: 0, round: 1, done: [], picks: {} };

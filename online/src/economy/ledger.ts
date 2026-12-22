@@ -10,7 +10,7 @@
  */
 import type pg from "pg";
 
-import { ECONOMY_CONFIG } from "./config.js";
+import { ECONOMY_CONFIG, RECOVERY_ELIGIBLE } from "./config.js";
 
 export class WalletRefusal extends Error {
   constructor(
@@ -29,7 +29,7 @@ export interface Balance {
   available: number;
   reserved: number;
   settledNet: number;
-  /** points a correction clawed back that the wallet could not cover at the time; repaid out of later winnings, never forgotten */
+  /** points a correction clawed back that the wallet could not cover at the time; collected only from eligible grants (50%) or cancelled by a positive correction of the same reward, never forgotten */
   recoveryDue: number;
 }
 
@@ -99,9 +99,37 @@ async function post(c: pg.PoolClient, w: Wallet, m: Posting): Promise<boolean> {
   return true;
 }
 
-/** Points earned elsewhere (fantasy, a prize): available += amount. */
-export const grant = (c: pg.PoolClient, w: Wallet, a: { amount: number; key: string; kind?: string; ref?: Ref; visibleAt?: Date }) =>
-  post(c, w, { kind: "grant", availableDelta: a.amount, key: a.key, ...(a.ref ? { ref: a.ref } : {}), meta: { as: a.kind ?? "grant" }, ...(a.visibleAt ? { visibleAt: a.visibleAt } : {}) });
+/**
+ * Points earned elsewhere (fantasy, a prize, the seasonal allowance): available += amount. A grant in an ELIGIBLE category
+ * (`block_allowance`, `fantasy_weekly`, `fantasy_placement`) first repays recovery: 50% of it, rounded down, capped at what is
+ * still owed, oldest obligation first. Any other category lands whole. One ledger row, once per key.
+ */
+export async function grant(c: pg.PoolClient, w: Wallet, a: { amount: number; key: string; kind?: string; ref?: Ref; visibleAt?: Date }): Promise<boolean> {
+  if (!Number.isInteger(a.amount) || a.amount < 0) throw new WalletRefusal("A grant is a whole, non-negative amount.", "ledger");
+  const dup = await c.query(`SELECT 1 FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key = $3`, [w.leagueId, w.userId, a.key]);
+  if (dup.rowCount) return false;
+  const eligible = a.kind !== undefined && RECOVERY_ELIGIBLE.has(a.kind);
+  let offset = 0;
+  if (eligible) {
+    const owed = (await balanceOf(c, w)).recoveryDue;
+    offset = Math.min(Math.floor(a.amount * ECONOMY_CONFIG.recoveryRate), owed);
+    if (offset > 0) await collectOldest(c, w, offset);
+  }
+  return post(c, w, { kind: "grant", availableDelta: a.amount - offset, recoveryDelta: -offset, netDelta: 0, key: a.key, ...(a.ref ? { ref: a.ref } : {}), meta: { as: a.kind ?? "grant", ...(eligible ? { gross: a.amount, collected: offset } : {}) }, ...(a.visibleAt ? { visibleAt: a.visibleAt } : {}) });
+}
+
+/** Reduces the attributed obligations by `amount`, oldest first (the account total moves in the same posting). */
+async function collectOldest(c: pg.PoolClient, w: Wallet, amount: number): Promise<void> {
+  const rows = await c.query<{ reward_key: string; owed: string }>(`SELECT reward_key, owed FROM points_recovery_items WHERE league_id = $1 AND user_id = $2 AND owed > 0 ORDER BY seq FOR UPDATE`, [w.leagueId, w.userId]);
+  let left = amount;
+  for (const r of rows.rows) {
+    if (left <= 0) break;
+    const take = Math.min(left, Number(r.owed));
+    await c.query(`UPDATE points_recovery_items SET owed = owed - $4 WHERE league_id = $1 AND user_id = $2 AND reward_key = $3`, [w.leagueId, w.userId, r.reward_key, take]);
+    left -= take;
+  }
+  if (left > 0) throw new WalletRefusal("Recovery is attributed to less than the account owes.", "ledger");
+}
 
 /** Holds `amount` against an open wager: available -= amount, reserved += amount. */
 export const reserve = (c: pg.PoolClient, w: Wallet, a: { amount: number; key: string; ref?: Ref }) =>
@@ -130,10 +158,8 @@ export async function settle(c: pg.PoolClient, w: Wallet, key: string, payout: n
   const released = await c.query(`SELECT 1 FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key = $3`, [w.leagueId, w.userId, `${key}:release`]);
   if (released.rowCount) return false;
   const lost = payout <= 0;
-  // winnings first repay a recorded shortfall (a correction that clawed back more than the wallet then held)
-  const owed = lost ? 0 : (await balanceOf(c, w)).recoveryDue;
-  const repaid = Math.min(owed, payout);
-  return post(c, w, { kind: lost ? "forfeit" : "payout", availableDelta: payout - repaid, reservedDelta: -amount, netDelta: payout - amount, recoveryDelta: -repaid, key: `${key}:settle`, meta: { of: key, payout, ...(repaid ? { repaidShortfall: repaid } : {}) } });
+  // wager payouts (stake and profit) NEVER repay recovery_due
+  return post(c, w, { kind: lost ? "forfeit" : "payout", availableDelta: payout, reservedDelta: -amount, netDelta: payout - amount, key: `${key}:settle`, meta: { of: key } });
 }
 
 /** A purchase (an event): available -= amount. */
@@ -148,18 +174,30 @@ export async function refundSpend(c: pg.PoolClient, w: Wallet, key: string): Pro
 }
 
 /**
- * A signed adjustment after the fact (a corrected result): a new row, once per key. `delta` is the full economic change and the
- * settled net always takes all of it.
- *  - A credit first repays any recorded shortfall, then lands in available.
- *  - A debit takes what the wallet holds. What it cannot cover is NOT discarded: it is recorded as `recovery_due` (on the account
- *    and on this row's meta as `owed`) and repaid out of the next winnings or credit correction. Available never goes negative.
- * The invariant that holds after any sequence: available + reserved + recovery_due = grants + settled net - spends.
+ * A signed adjustment after the fact (a corrected reward or result): a new row, once per key. `delta` is the full economic change
+ * and the settled net always takes all of it. `rewardKey` names the reward being corrected (its logical id).
+ *  - A debit takes what the wallet holds (never reserved stakes). What it cannot cover is NOT discarded: it is recorded as
+ *    `recovery_due`, attributed to `rewardKey` (or "unattributed"), and on this row's meta as `owed`. Available never goes negative.
+ *  - A credit first cancels the recovery attributed to the SAME `rewardKey`, at 100%; only the remainder is spendable. A credit
+ *    with no matching obligation is spendable whole: an unrelated correction never collects general recovery.
+ * The invariant after any sequence: available + reserved - recovery_due = grants + settled net - spends.
  */
-export async function correct(c: pg.PoolClient, w: Wallet, a: { delta: number; key: string; ref?: Ref; meta?: unknown }): Promise<boolean> {
+export async function correct(c: pg.PoolClient, w: Wallet, a: { delta: number; key: string; rewardKey?: string; ref?: Ref; meta?: unknown }): Promise<boolean> {
+  if (!Number.isInteger(a.delta)) throw new WalletRefusal("A correction is a whole number of points.", "ledger");
+  const dup = await c.query(`SELECT 1 FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key = $3`, [w.leagueId, w.userId, a.key]);
+  if (dup.rowCount) return false;
   const bal = await balanceOf(c, w);
+  const item = a.rewardKey ? ((await c.query<{ owed: string }>(`SELECT owed FROM points_recovery_items WHERE league_id = $1 AND user_id = $2 AND reward_key = $3 FOR UPDATE`, [w.leagueId, w.userId, a.rewardKey])).rows[0]?.owed ?? "0") : "0";
   const credit = Math.max(0, a.delta);
-  const recovered = Math.min(bal.recoveryDue, credit);
-  const applied = a.delta >= 0 ? credit - recovered : Math.max(a.delta, -bal.available);
+  const cancelled = Math.min(Number(item), credit);
+  const applied = a.delta >= 0 ? credit - cancelled : Math.max(a.delta, -bal.available);
   const owed = a.delta < 0 ? applied - a.delta : 0;
-  return post(c, w, { kind: "correction", availableDelta: applied, netDelta: a.delta, recoveryDelta: owed - recovered, key: a.key, ...(a.ref ? { ref: a.ref } : {}), meta: { ...(a.meta as object | undefined), delta: a.delta, applied, owed, recovered } });
+  if (cancelled > 0) await c.query(`UPDATE points_recovery_items SET owed = owed - $4 WHERE league_id = $1 AND user_id = $2 AND reward_key = $3`, [w.leagueId, w.userId, a.rewardKey, cancelled]);
+  if (owed > 0) {
+    await c.query(
+      `INSERT INTO points_recovery_items (league_id, user_id, reward_key, owed) VALUES ($1,$2,$3,$4) ON CONFLICT (league_id, user_id, reward_key) DO UPDATE SET owed = points_recovery_items.owed + EXCLUDED.owed`,
+      [w.leagueId, w.userId, a.rewardKey ?? "unattributed", owed],
+    );
+  }
+  return post(c, w, { kind: "correction", availableDelta: applied, netDelta: a.delta, recoveryDelta: owed - cancelled, key: a.key, ...(a.ref ? { ref: a.ref } : {}), meta: { ...(a.meta as object | undefined), delta: a.delta, applied, owed, cancelled, ...(a.rewardKey ? { rewardKey: a.rewardKey } : {}) } });
 }

@@ -15,7 +15,7 @@ import { TEAMS_BY_CODE } from "@/data/teams";
 import { formatOf, seasonShape } from "@/state/leagueFormat.ts";
 import { talentScaleOf } from "@/state/talentImpact.ts";
 import { authoritativeStandings } from "@/state/standings.ts";
-import { revealedWeek, visibleBracket, visibleGames } from "@/state/reveal.ts";
+import { markRevealed, markRoundRevealed, revealedWeek, visibleBracket, visibleGames } from "@/state/reveal.ts";
 
 import { ActionError, pool, readLeague } from "../db.js";
 import { BETTING_CONFIG, MAX_PAYOUT, MAX_STAKE, MIN_STAKE, QUOTE_TTL_MS, MAX_PARLAY_LEGS, MIN_PARLAY_LEGS, HOLD, bettingEnabled, enabledMarkets, exposureLimits, gateOfLeg, type MarketKind } from "./config.js";
@@ -24,7 +24,7 @@ import { closeWindow } from "./close.js";
 import { assertTurn, draftView, ensureDraft, exclusivityOn, lockDraft, recordTurn, type DraftHooks, type DraftRow } from "./draft.js";
 import { marketKey, offeringKey } from "./draftRules.js";
 import { TIER_LABEL, buildOfferings, futureCandidates, singleCandidates, type Offering } from "./offerings.js";
-import { ECONOMY_CONFIG } from "../economy/config.js";
+import { ECONOMY_CONFIG, allowanceOn } from "../economy/config.js";
 import * as wallet from "../economy/ledger.js";
 import { WalletRefusal } from "../economy/ledger.js";
 import {
@@ -56,7 +56,7 @@ import {
   type LegResult,
   type TeamMap,
 } from "./rules.js";
-import { futuresLockKey, windowOf, type Window } from "./windows.js";
+import { fundsTimeline, futuresLockKey, installment, isBeforePlayoffs, windowOf, windowPlan, type Window } from "./windows.js";
 export { closeMarketsForJobs } from "./close.js";
 
 /* ------------------------------ public pricing inputs ------------------------------ */
@@ -245,33 +245,49 @@ export async function publicRecords(c: pg.PoolClient | typeof pool, leagueId: st
   const net = new Map<string, number>(users.map((u) => [u, 0]));
   const rows = await c.query<BetRow & { user_id: string }>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = ANY($2) AND status IN ('won','lost')`, [leagueId, [...users]]);
   if (!rows.rowCount) return net;
-  const voidRows = await c.query<{ game_key: string }>(`SELECT game_key FROM betting_game_voids WHERE league_id = $1 AND season = $2`, [leagueId, s.season]);
-  const voids = new Set(voidRows.rows.map((r) => r.game_key));
-  const views = s.gms.filter((g) => g.isHuman).map((g) => revealedFor(s, [g.id]));
   for (const b of rows.rows) {
-    const known = betDisclosed(b, s) || views.every((rv) => {
-      const seen = b.legs.map((l) => legResult(l, s, rv, voids));
-      return seen.includes("lost") || seen.every((r) => r !== null);
-    });
-    if (known) net.set(b.user_id, (net.get(b.user_id) ?? 0) + Number(b.returned ?? 0) - Number(b.stake));
+    if (betDisclosed(b, s)) net.set(b.user_id, (net.get(b.user_id) ?? 0) + Number(b.returned ?? 0) - Number(b.stake));
   }
   return net;
 }
 
 
 /**
- * THE SHARED DISCLOSURE CHECKPOINT (owner-approved option A). The results of a block's bets become league-public when the next
- * betting window opens: a bet is disclosed once every one of its game legs is in a week BEFORE the window that is open now (a
- * block's results settle at the advance that leaves it, which is also when the next window becomes the open one). Once no window
- * is open and the league is past the regular season, every leg is disclosed. Only the bet-leg results are disclosed (win/lose,
- * payout, the bet's own games); box scores, plays, injuries and standings stay behind each GM's own reveal markers. Viewing is
- * never required, and a disclosed payout is spendable.
+ * THE SHARED DISCLOSURE CHECKPOINT (owner-approved). The checkpoint that leaves a block settles that block's bets AND discloses the
+ * block's results to every GM (`discloseBlockResults`, same transaction as the advance); watching a broadcast is optional. What
+ * decides "is this settled bet's result now league knowledge" is the same rule, stated per leg:
+ *   - a game leg: its week is before the window open now (the block it belongs to has been left);
+ *   - a DIVISION future: the regular season is over (the league is in the playoffs or later);
+ *   - a CHAMPIONSHIP future: the playoffs are over (the league has left them). It is NOT disclosed merely because the regular season ended.
+ * A bet of a season the league has left is disclosed. Until then a settled bet is shown as open (no balance, receipt or reserved
+ * figure reveals it).
  */
-export function betDisclosed(b: { season: number; legs: Leg[] }, s: LeagueState): boolean {
+export function betDisclosed(b: { season: number; legs: Leg[]; status?: string }, s: LeagueState): boolean {
   if (b.season !== s.season) return true;
+  if (b.status === "void") return true; // a cancelled game is public the moment the league cancels it, and a void reveals no result
   const win = windowOf(s);
-  if (win) return b.legs.every((l) => !!l.game && l.game.week < win.firstWeek);
-  return s.stage !== "preseason" && s.stage !== "regularSeason";
+  return b.legs.every((l) => {
+    if (l.game) return !win || l.game.week < win.firstWeek;
+    if (l.kind === "division") return !isBeforePlayoffs(s.stage);
+    return !isBeforePlayoffs(s.stage) && s.stage !== "playoffs"; // champion
+  });
+}
+
+/**
+ * Discloses the block just left to EVERY human GM: their regular-season reveal marker moves to the end of the saved weeks that
+ * belong to blocks already left (never the block this very checkpoint starts), and when the league leaves the playoffs every
+ * round is disclosed. Markers only move forward. Football a GM has not watched is simply shown from here on; nothing else changes.
+ */
+export function discloseBlockResults(state: LeagueState, started: readonly { kind: string; phase?: string; from?: number }[], stageBefore: string): void {
+  const humans = state.gms.filter((g) => g.isHuman);
+  const regStarted = started.filter((j) => j.kind === "block" && j.phase === "REG" && typeof j.from === "number");
+  const savedWeeks = state.games.filter((g) => g.phase === "REG" && g.played).map((g) => g.week);
+  const through = regStarted.length ? Math.min(...regStarted.map((j) => j.from as number)) - 1 : Math.max(0, ...savedWeeks);
+  for (const g of humans) if (through > 0) markRevealed(state, g.id, "REG", through);
+  if (stageBefore === "playoffs" && state.stage !== "playoffs") {
+    const rounds = new Set(state.games.filter((g) => g.phase !== "REG" && g.phase !== "PRE" && g.played).map((g) => g.phase as string));
+    for (const g of humans) for (const r of rounds) markRoundRevealed(state, g.id, r);
+  }
 }
 
 /** Creates the window's draft (order and the fixed board) if it is not there yet. Public pricing information only. */
@@ -297,6 +313,27 @@ async function ensureWindowDraft(leagueId: string, s: LeagueState, win: Window):
     },
     // a season's first window is random; every later one goes worst disclosed record first
     records: async (users) => (win.futures ? null : publicRecords(pool, leagueId, s, users)),
+    // the window's installment of the seasonal allowance, credited as the window opens (so it can fund this very window)
+    opened: async (users) => {
+      const plan = windowPlan(s);
+      if (!allowanceOn() || plan.index === null) return;
+      const amount = installment(ECONOMY_CONFIG.seasonAllowance, plan.index, plan.count);
+      if (amount <= 0) return;
+      for (const userId of users) {
+        const c = await pool.connect();
+        try {
+          await c.query("BEGIN");
+          await wallet.lockAccount(c, W(leagueId, userId));
+          await wallet.grant(c, W(leagueId, userId), { amount, key: `allowance:${leagueId}:${s.season}:i${plan.index}:${userId}`, kind: "block_allowance", ref: ["allowance", `${s.season}:i${plan.index}`] });
+          await c.query("COMMIT");
+        } catch (err) {
+          await c.query("ROLLBACK").catch(() => undefined);
+          throw err;
+        } finally {
+          c.release();
+        }
+      }
+    },
   };
   await ensureDraft(leagueId, s, win.lockKey, hooks);
 }
@@ -397,23 +434,59 @@ function checkSlip(priced: ReturnType<typeof priceSlip>, seat: Seat, excluded: M
   if (priced.legs.length > 1) assertParlayAllowed(priced.legs);
 }
 
-/** Open (unsettled) points per limit bucket for the current season: singles and parlays together, and futures on their own. */
-async function exposureOf(c: pg.PoolClient | typeof pool, leagueId: string, userId: string, season: number): Promise<{ singles: number; futures: number }> {
-  const r = await c.query<{ future: boolean; sum: string }>(`SELECT (type = 'future') AS future, COALESCE(SUM(stake),0) AS sum FROM bets WHERE league_id = $1 AND user_id = $2 AND status = 'open' AND season = $3 GROUP BY 1`, [leagueId, userId, season]);
-  const out = { singles: 0, futures: 0 };
-  for (const row of r.rows) if (row.future) out.futures = Number(row.sum); else out.singles = Number(row.sum);
-  return out;
+/**
+ * Two different numbers, never mixed up. `open` is the points CURRENTLY reserved on unsettled bets of every type (singles, parlays
+ * AND futures): it falls when a bet settles or voids, and it is what the overall exposure limit bounds. `futuresStaked` is the
+ * CUMULATIVE stake placed on season futures this season: it does not fall at settlement (a void's refund is not counted), and it is
+ * what the separate seasonal futures budget bounds. A future's stake counts toward BOTH.
+ */
+async function exposureOf(c: pg.PoolClient | typeof pool, leagueId: string, userId: string, season: number): Promise<{ open: number; futuresStaked: number }> {
+  const r = await c.query<{ open: string; futures: string }>(
+    `SELECT COALESCE(SUM(stake) FILTER (WHERE status = 'open'), 0) AS open,
+            COALESCE(SUM(stake) FILTER (WHERE type = 'future' AND status <> 'void'), 0) AS futures
+       FROM bets WHERE league_id = $1 AND user_id = $2 AND season = $3`,
+    [leagueId, userId, season],
+  );
+  return { open: Number(r.rows[0]?.open ?? 0), futuresStaked: Number(r.rows[0]?.futures ?? 0) };
 }
 
 export const settlementRules = [
   "Points only. Nothing here has cash value and nothing can be bought, sold, redeemed or transferred.",
-  "A bet settles when YOU have revealed the result, under the same reveal rules as the rest of the game, never earlier.",
+  "A bet settles at the league's own checkpoint, from the games already saved, and the block's results are shown to every GM then. Nobody has to watch anything, and the payout is spendable from that checkpoint.",
   "Moneyline: a tie is returned (a push). Spread and total: a result exactly on the number is returned.",
   "A parlay needs every leg to win. A returned leg drops out at 1.00; if every leg is returned, so is the stake.",
   "A canceled game returns the stake on that leg. A corrected result is re-settled and the difference is posted to your ledger.",
-  "Division futures settle when you have revealed the last regular-season week; a title future when you have revealed the champion, or sooner if you have revealed that the team is out.",
+  "Division futures settle when the regular season is complete (the advance to the playoffs); a title future when the playoffs are complete. Both stay pending until then.",
   `Total return is capped at ${MAX_PAYOUT} points per bet; the quote says when the cap applies.`,
 ];
+
+/** What an open bet is waiting for: which checkpoint settles it, and the first window its proceeds can fund. Public schedule facts only. */
+export function pendingFunds(s: LeagueState, bets: readonly { legs: Leg[]; stake: number | string; status: string }[]) {
+  const table = fundsTimeline(s);
+  const byBlock = new Map<string, { settlesWhen: string; usableFromWindow: number | null; stake: number }>();
+  for (const b of bets) {
+    if (b.status !== "open") continue;
+    const weeks = b.legs.filter((l) => l.game).map((l) => l.game!.week);
+    let key: string;
+    let row: { settlesWhen: string; usableFromWindow: number | null };
+    if (weeks.length === b.legs.length) {
+      const last = Math.max(...weeks);
+      const blk = table.find((t) => last >= t.weeks[0] && last <= t.weeks[1]) ?? table[table.length - 1]!;
+      key = `b${blk.block}`;
+      row = blk;
+    } else if (b.legs.some((l) => l.kind === "champion")) {
+      key = "champion";
+      row = { settlesWhen: "when the playoffs are complete", usableFromWindow: null };
+    } else {
+      key = "division";
+      row = { settlesWhen: "when the regular season is complete (the advance to the playoffs)", usableFromWindow: null };
+    }
+    const cur = byBlock.get(key) ?? { settlesWhen: row.settlesWhen, usableFromWindow: row.usableFromWindow, stake: 0 };
+    cur.stake += Number(b.stake);
+    byBlock.set(key, cur);
+  }
+  return [...byBlock.values()];
+}
 
 export function describeWindow(w: Window | null, s: LeagueState) {
   if (!w) return null;
@@ -588,13 +661,9 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
       if (spendable < terms.stake) throw new Refusal("You don't have enough available points for that.", "insufficient");
       const lim = exposureLimits();
       const open = await exposureOf(c, leagueId, userId, s.season);
-      open.singles += hid.open.singles;
-      open.futures += hid.open.futures;
-      if (type === "future") {
-        if (open.futures + terms.stake > lim.futures) throw new Refusal(`That would put more than ${lim.futures} points at risk on season futures at once.`, "exposure");
-      } else if (open.singles + terms.stake > lim.singles) {
-        throw new Refusal(`That would put more than ${lim.singles} points at risk at once.`, "exposure");
-      }
+      open.open += hid.open.singles + hid.open.futures;
+      if (open.open + terms.stake > lim.singles) throw new Refusal(`That would put more than ${lim.singles} points at risk at once.`, "exposure");
+      if (type === "future" && open.futuresStaked + terms.stake > lim.futures) throw new Refusal(`That would put more than ${lim.futures} points on season futures this season.`, "exposure");
       const id = `bet_${randomUUID()}`;
       await c.query(
         `INSERT INTO bets (id, league_id, user_id, season, bettor_team, bettor_gm, type, stake, odds_x100, total_return, capped, legs, affects, placement_key)
@@ -800,8 +869,7 @@ export async function board(leagueId: string, userId: string) {
     const raw = await balanceOf(account, leagueId, userId);
     const balance = { ...raw, available: raw.available - eff.back, reserved: raw.reserved + eff.stake, settledNet: raw.settledNet - eff.net };
     const exposure = await exposureOf(account, leagueId, userId, s.season);
-    exposure.singles += eff.open.singles;
-    exposure.futures += eff.open.futures;
+    exposure.open += eff.open.singles + eff.open.futures;
     const betRows = await account.query<BetRow>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 ORDER BY placed_at DESC LIMIT 200`, [leagueId, userId]);
     // a hidden result looks exactly like an open bet: same status, no return, no leg results, no settle time
     const bets = { rows: betRows.rows.map((b) => (hiddenIds.has(b.id) ? { ...b, status: "open", returned: null, leg_results: null, settled_at: null } : b)) };
@@ -816,13 +884,22 @@ export async function board(leagueId: string, userId: string) {
         settledNet: balance.settledNet,
         recoveryDue: balance.recoveryDue,
         maxExposure: lim.singles,
-        exposureLeft: Math.max(0, lim.singles - exposure.singles),
-        futuresExposure: exposure.futures,
+        exposureLeft: Math.max(0, lim.singles - exposure.open),
+        /** cumulative season-futures stake (does not fall at settlement) against its own seasonal budget */
+        futuresExposure: exposure.futuresStaked,
         maxFuturesExposure: lim.futures,
-        futuresExposureLeft: Math.max(0, lim.futures - exposure.futures),
+        futuresExposureLeft: Math.max(0, lim.futures - exposure.futuresStaked),
       },
       limits: { minStake: MIN_STAKE, maxStake: MAX_STAKE, maxPayout: MAX_PAYOUT, parlayLegs: [MIN_PARLAY_LEGS, MAX_PARLAY_LEGS], startingBalance: ECONOMY_CONFIG.startingBalance, maxParlayStake: BETTING_CONFIG.maxParlayStake, maxShareOfAvailable: BETTING_CONFIG.maxShareOfAvailable, maxFuturesShareOfAvailable: BETTING_CONFIG.maxFuturesShareOfAvailable, hold: HOLD, provisional: true },
       markets: { enabled: [...gates] },
+      funds: {
+        timeline: fundsTimeline(s),
+        pending: pendingFunds(s, bets.rows),
+        allowance: (() => {
+          const plan = windowPlan(s);
+          return { on: allowanceOn(), total: ECONOMY_CONFIG.seasonAllowance, windows: plan.count, window: plan.index, installment: plan.index === null ? 0 : installment(ECONOMY_CONFIG.seasonAllowance, plan.index, plan.count) };
+        })(),
+      },
       activation: { ok: activation.ok, missing: activation.missing.map((m) => m.label) },
       window: open ? describeWindow(win, s) : null,
       draft: draftView(draftRow, userId, names),
@@ -969,15 +1046,7 @@ export const finalizeEndedSeason = (c: pg.PoolClient, leagueId: string, s: Leagu
  */
 async function hiddenSettled(c: pg.PoolClient | typeof pool, leagueId: string, s: LeagueState, userId: string): Promise<BetRow[]> {
   const rows = await c.query<BetRow>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 AND season = $3 AND status IN ('won','lost','push','void')`, [leagueId, userId, s.season]);
-  if (!rows.rowCount) return [];
-  const voidRows = await c.query<{ game_key: string }>(`SELECT game_key FROM betting_game_voids WHERE league_id = $1 AND season = $2`, [leagueId, s.season]);
-  const voids = new Set(voidRows.rows.map((r) => r.game_key));
-  const rv = revealedFor(s, await gmsOf(c, leagueId, s, userId));
-  return rows.rows.filter((b) => {
-    if (betDisclosed(b, s)) return false; // disclosed to everyone at the checkpoint that opened the next window
-    const seen = b.legs.map((l) => legResult(l, s, rv, voids));
-    return !(seen.includes("lost") || seen.every((r) => r !== null));
-  });
+  return rows.rows.filter((b) => !betDisclosed(b, s));
 }
 
 /** The GM seats whose reveals judge a user: their own; someone with no human seat is judged by every human GM's. */

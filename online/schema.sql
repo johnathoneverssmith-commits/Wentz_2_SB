@@ -187,7 +187,7 @@ CREATE TABLE IF NOT EXISTS points_accounts (
   reserved    BIGINT NOT NULL CHECK (reserved >= 0),
   -- net points won or lost on settled bets, kept apart from what can be spent
   settled_net BIGINT NOT NULL DEFAULT 0,
-  -- a correction's clawback the wallet could not cover when it was made: kept, and repaid out of later winnings
+  -- a correction's clawback the wallet could not cover when it was made: kept (attributed in points_recovery_items), collected only from eligible grants
   recovery_due BIGINT NOT NULL DEFAULT 0 CHECK (recovery_due >= 0),
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (league_id, user_id)
@@ -290,6 +290,19 @@ CREATE TABLE IF NOT EXISTS betting_game_voids (
 
 -- The betting DRAFT: one row per market window (the fixed board and the turn cursor). It is outside
 -- the league document on purpose, so a selection never invalidates a prepared block and preparation never touches it.
+-- Recovery owed by a wallet, attributed to what created it (a corrected reward's logical id). points_accounts.recovery_due is
+-- always the sum of owed over these rows. Collection takes the OLDEST first; a positive correction of the same reward cancels
+-- its own row at 100%. Rows are never deleted (owed drops to 0).
+CREATE TABLE IF NOT EXISTS points_recovery_items (
+  league_id  TEXT   NOT NULL,
+  user_id    TEXT   NOT NULL,
+  reward_key TEXT   NOT NULL,
+  owed       BIGINT NOT NULL DEFAULT 0 CHECK (owed >= 0),
+  seq        BIGSERIAL,
+  PRIMARY KEY (league_id, user_id, reward_key),
+  FOREIGN KEY (league_id, user_id) REFERENCES points_accounts (league_id, user_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS betting_drafts (
   league_id       TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
   window_key      TEXT NOT NULL,

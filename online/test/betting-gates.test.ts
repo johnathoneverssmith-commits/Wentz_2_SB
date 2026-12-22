@@ -206,21 +206,22 @@ describe("the real probe where #152 and #155 are installed (skipped where they a
 });
 
 describe("season futures have their own limit", () => {
-  maybe("a future does not use up single-game room, and singles do not use up the futures room", async () => {
+  maybe("a future counts toward BOTH the seasonal futures budget and the overall room; singles use only the overall room", async () => {
     const s = await f.raw();
     const lim = exposureLimits();
     expect(lim).toEqual({ singles: 250, futures: 200 });
     await f.bet(f.users.a, [{ kind: "champion", team: f.aTeam }], 100);
-    await f.bet(f.users.a, [{ kind: "division", team: f.aTeam }], 100); // 200 of futures: the limit
+    await f.bet(f.users.a, [{ kind: "division", team: f.aTeam }], 100); // 200 on futures: the seasonal budget
     const full = await board(f.leagueId, f.users.a);
-    expect(full.balance).toMatchObject({ futuresExposure: 200, futuresExposureLeft: 0, exposureLeft: 250 });
+    expect(full.balance).toMatchObject({ futuresExposure: 200, futuresExposureLeft: 0, exposureLeft: 50 }); // and 200 of the overall 250
     const before = await f.snapshot(f.users.a);
-    expect(await refusal(f.bet(f.users.a, [{ kind: "division", team: "NE" }], 20))).toMatch(/season futures at once/);
+    expect(await refusal(f.bet(f.users.a, [{ kind: "division", team: "NE" }], 20))).toMatch(/season futures this season/);
     expect(await f.snapshot(f.users.a)).toEqual(before);
-    // the whole single-game room is still there
-    for (const wk of [1, 2]) await f.bet(f.users.a, [{ kind: "total", game: key(game(s, wk, [f.aTeam, f.bTeam])), side: "over" }], 60);
+    // only what the futures left of the overall room remains for singles
+    await f.bet(f.users.a, [{ kind: "total", game: key(game(s, 1, [f.aTeam, f.bTeam])), side: "over" }], 50);
+    expect(await refusal(f.bet(f.users.a, [{ kind: "total", game: key(game(s, 2, [f.aTeam, f.bTeam])), side: "over" }], 10))).toMatch(/at risk at once/);
     const after = await board(f.leagueId, f.users.a);
-    expect(after.balance).toMatchObject({ exposureLeft: 130, futuresExposureLeft: 0 });
+    expect(after.balance).toMatchObject({ exposureLeft: 0, futuresExposureLeft: 0 });
   });
 
   maybe("the futures limit and a futures share of available points are configurable and apply at acceptance", async () => {
@@ -239,6 +240,7 @@ describe("season futures have their own limit", () => {
     await f.bet(f.users.a, [{ kind: "champion", team: f.aTeam }], 100); // 600 available -> 150 allowed
     await f.bet(f.users.a, [{ kind: "division", team: f.aTeam }], 100); // 500 available -> 125 allowed
     process.env.BETTING_MAX_FUTURES_EXPOSURE = "1000";
+    process.env.BETTING_MAX_OPEN_EXPOSURE = "1000";
     const err = await refusal(f.bet(f.users.a, [{ kind: "division", team: "NE" }], 100)); // 400 available -> 100 allowed: ok
     expect(err).toBeNull();
     expect(await refusal(f.bet(f.users.a, [{ kind: "division", team: "DAL" }], 100))).toMatch(/at most 25%/); // 300 available -> 75

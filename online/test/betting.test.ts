@@ -490,6 +490,10 @@ describe("settlement is published only as results are revealed", () => {
     expect(await correctSettledBet(cc, leagueId, placed.bet.id, "fix-1", ["won"])).toBe(true);
     expect(await correctSettledBet(cc, leagueId, placed.bet.id, "fix-1", ["won"])).toBe(false);
     cc.release();
+    await mutate((st) => {
+      st.stage = "regularSeason"; // week 1's block has been left, so its results are disclosed
+      st.seasonSegments = { ends: [4, 9, 13, 18], index: 0 };
+    });
     const after = await board(leagueId, users.b);
     expect(after.balance.available).toBe(STARTING_BALANCE - 80 + placed.bet.totalReturn);
     expect(after.bets[0]!.status).toBe("won");
@@ -533,7 +537,15 @@ describe("settlement is published only as results are revealed", () => {
     });
     await checkpoint();
     const early = await board(leagueId, users.a);
-    expect(early.bets.every((b) => b.status === "won" || b.status === "lost")).toBe(true); // disclosed at the checkpoint: no one had to watch
+    // the regular season is complete: division futures are disclosed (no one had to watch); the championship future is NOT shown merely because it ended
+    expect(early.bets.find((b) => b.legs[0]!.text.includes("division"))!.status).toMatch(/won|lost/);
+    expect(early.bets.find((b) => b.legs[0]!.text.includes("league title"))!.status).toBe("open");
+    expect((await board(leagueId, users.b)).bets[0]!.status).toBe("open");
+    await mutate((st) => {
+      st.stage = "offseasonDepthChart"; // the playoffs are over
+    });
+    const late = await board(leagueId, users.a);
+    expect(late.bets.every((b) => b.status === "won" || b.status === "lost")).toBe(true);
     const gms = (await raw()).gms.filter((x) => x.isHuman).map((x) => x.id);
     await mutate((st) => {
       for (const gm of gms) {
@@ -550,6 +562,73 @@ describe("settlement is published only as results are revealed", () => {
     expect(b.bets[0]!.status).toBe(champ === bTeam ? "won" : "lost");
     for (const v of [a, b]) expect(v.balance.reserved).toBe(0);
     void s;
+  });
+});
+
+describe("funds: disclosure without watching, spending the proceeds, and the futures budget", () => {
+  const segment = (st: LeagueState, index: number) => {
+    st.seasonSegments = { ends: [4, 9, 13, 18], index };
+  };
+  maybe("a payout is spendable at the checkpoint without anyone watching, and only from then", async () => {
+    const s = await raw();
+    const g = game(s, 1, [aTeam, bTeam]);
+    const { placed } = await bet(users.b, [{ kind: "moneyline", game: key(g), side: "home" }], 100);
+    // leave B with 20 available: another 100 stake is impossible until the proceeds arrive
+    const c0 = await pool.connect();
+    await c0.query("BEGIN");
+    await (await import("../src/economy/ledger.js")).spend(c0, { leagueId, userId: users.b }, { amount: STARTING_BALANCE - 100 - 20, key: `drain-${stamp}` });
+    await c0.query("COMMIT");
+    c0.release();
+    const g2 = game(s, 6, [aTeam, bTeam]);
+    const gEarly = game(s, 2, [aTeam, bTeam, g.homeTeam, g.awayTeam]);
+    // before the checkpoint the stake is still at risk and 20 points cannot fund another bet
+    await rejects(bet(users.b, [{ kind: "moneyline", game: key(gEarly), side: "home" }], 30), /enough available|at most|stake/i);
+    await mutate((st) => {
+      // this stage change IS the shared checkpoint: it settles the block's bets and discloses its results to every GM
+      simulateBlock(st, "REG", 1, 4);
+      st.stage = "regularSeason";
+      segment(st, 0); // the next window (weeks 5-9) is open
+      const r = st.games.find((x) => x.phase === "REG" && x.week === 1 && x.homeTeam === g.homeTeam)!;
+      r.homeScore = 27;
+      r.awayScore = 20;
+    });
+    await checkpoint(); // settles, and (in db.ts) discloses the block to every GM; here the same disclosure is the window rule
+    expect(await acct(users.b)).toMatchObject({ reserved: "0" });
+    const v = await board(leagueId, users.b); // B has revealed nothing at all
+    expect(v.bets[0]!.status).toBe("won");
+    expect(v.balance.available).toBe(20 + placed.bet.totalReturn);
+    const again = await bet(users.b, [{ kind: "moneyline", game: key(g2), side: "home" }], 30); // funded by the proceeds
+    expect(again.placed.bet.stake).toBe(30);
+  });
+
+  maybe("a future counts toward BOTH the seasonal futures budget and the overall exposure limit; the budget does not fall at settlement", async () => {
+    const lim = (await board(leagueId, users.a)).balance;
+    expect(lim.maxFuturesExposure).toBe(200);
+    expect(lim.maxExposure).toBe(MAX_OPEN_EXPOSURE);
+    await bet(users.a, [{ kind: "champion", team: aTeam }], 100);
+    await bet(users.a, [{ kind: "division", team: aTeam }], 90); // 190 on futures: inside the 200 budget
+    const b1 = (await board(leagueId, users.a)).balance;
+    expect(b1.futuresExposure).toBe(190);
+    expect(b1.exposureLeft).toBe(MAX_OPEN_EXPOSURE - 190); // the same stakes also use the overall room
+    const s = await raw();
+    const g = game(s, 1, [aTeam, bTeam]);
+    await rejects(bet(users.a, [{ kind: "total", game: key(g), side: "over" }], MAX_OPEN_EXPOSURE - 190 + 1), /at risk at once/);
+    await bet(users.a, [{ kind: "total", game: key(g), side: "over" }], MAX_OPEN_EXPOSURE - 190); // exactly the room left
+    // the season's futures settle; what is reserved falls, what was staked on futures does not
+    const sim = new MockSimulationService();
+    await mutate((st) => {
+      simulateBlock(st, "REG", 1, 18);
+      st.stage = "playoffs";
+      st.bracket = sim.seedBracket(st);
+      simulatePlayoffBlock(st);
+    });
+    await checkpoint();
+    const b2 = (await board(leagueId, users.a)).balance;
+    // the division future and the single are decided and disclosed; the championship future is still pending (shown as reserved)
+    expect(b2.reserved).toBe(100);
+    expect(b2.futuresExposure).toBe(190); // cumulative stake: it did not fall when the division future settled
+    expect(b2.futuresExposureLeft).toBe(10);
+    expect(b2.exposureLeft).toBe(MAX_OPEN_EXPOSURE - 100); // while the reserved room is back, except the pending title future
   });
 });
 

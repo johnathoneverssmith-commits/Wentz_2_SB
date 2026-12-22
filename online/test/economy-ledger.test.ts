@@ -99,36 +99,111 @@ describe("the shared points wallet", () => {
     expect(after.recoveryDue).toBe(10_000_000 - before.available);
     expect(after.settledNet).toBe(before.settledNet - 10_000_000); // the settled net takes the whole correction
     const row = (await pool.query(`SELECT meta FROM points_ledger WHERE league_id=$1 AND user_id=$2 AND idempotency_key='c1'`, [leagueId, user])).rows[0];
-    expect(row.meta).toMatchObject({ delta: -10_000_000, applied: -before.available, owed: 10_000_000 - before.available, recovered: 0 });
+    expect(row.meta).toMatchObject({ delta: -10_000_000, applied: -before.available, owed: 10_000_000 - before.available, cancelled: 0 });
   });
-  maybe("a later credit correction and later winnings repay the recorded shortfall first, and nothing is created or lost", async () => {
-    const start = await tx((c) => wallet.balanceOf(c, W()));
-    expect(start.recoveryDue).toBeGreaterThan(0);
-    const owed = start.recoveryDue;
-    await tx((c) => wallet.correct(c, W(), { delta: 100, key: "c2" })); // a credit pays the debt, not the wallet
-    const mid = await tx((c) => wallet.balanceOf(c, W()));
-    expect(mid).toMatchObject({ available: start.available, recoveryDue: owed - 100 });
+  /* ---- recovery (owner-approved policy; structure only, collection happens only on eligible grants) ---- */
+  let seq = 0;
+  /** a clean wallet of its own: the starting balance, nothing else */
+  const fresh = async () => {
+    const id = `rec_${stamp}_${++seq}`;
+    await pool.query(`INSERT INTO users (id, name, name_folded, password_hash, password_salt) VALUES ($1, $1, $1, 'x', 'y') ON CONFLICT DO NOTHING`, [id]);
+    const w = { leagueId, userId: id };
+    await tx((c) => wallet.ensureAccount(c, w));
+    return w;
+  };
+  const bal = (w: { leagueId: string; userId: string }) => tx((c) => wallet.balanceOf(c, w));
+  const items = async (w: { leagueId: string; userId: string }): Promise<Record<string, number>> =>
+    Object.fromEntries((await pool.query(`SELECT reward_key, owed FROM points_recovery_items WHERE league_id=$1 AND user_id=$2 ORDER BY seq`, [w.leagueId, w.userId])).rows.map((r) => [r.reward_key, Number(r.owed)]));
+  /** debits the whole wallet then `owe` more, attributed to `reward` */
+  const owe = async (w: { leagueId: string; userId: string }, owed: number, reward: string) => {
+    const b = await bal(w);
+    await tx((c) => wallet.correct(c, w, { delta: -(b.available + owed), key: `owe-${reward}-${owed}`, rewardKey: reward }));
+  };
+
+  maybe("wager payouts (stake and profit) never repay recovery_due", async () => {
+    const w = await fresh();
+    await owe(w, 70, "r-a");
     await tx(async (c) => {
-      await wallet.grant(c, W(), { amount: 400, key: "g-win" });
-      await wallet.reserve(c, W(), { amount: 400, key: "bet:r1" });
+      await wallet.grant(c, w, { amount: 400, key: "g-plain" }); // not an eligible category
+      await wallet.reserve(c, w, { amount: 400, key: "bet:p1" });
     });
-    await tx((c) => wallet.settle(c, W(), "bet:r1", 800)); // a 400 profit on a 400 stake
-    const end = await tx((c) => wallet.balanceOf(c, W()));
-    const repaid = Math.min(owed - 100, 800);
-    expect(end.recoveryDue).toBe(owed - 100 - repaid);
-    expect(end.available).toBe(mid.available + 800 - repaid);
-    const row = (await pool.query(`SELECT meta FROM points_ledger WHERE league_id=$1 AND user_id=$2 AND idempotency_key='bet:r1:settle'`, [leagueId, user])).rows[0];
-    expect(row.meta.repaidShortfall).toBe(repaid);
+    await tx((c) => wallet.settle(c, w, "bet:p1", 800));
+    const b = await bal(w);
+    expect(b).toMatchObject({ available: 800, recoveryDue: 70 });
+    expect(await items(w)).toEqual({ "r-a": 70 });
+    const row = (await pool.query(`SELECT meta FROM points_ledger WHERE league_id=$1 AND user_id=$2 AND idempotency_key='bet:p1:settle'`, [w.leagueId, w.userId])).rows[0];
+    expect(row.meta.repaidShortfall).toBeUndefined();
   });
-  maybe("a credit with nothing owed lands in available whole", async () => {
+
+  maybe("only eligible grants collect: 50% rounded down, capped at what is owed, oldest first; nothing else does", async () => {
+    const w = await fresh();
+    await owe(w, 70, "r-old");
+    await owe(w, 40, "r-new");
+    expect((await bal(w)).recoveryDue).toBe(110);
+    await tx((c) => wallet.grant(c, w, { amount: 60, key: "al-1", kind: "block_allowance" })); // 30 collected
+    expect(await bal(w)).toMatchObject({ available: 30, recoveryDue: 80 });
+    await tx((c) => wallet.grant(c, w, { amount: 25, key: "wk-1", kind: "fantasy_weekly" })); // floor(12.5) = 12
+    await tx((c) => wallet.grant(c, w, { amount: 5, key: "wk-2", kind: "fantasy_weekly" })); // floor(2.5) = 2
+    expect(await bal(w)).toMatchObject({ available: 30 + 13 + 3, recoveryDue: 66 });
+    expect(await items(w)).toEqual({ "r-old": 70 - 30 - 12 - 2, "r-new": 40 }); // the oldest obligation first
+    // none of these collect
+    const before = await bal(w);
+    await tx((c) => wallet.grant(c, w, { amount: 100, key: "relief-1", kind: "relief" }));
     await tx(async (c) => {
-      const b = await wallet.balanceOf(c, W());
-      if (b.recoveryDue > 0) await wallet.correct(c, W(), { delta: b.recoveryDue, key: "clear-debt" });
+      await wallet.spend(c, w, { amount: 100, key: "sp-1" });
+      await wallet.refundSpend(c, w, "sp-1"); // an event refund
+      await wallet.reserve(c, w, { amount: 50, key: "bet:rl" });
+      await wallet.release(c, w, "bet:rl"); // a released reservation
+      await wallet.correct(c, w, { delta: 40, key: "unrelated-credit", rewardKey: "some-other-reward" }); // an unrelated positive correction
     });
-    const b0 = await tx((c) => wallet.balanceOf(c, W()));
-    expect(b0.recoveryDue).toBe(0);
-    await tx((c) => wallet.correct(c, W(), { delta: 25, key: "c3" }));
-    expect((await tx((c) => wallet.balanceOf(c, W()))).available).toBe(b0.available + 25);
+    expect(await bal(w)).toMatchObject({ available: before.available + 100 + 40, recoveryDue: before.recoveryDue });
+    // the last collection is capped at what remains
+    await owe(w, 0 + 1, "tiny"); // owes 1 more on top of the 66 left
+    const pre = await bal(w);
+    const take = Math.min(500, pre.recoveryDue);
+    await tx((c) => wallet.grant(c, w, { amount: 1000, key: "al-big", kind: "block_allowance" }));
+    expect(await bal(w)).toMatchObject({ recoveryDue: pre.recoveryDue - take, available: pre.available + 1000 - take });
+  });
+
+  maybe("a positive correction of the SAME reward cancels its recovery at 100%; only the remainder is spendable", async () => {
+    const w = await fresh();
+    await owe(w, 60, "reward-1");
+    await owe(w, 30, "reward-2");
+    const b0 = await bal(w);
+    expect(b0).toMatchObject({ available: 0, recoveryDue: 90 });
+    await tx((c) => wallet.correct(c, w, { delta: 50, key: "fix-1a", rewardKey: "reward-1" }));
+    expect(await bal(w)).toMatchObject({ available: 0, recoveryDue: 40 });
+    await tx((c) => wallet.correct(c, w, { delta: 25, key: "fix-1b", rewardKey: "reward-1" })); // 10 owed here, 15 spendable
+    expect(await bal(w)).toMatchObject({ available: 15, recoveryDue: 30 });
+    expect(await items(w)).toEqual({ "reward-1": 0, "reward-2": 30 });
+    // a different reward's credit cannot touch reward-2's obligation
+    await tx((c) => wallet.correct(c, w, { delta: 10, key: "fix-3", rewardKey: "reward-3" }));
+    expect(await bal(w)).toMatchObject({ available: 25, recoveryDue: 30 });
+  });
+
+  maybe("duplicates change nothing; reserved stakes are never debited to collect; conservation holds throughout", async () => {
+    const w = await fresh();
+    await tx(async (c) => {
+      await wallet.reserve(c, w, { amount: 200, key: "bet:keep" });
+    });
+    const before = await bal(w); // available 400, reserved 200
+    await tx(async (c) => {
+      expect(await wallet.correct(c, w, { delta: -700, key: "dup-c", rewardKey: "rw" })).toBe(true);
+      expect(await wallet.correct(c, w, { delta: -700, key: "dup-c", rewardKey: "rw" })).toBe(false);
+    });
+    const after = await bal(w);
+    expect(after).toMatchObject({ available: 0, reserved: before.reserved, recoveryDue: 300 }); // the stake was left alone
+    await tx((c) => wallet.grant(c, w, { amount: 100, key: "al-dup", kind: "block_allowance" }));
+    await tx((c) => wallet.grant(c, w, { amount: 100, key: "al-dup", kind: "block_allowance" })); // the same key again
+    expect(await bal(w)).toMatchObject({ available: 50, recoveryDue: 250 });
+    await expect(tx((c) => wallet.correct(c, w, { delta: 1.5, key: "frac" }))).rejects.toThrow(/whole number/);
+    const fin = await bal(w);
+    const led = (await pool.query(`SELECT COALESCE(SUM(available_delta),0) a, COALESCE(SUM(reserved_delta),0) r FROM points_ledger WHERE league_id=$1 AND user_id=$2`, [w.leagueId, w.userId])).rows[0];
+    expect({ available: Number(led.a), reserved: Number(led.r) }).toEqual({ available: fin.available, reserved: fin.reserved });
+    const sum = Object.values(await items(w)).reduce((n, x) => n + x, 0);
+    expect(sum).toBe(fin.recoveryDue); // the attributed obligations always add up to the account's
+    // available + reserved - recovery = starting grant + grants + settled net - spends
+    expect(fin.available + fin.reserved - fin.recoveryDue).toBe(ECONOMY_CONFIG.startingBalance + 100 + fin.settledNet); // + the one allowance grant
   });
   maybe("the ledger always sums to the account, and posted rows are append-only by key", async () => {
     const b = await tx((c) => wallet.balanceOf(c, W()));

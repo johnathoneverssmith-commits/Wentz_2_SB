@@ -145,22 +145,63 @@ re-simulation. A game that was never played in a block that was simulated is voi
 decide when the regular season is complete, title futures from the saved bracket's champion. Before the rollover clears the
 games, `finalizeEndedSeason` forces whatever was never decided to void. No stake is left reserved indefinitely.
 
-**Disclosure checkpoint (owner-approved option A).** The results of a block's bets become league-public when the next betting
-window opens (`betDisclosed` in `service.ts`): a bet is disclosed once all its game legs are in weeks before the window open now;
-with no window open and the league past the regular season, every leg (futures included) is. A disclosed payout is spendable;
-nobody has to watch. Only bet results and the final scores of the bet games are disclosed; box scores, plays, injuries and
-standings stay behind each GM's reveal markers. Before the checkpoint a settled bet is not yet shown (it reads open). The draft
-order's "betting record" is net points on disclosed bets, so it is meaningful in every window. Consequence: proceeds of a block
-cannot fund the window that closes at the same advance (first usable the window after).
-(The per-viewer overlay `hiddenSettled` remains only as the guard for bets not yet disclosed.)
+### Disclosure, settlement and spendability: exactly where each happens
 
-## Ledger
+All three happen in ONE transaction, the advance that leaves a block (`withLeagueLocked` in `db.ts`, under the league row lock), in this
+order: (1) the advance's own action runs (stage change, block queued); (2) the windows of the block about to be simulated close
+(`closeMarketsForJobs`); (3) `settleAtCheckpoint` settles every open bet whose legs are decided in the games ALREADY SAVED, which
+are the blocks before the one now starting (never a prepared result, never a re-simulation); (4) `discloseBlockResults` moves every
+human GM's regular-season reveal marker to the end of the blocks already left (and every playoff round when the league leaves the
+playoffs), so the block's results are shown to ALL GMs whether or not they watched; (5) only then is the new block simulated. Payouts
+land in `available` in step 3, so they are spendable from the commit. Only leagues that are actually betting (betting on and a draft
+or bet exists) are touched: any other league's reveal markers do not move.
 
-`reserve` on acceptance, `settle` (payout, or 0 on a loss) or `release` (push, void) once, keyed `bet:<id>`; a repeat
-changes nothing. A correction posts the **signed** difference (`correct`): a credit first repays any `recovery_due`, a debit takes what the wallet has and
-records the rest as `recovery_due` (never silently dropped). Winnings and positive corrections repay it; grants and stake releases do not
-(PROVISIONAL). `available + reserved + recovery_due = grants + settled net - spends` always holds. A game that
-will not be played is voided with `voidGame`; its legs return at 1.00. The same idempotency key is the same bet.
+Futures: division futures settle and disclose at the advance to the playoffs; championship futures at the advance out of the
+playoffs. A title future is NOT disclosed merely because the regular season ended (`betDisclosed`, tested). A bet is shown as open
+until its leg rule says disclosed: a game leg when its week is before the window open now; division when the league is in the
+playoffs or later; champion when the league has left the playoffs; void when the game is cancelled (public).
+
+**Window timeline (supported formats; asserted in `betting-windows.test.ts` from `fundsTimeline`).** Bets on block k are sold in window
+k and settle at the advance that LEAVES block k, which is the advance that STARTS block k+1 and so closes window k+1. Proceeds can
+therefore first fund window k+2.
+
+| Format | Windows | Block 1 proceeds | Block 2 | Block 3 | Block 4 |
+|---|---|---|---|---|---|
+| NFL; humans-only with 4 or 10 teams (18 weeks, deadline 9) | 4 (weeks 1-4, 5-9, 10-13, 14-18) | window 3 | window 4 | next season's window 1 | next season's window 1 |
+| any other humans-only shape (6, 8, 12 teams...) | 2 (weeks 1-deadline, deadline+1-end) | next season's window 1 | next season's window 1 | | |
+
+Correction to the relayed timeline: block 2's proceeds can fund window 4, not window 3. Block 2 settles at the advance that leaves the
+trade-deadline stage, which is the advance that closes window 3 (settlement runs before the block being started is simulated, so
+the advance into the deadline stage settles block 1, not block 2). Window 3 can use block 1 only; window 4 can use blocks 1 and 2.
+The screen explains this for each pending bet (`funds.pending`). Removing the gap would need a new stage or changed advancement
+(an owner choice; not done).
+
+## Ledger, recovery and the allowance
+
+`reserve` on acceptance, `settle` (payout, or 0 on a loss) or `release` (push, void) once, keyed `bet:<id>`; a repeat changes nothing. The same
+idempotency key is the same bet.
+
+**Corrections** (`correct`) post the full signed difference, once per key; the settled net takes all of it. A debit takes what the wallet holds
+(never a reserved stake); the rest is not dropped: it becomes `recovery_due`, attributed to the corrected reward in `points_recovery_items`
+(`reward_key`, oldest first). A positive correction first cancels the recovery attributed to the SAME reward at 100%; only the remainder is
+spendable. An unrelated positive correction is spendable whole and collects nothing. A non-integer correction is refused. Conservation:
+available + reserved - recovery_due = starting grant + grants + settled net - spends, and the attributed items always sum to `recovery_due`.
+
+**Collection (owner-approved).** Only an ELIGIBLE grant collects: category `block_allowance`, `fantasy_weekly` or `fantasy_placement`;
+50% of it (`ECONOMY_CONFIG.recoveryRate`), rounded down, capped at what is still owed, oldest obligation first. Wager payouts (stake and
+profit), stake releases, event refunds, relief grants and unrelated corrections never repay it. No automatic forgiveness or expiry.
+Fantasy grants and outbox consumption remain OFF: nothing here calls `grant` for them; #157's interface is the caller when it is enabled.
+
+**Seasonal allowance.** `ECONOMY_CONFIG.seasonAllowance` (240, a config value), the same total for every eligible human, split exactly across
+the format's windows: installment i of n = floor(S*i/n) - floor(S*(i-1)/n) (NFL 60/60/60/60; two-window formats 120/120; S=250 gives
+62/63/62/63 and 125/125; S=241 gives 60/60/60/61 and 120/121). One idempotent `block_allowance` grant per participant per installment, keyed
+`allowance:<league>:<season>:i<i>:<user>`, credited as the window opens (when its draft is created), so it can fund that window.
+`BETTING_ALLOWANCE=0` switches it off. Eligibility is the draft's participants at that moment (the seated human GMs); late joiners,
+inactivity, departure and delegation are NOT decided here and are open owner choices.
+
+**Exposure.** A future's stake counts toward BOTH the seasonal futures budget (`maxOpenFuturesExposure`, 200: the CUMULATIVE stake on
+season futures this season, which does not fall at settlement; a voided one is not counted) and the overall outstanding limit
+(`maxOpenExposure`, 250: currently reserved on unsettled bets of every type, which falls on settlement). Both numbers are provisional.
 
 ## Departure, removal, firing
 

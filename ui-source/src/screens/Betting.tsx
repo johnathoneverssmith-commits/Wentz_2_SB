@@ -147,7 +147,7 @@ export function Betting() {
               { label: "Most you can have at risk", value: `${pts(board.balance.maxExposure)} (${pts(board.balance.exposureLeft)} left)` },
               { label: "Season futures at risk, at most", value: `${pts(board.balance.maxFuturesExposure)} (${pts(board.balance.futuresExposureLeft)} left)` },
               { label: "Net on settled bets", value: pts(board.balance.settledNet) },
-              ...(board.balance.recoveryDue > 0 ? [{ label: "Owed back from a correction", value: `${pts(board.balance.recoveryDue)} (repaid from your next winnings)` }] : []),
+              ...(board.balance.recoveryDue > 0 ? [{ label: "Owed back from a correction", value: `${pts(board.balance.recoveryDue)} (collected as half of each block allowance and fantasy reward you earn; wager winnings never repay it)` }] : []),
             ]}
           />
           <section className="ui-surface bet-lock" aria-label="When betting closes">
@@ -157,6 +157,25 @@ export function Betting() {
               </p>
             ) : (
               <p>{board.closedReason}</p>
+            )}
+            {board.funds && (
+              <div className="bet-note" data-testid="bet-funds">
+                {board.funds.allowance.on && board.funds.allowance.window !== null && (
+                  <p>
+                    Your allowance: {pts(board.funds.allowance.total)} a season, credited in {board.funds.allowance.windows} instalments as each window opens (this window's: {pts(board.funds.allowance.installment)}).
+                  </p>
+                )}
+                {board.funds.pending.length > 0 && (
+                  <ul>
+                    {board.funds.pending.map((p, i) => (
+                      <li key={i}>
+                        {pts(p.stake)} is waiting on a bet that settles {p.settlesWhen}. Settlement releases it to you right then, with no need to watch anything.{" "}
+                        {p.usableFromWindow === null ? "You can stake it from the next window that opens after that." : `It can fund window ${p.usableFromWindow} or later, never the window that closes at that same checkpoint.`}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
             <p className="bet-note">
               Limits (provisional): stake {board.limits.minStake}–{board.limits.maxStake} pts, parlays {board.limits.parlayLegs[0]}–{board.limits.parlayLegs[1]} legs, no bet pays more than {pts(board.limits.maxPayout)}.

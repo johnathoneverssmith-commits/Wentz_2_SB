@@ -12,7 +12,8 @@ import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs, takeStartedBlocks } from "./blockJobs.js";
 import { closeMarketsForJobs } from "./betting/close.js";
-import { finalizeEndedSeason, settleAtCheckpoint } from "./betting/service.js";
+import { bettingEnabled } from "./betting/config.js";
+import { discloseBlockResults, finalizeEndedSeason, settleAtCheckpoint } from "./betting/service.js";
 import { applyDelta, invalidate as invalidatePrepared, noteCommit, takePrepared } from "./prepare.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
@@ -553,6 +554,16 @@ async function withLeagueLocked<T>(
         await client.query("ROLLBACK TO SAVEPOINT betting_settle");
         // eslint-disable-next-line no-console
         console.error(`league ${leagueId}: betting could not settle at this checkpoint (bets stay open until the next one)`, err instanceof Error ? err.message : err);
+      }
+      // The same checkpoint discloses the block it leaves to every GM (watching is optional). Pure and in-memory: it moves reveal markers
+      // forward on the state this transaction writes.
+      try {
+        // only a league that is actually betting (betting on for the server, and a draft or a bet exists): every other league's reveals are untouched
+        const betting = bettingEnabled() && ((await client.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 UNION ALL SELECT 1 FROM bets WHERE league_id = $1 LIMIT 1`, [leagueId])).rowCount ?? 0) > 0;
+        if (betting) discloseBlockResults(out.state, startedBlocks, stageBefore);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: the block's results could not be disclosed at this checkpoint`, err instanceof Error ? err.message : err);
       }
     }
     if (jobs.length > 0) {

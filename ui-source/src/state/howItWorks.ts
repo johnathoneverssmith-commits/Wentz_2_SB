@@ -388,7 +388,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "What you can bet",
         body: [
           "Moneylines, point spreads and totals on the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
-          "Everyone starts with the same points. Stakes, how much you can have at risk, and the most any bet can pay are limited, and the betting screen shows the current limits. Season futures have their own, separate limit, so a future never uses up your room for single games. Those numbers are provisional. Each kind of market (moneyline, spread, total, future, parlay) is opened separately, so a server may offer only some of them, and betting only opens on a server that has the protections it depends on.",
+          "Everyone starts with the same points, and every season each GM also receives the same allowance (240 points), split exactly across that format's betting windows and credited as each window opens. Stakes, how much you can have at risk, and the most any bet can pay are limited, and the betting screen shows the current limits. A season future counts toward BOTH your at-risk limit and a separate seasonal budget for futures (what you have staked on futures this season, which does not fall when one settles). Those numbers are provisional. Each kind of market can be switched on separately by the server.",
         ],
       },
       {
@@ -417,7 +417,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "How bets settle",
         body: [
           "Bets settle automatically at the league's own checkpoints, from the games the league has already saved, whether or not anyone has watched them. Nothing waits on you to open a broadcast, so points are never stuck set aside. A tie on the moneyline, or a result exactly on a spread or total, is returned. In a parlay a returned leg drops out; any lost leg loses the parlay. A canceled or never-played game returns the stake.",
-          "The results of the bets on a block are disclosed to every GM when the next betting window opens, at the checkpoint that leaves the block, and the payout is spendable from then. You never have to watch anything to see your bets decided or to use the points. Only the bets' own results and the final scores of the games they were on are disclosed; box scores, plays, injuries and standings stay behind what you have watched. Season futures are shown once they are decided. Until the checkpoint a bet is open and its points are set aside; points from a block can't fund a window that closes at the same checkpoint.",
+          "The checkpoint that leaves a block settles that block's bets and shows the block's results to every GM, in the same step; watching a broadcast is optional. The payout is spendable from that checkpoint, but never for the window that closes at the same checkpoint: bets on a block can first fund the window after next. Division futures settle when the regular season is complete and stay pending until then; championship futures settle when the playoffs are complete and are not shown early. Before a checkpoint no balance, receipt or limit reveals a result.",
         ],
       },
     ],

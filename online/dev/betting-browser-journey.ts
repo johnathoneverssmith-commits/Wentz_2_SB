@@ -108,7 +108,7 @@ if (process.env.EXPECT === "inactive") {
   process.exit(failures ? 1 : 0);
 }
 const aText = await text(a);
-check(/Available\s*600 pts/i.test(aText) && /Most you can have at risk/i.test(aText), "equal starting balances and the exposure limit are on the screen");
+check(/Available\s*660 pts/i.test(aText) && /Most you can have at risk/i.test(aText), "equal starting balances and the exposure limit are on the screen");
 check(/checkpoint, not a clock/.test(aText), "the checkpoint lock rule is visible");
 
 // the board is tiered offerings; the builder prefers selections both participants may take under the own-team rule
@@ -164,7 +164,7 @@ const t1 = await text(first);
 check(/40 pts at/.test(t1) && /open/i.test(t1), "the first selection is open and listed", () => t1);
 await first.page.waitForFunction(() => /Reserved on open bets[^0-9]*40 pts/i.test((document.querySelector(".betting") as HTMLElement)?.innerText ?? ""), null, { timeout: 15_000 }).catch(() => undefined);
 const t2 = await text(first);
-check(/Reserved on open bets\s*40 pts/i.test(t2) && /Available\s*560 pts/i.test(t2), "reserved and available points moved by exactly the stake", () => t2);
+check(/Reserved on open bets\s*40 pts/i.test(t2) && /Available\s*620 pts/i.test(t2), "reserved and available points moved by exactly the stake", () => t2);
 
 // the second sees exactly one offering gone and the turn
 const secondApi1 = await apiOf(second);
@@ -174,7 +174,7 @@ await second.page.reload();
 await second.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
 await second.page.waitForTimeout(1500);
 const tb = await text(second);
-check(/Available\s*600 pts/i.test(tb) && !/40 pts at/.test(tb), "the other participant's balance and bets are separate", () => tb);
+check(/Available\s*660 pts/i.test(tb) && !/40 pts at/.test(tb), "the other participant's balance and bets are separate", () => tb);
 
 // the second takes one, then passes: passing ends their turns
 await second.page.locator('[data-testid="bet-offering"] button:not([disabled])').first().click();
@@ -212,6 +212,7 @@ check(!shut.ok(), "a spread quote is refused, whatever the screen shows");
 deferBlockJobs(true);
 await withLeague(leagueId, async ({ state }) => {
   state.stage = "regularSeason";
+  state.seasonSegments = { ends: [4, 9, 13, 18], index: 0 };
   runOrDefer(state, { kind: "block", phase: "REG", from: 1, to: 4 });
   return { result: null, state: state as LeagueState, events: [] };
 });
@@ -223,10 +224,46 @@ const after = await text(a);
 check(!/Week 1:/.test(after) && /Futures|My bets/.test(after), "after the checkpoint the first block's games are gone from the board");
 check(/Reserved on open bets\s*40 pts/i.test(after), "the accepted bet is still there, its stake still reserved");
 
+// the pending funds are explained on the screen: which checkpoint settles them, and which window they can fund
+const fundsNote = await a.page.getByTestId("bet-funds").innerText().catch(() => "");
+check(/settles/i.test(fundsNote) && /no need to watch|never the window|next window/i.test(fundsNote), "the screen explains when pending points settle and which window can use them", () => fundsNote);
+
+// ---- NO-WATCH SETTLEMENT. The checkpoint that leaves weeks 1-4 settles that block's bets and discloses the block to EVERY GM.
+// Nobody has watched anything: the decided bets are shown, and their payouts are spendable.
+deferBlockJobs(true);
+await withLeague(leagueId, async ({ state }) => {
+  state.stage = "tradeDeadline";
+  state.seasonSegments = { ends: [4, 9, 13, 18], index: 1 };
+  runOrDefer(state, { kind: "block", phase: "REG", from: 5, to: 9 });
+  return { result: null, state: state as LeagueState, events: [] };
+});
+deferBlockJobs(false);
+type Shown = { balance: { reserved: number; available: number }; bets: { status: string; returned: number | null; legs: { text: string }[] }[] };
+const weeksOf = (x: { legs: { text: string }[] }) => x.legs.map((l) => Number(/week (\d+)/.exec(l.text)?.[1] ?? 99));
+let decidedCount = 0;
+for (const g of [a, b]) {
+  const shown = (await (await g.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as Shown;
+  const inBlock1 = shown.bets.filter((x) => Math.max(...weeksOf(x)) <= 4);
+  decidedCount += inBlock1.length;
+  check(inBlock1.every((x) => ["won", "lost", "push", "void"].includes(x.status)), `${g.name}: bets on the block just left are decided and shown, without having watched a game`, () => JSON.stringify(shown.bets));
+  const stillOpen = shown.bets.filter((x) => Math.max(...weeksOf(x)) > 4 && x.legs.every((l) => /week/.test(l.text)));
+  check(stillOpen.every((x) => x.status === "open"), `${g.name}: bets on blocks not yet left stay open (no result leaks)`);
+  const ledger = Number((await pool.query(`SELECT available FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [leagueId, await userId(g)])).rows[0].available);
+  check(shown.balance.available === ledger, `${g.name}: the balance shown is the ledger's: proceeds are spendable at the checkpoint`, () => `${shown.balance.available} vs ${ledger}`);
+}
+console.log(`(${decidedCount} bets were in the block just left)`);
+await b.page.reload();
+await b.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
+await b.page.waitForTimeout(1500);
+const bobScreen = await text(b);
+check(/Net on settled bets/i.test(bobScreen), "Bob's screen shows his settled net without his having watched");
+const winAfter = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { window: { weeks: [number, number] } | null; draft: { status: string } | null };
+check(winAfter.window?.weeks[0] === 10, "the window now open is weeks 10-13: bets on weeks 1-4 could not fund the window that closed at that checkpoint", () => JSON.stringify(winAfter.window));
+
 // ---- the season ends. Alice watched all of it; Bob watched none. The rollover seals Bob's future instead of refunding it ----
 const bobBefore = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { balance: { reserved: number; available: number } };
 await withLeague(leagueId, async ({ state }) => {
-  simulateBlock(state, "REG", 5, 18);
+  simulateBlock(state, "REG", 10, 18);
   state.stage = "playoffs";
   state.bracket = new MockSimulationService().seedBracket(state);
   simulatePlayoffBlock(state);

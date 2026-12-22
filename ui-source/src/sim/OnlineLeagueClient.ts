@@ -173,7 +173,13 @@ export interface BettingOffering {
   blocked: string | null;
 }
 
+export interface BettingFunds {
+  timeline: { block: number; weeks: [number, number]; settlesWhen: string; usableFromWindow: number | null }[];
+  pending: { settlesWhen: string; usableFromWindow: number | null; stake: number }[];
+  allowance: { on: boolean; total: number; windows: number; window: number | null; installment: number };
+}
 export interface BettingBoard {
+  funds?: BettingFunds;
   season: number;
   ownTeam: string;
   balance: { available: number; reserved: number; settledNet: number; recoveryDue: number; maxExposure: number; exposureLeft: number; futuresExposure: number; maxFuturesExposure: number; futuresExposureLeft: number };

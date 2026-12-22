@@ -3,7 +3,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeWindow } from "../src/betting/close.js";
 import { setExclusivityForTest } from "../src/betting/draft.js";
 import { board, passDraftTurn, placeBet, publicRecords, quoteBet } from "../src/betting/service.js";
-import { pool, readLeague } from "../src/db.js";
+import { pool, readLeague, withLeague } from "../src/db.js";
+import { setAllowanceForTest } from "../src/economy/config.js";
+import * as wallet from "../src/economy/ledger.js";
+import { simulateBlock } from "../src/blocks.js";
+import { revealedWeek } from "@/state/reveal.ts";
 import { forceAdvance, readyUp, sweep } from "../src/phases.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { makeFixture, type Fixture } from "./helpers/betting-fixture.js";
@@ -413,5 +417,73 @@ describe("the disclosed betting record that orders later windows", () => {
     const rec = await publicRecords(pool, f.leagueId, s, [f.users.a, f.users.b]);
     expect(rec.get(f.users.a)).toBe(-100); // the past season's loss counts; this season's win (nobody has revealed week 1) does not
     expect(rec.get(f.users.b)).toBe(0);
+  });
+});
+
+describe("the seasonal allowance and the shared disclosure, through the real draft and checkpoint", () => {
+  const avail = async (user: string) => Number((await pool.query(`SELECT available FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [f.leagueId, user])).rows[0].available);
+  const W = (userId: string) => ({ leagueId: f.leagueId, userId });
+  const tx = async <T>(fn: (c: import("pg").PoolClient) => Promise<T>): Promise<T> => {
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      const out = await fn(c);
+      await c.query("COMMIT");
+      return out;
+    } catch (e) {
+      await c.query("ROLLBACK").catch(() => undefined);
+      throw e;
+    } finally {
+      c.release();
+    }
+  };
+  const nextWindow = () =>
+    withLeague(f.leagueId, async ({ state }) => {
+      state.stage = "regularSeason";
+      state.seasonSegments = { ends: [4, 9, 13, 18], index: 0 };
+      return { result: null, state, events: [] };
+    });
+
+  maybe("each window credits its installment once per participant (NFL: 60/60/60/60), keyed and idempotent, and repays recovery at 50%", async () => {
+    setAllowanceForTest(true);
+    try {
+      await board(f.leagueId, f.users.a);
+      await board(f.leagueId, f.users.b);
+      await board(f.leagueId, f.users.a); // reading again credits nothing
+      const start = (await import("../src/economy/config.js")).ECONOMY_CONFIG.startingBalance;
+      expect(await avail(f.users.a)).toBe(start + 60);
+      expect(await avail(f.users.b)).toBe(start + 60);
+      const keys = (await pool.query(`SELECT idempotency_key FROM points_ledger WHERE league_id = $1 AND idempotency_key LIKE 'allowance:%'`, [f.leagueId])).rows;
+      expect(keys).toHaveLength(2);
+      // an obligation of 30 on A: window 2's 60 collects floor(60 * 0.5) = 30
+      const a0 = await avail(f.users.a);
+      await tx((c) => wallet.correct(c, W(f.users.a), { delta: -(a0 + 30), key: `owe-${f.idem()}`, rewardKey: "reward-x" }));
+      await nextWindow();
+      await board(f.leagueId, f.users.a);
+      await board(f.leagueId, f.users.b);
+      expect(await avail(f.users.b)).toBe(start + 120); // B's second installment, whole
+      const a = await tx((c) => wallet.balanceOf(c, W(f.users.a)));
+      expect(a).toMatchObject({ available: 30, recoveryDue: 0 }); // 60 granted, 30 collected
+      const meta = (await pool.query(`SELECT meta FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key LIKE 'allowance:%i2:%'`, [f.leagueId, f.users.a])).rows[0].meta;
+      expect(meta).toMatchObject({ as: "block_allowance", gross: 60, collected: 30 });
+    } finally {
+      setAllowanceForTest(null);
+    }
+  });
+
+  maybe("the checkpoint that leaves a block discloses it to every GM, with nobody having watched", async () => {
+    await board(f.leagueId, f.users.a); // opens the window's draft: this league is betting
+    const before = await f.raw();
+    const humans = before.gms.filter((g) => g.isHuman).map((g) => g.id);
+    expect(humans.map((g) => revealedWeek(before, g, "REG"))).toEqual(humans.map(() => 0));
+    await withLeague(f.leagueId, async ({ state }) => {
+      simulateBlock(state, "REG", 1, 4);
+      state.stage = "regularSeason";
+      state.seasonSegments = { ends: [4, 9, 13, 18], index: 0 };
+      return { result: null, state, events: [] };
+    });
+    const after = await f.raw();
+    expect(humans.map((g) => revealedWeek(after, g, "REG"))).toEqual(humans.map(() => 4)); // week 4 for every human, watched or not
+    expect(humans.every((g) => revealedWeek(after, g, "PRE") === 0)).toBe(true); // only the regular-season block
   });
 });
