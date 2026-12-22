@@ -43,7 +43,7 @@ From reading the code plus normal-distribution arithmetic. **No engine simulatio
 * **Unit of replication:** the generated league. Offerings within a league are dependent, so intervals are bootstrap intervals clustered by league; single-offering frequencies get Wilson 95% intervals.
 * **Split:** fit leagues and held-out leagues use disjoint seeds. Any refit uses fit leagues only; held-out is read once per pricing version. A version change means new held-out seeds.
 * **Strata:** market type, band, roster spread (balanced / typical / lopsided), CPU strategy mix, talent scale, season stage and weeks ahead within a block, league format and size, N.
-* **Sample size:** from a pilot on fit leagues, sized so the held-out 95% interval on each band-by-market mean error is at most ±2 points. Cells that cannot reach it are reported as inconclusive.
+* **Sample size:** from a pilot on fit leagues, sized so the half-width of the held-out 95% interval on each band-by-market mean error is below the break-even gap in the table under the activation rule (about ±1 point for 25% singles). Cells that cannot reach it are reported as inconclusive.
 * **Metrics:** quoted minus empirical frequency (signed and absolute), reliability table, Brier score against the base-rate reference, share of offerings whose true probability falls outside its band, bettor expected value at the quoted odds.
 * **Futures:** whole-season engine replications per league, including the real tiebreakers and bracket, not the pricing module's simplified one.
 * **Informed bettor:** re-score each offering with what a GM can see and the pricing cannot (own depth chart, injuries, game plan), and report the expected value of the best selections made that way, per market.
@@ -52,4 +52,18 @@ From reading the code plus normal-distribution arithmetic. **No engine simulatio
 
 ## Proposed activation rule (needs owner approval)
 
-A market kind is recommended only if, on held-out leagues and in every supported stratum, the 95% interval of its mean calibration error lies within ±5 points, and no offering sold has positive bettor expected value beyond sampling error. Anything else fails closed. An estimate is never moved into a band by relabeling it.
+This replaces an earlier flat ±5-point tolerance, which would have admitted profitable offerings (raised by the economy analyst).
+
+At 852f1ba odds are `(1 - hold) / q`, so a bet has positive expected value when the true probability p exceeds the quoted q by more than `q * hold / (1 - hold)`, before odds rounding:
+
+| Quoted q | 75% | 50% | 25% |
+|---|---|---|---|
+| Singles, 4.5% hold | 3.5 points | 2.4 points | 1.2 points |
+| 2-leg parlay as built, 8.8% | 7.2 points | 4.8 points | 2.4 points |
+
+A market kind is recommended only if, on held-out leagues and in every supported stratum:
+
+1. the upper 95% bound of bettor expected value is at or below zero, both for the average offering and for the offerings a drafter would pick first (exclusive drafting selects the most underpriced, so an unbiased average is not enough);
+2. the true probability stays inside the approved band for a stated share of offerings (share and band both need approval).
+
+Anything else fails closed. An estimate is never moved into a band by relabeling it.
