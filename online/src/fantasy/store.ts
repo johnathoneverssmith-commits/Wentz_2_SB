@@ -16,7 +16,7 @@ import { randomInt } from "node:crypto";
 import type pg from "pg";
 
 import type { LeagueState } from "@/domain";
-import { seasonShape } from "@/state/leagueFormat.ts";
+import { isHumansOnly, seasonShape } from "@/state/leagueFormat.ts";
 import { segmentEndsFor } from "@/state/seasonSegments.ts";
 
 import { ActionError, onLeagueTransaction, pool } from "../db.js";
@@ -52,7 +52,7 @@ import {
 import { buildSchedule, computeStandings } from "./schedule.js";
 import { SCORING, SUPPORTED_STAT_KEYS, UNSUPPORTED_CATEGORIES, pickSupported, type FantasyStatLine } from "./scoring.js";
 import { lineupKey, scoreSeason, scoreTeamWeek, type BlockInput, type SeasonInputs } from "./season.js";
-import { appendEvent, buildWeekFacts, newBatchId, ownerOf, seasonKey, weekContent, weekFactFromRow, type Provenance, type SeasonFact, type TeamWeekInput, type WeekFact, type WeekFactRow } from "./facts.js";
+import { appendEvent, buildWeekFacts, newBatchId, ownerOf, seasonFactFromRow, seasonKey, weekContent, weekFactFromRow, type Provenance, type SeasonFact, type SeasonFactRow, type TeamWeekInput, type WeekFact, type WeekFactRow } from "./facts.js";
 
 // ---------------------------------------------------------------------------------------------
 // stages
@@ -63,6 +63,8 @@ const ENROLL_STAGES = new Set([
   "freeAgencySummary", "trainingCamp", "trainingCampResults", "hoodedFigureEncounter", "coachingHiring",
   "preseason", "leagueDevelopments",
 ]);
+/** Stages in which a humans-only league has not yet been formed and drafted (see enableFantasy). */
+const HUMANS_ONLY_UNFORMED = new Set(["setup", "fantasyDraft"]);
 /** The fantasy draft may start once NFL rosters are reconciled (the free-agency summary is the check) and the pool is set. */
 const DRAFT_STAGES = new Set(["trainingCamp", "trainingCampResults", "hoodedFigureEncounter", "coachingHiring", "preseason", "leagueDevelopments"]);
 
@@ -263,7 +265,13 @@ export async function enableFantasy(leagueId: string, userId: string, on: boolea
       throw new ActionError("Fantasy football can only be switched on before the regular season starts. Try again in the next preseason.", 409);
     }
     refusePaused(info);
-    const short = poolShortfall(buildPool(await loadLeagueState(c, leagueId)));
+    const live = await loadLeagueState(c, leagueId);
+    // a humans-only league is cut down to its real teams, and every roster rebuilt in its player draft, as setup closes: before that
+    // the pool is the 32-team league's, which says nothing about the league that will play
+    if (isHumansOnly(live) && HUMANS_ONLY_UNFORMED.has(info.stage)) {
+      throw new ActionError("In a humans-only league fantasy football can be switched on once the league has formed and drafted its players (after the player draft), because the number of NFL teams, and so of eligible players, is not known before then.", 409);
+    }
+    const short = poolShortfall(buildPool(live));
     if (short) throw new ActionError(short, 409);
     if (f) await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]); // last season's, finished
     // hook_version = the live NFL version: nothing has been played that fantasy would have to catch up on
@@ -362,6 +370,12 @@ export function buildPool(state: LeagueState): PublicPlayer[] {
   return kept;
 }
 
+/** The seeded draft reached a pick no remaining player can fill legally (a pool too thin at the positions the last teams need). */
+export class DraftStuckError extends Error {}
+
+/** A pool needs this much room beyond the picks themselves: at 1.07x (8 teams, 128 players) the AI draft ran out of legal picks at pick 110-118 in 5 of 6 runs; at 1.33x (10 teams, 160) it never did. */
+export const POOL_MARGIN = 1.25;
+
 /**
  * Whether a league's NFL teams hold enough fantasy-eligible players for a ten-team draft of ROSTER_SIZE each: TOTAL_PICKS
  * distinct players, and at each position enough for every team's required starters. A small humans-only league (4 or 6
@@ -371,8 +385,9 @@ export function poolShortfall(pool: readonly PublicPlayer[]): string | null {
   const by: Record<string, number> = {};
   for (const p of pool) by[p.position] = (by[p.position] ?? 0) + 1;
   const lacking = FANTASY_POSITIONS.filter((pos) => (by[pos] ?? 0) < MIN_AT[pos] * FANTASY_TEAMS);
-  if (pool.length >= TOTAL_PICKS && lacking.length === 0) return null;
-  return `This league's NFL teams hold only ${pool.length} fantasy-eligible players, and a ${FANTASY_TEAMS}-team fantasy draft needs at least ${TOTAL_PICKS} (with enough at every position). Fantasy football is not available in a league this small.`;
+  const needed = Math.ceil(TOTAL_PICKS * POOL_MARGIN);
+  if (pool.length >= needed && lacking.length === 0) return null;
+  return `This league's NFL teams hold only ${pool.length} fantasy-eligible players, and a ${FANTASY_TEAMS}-team fantasy draft needs at least ${needed} (${TOTAL_PICKS} picks plus room for every team to fill its positions). Fantasy football is not available in a league this small.`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -467,7 +482,7 @@ async function advanceDraft(d: DraftCtx, members: Set<string>, opts: { now: Date
       team.autopilot = true;
     } else break;
     const pick = chooseFor(d, team);
-    if (!pick) throw new Error(`no legal pick for ${team.team_id} at ${d.f.pick_no}`);
+    if (!pick) throw new DraftStuckError(`no legal pick for ${team.team_id} at ${d.f.pick_no}`);
     await applyPick(d, team.team_id, pick.id, source, opts.pickHours);
     made++;
   }
@@ -757,13 +772,29 @@ async function catchUp(c: pg.PoolClient, leagueId: string, f: FantasyRow, versio
  * but the document's journal and fantasy's own tables, so a late run reaches the same answer an on-time one would.
  */
 export async function processCheckpoints(c: pg.PoolClient, leagueId: string, state: LeagueState, f: FantasyRow, version: string | null): Promise<void> {
+  // The league's season number rolls over in the offseason, AFTER enrollment may open (a new league enrolls in the offseason of the year
+  // before its first season; a continuing one in the preseason). A row still in enrollment has drafted, scored and locked nothing, so
+  // it simply follows the league into the season that is about to be played. (Without this the journal of every block of that season
+  // is for "a season fantasy is not enrolled in" and nothing is ever captured.)
+  if (f.status === "enrollment" && state.season > f.season) {
+    await c.query(`UPDATE fantasy_leagues SET season = $2 WHERE league_id = $1`, [leagueId, state.season]);
+    f.season = state.season;
+  }
   if (f.status !== "closed" && f.season === state.season && regSeasonStarted(state)) {
     const hours = (await c.query<{ pick_timeout_hours: number }>(`SELECT pick_timeout_hours FROM leagues WHERE id = $1`, [leagueId])).rows[0]?.pick_timeout_hours ?? 12;
     // the completion rule: the regular season has been advanced into, so the draft is over now
-    if (f.status === "enrollment") await beginDraft(c, leagueId, f, state, hours);
-    if (f.status === "drafting") {
-      const d = await loadDraft(c, leagueId, f);
-      await advanceDraft(d, await currentMemberIds(c, leagueId), { now: new Date(), force: true, pickHours: hours });
+    try {
+      if (f.status === "enrollment") await beginDraft(c, leagueId, f, state, hours);
+      if (f.status === "drafting") {
+        const d = await loadDraft(c, leagueId, f);
+        await advanceDraft(d, await currentMemberIds(c, leagueId), { now: new Date(), force: true, pickHours: hours });
+      }
+    } catch (err) {
+      if (!(err instanceof DraftStuckError)) throw err;
+      // a draft that cannot finish would fail this hook, and every recovery of it, for good: close fantasy with the reason instead. The NFL side is untouched.
+      const note = `The fantasy draft could not be completed (${err.message}), so there is no fantasy competition this season.`;
+      await c.query(`UPDATE fantasy_leagues SET status = 'closed', note = $2 WHERE league_id = $1`, [leagueId, note]);
+      f.status = "closed";
     }
     if (f.status === "active") {
       const plan = f.plan ?? blockPlan(state);
@@ -776,6 +807,7 @@ export async function processCheckpoints(c: pg.PoolClient, leagueId: string, sta
         await finalizeBlockWeeks(c, leagueId, f, plan, b);
       }
       await completeSeasonIfDone(c, leagueId, f, plan, version);
+      await discloseExitedBlocks(c, leagueId, f, state, plan, version);
     }
   }
   if (version) {
@@ -1088,6 +1120,34 @@ async function latestWeekFacts(c: Pick<pg.PoolClient, "query">, leagueId: string
  * A block has just locked with statistics: every week of it FINALIZES, once. A week fact (revision 1) per team and one
  * `week.finalized` outbox row carrying all of them, in this transaction. Idempotent: a week that has facts is skipped.
  */
+// the stages that are still before the playoffs; windows.ts of the betting module uses the same sets
+const BEFORE_PLAYOFFS = new Set(["preseason", "leagueDevelopments", "regularSeason", "tradeDeadline", "tradeDeadlineSummary", "midseasonFreeAgency", "midseasonFreeAgencySummary", "midseasonDepthChart"]);
+
+/**
+ * DISCLOSURE: a block is disclosable at the checkpoint that LEAVES it: the advance that starts the next block (the next block's first
+ * week has been played), or, for the last block, the advance out of the regular season. Until then its facts are final (see
+ * finalizeBlockWeeks) but not disclosable, so a consumer that credits on `block.disclosable` can never pay for a block a GM has not
+ * yet been allowed to see the end of. Derived from the saved league alone (played games and stage), so a recovery computes the same
+ * answer, and the event carries the current revision of every fact it discloses.
+ */
+async function discloseExitedBlocks(c: pg.PoolClient, leagueId: string, f: FantasyRow, state: LeagueState, plan: { ends: number[]; weeks: number }, version: string | null): Promise<void> {
+  const played = new Set(state.games.filter((g) => g.phase === "REG" && g.played).map((g) => g.week));
+  const left = !BEFORE_PLAYOFFS.has(state.stage);
+  const open = (await c.query<{ first_week: number; last_week: number }>(`SELECT first_week, last_week FROM fantasy_blocks WHERE league_id = $1 AND exit_version IS NULL ORDER BY first_week`, [leagueId])).rows;
+  for (const b of open) {
+    const isLast = b.last_week >= plan.weeks;
+    if (!(isLast ? left && played.has(plan.weeks) : played.has(b.last_week + 1))) continue;
+    const latest = await latestWeekFacts(c, leagueId, f.season);
+    const facts: (WeekFact | SeasonFact)[] = [...latest.values()].filter((w) => w.week >= b.first_week && w.week <= b.last_week).sort((x, y) => x.week - y.week || x.teamId.localeCompare(y.teamId));
+    if (isLast) {
+      const rows = (await c.query<SeasonFactRow>(`SELECT DISTINCT ON (team_id) * FROM fantasy_season_facts WHERE league_id = $1 AND season = $2 ORDER BY team_id, revision DESC`, [leagueId, f.season])).rows;
+      facts.push(...rows.map((r) => seasonFactFromRow(r, plan.weeks)));
+    }
+    await appendEvent(c, { leagueId, season: f.season, kind: "block.disclosable", week: null, batchId: `${leagueId}:${f.season}:block${b.first_week}:disclosed`, dedupeKey: `disc:${b.first_week}`, facts, block: { first: b.first_week, last: b.last_week }, exitVersion: version });
+    await c.query(`UPDATE fantasy_blocks SET exit_version = $3, exited_at = now() WHERE league_id = $1 AND first_week = $2`, [leagueId, b.first_week, version ?? "unversioned"]);
+  }
+}
+
 async function finalizeBlockWeeks(c: pg.PoolClient, leagueId: string, f: FantasyRow, plan: { ends: number[]; weeks: number }, block: { first: number; last: number }): Promise<void> {
   const sc = await loadScoring(c, leagueId, plan);
   const now = new Date().toISOString();

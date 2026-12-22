@@ -19,7 +19,7 @@ import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
  * transaction, and checks after every block that exactly the weeks played so far are finalized (each once), that the block locks
  * align with the plan, and that the season completes only after the final scheduled week.
  *
- * A league whose NFL teams cannot field a ten-team draft (4 and 6 teams hold 64 and 96 eligible players; the draft needs 120)
+ * A league whose NFL teams cannot field a ten-team draft (4, 6 and 8 teams hold 64, 96 and 128 eligible players; the rule needs 150: 120 picks plus room for every team to fill its positions)
  * is refused at enablement, in plain words: that is the format finding, and it is tested here too.
  *
  * What is real: the PostgreSQL, the server's own league creation/claim/withLeague transaction, the engine's block simulation,
@@ -115,7 +115,7 @@ describe("fantasy across league formats: plans come from the authoritative seaso
 });
 
 describe("fantasy refuses a league too small to hold a ten-team draft", () => {
-  for (const n of [4, 6]) {
+  for (const n of [4, 6, 8]) {
     maybe(`${n} teams: enablement is refused in plain words, and nothing is created`, async () => {
       const fx = await makeLeague(`small${n}`, n);
       await expect(enableFantasy(fx.leagueId, fx.users[0]!, true)).rejects.toThrow(/not available in a league this small/);
@@ -125,7 +125,7 @@ describe("fantasy refuses a league too small to hold a ten-team draft", () => {
 });
 
 describe("a complete season, finalized week by week, in every format that can hold fantasy", () => {
-  for (const key of ["10", "12"]) {
+  for (const key of (process.env.FORMAT_KEYS ?? "10,12").split(",")) {
     maybe(`${key === "nfl" ? "NFL format" : `${key}-team humans-only`}: every scheduled week captured once, locks align, completion only after the last week`, async () => {
       const fx = await makeLeague(`full${key}`, key === "nfl" ? "nfl" : Number(key));
       await enableFantasy(fx.leagueId, fx.users[0]!, true);
@@ -142,14 +142,43 @@ describe("a complete season, finalized week by week, in every format that can ho
           return { result: null, state: loaded.state };
         }, { actorUserId: fx.users[0]! });
         lastEnd = to;
+        const row = (await pool.query(`SELECT status, note, hook_version FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rows[0];
+        const nflVersion = (await pool.query(`SELECT version::text AS v FROM league_state WHERE league_id = $1`, [fx.leagueId])).rows[0].v;
+        const eligible = (await pool.query(`SELECT count(*)::int AS n FROM fantasy_players WHERE league_id = $1`, [fx.leagueId])).rows[0].n;
+        // a failure here must say WHY: fantasy's own row (status, note), the stored pool size and the hook's version against the NFL version
+        expect(row, `fantasy row after block ${from}-${to}: ${JSON.stringify({ ...row, nflVersion, storedPool: eligible })}`).toMatchObject({ status: "active" });
         const weeks = await currentWeekFacts(fx.leagueId);
         expect([...new Set(weeks.map((w) => w.week))].sort((a, b) => a - b)).toEqual(Array.from({ length: lastEnd }, (_, i) => i + 1)); // exactly the weeks played so far
         expect(weeks).toHaveLength(lastEnd * 10); // ten teams a week, each once
         expect((await readEvents(fx.leagueId)).filter((e) => e.kind === "week.finalized")).toHaveLength(lastEnd);
+        // THE TIMELINE. Simulating a block locks it and finalizes its weeks, but does NOT disclose it: block k is disclosable only when
+        // the advance that starts block k+1 commits (the same advance that finalizes block k+1's weeks), never in its own advance.
+        const disclosed = (await readEvents(fx.leagueId, 0, 500)).filter((e) => e.kind === "block.disclosable");
+        const k = blocks.findIndex(([a]) => a === from);
+        expect(disclosed.map((e) => [e.block!.first, e.block!.last]), `disclosures after block ${from}-${to}`).toEqual(blocks.slice(0, k));
+        if (k > 0) {
+          const e = disclosed[k - 1]!;
+          expect(e.facts.every((x: any) => x.week >= blocks[k - 1]![0] && x.week <= blocks[k - 1]![1])).toBe(true);
+          expect(e.facts).toHaveLength((blocks[k - 1]![1] - blocks[k - 1]![0] + 1) * 10);
+          expect(e.exitVersion).toBe(nflVersion); // the checkpoint that left the block is the one that started this one
+        }
         const done = (await pool.query(`SELECT completed_at FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rows[0].completed_at;
         if (to < plan.weeks) expect(done).toBeNull(); // not before the final required week
         else expect(done).not.toBeNull();
       }
+
+      // the last block is disclosed by leaving the regular season, not by being simulated; its event also carries the season facts
+      expect((await readEvents(fx.leagueId, 0, 500)).filter((e) => e.kind === "block.disclosable")).toHaveLength(blocks.length - 1);
+      await withLeague(fx.leagueId, async (loaded) => {
+        (loaded.state as { stage: string }).stage = "playoffs";
+        return { result: null, state: loaded.state };
+      }, { actorUserId: fx.users[0]! });
+      const all = (await readEvents(fx.leagueId, 0, 500)).filter((e) => e.kind === "block.disclosable");
+      expect(all.map((e) => [e.block!.first, e.block!.last])).toEqual(blocks);
+      const lastEvent = all[all.length - 1]!;
+      expect(lastEvent.facts.filter((x: any) => x.kind === "fantasy-final")).toHaveLength(10);
+      expect(lastEvent.facts.filter((x: any) => x.kind === "fantasy-week")).toHaveLength((blocks[blocks.length - 1]![1] - blocks[blocks.length - 1]![0] + 1) * 10);
+      expect((await pool.query(`SELECT count(*)::int AS n FROM fantasy_blocks WHERE league_id = $1 AND exit_version IS NOT NULL`, [fx.leagueId])).rows[0].n).toBe(blocks.length);
 
       // block locks align with the plan; each block was locked with its own statistics
       const locked = (await pool.query(`SELECT first_week, last_week, stats_ok FROM fantasy_blocks WHERE league_id = $1 ORDER BY first_week`, [fx.leagueId])).rows;

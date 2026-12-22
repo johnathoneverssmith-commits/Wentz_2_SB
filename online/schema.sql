@@ -240,6 +240,9 @@ CREATE TABLE IF NOT EXISTS fantasy_blocks (
   locked_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (league_id, first_week)
 );
+-- the NFL checkpoint that LEFT this block (the advance that starts the next one, or leaves the regular season): its disclosure point
+ALTER TABLE fantasy_blocks ADD COLUMN IF NOT EXISTS exit_version TEXT;
+ALTER TABLE fantasy_blocks ADD COLUMN IF NOT EXISTS exited_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS fantasy_week_stats (
   league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
@@ -347,7 +350,7 @@ CREATE TABLE IF NOT EXISTS fantasy_events (
   league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
   seq        INTEGER NOT NULL,                          -- gapless per league, assigned under the fantasy row lock
   event_id   TEXT NOT NULL UNIQUE,
-  kind       TEXT NOT NULL CHECK (kind IN ('week.finalized','week.revised','season.completed','season.revised')),
+  kind       TEXT NOT NULL CHECK (kind IN ('week.finalized','week.revised','season.completed','season.revised','block.disclosable')),
   batch_id   TEXT NOT NULL UNIQUE,
   dedupe_key TEXT NOT NULL,
   season     INTEGER NOT NULL,
@@ -357,6 +360,14 @@ CREATE TABLE IF NOT EXISTS fantasy_events (
   PRIMARY KEY (league_id, seq),
   UNIQUE (league_id, dedupe_key)
 );
+
+-- the kind list grew (block.disclosable): widen the constraint on a database created before it, once
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'fantasy_events'::regclass AND contype = 'c' AND conname = 'fantasy_events_kind_check' AND pg_get_constraintdef(oid) NOT LIKE '%block.disclosable%') THEN
+    ALTER TABLE fantasy_events DROP CONSTRAINT fantasy_events_kind_check;
+    ALTER TABLE fantasy_events ADD CONSTRAINT fantasy_events_kind_check CHECK (kind IN ('week.finalized','week.revised','season.completed','season.revised','block.disclosable'));
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS fantasy_event_cursors (
   consumer   TEXT NOT NULL,

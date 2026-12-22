@@ -80,7 +80,7 @@ export interface SeasonFact {
   visibleAt: VisibleAt;
 }
 
-export type EventKind = "week.finalized" | "week.revised" | "season.completed" | "season.revised";
+export type EventKind = "week.finalized" | "week.revised" | "season.completed" | "season.revised" | "block.disclosable";
 export interface FantasyEvent {
   leagueId: string;
   seq: number;
@@ -91,6 +91,9 @@ export interface FantasyEvent {
   week: number | null;
   /** complete facts for every affected team (week facts, or season facts) */
   facts: (WeekFact | SeasonFact)[];
+  /** block.disclosable only: the block that was left, and the NFL version of the checkpoint that left it */
+  block?: { first: number; last: number };
+  exitVersion?: string | null;
   createdAt: string;
 }
 
@@ -205,8 +208,8 @@ export async function currentSeasonFacts(leagueId: string): Promise<SeasonFact[]
   return rows.map((r) => seasonFactFromRow(r, f?.plan?.weeks ?? 0));
 }
 
-interface EventRow { league_id: string; seq: number; event_id: string; kind: EventKind; batch_id: string; season: number; week: number | null; payload: { facts: (WeekFact | SeasonFact)[] }; created_at: Date }
-const eventFromRow = (r: EventRow): FantasyEvent => ({ leagueId: r.league_id, seq: r.seq, eventId: r.event_id, kind: r.kind, batchId: r.batch_id, season: r.season, week: r.week, facts: r.payload.facts, createdAt: r.created_at.toISOString() });
+interface EventRow { league_id: string; seq: number; event_id: string; kind: EventKind; batch_id: string; season: number; week: number | null; payload: { facts: (WeekFact | SeasonFact)[]; block?: { first: number; last: number }; exitVersion?: string | null }; created_at: Date }
+const eventFromRow = (r: EventRow): FantasyEvent => ({ leagueId: r.league_id, seq: r.seq, eventId: r.event_id, kind: r.kind, batchId: r.batch_id, season: r.season, week: r.week, facts: r.payload.facts, ...(r.payload.block ? { block: r.payload.block, exitVersion: r.payload.exitVersion ?? null } : {}), createdAt: r.created_at.toISOString() });
 
 /** Events of one league after `afterSeq`, oldest first. `seq` is gapless, so a consumer can detect a hole instead of silently skipping. */
 export async function readEvents(leagueId: string, afterSeq = 0, limit = 100): Promise<FantasyEvent[]> {
@@ -244,12 +247,12 @@ export async function leaguesWithUnread(consumer: string): Promise<{ leagueId: s
 export type Queryable = Pick<pg.PoolClient, "query">;
 
 /** Appends one outbox row. Must run under the league's `fantasy_leagues FOR UPDATE` lock (that is what makes `seq` gapless). */
-export async function appendEvent(c: Queryable, e: { leagueId: string; season: number; kind: EventKind; week: number | null; batchId: string; dedupeKey: string; facts: (WeekFact | SeasonFact)[] }): Promise<boolean> {
+export async function appendEvent(c: Queryable, e: { leagueId: string; season: number; kind: EventKind; week: number | null; batchId: string; dedupeKey: string; facts: (WeekFact | SeasonFact)[]; block?: { first: number; last: number }; exitVersion?: string | null }): Promise<boolean> {
   const r = await c.query(
     `INSERT INTO fantasy_events (league_id, seq, event_id, kind, batch_id, dedupe_key, season, week, payload)
      SELECT $1, COALESCE(max(seq), 0) + 1, $2, $3, $4, $5, $6, $7, $8 FROM fantasy_events WHERE league_id = $1
      ON CONFLICT (league_id, dedupe_key) DO NOTHING`,
-    [e.leagueId, `evt-${randomUUID()}`, e.kind, e.batchId, e.dedupeKey, e.season, e.week, JSON.stringify({ facts: e.facts })],
+    [e.leagueId, `evt-${randomUUID()}`, e.kind, e.batchId, e.dedupeKey, e.season, e.week, JSON.stringify({ facts: e.facts, ...(e.block ? { block: e.block, exitVersion: e.exitVersion ?? null } : {}) })],
   );
   return (r.rowCount ?? 0) > 0;
 }

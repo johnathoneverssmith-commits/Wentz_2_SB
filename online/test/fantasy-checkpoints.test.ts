@@ -307,6 +307,23 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
     expect(await reconcileBlock(fx.leagueId, fx.users[0]!, 1, "again, nothing differs", "req-2")).toMatchObject({ changed: 0, revision: 2 });
   });
 
+  maybe("a fantasy row enrolled in the offseason follows the league into the season that is played (the season number rolls over after enrollment opens)", async () => {
+    const f2 = await makeLeague("rollover", 2);
+    await setStage(f2.leagueId, "coachingDraft");
+    await enableFantasy(f2.leagueId, f2.users[0]!, true);
+    for (const u of f2.users) await enroll(f2.leagueId, u);
+    const s0 = await readState(f2.leagueId);
+    const seasonOf = async () => (await pool.query(`SELECT season, status FROM fantasy_leagues WHERE league_id = $1`, [f2.leagueId])).rows[0];
+    expect((await seasonOf()).season).toBe(s0.season);
+    // the next NFL commit after the league's season rolls over (what the offseason does) re-binds the still-enrolling row
+    await withLeague(f2.leagueId, async (loaded) => {
+      (loaded.state as { season: number }).season = s0.season + 1;
+      (loaded.state as { stage: string }).stage = "preseason";
+      return { result: null, state: loaded.state };
+    }, { actorUserId: f2.users[0]! });
+    expect(await seasonOf()).toMatchObject({ season: s0.season + 1, status: "enrollment" });
+  });
+
   maybe("a consumer that uses only the read interface: duplicates, out-of-order revisions and restarts all converge on the facts tables", async () => {
     // A stand-in for the wallet-side reader (which does not exist yet in #156): it sees ONLY readEvents and a cursor, keys every
     // fact by its logical id (league, season, kind, week, team), and keeps the highest revision. It computes no amount.

@@ -361,3 +361,14 @@ describe("AI managers see only public information", () => {
   });
   it("FANTASY_TEAMS is ten", () => expect(FANTASY_TEAMS).toBe(10));
 });
+
+describe("pool shortfall", () => {
+  const mk = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, position: (["QB", "RB", "WR", "TE"] as const)[i % 4] })) as never;
+  it("needs 150 eligible players (120 picks plus room), by the measured 16 per team", async () => {
+    const { poolShortfall } = await import("../src/fantasy/store.js");
+    expect(poolShortfall(mk(128))).toMatch(/at least 150/); // 8 teams: the draft ran out of legal picks at 110-118
+    expect(poolShortfall(mk(96))).not.toBeNull();
+    expect(poolShortfall(mk(160))).toBeNull(); // 10 teams
+    expect(poolShortfall(mk(192))).toBeNull(); // 12 teams
+  });
+});

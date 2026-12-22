@@ -120,16 +120,84 @@ Plan and length come from `seasonShape` / `blockPlan`, never assumed. Verified b
 | NFL | 18 | 4, 9, 13, 18 | full season tested in fantasy-checkpoints.test.ts |
 | humans-only, 4 teams | 18 | 4, 9, 13, 18 | **refused**: 64 eligible players |
 | humans-only, 6 teams | 15 | 7, 15 | **refused**: 96 eligible players |
-| humans-only, 8 teams | 14 | 7, 14 | plan verified; **marginal**: 128 eligible players against 120 needed, so some leagues (ambiguous names, thin positions) are closed by the pool check. No full season run |
-| humans-only, 10 teams | 18 | 4, 9, 13, 18 | full season tested |
+| humans-only, 8 teams | 14 | 7, 14 | **refused**: 128 eligible players, under the 150 required |
+| humans-only, 10 teams | 18 | 4, 9, 13, 18 | full season tested, and a complete real-path journey (below) |
 | humans-only, 12 teams | 22 | 11, 22 | full season tested (the non-18-week complete season) |
 
-A ten-team draft needs 120 distinct players and enough at every position, so a league whose NFL teams hold fewer eligible players cannot run it. Enablement
-is refused in plain words (409, "not available in a league this small"); the draft start re-checks and closes fantasy with that note rather than stalling.
-For each format that can hold fantasy, a complete season is played one block per transaction, and after every block exactly the weeks played so far have facts
-(each once, ten teams a week), block locks equal the plan, and `season.completed` appears only after the final scheduled week.
-**Caveat:** the humans-only *state* in these tests is the standard league cut down the way `formHumansOnlyLeague` cuts one but keeping real rosters (the real
-stage flow needs a whole NFL player draft; `humans-only-circuit.test.ts` covers that flow without fantasy). Fantasy has not been played through that real flow.
+### Why 4-, 6- and 8-team leagues cannot hold the ten-team competition (a product decision, not a bug)
+
+Traced through the real humans-only flow (nine configurations, humans 2 to 10, `fantasyDraft` through the first regular-season advance): every NFL team
+contributes exactly **16 fantasy-eligible players** (3 QB, 4 RB, 6 WR, 3 TE; the rest of a 53-man roster is other positions). A humans-only league has 4, 6, 8,
+10 or more teams, so the eligible pool is **64, 96, 128, 160** or more (measured: 64/96/128/160 for 4/6/8/10 teams). The approved competition is ten fantasy teams of
+twelve players, each player on at most one roster: **120 picks**, and each team needs QB1 RB2 WR2 TE1 + FLEX, with caps (QB 3, RB 6, WR 6, TE 3).
+- 4 teams (64) and 6 teams (96) are below 120: the draft physically cannot fill.
+- 8 teams (128) clears 120 by 8, but the draft cannot finish: in 5 of 6 local runs the AI picked into a corner (`no legal pick for ai-4`; the three runs whose log I captured stopped at picks 110, 111 and 118) because the last teams need positions only the few leftover players do not have. A real league has the same shortage.
+- 10 teams (160) never failed. The rule enforced is therefore `pool >= 150` (120 x 1.25), an **empirical margin, not a proof**.
+
+**Options** (none applied; approved lineup sizes, team counts and eligibility are unchanged, so these need a decision):
+1. *Keep refusing* (current). Simple and safe. A 4/6/8-team league never gets fantasy. Cost: those leagues, the smallest and likely the most casual, are excluded.
+2. *Fewer fantasy teams in small leagues* (e.g. 4 or 6 teams of 12 from 64/96 players). Fits the pool, but changes the approved ten-team structure, schedule balance and the 10-human limit.
+3. *Smaller rosters in small leagues* (fewer than 12 per team). Changes the approved 12-player rosters and lineup/bench sizes.
+4. *Let teams share players* in small leagues. Breaks the approved one-player-per-roster rule and the draft.
+5. *Widen eligibility* (K, DEF, more depth players or other positions). Changes the approved player eligibility, and the stat coverage is not there for K/DEF.
+6. *Draft from last season's or a generated pool* in small leagues. Breaks independence from the league's NFL rosters.
+Recommendation (not a decision): keep 1 until the owner chooses between 2 and 3 for small leagues.
+
+When a draft nevertheless cannot complete (`DraftStuckError`), fantasy closes with a note instead of failing its commit hook on every recovery. This branch is defensive and
+has **no test of its own**: the 150 rule keeps it unreachable in the formats here.
+
+### The 8-team CI failure, as actually diagnosed
+
+The first CI run of `4fef073` failed `fantasy-formats.test.ts` (8-team full season: no week facts after block 1). I first attributed it to the pool check; that was wrong
+and unproven. Reproduced locally in 5 of 6 runs (the three with captured logs are quoted): fantasy's row stayed `enrollment` with no note and `hook_version` 4 behind NFL version 5, and the
+server logged `a post-write hook failed and was skipped ... no legal pick for ai-4 at 111` (110, 118, 111 in different runs). So the guard that stopped it was the AI draft's own
+"no legal pick" error inside the commit hook (rolled back by the savepoint, retried by recovery, failing again), **not** the eligible-count guard (128 >= 120 passed it) and
+**not** contention. The NFL commit was unaffected. Fixes: the 150 rule, the stuck-draft closure, and a failure message in the test that names status, note, version and pool size.
+
+### The local `prepare-http.test.ts` failures (evidence, not a verdict)
+
+Two tests failed in one local run of the whole online suite on `fcbd25a`'s successor (full run in parallel on one database, as CI does); both passed alone, twice, and again in a later full run
+on the same code plus later commits (1224 passed). What the saved log shows:
+- Test 1 (`a GM's journey ...`): `expected +0 to be 1` for `hit`. Its logged events, in order: `queued` (league 7222345a, v5), `invalidated`, `queued` (v6), **`miss` reason `still-running`**,
+  `prepared` (v6, simMs 3849, waitMs 2514), `invalidated`. So the press reached the server while that league's preparation was still running; nothing was reusable; the real transaction ran instead.
+- Test 2 (`a second process ...`): a cascade. Its own expected `miss ... fingerprint-mismatch ... ["players"]` DID appear (the test edits a player on purpose); the failing assertion was that
+  the `hit` count from test 1 is still 1, which test 1's failure had left at 0.
+- Likely mechanism, **inferred from the log, not proven**: the test waits with `A.count("prepared") >= 1` / `> preparedBefore`, which counts `prepared` events of **every league** the server logs. The same
+  log contains `prepared` events for two other leagues (`341cf4cf...` REG1-4 v3, `615cbe56...` REG5-9 v77) that belong to other suites running at the same time against the shared database. Such an event can
+  satisfy the wait before the test's own league is prepared, and the press then lands on a still-running preparation. That is a test-isolation weakness in #155's test (it predates fantasy),
+  made more likely by any additional suite that leaves leagues at preparable checkpoints, which my new suites do.
+- Not established: whether the fantasy hook or my schema/outbox changes affect preparation (the 10-12 fantasy and prepared-block suites assert they do not), and whether load alone would reproduce it.
+  I did not change `prepare-http.test.ts` (it is #155's); a fix is to count only events for the test's own league. Evidence kept: the failing run's log (`/tmp/online-full4.log`, ephemeral) and the excerpts above.
+
+### Checkpoint timeline
+
+Five different moments, never conflated:
+
+| moment | when | what happens | where it is visible |
+|---|---|---|---|
+| lineup lock | the NFL advance that SIMULATES block k, in its transaction | every team's lineup for block k is frozen (provenance recorded) | `fantasy_lineups.locked_at`, `fantasy_blocks` row |
+| stats capture | the same transaction | the block's persisted statistics are journaled from the saved league, never estimated | `fantasy_journal`, `fantasy_week_stats` |
+| internal finality | the same transaction | each week of block k is scored; week facts r1 and `week.finalized` events are written | `fantasy_week_facts`, outbox |
+| disclosure | the NFL advance that LEAVES block k: the one that starts block k+1 (its first week is played), or for the last block the advance out of the regular season | `block.disclosable` event, carrying the current revision of every fact of the block (plus the season facts for the last block) | outbox, `fantasy_blocks.exit_version` |
+| Credit eligibility | the wallet's decision, **keyed on `block.disclosable` only** | not computed in fantasy; no amount exists here; rewards stay disabled | the wallet |
+
+Simulating a block therefore publishes nothing rewardable: its facts are final but not disclosable until the league has moved past it. This matches the betting module's own
+funds timeline (a bet on block k settles at the checkpoint that leaves block k). Tested for the 10- and 12-team seasons (a block is absent from the disclosures after its own advance,
+present with exact weeks and the exit version after the next one, and the last block after the stage reaches the playoffs), and in the real-path journey below.
+
+### A complete journey through the real paths (10 teams)
+
+`fantasy-humans-only-journey.test.ts`: nine users claim seats in a new `humansOnly` league; setup closes (the league forms as 9 people + 1 CPU team); the league's own player draft,
+coaching draft and training camp are played with the same `decide*` actions the screens call; every advance is the real `readyUp` transaction (block simulation, the
+fantasy commit hook inside it); enabling before the league has formed is refused with its reason; fantasy is switched on and nine enroll after the player draft; the **turn-based
+fantasy snake draft** runs (AI turns settle, each human takes their own pick: 9 x 12 human picks, 12 AI); one human submits block 1's lineup before the advance that locks it; the
+regular season is played to the playoffs. It asserts 18 weeks x 10 teams of facts, once each, four blocks locked and disclosed at [1,4],[5,9],[10,13],[14,18], one
+`season.completed`, ranks 1 to 10, provenance (the person who submitted is `human_submitted`, the others `automatic_fallback`), and no fantasy key in the NFL document. It is **not HTTP**
+(the browser journey covers HTTP, for an NFL-format league) and it stops at the playoffs.
+
+**It found a real defect:** the league's season number rolls over (2026 to 2027) in the offseason, after enrollment may open, so a fantasy row enabled in the offseason was bound to
+the old season and every block's journal was refused as belonging to a season fantasy was not in: nothing locked or scored. A row still in enrollment now follows the league's season.
+Also from the same flow: in a humans-only league fantasy can be switched on only after the league has formed and drafted (the eligible count is not knowable before).
 
 ### Consumer contract (stand-in reader)
 

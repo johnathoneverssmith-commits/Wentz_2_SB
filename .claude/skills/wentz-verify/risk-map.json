@@ -37,6 +37,7 @@
     "fantasy-checkpoints.test.ts",
     "fantasy-prepared.test.ts",
     "fantasy-formats.test.ts",
+    "fantasy-humans-only-journey.test.ts",
     "prepare-db.test.ts",
     "prepare-http.test.ts",
     "sim-timeout-db.test.ts",
