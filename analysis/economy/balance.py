@@ -85,6 +85,7 @@ class User:
         s.inc = dict(allow=0, weekly=0, place=0, relief=0)
         s.spent = s.bet_net = s.capped = s.recovered = 0
         s.tickets = s.relief = 0
+        s.stakes = s.peak_reserved = 0
         s.block_net = 0
 
     def earn(s, p, amt, source):
@@ -119,7 +120,7 @@ def place_bets(p, users, rng, wi):
     order = bettors[:]
     rng.shuffle(order)          # the approved worst-record order after window 1 is not modelled
     out, staked, pending = set(), {}, []
-    for rnd in range(3):
+    for rnd in range(p.get("picks", 3)):
         for u in (order if rnd % 2 == 0 else order[::-1]):
             if id(u) in out or not board:
                 continue
@@ -158,7 +159,8 @@ def place_bets(p, users, rng, wi):
                 payout = stake + profit
             u.block_net += payout - stake
             u.bet_net += payout - stake
-            pending.append((u, payout))
+            u.stakes += stake
+            pending.append((u, payout, stake))
     return pending
 
 
@@ -197,17 +199,19 @@ def fantasy_week(p, teams, pairs, rng, table):
     return pay
 
 
-def season(p, users, rng, season_no, stats):
+def season(p, users, rng, season_no, stats, streams=None):
     """One league season. Funds settled at the checkpoint leaving a block follow the approved D15 timeline."""
+    S = streams or (lambda *key: rng)    # formats.py passes separate streams to get common random numbers
     nfl = p["format"] == "nfl"
-    blocks = p["nfl_weeks"] if nfl else p["ho_weeks"]
+    blocks = p.get("blocks") or (p["nfl_weeks"] if nfl else p["ho_weeks"])
+    dl = p.get("deadline_block", 1 if nfl else 0)      # index of the block that ends at the trade deadline
     n = len(blocks)
     for u in users:
         u.season_reset()
     live = [u for u in users if u.join <= season_no]
     fantasy_humans = live[:10]           # an 11th human cannot enrol
     teams = fantasy_humans + [None] * (10 - len(fantasy_humans))
-    rng.shuffle(teams)
+    S("teams").shuffle(teams)
     table = [[0, 0.0] for _ in range(10)]
     rounds = schedule(sum(blocks))
     queue = []                           # [settles_after_window, user, amount, kind]
@@ -216,24 +220,21 @@ def season(p, users, rng, season_no, stats):
     def settle(upto):
         for item in [q for q in queue if q[0] <= upto]:
             queue.remove(item)
-            _, u, amt, kind = item
+            _, u, amt, kind = item[:4]
             if kind == "bet":
                 u.credit(p, amt)
             elif kind == "corr" and amt < 0:
                 u.debit_correction(-amt)
+                u.inc["weekly"] += amt          # issuance is the net change to the reward already counted
             else:
                 u.earn(p, amt, "weekly")
 
     for w in range(n):
-        # what has settled by the time turns are taken in window w (0-based)
-        if nfl:
-            settle(w - 2)
-            if w == 2 and rng.random() < p["w3_sees_b2"]:
-                settle(1)
-        else:
-            settle(w - 2)
-            if w == 1 and rng.random() < p["w3_sees_b2"]:      # two windows: only late W2 turns see block 1
-                settle(0)
+        # what has settled by the time turns are taken in window w (0-based). A block is disclosed at the checkpoint leaving
+        # it; only the block ending at the deadline is disclosed early enough for some late turns of the next window.
+        settle(w - 2)
+        if w >= 1 and w - 1 == dl and S("late", w).random() < p["w3_sees_b2"]:
+            settle(w - 1)
         for u in live:
             if u.a["active"] or p["allowance_to_inactive"]:
                 u.earn(p, installment(p["allowance_total"], n, w + 1), "allow")
@@ -250,21 +251,25 @@ def season(p, users, rng, season_no, stats):
             mode = u.a["events"]
             limit = {"never": 0, "one": 1, "eager": p["event_max"]}[mode]
             target = math.ceil((w + 1) * limit / n)     # spread the season's tickets across its windows
+            if p.get("buy_all_first"):
+                target = limit
             while u.tickets < target and u.bal >= p["event_price"]:
                 u.bal -= p["event_price"]
                 u.spent += p["event_price"]
                 u.tickets += 1
         if p["betting"]:
-            for u, payout in place_bets(p, live, rng, w):
-                queue.append([w, u, payout, "bet"])
+            for u, payout, stake in place_bets(p, live, S("bet", w), w):
+                queue.append([w, u, payout, "bet", stake])
+            for u in live:
+                u.peak_reserved = max(u.peak_reserved, sum(q[4] for q in queue if q[1] is u and q[3] == "bet"))
         sums, fixes = {}, []
         for _ in range(blocks[w]):
-            pay = fantasy_week(p, teams, rounds[week], rng, table)
+            pay = fantasy_week(p, teams, rounds[week], S("fantasy", week), table)
             week += 1
             for i, amt in pay.items():
                 u = teams[i]
                 sums[i] = sums.get(i, 0) + amt
-                if p["corr_rate"] and rng.random() < p["corr_rate"]:
+                if p["corr_rate"] and S("corr", week).random() < p["corr_rate"]:
                     d = p["win"] - p["loss"]
                     fixes.append([w, u, -d if amt >= p["win"] else d, "corr"])
         for i, amt in sums.items():
@@ -286,10 +291,14 @@ def season(p, users, rng, season_no, stats):
             stats.setdefault((u.kind, k), []).append(getattr(u, k))
         stats.setdefault((u.kind, "owed_end"), []).append(u.owed)
         issued = sum(u.inc.values())
+        for k, v in (("gross", issued), ("recovered", u.recovered), ("stakes", u.stakes), ("peak_reserved", u.peak_reserved),
+                     ("weekly_per_week", u.inc["weekly"] / games), ("end_spendable", u.bal)):
+            stats.setdefault((u.kind, "x_" + k), []).append(v)
         stats.setdefault(("all", "net_issue"), {}).setdefault(season_no, []).append(issued - u.spent + u.bet_net - u.capped)
     # rollover decay: first carry_free in full, a share of the rest, up to carry_max
     for u in live:
         keep = min(u.bal, p["carry_free"]) + p["carry_rate"] * max(0, u.bal - p["carry_free"])
+        stats.setdefault((u.kind, "x_decay"), []).append(u.bal - int(min(keep, p["carry_max"])))
         u.bal = int(min(keep, p["carry_max"]))
 
 

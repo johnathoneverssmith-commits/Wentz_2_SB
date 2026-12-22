@@ -18,6 +18,9 @@ python3 analysis/economy/balance.py                                        # -> 
 npx tsx analysis/economy/event_effect.ts --seeds 800 --shards 4 --shard 0  # shards 0..3 -> artifacts/economy/event_effect.json
 ```
 
+**League formats** are compared, factor by factor, in `docs/ECONOMY_FORMATS.md`; it supersedes the humans-only
+figures below where they differ.
+
 ## Model
 
 600 leagues of 10 GMs over 10 seasons per main scenario (300 leagues for sensitivity and strategy, 5 seasons for
