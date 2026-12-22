@@ -98,21 +98,20 @@ exists to hold a ledger.
 | Source | Value and status | Notes |
 |---|---|---|
 | Starting balance | 600 **[P]**; *the same for every human* **[APPROVED RULE]**; the amount is unapproved | Once per (user, league) |
-| Seasonal allowance | **240 Credits per eligible human [APPROVED PLAYTEST]**, distributed across the actual blocks so every supported format issues the same total: installment i = `floor(240·i/n) − floor(240·(i−1)/n)` ⇒ NFL 60/60/60/60, humans-only 120/120 **[APPROVED RULE: equal total and exact deterministic rounding]** | Installment i is credited when window i opens (§14.1). Late joining, inactivity, departure and delegation eligibility are separate and **not approved** |
+| Seasonal allowance | **240 Credits per eligible human [APPROVED PLAYTEST]**, distributed across the actual blocks so every supported format issues the same total: installment i = `floor(240·i/n) − floor(240·(i−1)/n)` ⇒ four windows 60/60/60/60, two windows 120/120 **[APPROVED RULE: equal total and exact deterministic rounding]**; the window count comes from the league's shape: the NFL has four, and a humans-only league has two unless its shape is 18 weeks with the deadline at week 9 (the 4- and 10-team sizes), which has four | Installment i is credited when window i opens (§14.1). Late joining, inactivity, departure and delegation eligibility are separate and **not approved** |
 | Fantasy weekly result | win **20**, tie **10**, loss **5** **[APPROVED PLAYTEST]** | Head-to-head result against any opponent, AI included **[APPROVED RULE]** |
 | Weekly high score | **+10** **[APPROVED PLAYTEST]**, judged across all ten teams; **each tied human receives the full bonus; an AI receives nothing** **[APPROVED RULE]** | |
 | Fantasy lineup participation | **No participation reward and no provenance-based eligibility is approved.** Whether weekly results pay only for human-set lineups is **undecided** (the model shows both) | Earlier proposals of 5/week for human-set lineups are withdrawn |
 | Season placement, ranks 1-10 | **200 / 120 / 70 / 70 / 40 / 20 / 10 / 10 / 0 / 0 [APPROVED PLAYTEST]**, by overall rank among all ten **[APPROVED RULE]**; AI-held places unissued, never redistributed | Issued only to accounts that are current members at season completion (§14.2) |
 | Relief grant | top up to **120** at a block open, max **2×/season** **[P]** | The only catch-up |
-Hard clamp: nothing mints more than **1,000 Cr per user per season** (excess unpaid, logged).
+**No runtime issuance clamp [OWNER-APPROVED 2026-12-22, first release].** Approved awards are never reduced because of issuance order, a season total or any ceiling. The earlier proposal of a 1,000-Credit hard clamp (mine, never approved) is **withdrawn**. The model keeps one **informational diagnostic only**: *gross faucet issuance per account, per league, per season*, with the threshold 1,000 Credits, which **blocks nothing, approves nothing and is not an issuance maximum**. It counts the Credits newly created by allowance installments, weekly rewards, season-placement rewards and relief grants. It does **not** count the starting balance, wager payouts, profit or returned stakes, event refunds, amounts recovered under D13 (recovery changes what is spendable, not what was issued) or a correction except as the net change to a reward already counted. No production logging or enforcement is part of this conceptual work.
 
 ### 3.3 Sinks and limits
 - **Event tickets**: 80–250 Cr; **max 3 positive self tickets per user per season** whatever the balance.
 - **House margin** ~8% single, ~12% parlay (a sink); **balance cap 2,000**; **rollover** in this order: settle futures → pay
   fantasy placement → decay → new allowance. Decay: first 800 carry 100%, above that 40%, carryover max 1,400.
 - **Wager limits**: min 10; max `min(100, 25% of available)` per ticket; **250 open stake per block**; parlay stake ≤ 50;
-  payout cap 800/ticket; block net-win cap 400 (the quote shows the already-clamped `maxPayout`); futures reserve ≤ 25% of
-  available and ≤ 200/season.
+  payout cap 800/ticket; block net-win cap 400 (the quote shows the already-clamped `maxPayout`); futures stakes count toward a separate seasonal futures budget (provisional ≤ 200) and the overall outstanding exposure limit, and ≤ 25% of available (§6.6).
 - **Own-team-backing wagers [RECOMMENDED, not approved]** carry half these stake limits (§4.5).
 
 ### 3.4 Membership
@@ -126,9 +125,8 @@ Hard clamp: nothing mints more than **1,000 Cr per user per season** (excess unp
 R6 season exclusions are **kept** through leave/rejoin within the same season, so leaving does not reset them.
 
 ### 3.5 AI fantasy teams
-They may fill matchups and standings and affect no wallet: no ledger account; **placement Credits are assigned on the
-human-only rank** (an AI never occupies a payout slot); beating an AI pays the normal weekly amount; a CPU-run seat earns
-nothing for anyone; no AI wager or purchase exists. The fantasy-side flag and rank source are **UNANSWERED** (§11).
+They may fill matchups and standings and affect no wallet: no ledger account; **placement is ranked among all ten fantasy teams and an AI team's place is never paid**: its award is unissued and not redistributed [APPROVED]; beating an AI pays the normal weekly amount; a CPU-run seat earns
+nothing for anyone; no AI wager or purchase exists. The fantasy facts carry the owner kind and a unique rank (§11).
 
 ---
 
@@ -288,12 +286,12 @@ is that no accept/reject decision depends on a settlement that user has not yet 
 
 **Fantasy agent reply 2026-12-22 (PR #157 head `da67f05`, draft, CI green, per the agent):** it is HOLDING the outbox/batch/revision work until its own user confirms scope (my messages are not user instructions). Built: week facts with revision and key; AI teams flagged `human:false`, `userId` null; audited commissioner-only corrections (revision+1); season `completed_at`; lineup provenance; `REWARDS_APPROVED=false`, no `grant()`. Not built: outbox and consumer cursors, batched `week.revised`/`season.revised`, `supersedes`/`batchId`, `human_delegated`, durable per-week finalisation separate from lock, non-18-week completion tests. **Conflict with #155:** it keeps two top-level league keys, `fantasyFootball` and `fantasyJournal`, which are in the preparation fingerprint (the journal survives multi-block commit and hook failures); an edit to the journal during a decision window would invalidate preparation unless #155 classifies them irrelevant (owner approval) or the journal moves out of `league_state`. A lineup edit itself touches neither key.
 
-**Betting agent draft design received 2026-12-22 (PR #156 head `852f1ba`, draft, off by default; its report, not verified by me):** draft per market window (futures ride the first window); a turn is one selection plus stake, or a pass, validated and committed atomically with its reservation and turn advance; an offering (`kind|subject|line|side`) is claimed by primary key; the opposite side stays open; nobody holds both sides; a parlay claims all legs or none; draft tables are outside the league document (no preparation invalidation); settlement in the advance transaction from saved games, idempotent, void rows for never-played games, forced finalisation before rollover; lock order league -> window -> draft -> wallet. **PROPOSALS awaiting owner approval (D17):** seeded-random first-window order then worst-record-first snake; 3 picks each; pass ends participation; completion when nobody is on the clock or the checkpoint closes the window; **a turn timer (`pick_timeout_hours`) that auto-passes, never auto-bets** (a real-time clock, which the owner excluded earlier); a **readiness gate** refusing a seated press at commissioner-advance stages while a GM is on the clock. Not done: `correct()` floor, `recovery_due`, wallet schema, fantasy consumption. Reveal overlay open under D7/D14.
+**Betting agent draft design received 2026-12-22 (PR #156 head `852f1ba`, draft, off by default; its report, not verified by me):** draft per market window (futures ride the first window); a turn is one selection plus stake, or a pass, validated and committed atomically with its reservation and turn advance; an offering (`kind|subject|line|side`) is claimed by primary key; the opposite side stays open; nobody holds both sides; a parlay claims all legs or none; draft tables are outside the league document (no preparation invalidation); settlement in the advance transaction from saved games, idempotent, void rows for never-played games, forced finalisation before rollover; lock order league -> window -> draft -> wallet. **PROPOSALS awaiting owner approval (D17):** seeded-random first-window order then worst-record-first snake; 3 picks each; pass ends participation; completion when nobody is on the clock or the checkpoint closes the window; **a turn timer (`pick_timeout_hours`) that auto-passes [REJECTED by the owner: no hours-based timer]** (a real-time clock, which the owner excluded earlier); a **readiness gate** refusing a seated press at commissioner-advance stages while a GM is on the clock. Not done: `correct()` floor, `recovery_due`, wallet schema, fantasy consumption. Reveal overlay open under D7/D14.
 
 ### 5.6 Turn-based model and the settlement checkpoint (owner clarification, 2026-12-22)
 **Owner-approved.** Betting and fantasy are **turn-based**: they ride the existing league checkpoints, with no separate clock,
 queue, mandatory stage or readiness system. For an eligible regular-season block (`currentBlock`, `revealBlocks.ts`; four online
-blocks 1-4/5-9/10-13/14-18, two in humans-only): (1) users place bets and set lineups during the block's decision window;
+blocks 1-4/5-9/10-13/14-18; a humans-only league has two blocks, or the same four when its shape is 18 weeks with the deadline at week 9): (1) users place bets and set lineups during the block's decision window;
 (2) readiness and the commissioner's advance follow the existing rules (`readyUp`, `humanGate`, `rosterGate`, `checkpointToken`);
 (3) the authoritative advance atomically closes betting and locks lineups; (4) results and settlement progress at a shared league
 checkpoint; (5) bets settle and fantasy scores post with nobody watching a broadcast. Background preparation may finish at any
@@ -308,7 +306,7 @@ leave stakes reserved without bound. Decisions for block k+1 are made while bloc
 
 **Approved checkpoint (D14a, 2026-12-22).** The shared checkpoint that leaves a block **discloses that block's results to all GMs** and **settles** its eligible bets and fantasy rewards, in the same transaction as the authoritative advance (league row, window rows ascending, wallets ascending), from the **authoritative saved games**, never the prepared cache. Nobody has to watch a broadcast for a wager to settle or for settled Credits to unlock. During a block nothing outcome-derived exists in balances, receipts, reward facts, standings or recovery displays. **D14b (approved):** before shared disclosure, show only player statistics already permitted by the reveal rules; label partial fantasy totals clearly as partial; **withhold complete fantasy matchup results and standings until every contributing game is permitted to be disclosed**. A viewer's NFL reveal marker alone does not prove every game contributing to their matchup is public (a fantasy roster draws players from many teams and weeks); the check must be "all contributing games disclosed", not "my marker passed week w". **D15 (approved):** winnings and fantasy rewards become spendable **at their settlement checkpoint** (not a block later). **D16 (approved):** division futures settle at regular-season completion, championship futures at playoff completion, pending beforehand, settled before the applicable rollover/pruning, with no blanket refund of completed wagers; genuinely cancelled or void markets keep the separate void rules (§5.6 below).
 
-**Checkpoint and funds-availability timeline (inspected in `windows.ts`, `phases.ts`, `seasonSegments.ts` at #156 `852f1ba`).** A betting window is open for the NEXT block from the moment the previous block starts until the advance that simulates it. Four online blocks: B1 weeks 1-4, B2 5-9, B3 10-13, B4 14-18; humans-only leagues have two blocks.
+**Checkpoint and funds-availability timeline (inspected in `windows.ts`, `phases.ts`, `seasonSegments.ts` at #156 `852f1ba`).** A betting window is open for the NEXT block from the moment the previous block starts until the advance that simulates it. Four online blocks: B1 weeks 1-4, B2 5-9, B3 10-13, B4 14-18. A humans-only league has two blocks (B1 weeks 1..deadline, B2 the rest) except when its shape is 18 weeks with the deadline at week 9 (`segmentEndsFor`: the 4- and 10-team sizes), which uses the NFL four-block sequence. The window count is read from the format, never assumed; `python3 docs/points_economy_model.py timeline` prints and asserts it.
 
 | Checkpoint (advance) | Settles and discloses | Closes window | Opens window | What this means for funds |
 |---|---|---|---|---|
@@ -319,7 +317,8 @@ leave stakes reserved without bound. Decisions for block k+1 are made while bloc
 | B3 -> B4 (in-season; **no stage between**) | B3 | W4 | none | B3 proceeds cannot fund W4; first usable in **next season's W1** (and B1+B2 proceeds were already usable) |
 | Regular Season -> Playoffs | B4 and division futures | none | none | usable in next season's W1 |
 | Playoffs -> Offseason | championship futures | none | none | usable in next season's W1 |
-| Humans-only: B1 -> Deadline stage -> B2 | B1 at the first | W2 at the second | (W2 opened during B1) | B1 proceeds usable in W2 |
+| Humans-only, two-block shape: B1 -> Deadline stage -> B2 | B1 at the first | W2 at the second | (W2 opened during B1) | B1 proceeds usable in W2 |
+| Humans-only, four-block shape (4 or 10 teams) | as the NFL rows above | as the NFL rows above | as the NFL rows above | same funds gap as the NFL |
 
 **Funds gap: OWNER-APPROVED 2026-12-22 (accepted as is, no new stage, no changed advancement).** A user may stake only Credits **available when their betting turn occurs**. Settlement proceeds become spendable at the settlement checkpoint. Proceeds cannot fund a window that has already closed, **including one that closes in the same advance**; later proceeds fund later windows. The earlier "recommendation to accept" and any wording that implied the gap was undecided or universal are superseded: it arises only at the in-season segment advances (NFL B1->B2 and B3->B4), never at a stage boundary (deadline stage, playoffs, offseason). **Interface rule:** show pending Credits as pending, with the control that settles them (for example "Settles when the league leaves Weeks 1-4"), and never imply immediate reuse; a window that has closed shows no pending funds as available to it.
 
@@ -378,6 +377,34 @@ leaves the subset. A pushed or voided leg drops out and the ticket reprices from
 - **Results are never "corrected"**: authoritative at block commit and immutable. The only alternative settlement is a
   **void by rule** (§8.4). Any document-level restore/undo must void the affected markets and not reopen them (otherwise: bet,
   see result, undo, rebet). A branch named `engine-lock-and-dynasty-undo` exists; I have not reviewed it **[VALIDATE]**.
+
+### 6.6 Futures inside the fixed board [OWNER-APPROVED POLICY 2026-12-22; every number provisional]
+**Approved.**
+1. Futures belong **within the fixed 3N board**, in the **season's first betting window** only.
+2. Selecting a future **consumes one of the participant's three picks**.
+3. Every offering, futures included, is assigned to a probability band (75/50/25) by a **defensible estimated probability** and
+   documented bands. A future is priced by the validated futures book (§6.1) from public information only; a future is not offered
+   while that pricing is unvalidated (fail closed, never approximated).
+4. **A future is not required in every band.** A band without a qualifying future holds another eligible, validated offering, so
+   each band keeps its N offerings and the board its 3N total. (Division and championship winners are rarely near 75%, so the
+   75% band will often hold none.)
+5. A future's stake counts toward **both** a **separate seasonal futures stake budget** and the **overall outstanding exposure
+   limit**.
+
+**Definitions.** *Cumulative seasonal futures stake* is the total stake of futures the user has had accepted this season; it is the
+quantity the seasonal budget limits and it does not fall because a bet settles. *Currently reserved exposure* is the stake held
+in all open (unsettled, not void) bets of every kind right now; it is what the overall limit measures and it falls when a bet
+settles or voids. They differ because futures stay reserved until the season's division or championship checkpoint (D16), while
+singles and parlays settle each block.
+
+**Still provisional (identified, not decided):** the budget amount (200 in the draft), the overall exposure amount (250 in the
+draft), the probability tolerance for a band (draft: within 0.10 of the band centre), whether more than one future may share a
+band (draft: at most one), the minimum number of participants for a future (draft: three), and refund treatment of a void
+future. **My recommendation (not approved):** a void future refunds its stake in full and restores its budget room, because the
+user never carried risk; settlement never restores budget room; the exposure limit counts only currently reserved stakes.
+**Implementation note:** the betting agent's draft code (head `491d4b3`, my read, unconfirmed by the agent) reserves futures against
+their own limit and keeps them out of the 250 general limit; the approved policy requires them to count toward both, so that
+code needs alignment. Existing code does not override this decision.
 
 ---
 
@@ -581,85 +608,272 @@ Amounts, caps and prices come from one **economy config object**, never constant
 
 ## 10. Numerical model, worked examples, and what they do not show
 
-Script: `docs/points_economy_model.py` (untracked; standalone; not part of any build). Reproduce with
-`python3 docs/points_economy_model.py` (table) and `python3 docs/points_economy_model.py worked` (examples). Seeds are fixed;
-two runs gave identical output.
+Script: `docs/points_economy_model.py` (standalone design aid, not part of any build; needs numpy). Commands: `check` (every
+assertion), `timeline`, `allowance`, `placement`, `recovery`, `stat`, `ties`, `compare`, `longrun`, `sensitivity`, `worked`, and
+no argument for the result tables. Every stream derives from `SEED = 7`; two runs give identical output. **The previous model and
+every table in the earlier version of this section are withdrawn** (see 10.2); `compare` regenerates the old model only to
+show the before/after.
 
-### 10.1 Assumptions (all [P])
-Five fixed behaviour profiles (casual, engaged, successful, unlucky, hoarder); weekly fantasy win probability exogenous
-(.45/.50/.70/.30/.60); 18 fantasy result weeks (the fantasy PR schedules two round robins over 18 weeks); a 3% tie chance and a top-score chance of 0.10 x (wp/0.5)^2 per week are modelling assumptions; placement rank = 1 + the number of nine other teams that finish ahead (each with probability 1 - wp), so an average team expects 54; **every member is placed, whatever their lineup activity** (absence alone does not disqualify); casual sets 60% of lineups, which matters only in scenario B below;
-spenders buy tickets evenly across blocks until the 3-ticket or balance limit, at a flat 160; engaged, successful and unlucky
-place 6 single moneylines per block at p = 0.55 with an 8% margin; successful has a +2pp edge; relief grant, 2,000 cap and
-decay as in §3 (the 1,000/season mint clamp is never reached). Placement is a simplified probability rule, not a simulated
-fantasy league. **Whether weekly results pay only for human-set lineups is not approved either way, so the model prints both scenarios (A: every human-owned team week pays; B: only weeks with a human-set lineup).** Only casual differs. The 240 allowance is the approved playtest total (60 x 4, cumulative-floor installments). 4,000 users per profile, 5 seasons.
+### 10.1 What is approved, what is provisional, what is assumed
+- **Approved rules used:** three selections per window (a parlay or a future is one pick); proceeds spendable only at their
+  disclosure checkpoint and never in a window closing at that advance (§5.6); 50% recovery; AI ranked, never paid; weekly ties
+  stay ties; each tied top scorer receives the full bonus; frozen eligibility; equal seasonal total.
+- **Approved playtest values (not proven balanced):** weekly 20/10/5 plus 10; placement 200/120/70/70/40/20/10/10/0/0; allowance
+  240.
+- **Provisional (not approved):** start 600, event price 160 (3 tickets), margin 8%, stake limits, window exposure 250, payout
+  and profit caps, relief 120 x2, cap 2,000, carryover 800 / 40% / 1,400. They are the old values, unchanged.
+- **Modelling assumptions, all labelled in the script:** A1 a team with no human-set lineup scores x0.90 that week; A2 the ten
+  teams' log strengths have sd 0.06 (0.03 and 0.10 in `sensitivity`); A3 weekly production per roster slot (QB, 2 RB, 2 WR, TE,
+  FLEX; Poisson counts, clipped normal yards) scored with the supported rules; A4 the five archetypes, whose strength is
+  calibrated until each wins its old target share of games (.45/.50/.70/.30/.60) so the old and corrected models start from the
+  same win rates; A5 the population mix (25% casual, 35% engaged, 10% successful, 10% unlucky, 20% hoarder); bets win with
+  probability 0.55 (+2 points for successful), ticket buying and relief as before.
+- **Scoring granularity:** every supported scoring unit is an even number of hundredths (pass yard 4, rush/receiving yard 10,
+  reception 50, touchdowns 400/600, interception -200), so a team score is a multiple of **2 hundredths**. Storing hundredths
+  does not make 1-hundredth steps possible; the model simulates the stat lines and the granularity follows.
+- **Formats:** window counts, block ends and the stage sequence come from the format (mirroring `seasonShapeFor` and
+  `segmentEndsFor`), not from a constant. Fantasy weeks are the league's regular-season weeks (**unverified for humans-only**;
+  the fantasy agent reports non-18-week completion but I have not read its plan). The model treats the fantasy week-to-block
+  mapping as the NFL block each week's games belong to.
 
-### 10.2 Result: median end-of-season balance (p10–p90), script output verbatim
-```
--- weekly results pay for every human-owned team week (scenario A, NOT approved either way)
-archetype | s1 income | end-of-season balance median (p10-p90) by season 1..5
-casual    |  497 | 940 (750-1115) | 1201 (975-1388) | 1307 (1075-1494) | 1354 (1127-1533) | 1369 (1144-1558) | s1 bet net mean +0
-engaged   |  521 | 613 (434-855) | 624 (394-941) | 637 (390-991) | 644 (387-1009) | 654 (398-1007) | s1 bet net mean -63
-successful|  629 | 742 (560-996) | 878 (621-1183) | 968 (686-1262) | 1015 (717-1298) | 1032 (740-1316) | s1 bet net mean -36
-unlucky   |  433 | 523 (347-766) | 466 (268-775) | 421 (248-776) | 395 (238-753) | 383 (239-716) | s1 bet net mean -63
-hoarder   |  572 | 1170 (1115-1230) | 1521 (1461-1584) | 1660 (1599-1724) | 1716 (1654-1781) | 1739 (1678-1804) | s1 bet net mean +0
--- weekly results pay only for weeks with a human-set lineup (scenario B, NOT approved)
-archetype | s1 income | end-of-season balance median (p10-p90) by season 1..5
-casual    |  406 | 850 (655-1025) | 1065 (820-1262) | 1158 (916-1347) | 1199 (965-1380) | 1215 (991-1403) | s1 bet net mean +0
-engaged   |  521 | 613 (434-855) | 624 (394-941) | 637 (390-991) | 644 (387-1009) | 654 (398-1007) | s1 bet net mean -63
-successful|  629 | 742 (560-996) | 878 (621-1183) | 968 (686-1262) | 1015 (717-1298) | 1032 (740-1316) | s1 bet net mean -36
-unlucky   |  433 | 523 (347-766) | 466 (268-775) | 421 (248-776) | 395 (238-753) | 383 (239-716) | s1 bet net mean -63
-hoarder   |  572 | 1170 (1115-1230) | 1521 (1461-1584) | 1660 (1599-1724) | 1716 (1654-1781) | 1739 (1678-1804) | s1 bet net mean +0
-engaged mean season-1 income 522
-```
-All values are approved playtest settings or provisional assumptions, not proven balanced. Scenario A is the default; engaged, successful, unlucky and hoarder are identical in both.
+### 10.2 What was wrong and what changed (all six fixes)
+1. Six bets per block became **at most three per window**, asserted on every simulated turn.
+2. Weekly fantasy income used to be paid after the last block. It is now credited **at the disclosure event of its block**, and a
+   turn can stake only Credits available at that moment (open-of-window turns and last-turn-before-close turns are both run).
+3. The 3% tie assumption is gone: ties come from the simulated scores.
+4. Stale text corrected (§3.5, D11, §3.2, §14.1, the register).
+5. The proposed mint clamp is removed; only the informational diagnostic remains.
+6. Weekly results, the high-score holders and season ranks now come from **one simulated ten-team schedule**: each team-week has
+   a score; each matchup result is that comparison; the high score goes to every team at the maximum across all ten (AI
+   included, but only humans are paid); ranks use win% then points then the lower slot. Head-to-head, which applies only when
+   win% and points are exactly level, is not implemented, and `slot_resolved` counts how often that point is reached.
 
-### 10.3 Worked examples: one concrete simulated user per profile (user 0, scenario A), `worked` output verbatim
-These are single draws, not typical outcomes; use §10.2 for claims about typical behaviour.
+### 10.3 Checks: accounting invariants versus statistical results
+**Accounting invariants (exact, asserted):** ranks are unique 1..10; weekly issuance equals results x amounts plus 10 per top
+holder; with ten humans the placement pool is exactly 540 every league; AI awards plus human awards always total 540 (AI places
+unissued, not redistributed); every score is even; the allowance sums to 240 in every format; at most three picks per window;
+the funds timeline equals the approved funds gap for every modelled format.
 ```
-casual (user 0): start 600
-  S1: open 600 +allow 240 +relief 0 +fantasy 235 +placement 10 events -160 bets +0 -> end 925; rollover carry 850
-  S2: open 850 +allow 240 +relief 0 +fantasy 235 +placement 40 events 0 bets +0 -> end 1365; rollover carry 1026
-  S3: open 1026 +allow 240 +relief 0 +fantasy 210 +placement 20 events 0 bets +0 -> end 1496; rollover carry 1078
-engaged (user 0): start 600
-  S1: open 600 +allow 240 +relief 0 +fantasy 285 +placement 40 events -480 bets -153 -> end 532; rollover carry 532
-  S2: open 532 +allow 240 +relief 0 +fantasy 190 +placement 70 events -480 bets -69 -> end 483; rollover carry 483
-  S3: open 483 +allow 240 +relief 0 +fantasy 270 +placement 10 events -480 bets -69 -> end 454; rollover carry 454
-successful (user 0): start 600
-  S1: open 600 +allow 240 +relief 0 +fantasy 300 +placement 70 events -480 bets -153 -> end 577; rollover carry 577
-  S2: open 577 +allow 240 +relief 0 +fantasy 310 +placement 70 events -480 bets +10 -> end 727; rollover carry 727
-  S3: open 727 +allow 240 +relief 0 +fantasy 355 +placement 40 events -480 bets -99 -> end 783; rollover carry 783
-unlucky (user 0): start 600
-  S1: open 600 +allow 240 +relief 0 +fantasy 215 +placement 0 events -480 bets -153 -> end 422; rollover carry 422
-  S2: open 422 +allow 240 +relief 0 +fantasy 140 +placement 70 events -480 bets -65 -> end 327; rollover carry 327
-  S3: open 327 +allow 240 +relief 0 +fantasy 155 +placement 0 events -480 bets -80 -> end 162; rollover carry 162
-hoarder (user 0): start 600
-  S1: open 600 +allow 240 +relief 0 +fantasy 290 +placement 20 events 0 bets +0 -> end 1150; rollover carry 940
-  S2: open 940 +allow 240 +relief 0 +fantasy 295 +placement 70 events 0 bets +0 -> end 1545; rollover carry 1098
-  S3: open 1098 +allow 240 +relief 0 +fantasy 250 +placement 70 events 0 bets +0 -> end 1658; rollover carry 1143
+format      | weeks | deadline | block ends       | windows | installments (sum)
+nfl         |    18 |        9 | [4, 9, 13, 18]   |       4 | [60, 60, 60, 60] (240)
+humans-4    |    18 |        9 | [4, 9, 13, 18]   |       4 | [60, 60, 60, 60] (240)
+humans-6    |    15 |        7 | [7, 15]          |       2 | [120, 120] (240)
+humans-8    |    14 |        7 | [7, 14]          |       2 | [120, 120] (240)
+humans-10   |    18 |        9 | [4, 9, 13, 18]   |       4 | [60, 60, 60, 60] (240)
+humans-12   |    22 |       11 | [11, 22]         |       2 | [120, 120] (240)
+humans-only team counts 4..32 that get FOUR windows (18 weeks, deadline 9): [4, 10] ; all others get two
 ```
-Reading two rows: engaged S1 = 600 + 240 + 285 + 40 − 480 (three tickets at the model's flat 160) − 153 wager net = **532**,
-under the 800 free carry so no decay. Hoarder S1 = 600 + 240 + 290 + 20 = **1,150**; carry = 800 + 0.4 × 350 = **940**.
-(In the model each block buys `3/4` of a ticket on average, drawn at random per block and stopped at the 3-ticket cap or when
-the balance is under the price, so a season buys 2 or 3 tickets: 320 = two, 480 = three. Real users choose; this is a
-simplification.)
-One quote worked by hand, outside the model: BUF moneyline at p = 0.509, 8% margin ⇒ odds 1/(0.509 × 1.08) = 1.819 ⇒
-`oddsBps` 18182; stake 40 ⇒ `floor(40 × 18182 / 10000)` = **72** (profit 32).
+```
+nfl: windows 4, block ends [4, 9, 13, 18], deadline 9
+   events: open1 late1 close1 open2 late2 close2 disclose1 open3 disclose2 late3 close3 open4 late4 close4 disclose3 disclose4
+   W1: proceeds spendable at open []; at the last turn before close []
+   W2: proceeds spendable at open []; at the last turn before close []
+   W3: proceeds spendable at open ['B1']; at the last turn before close ['B1', 'B2']
+   W4: proceeds spendable at open ['B1', 'B2']; at the last turn before close ['B1', 'B2']
+humans-4: windows 4, block ends [4, 9, 13, 18], deadline 9
+   events: open1 late1 close1 open2 late2 close2 disclose1 open3 disclose2 late3 close3 open4 late4 close4 disclose3 disclose4
+   W1: proceeds spendable at open []; at the last turn before close []
+   W2: proceeds spendable at open []; at the last turn before close []
+   W3: proceeds spendable at open ['B1']; at the last turn before close ['B1', 'B2']
+   W4: proceeds spendable at open ['B1', 'B2']; at the last turn before close ['B1', 'B2']
+humans-6: windows 2, block ends [7, 15], deadline 7
+   events: open1 late1 close1 open2 disclose1 late2 close2 disclose2
+   W1: proceeds spendable at open []; at the last turn before close []
+   W2: proceeds spendable at open []; at the last turn before close ['B1']
+humans-8: windows 2, block ends [7, 14], deadline 7
+   events: open1 late1 close1 open2 disclose1 late2 close2 disclose2
+   W1: proceeds spendable at open []; at the last turn before close []
+   W2: proceeds spendable at open []; at the last turn before close ['B1']
+humans-10: windows 4, block ends [4, 9, 13, 18], deadline 9
+   events: open1 late1 close1 open2 late2 close2 disclose1 open3 disclose2 late3 close3 open4 late4 close4 disclose3 disclose4
+   W1: proceeds spendable at open []; at the last turn before close []
+   W2: proceeds spendable at open []; at the last turn before close []
+   W3: proceeds spendable at open ['B1']; at the last turn before close ['B1', 'B2']
+   W4: proceeds spendable at open ['B1', 'B2']; at the last turn before close ['B1', 'B2']
+humans-12: windows 2, block ends [11, 22], deadline 11
+   events: open1 late1 close1 open2 disclose1 late2 close2 disclose2
+   W1: proceeds spendable at open []; at the last turn before close []
+   W2: proceeds spendable at open []; at the last turn before close ['B1']
+timeline matches the approved funds gap for every modelled format
+```
+**Statistical results.** 54 / 108 / 540 are **expected placement-award issuance** for one, two and ten equally competitive
+humans (all strengths equal, humans at random slots), not total fantasy income and not exact simulation outputs. Measured,
+30,000 leagues each, tolerance |z| < 4:
+```
+accounting invariants hold over 3000 leagues: unique ranks, exact weekly conservation, placement pool 540, scores even
+expected placement-award issuance, equally competitive human teams (sd 0), humans at random slots; N = 30000
+   1 human(s): mean issued    54.58 +- 0.35 (1 SE); expected 54; z = +1.65; range 0..200; slot-resolved ranks 27 in 270000 adjacent pairs
+   2 human(s): mean issued   107.49 +- 0.47 (1 SE); expected 108; z = -1.10; range 0..320; slot-resolved ranks 24 in 270000 adjacent pairs
+  10 human(s): mean issued   540.00 +- 0.00 (1 SE); expected 540; z = +0.00; range 540..540; slot-resolved ranks 21 in 270000 adjacent pairs
+  mean placement award by the focal team's SLOT (slot only decides exact win%+points ties):
+   s0:54.8+-1.1  s1:54.8+-1.1  s2:54.2+-1.1  s3:52.6+-1.1  s4:54.6+-1.1  s5:53.2+-1.1  s6:52.6+-1.1  s7:51.7+-1.1  s8:54.0+-1.1  s9:54.8+-1.1
+```
+Ten humans issue exactly 540 (an invariant, no sampling error); one and two humans are within sampling error of 54 and 108
+(z = +1.65, -1.10). **Slot tie-breaker:** the lower slot wins only when two teams are level on win% and on points; that happened
+in about 25 of 270,000 adjacent pairs, so it can move a place in roughly 0.08% of leagues. Humans sit in random slots, so no
+group is favoured, the slot means above agree within sampling error, and even a worst case (always favouring one slot) would
+bias an award by well under the 0.35 standard error. With *fixed* slots a tiny favour toward low slots would exist; the
+fantasy implementation's slot-after-head-to-head order should be tested the same way.
 
-### 10.4 What the model does **not** establish
-- **Exploit resistance.** Five fixed profiles do not search for exploits. It models no adaptive user, multi-account ring,
-  event-timing game, quote edge-seeking, parlay correlation or deliberate tanking.
-- **Real-player balance.** Win rates, wagering and spending are assumed. Real skill spread, activity, league sizes (2–4 human
-  leagues, humans-only two-block seasons) and churn are unmeasured. It says nothing about whether Credits are fun or whether
-  3 tickets/season is right.
-- **Football effect.** It does not simulate what events do to games. Magnitudes come from the approved random-event table and
-  are untested for balance when purchased on demand and aimed (positive self events are chosen at the user's discretion,
-  unlike rolled events).
-- **Pricing truth.** Wagers are modelled as p = 0.55 plus margin; the real information gap (§6.2) is unmeasured.
-- It does show **bounded drift under these five fixed profiles**: balances converge (hoarder ≈ 1.7k; successful ≈ 1.8× unlucky
-  at season 5) because rewards are flat, stake caps absolute, ticket counts capped and carryover decays. A first parameter
-  set (start 1,000, allowance 400, weaker decay) inflated every profile and pinned the hoarder at the 3,000 cap, which is why
-  the current values are tighter; that is a reason to re-tune after playtest, not evidence of safety.
-Required before enabling: an adversarial or agent-based exploit search (criterion 11) and a playtest.
+**Ties (observed, nothing imposed):**
+```
+simulated score per team-week (hundredths): mean 70.4 pts, sd 14.4; all scores even: True
+weekly head-to-head tie rate: 1435 ties in 3600000 matches = 0.0399% (95% CI 0.0378% to 0.0419%)
+weeks with two or more top-score holders: 710 of 720000 = 0.0986%
+  (assumption-dependent: it is driven by score spread A2/A3 and the 0.02 granularity; no target rate was imposed)
+```
+The tie rate (about 0.04%) is **assumption-dependent**: it scales as 0.02 / (sd of the score difference x 2.5), so it is lower for
+a more variable real league (an sd of 20 per team would give about 0.03%) and higher for a tighter one. The old 3% was
+unsupported and is not used.
+
+### 10.4 Corrected results (NFL and a two-window humans-only league)
+Median end-of-season balance (p10-p90), 4,000 users per archetype, 5 seasons, **single runs of seed 7** (sampling error of a
+median is about 1-2% of its value; differences of a few tens of Credits between rows are noise). Gross issuance counts
+allowance, weekly, placement and relief. Weekly scenario A (every human-owned team week pays) is used; scenario B (only
+weeks with a human-set lineup) lowers casual by about 70 at season 1, see `sensitivity`. Neither scenario is approved.
+```
+-- nfl: 4 windows, block ends [4, 9, 13, 18], turns taken at window open, weekly scenario A (A: every human-owned team week pays; B: only weeks with a human-set lineup; neither is approved)
+archetype  | s1 gross issuance (allow+weekly+place+relief) | median end-of-season balance (p10-p90), seasons 1..5 | s1 wager net
+casual     |  460 | 895 (700-1075) | 1138 (898-1342) | 1243 (1010-1441) | 1288 (1054-1476) | 1303 (1080-1501) | +0
+engaged    |  526 | 647 (480-871) | 705 (470-981) | 750 (477-1047) | 774 (493-1067) | 803 (509-1086) | -30
+successful |  711 | 857 (657-1085) | 1066 (815-1329) | 1161 (916-1415) | 1203 (961-1447) | 1218 (977-1462) | -16
+unlucky    |  420 | 544 (406-737) | 503 (303-762) | 461 (243-760) | 428 (210-749) | 402 (193-730) | -30
+hoarder    |  615 | 1195 (1085-1365) | 1576 (1443-1738) | 1723 (1590-1885) | 1777 (1644-1946) | 1803 (1668-1968) | +0
+
+-- nfl: 4 windows, block ends [4, 9, 13, 18], turns taken at window late, weekly scenario A (A: every human-owned team week pays; B: only weeks with a human-set lineup; neither is approved)
+archetype  | s1 gross issuance (allow+weekly+place+relief) | median end-of-season balance (p10-p90), seasons 1..5 | s1 wager net
+casual     |  460 | 895 (700-1075) | 1138 (898-1342) | 1243 (1010-1441) | 1288 (1054-1476) | 1303 (1080-1501) | +0
+engaged    |  526 | 646 (475-873) | 700 (464-982) | 745 (468-1048) | 771 (479-1068) | 804 (494-1085) | -31
+successful |  711 | 857 (654-1085) | 1065 (807-1327) | 1162 (914-1415) | 1203 (960-1447) | 1218 (978-1461) | -18
+unlucky    |  420 | 544 (400-741) | 501 (299-761) | 458 (242-764) | 425 (224-749) | 400 (214-728) | -31
+hoarder    |  615 | 1195 (1085-1365) | 1576 (1443-1738) | 1723 (1590-1885) | 1777 (1644-1946) | 1803 (1668-1968) | +0
+
+-- humans-6: 2 windows, block ends [7, 15], turns taken at window open, weekly scenario A (A: every human-owned team week pays; B: only weeks with a human-set lineup; neither is approved)
+archetype  | s1 gross issuance (allow+weekly+place+relief) | median end-of-season balance (p10-p90), seasons 1..5 | s1 wager net
+casual     |  428 | 855 (685-1030) | 1080 (895-1273) | 1181 (996-1368) | 1219 (1037-1408) | 1241 (1058-1426) | +0
+engaged    |  493 | 628 (491-815) | 664 (456-898) | 690 (441-936) | 708 (444-962) | 727 (444-982) | -15
+successful |  654 | 808 (631-971) | 980 (747-1194) | 1068 (846-1274) | 1108 (891-1316) | 1128 (916-1326) | -7
+unlucky    |  392 | 523 (416-676) | 461 (307-666) | 402 (246-637) | 362 (228-606) | 343 (219-572) | -16
+hoarder    |  569 | 1150 (1040-1315) | 1512 (1380-1671) | 1653 (1519-1811) | 1706 (1574-1867) | 1730 (1600-1888) | +0
+
+-- humans-6: 2 windows, block ends [7, 15], turns taken at window late, weekly scenario A (A: every human-owned team week pays; B: only weeks with a human-set lineup; neither is approved)
+archetype  | s1 gross issuance (allow+weekly+place+relief) | median end-of-season balance (p10-p90), seasons 1..5 | s1 wager net
+casual     |  428 | 855 (685-1030) | 1080 (895-1273) | 1181 (996-1368) | 1219 (1037-1408) | 1241 (1058-1426) | +0
+engaged    |  493 | 623 (484-822) | 657 (448-902) | 682 (426-936) | 703 (423-962) | 717 (418-981) | -16
+successful |  654 | 805 (624-980) | 979 (738-1197) | 1067 (836-1276) | 1107 (887-1316) | 1127 (915-1325) | -9
+unlucky    |  392 | 518 (414-682) | 456 (302-672) | 394 (206-648) | 334 (148-611) | 281 (129-566) | -18
+hoarder    |  569 | 1150 (1040-1315) | 1512 (1380-1671) | 1653 (1519-1811) | 1706 (1574-1867) | 1730 (1600-1888) | +0
+```
+Turn timing (acting when a window opens versus at the last turn before it closes) changes little in the four-window format
+(engaged season 5: 803 versus 804) but more in the two-window humans-only format for a low-balance profile (unlucky season 5:
+343 versus 281): the only intermediate disclosure there is B1, and it is usable only for a late turn.
+
+### 10.5 Before and after
+`compare` regenerates the withdrawn model next to the corrected one (NFL, turns at window open). The legacy rows reproduce the
+withdrawn table's numbers.
+```
+WITHDRAWN legacy model (independent draws, 6 bets/block, fantasy paid after the last block, 3% ties) vs corrected model,
+NFL, turns at window open, scenario A, 4000 users per archetype, seed 7. Fantasy income = weekly + placement, season 1.
+archetype  | model     | mean  median  p10   p90   p99   sd   | corr(weekly, placement) | S1 end median (p10-p90) | S5 end median (p10-p90)
+casual     | legacy    |   257    255   205   310   365    41 | +0.021                  | 940 (750-1115) | 1369 (1144-1558)
+casual     | corrected |   220    205   165   305   405    58 | +0.722                  | 895 (700-1075) | 1303 (1080-1501)
+engaged    | legacy    |   281    280   225   340   390    43 | +0.007                  | 613 (434-855) | 654 (398-1007)
+engaged    | corrected |   286    265   195   400   525    84 | +0.813                  | 647 (480-871) | 803 (509-1086)
+successful | legacy    |   390    385   330   455   540    52 | +0.022                  | 742 (560-996) | 1032 (740-1316)
+successful | corrected |   472    500   340   575   615    95 | +0.736                  | 857 (657-1085) | 1218 (977-1462)
+unlucky    | legacy    |   194    190   150   235   280    34 | +0.014                  | 523 (347-766) | 383 (239-716)
+unlucky    | corrected |   180    175   135   230   310    39 | +0.573                  | 544 (406-737) | 402 (193-730)
+hoarder    | legacy    |   332    330   275   390   460    47 | +0.020                  | 1170 (1115-1230) | 1739 (1678-1804)
+hoarder    | corrected |   375    355   245   525   570   101 | +0.813                  | 1195 (1085-1365) | 1803 (1668-1968)
+
+population view (A5 mix {'casual': 0.25, 'engaged': 0.35, 'successful': 0.1, 'unlucky': 0.1, 'hoarder': 0.2} ) -- pooled balances, per season:
+  legacy  S1: mean    821 median    798 p90  1175 p99  1255 top-10% share 0.148 gini 0.186 at-cap share 0.000
+  legacy  S3: mean   1036 median   1036 p90  1659 p99  1742 top-10% share 0.164 gini 0.253 at-cap share 0.000
+  legacy  S5: mean   1076 median   1088 p90  1740 p99  1824 top-10% share 0.165 gini 0.260 at-cap share 0.000
+  new     S1: mean    842 median    826 p90  1200 p99  1390 top-10% share 0.155 gini 0.177 at-cap share 0.000
+  new     S3: mean   1088 median   1086 p90  1726 p99  1924 top-10% share 0.168 gini 0.234 at-cap share 0.001
+  new     S5: mean   1136 median   1142 p90  1816 p99  2000 top-10% share 0.167 gini 0.237 at-cap share 0.011
+
+growth check, median balance S5 / S3 by archetype (1.00 = flat):
+  legacy: casual 1.048  engaged 1.026  successful 1.066  unlucky 0.910  hoarder 1.048
+  new: casual 1.048  engaged 1.072  successful 1.049  unlucky 0.871  hoarder 1.046
+
+informational mint diagnostic (corrected model; gross faucet issuance per season, NOT an approved cap):
+  casual     mean    462 p99   650 max   795; share of 20000 user-seasons above 1000: 0.0000
+  engaged    mean    528 p99   770 max   820; share of 20000 user-seasons above 1000: 0.0000
+  successful mean    711 p99   855 max   915; share of 20000 user-seasons above 1000: 0.0000
+  unlucky    mean    421 p99   560 max   755; share of 20000 user-seasons above 1000: 0.0000
+  hoarder    mean    617 p99   815 max   870; share of 20000 user-seasons above 1000: 0.0000
+```
+**Measured, not predicted.** (a) The spread of fantasy income roughly doubles (engaged sd 43 to 84) and the weekly and placement
+rewards, independent before (correlation about 0.01 to 0.02), now correlate +0.57 to +0.81. (b) Mean fantasy income moves up for
+strong and hoarder profiles (successful 390 to 472, hoarder 332 to 375) and not for the others; I expected the mean to barely
+move, and it does move: the old independent rank rule was an assumption whose marginal rates the schedule does not reproduce.
+(c) The wager net for engaged halves (about -63 to -30) because wagers are now at most 12 a season instead of 24.
+Long run (does growth stop, and where?), single run:
+```
+long-run check: 1500 users per archetype, 12 seasons, NFL, turns at window open (does growth stop, and where?)
+archetype  | median end balance at S3 / S6 / S9 / S12 | p10-p90 at S12 | share at the 2,000 cap at S12 | median S12/S9
+casual     |   1249   1305   1310   1319 | 1082-1510 | 0.000 | 1.007
+engaged    |    763    819    828    835 | 573-1130 | 0.000 | 1.008
+successful |   1166   1228   1231   1229 | 993-1477 | 0.000 | 0.998
+unlucky    |    456    382    355    335 | 169-644 | 0.000 | 0.945
+hoarder    |   1725   1812   1815   1815 | 1680-1992 | 0.091 | 1.000
+```
+```
+sensitivity of the fantasy income and its correlations to the league strength spread A2 (successful and engaged)
+  engaged    sd 0.03: fantasy income mean   294 sd   92 p99  535; corr(weekly, placement) +0.815; corr(wins, rank) -0.928
+  engaged    sd 0.06: fantasy income mean   288 sd   87 p99  530; corr(weekly, placement) +0.817; corr(wins, rank) -0.927
+  engaged    sd 0.10: fantasy income mean   285 sd   78 p99  525; corr(weekly, placement) +0.819; corr(wins, rank) -0.916
+  successful sd 0.03: fantasy income mean   489 sd   89 p99  615; corr(weekly, placement) +0.707; corr(wins, rank) -0.749
+  successful sd 0.06: fantasy income mean   472 sd   94 p99  615; corr(weekly, placement) +0.730; corr(wins, rank) -0.787
+  successful sd 0.10: fantasy income mean   443 sd  100 p99  615; corr(weekly, placement) +0.784; corr(wins, rank) -0.831
+  casual scenario B (weekly rewards only for human-set lineup weeks): s1 end median 825, s5 1181
+```
+
+### 10.6 Worked examples: one simulated user per archetype (user 0, NFL, turns at window open), `worked` output verbatim
+Single draws, not typical outcomes.
+```
+casual (user 0, NFL, turns at window open): start 600
+  S1: open 600 +allowance 240 +relief 0 +weekly 240 +placement 70 events -160 wagers +0 -> end 990; rollover carry 876
+  S2: open 876 +allowance 240 +relief 0 +weekly 190 +placement 0 events -160 wagers +0 -> end 1146; rollover carry 938
+  S3: open 938 +allowance 240 +relief 0 +weekly 225 +placement 0 events -160 wagers +0 -> end 1243; rollover carry 977
+engaged (user 0, NFL, turns at window open): start 600
+  S1: open 600 +allowance 240 +relief 0 +weekly 260 +placement 70 events -480 wagers +14 -> end 704; rollover carry 704
+  S2: open 704 +allowance 240 +relief 0 +weekly 305 +placement 120 events -480 wagers -26 -> end 863; rollover carry 825
+  S3: open 825 +allowance 240 +relief 0 +weekly 235 +placement 40 events -480 wagers +190 -> end 1050; rollover carry 900
+successful (user 0, NFL, turns at window open): start 600
+  S1: open 600 +allowance 240 +relief 0 +weekly 430 +placement 200 events -480 wagers -115 -> end 875; rollover carry 830
+  S2: open 830 +allowance 240 +relief 0 +weekly 380 +placement 200 events -480 wagers +56 -> end 1226; rollover carry 970
+  S3: open 970 +allowance 240 +relief 0 +weekly 335 +placement 120 events -480 wagers +190 -> end 1375; rollover carry 1030
+unlucky (user 0, NFL, turns at window open): start 600
+  S1: open 600 +allowance 240 +relief 0 +weekly 165 +placement 0 events -480 wagers -152 -> end 373; rollover carry 373
+  S2: open 373 +allowance 240 +relief 0 +weekly 135 +placement 0 events -480 wagers -38 -> end 230; rollover carry 230
+  S3: open 230 +allowance 240 +relief 0 +weekly 120 +placement 0 events -320 wagers -124 -> end 146; rollover carry 146
+hoarder (user 0, NFL, turns at window open): start 600
+  S1: open 600 +allowance 240 +relief 0 +weekly 305 +placement 120 events 0 wagers +0 -> end 1265; rollover carry 986
+  S2: open 986 +allowance 240 +relief 0 +weekly 265 +placement 120 events 0 wagers +0 -> end 1611; rollover carry 1124
+  S3: open 1124 +allowance 240 +relief 0 +weekly 310 +placement 120 events 0 wagers +0 -> end 1794; rollover carry 1198
+```
+Reading one row: engaged season 1 = 600 + 240 + 260 + 70 - 480 (three tickets at a flat 160) + 14 wager net = **704**, below the
+800 free carry, so no decay. A hand-worked quote outside the model: BUF moneyline at p = 0.509, 8% margin gives odds
+1/(0.509 x 1.08) = 1.819, `oddsBps` 18182; stake 40 gives `floor(40 x 18182 / 10000)` = **72** (profit 32).
+
+### 10.7 Conclusions: what holds, what changed, what is withdrawn
+- **Withdrawn:** every table, example and sentence of the old 10.1-10.4, the claims "bounded drift: successful about 1.8x unlucky at
+  season 5" (that text was already stale against its own regenerated table, which gave 2.7x) and "the mint clamp is never reached". The old numbers are not evidence about the approved rules.
+- **Inflation (pooled mix A5):** mean balance rises from 842 (season 1) to 1,088 (season 3) and 1,136 (season 5), +4.4% over the last two
+  seasons; in the 12-season run the medians are flat from season 6 for every archetype. It is **not runaway under these fixed profiles and the
+  provisional decay**, but the hoarder settles near 1,815 and 9.1% of hoarders sit at the 2,000 cap by season 12. This says nothing about
+  adaptive users.
+- **Wealth concentration:** the pooled top-10% share is 16.7% (was 16.5%) and the Gini 0.237 (was 0.260), so concentration across the mix is
+  **unchanged**; but skill now compounds, so the gap between the best and worst skill archetype grew (successful about 3.0x unlucky at
+  season 5; 2.7x in the withdrawn model's own table). The unlucky profile falls to a median of about 335 by season 12 (p10 169), held above zero only by the allowance and relief.
+- **Mint diagnostic:** across 100,000 simulated user-seasons the largest gross issuance is 915 (successful); none exceeds 1,000. The
+  diagnostic excludes wager winnings by definition.
+- **Not established:** exploit resistance (five fixed profiles search for nothing), real skill spread, real lineup behaviour,
+  humans-only fantasy week counts, the football effect of events, pricing truth (§6.2), correlation between wagers and fantasy, or whether
+  Credits are fun. Required before enabling anything: an adversarial or agent-based exploit search (criterion 11) and a playtest.
 
 ---
 
@@ -704,7 +918,7 @@ through `online/test/full-circuit.test.ts`.
 8. **Fails closed**: no market opens in a league without a hidden-draw key created before the block was simulated.
 9. **Void/undo**: markets voided, never reopened; refunds exact.
 10. **Privacy**: other members' pulls, replays, logs and feeds contain no pending ticket, balance or unrevealed settlement.
-11. **Economy**: updated model stays within the §10.2 bands, **plus an adversarial search** that cannot reach a disproportionate share; mint clamp holds.
+11. **Economy**: the corrected model's §10.4 results stay bounded for the fixed profiles, **plus an adversarial search** that cannot reach a disproportionate share; the informational issuance diagnostic is reported (no clamp, nothing enforced).
 12. **Calibration**: per market type, the §6.4 gate and parlay |ρ| < 0.02; information-gap measurement published.
 13. **Events**: category/sign fixed, tier/variant keyed to the ledger id; every ineligibility case refunds 100%; limits enforced; `eventFrequency: off` and the Mock simulator behave sensibly.
 14. **Membership** matrix in §3.4 tested.
@@ -714,12 +928,12 @@ through `online/test/full-circuit.test.ts`.
 
 ## 14. The 12 decisions (+ D13, added 2026-12-21 for the recovery policy)
 
-### 14.1 Equal seasonal allowance: distribution rule (structure OWNER-APPROVED 2026-12-22; amount unapproved)
-**Rule.** Let S be the seasonal total (unapproved) and n the number of betting windows in the league's format (NFL online n = 4, humans-only n = 2; the number of installments equals the number of windows). Installment i = `floor(S × i / n) − floor(S × (i−1) / n)`, a cumulative floor: deterministic, sums to S exactly, and spreads the remainder instead of piling it on one block. Installment i becomes available **when window i opens** (so it can fund that window's turns): W1 when the preseason window opens, W2 at the preseason-to-regular advance, W3 at the B1-to-B2 advance, W4 at the deadline-to-regular advance (NFL); W1 and W2 at the same two checkpoints in humans-only. Posted as one allowance grant per user per installment, idempotent on `allowance:{league}:{season}:i{i}:{user}`; each installment is D13c-eligible income, so up to 50% (floor, capped) offsets recovery then.
-**Examples (S values illustrative, none approved):** S = 240: NFL 60/60/60/60, humans-only 120/120. S = 250: NFL 62/63/62/63, humans-only 125/125. S = 241: NFL 60/60/60/61, humans-only 120/121. S = 243: NFL 60/61/61/61, humans-only 121/122. Every set sums exactly to S, so a humans-only and an NFL user receive the same seasonal total. (Checked by arithmetic.)
-**Still separate, unapproved:** the amount S; late joiner proration or full amount; inactive user; departure and rejoin; delegated or fallback lineups.
+### 14.1 Equal seasonal allowance: distribution rule (structure and the 240 total OWNER-APPROVED 2026-12-22 for playtesting)
+**Rule.** Let S be the seasonal total (240, approved for playtesting) and n the number of betting windows in the league's format, **read from the format**: NFL n = 4; humans-only n = 2, except n = 4 when the shape is 18 weeks with the deadline at week 9 (the 4- and 10-team sizes; `segmentEndsFor`); the number of installments equals the number of windows. Installment i = `floor(S × i / n) − floor(S × (i−1) / n)`, a cumulative floor: deterministic, sums to S exactly, and spreads the remainder instead of piling it on one block. Installment i becomes available **when window i opens** (so it can fund that window's turns): W1 when the preseason window opens, W2 at the preseason-to-regular advance, W3 at the B1-to-B2 advance, W4 at the deadline-to-regular advance (NFL); W1 and W2 at the same two checkpoints in a two-window humans-only league (a four-window humans-only league follows the NFL sequence). Posted as one allowance grant per user per installment, idempotent on `allowance:{league}:{season}:i{i}:{user}`; each installment is D13c-eligible income, so up to 50% (floor, capped) offsets recovery then.
+**Examples (S = 240 is the approved playtest total; the other values are illustrative arithmetic only):** S = 240: four windows 60/60/60/60, two windows 120/120. S = 250: NFL 62/63/62/63, humans-only 125/125. S = 241: NFL 60/60/60/61, humans-only 120/121. S = 243: NFL 60/61/61/61, humans-only 121/122. Every set sums exactly to S, so every format issues the same seasonal total. (Asserted for every supported format and every even humans-only size 4..32 by `python3 docs/points_economy_model.py allowance`.)
+**Still separate, unapproved:** (the amount S = 240 is approved for playtesting only); late joiner proration or full amount; inactive user; departure and rejoin; delegated or fallback lineups.
 
-### 14.2 Fantasy placement and weekly eligibility (four policies OWNER-APPROVED 2026-12-22; every amount provisional)
+### 14.2 Fantasy placement and weekly eligibility (four policies OWNER-APPROVED 2026-12-22; amounts approved for playtesting only)
 **Facts (fantasy PR #157 head `fcbd25a7`, read from its code and docs; not owner policy):** 10 teams, 1-10 human accounts, AI managers fill the rest; 5 matchups a week; standings sort by win % (a tie counts half), then points scored (hundredths), then head-to-head only if exactly two teams are level and it is unambiguous, then the lower seeded draft slot. Ranks are unique. Facts carry `owner {user,userId}|{ai}|{none}`, `rank`, per-week `result` W/L/T, `highScore` (true for every team holding the top score) and lineup provenance. Fantasy has no reward logic.
 **Policy 1, overall placement (approved).** Season awards follow the published overall rank among **all ten** teams. AI teams take part in the ranking and **never receive Credits**. The award for an AI-held place is **unissued** and is **not redistributed** to humans. The ten amounts below are **approved for modelling and playtesting only (not proven balanced; rewards stay disabled)**.
 | Rank | Award (approved playtest value) | If the team is AI or an ineligible human |
@@ -759,6 +973,9 @@ A GM fired from an NFL seat who stays a member is paid the same as any member; a
 | Rollout | Fantasy earnings and positive self-targeted events first; betting later, disabled by default | owner |
 | Points | No purchase, transfer, redemption or cash value | owner |
 | Betting form | Exclusive turn-based draft: one offering plus stake, or a pass, per turn; at most 3 selections per participant per window; accepted offerings leave the board; claim, reservation and turn advance atomic; a pass withdraws the user for the window; no hours-based timer | owner |
+| Parlay pick | A predetermined parlay is one board offering and one of the user's three selections in the window (overlap of component offerings is a separate, unresolved issue) | owner |
+| Futures | Within the fixed 3N board in the season's first window; one pick; a future is not required in every band; stakes count toward a separate seasonal futures budget and the overall exposure limit (numbers provisional, §6.6) | owner |
+| Issuance clamp | None at runtime in the first release; approved awards never reduced by issuance order; 1,000 per account, league and season is an informational model diagnostic only | owner |
 | Board | Fixed 3N offerings split N each near 75%, 50%, 25% estimated probability; predetermined parlays included and counting as one selection; board frozen; fail closed if validated markets cannot fill it | owner |
 | Order | Random persisted first-window order, then worst betting record first, snake rounds (the metric and tie-breaker remain recommendations) | owner / recommendation |
 | Advancement | Ordinary advance waits for draft completion; the commissioner may explicitly close the draft and advance | owner |
@@ -766,46 +983,46 @@ A GM fired from an NFL seat who stays a member is paid the same as any member; a
 | Exclusions | Season-long purchased-event exclusion; reverse-order wager/purchase refusal | owner |
 | Settlement | Shared league checkpoints; no broadcast viewing required; D14a, D14b | owner |
 | Spendable | At the settlement checkpoint (D15); funds gap accepted without a new stage; stake only Credits available when the turn occurs; closed windows cannot use proceeds | owner |
-| Seasonal allowance | Every eligible human receives the same total seasonal allowance regardless of block count, distributed across the actual blocks with deterministic rounding that sums exactly; AMOUNT unapproved (240 is only a proposal); late joining, inactivity, departure and delegation eligibility are separate pending choices | owner |
+| Seasonal allowance | Every eligible human receives the same total seasonal allowance regardless of block count, distributed across the actual blocks with deterministic rounding that sums exactly; 240 approved for playtesting only; late joining, inactivity, departure and delegation eligibility are separate pending choices | owner |
 | Futures | Division at regular-season completion; championship at playoff completion (D16) | owner |
 | Recovery | D13a-d above | owner |
 | Preparation | May continue during decisions; bet and fantasy edits must not invalidate it | owner |
 | Ownership of the wallet | Betting agent is sole implementation owner | owner |
 | Fantasy | Separate turn-based snake draft; journal and flag out of the league document; browser verification of draft and lineup | owner |
-| Fantasy placement | Overall rank among all ten; AI ranked but never paid; AI-place awards unissued and not redistributed; amounts unapproved | owner |
+| Fantasy placement | Overall rank among all ten; AI ranked but never paid; AI-place awards unissued and not redistributed; the ten amounts are approved for playtesting only (see the playtest-values row) | owner |
 | Weekly rewards | Human results versus AI count; high score judged across all ten; each tied human gets the full bonus; AI gets nothing | owner (rule) |
-| **Approved playtest values (2026-12-22; not proven balanced; enable nothing)** | weekly win 20 / tie 10 / loss 5 / high score +10; placement ranks 1-10 = 200 / 120 / 70 / 70 / 40 / 20 / 10 / 10 / 0 / 0; seasonal allowance 240 per eligible human (60x4 NFL, 120x2 humans-only) | owner |
+| **Approved playtest values (2026-12-22; not proven balanced; enable nothing)** | weekly win 20 / tie 10 / loss 5 / high score +10; placement ranks 1-10 = 200 / 120 / 70 / 70 / 40 / 20 / 10 / 10 / 0 / 0; seasonal allowance 240 per eligible human (installments by window count: 60x4 or 120x2) | owner |
 | Season ties | Published deterministic tie-breakers, unique ranks, no shared places or splitting; weekly head-to-head ties stay ties | owner |
 | Placement eligibility | Frozen eligibility decides who qualifies (current member at the authoritative season-completion checkpoint), not the award amount; later corrections may raise, lower or zero a qualifier's entitlement; an account ineligible at completion stays ineligible; delegated and fallback teams follow the same rule; NFL seat loss does not disqualify; removed or departed get no new award; does not approve participation rewards for any provenance | owner |
-**Still provisional (no owner approval):** starting balance, event prices, margins, stake and exposure limits, carryover, futures budgets, betting-record metric and tie-breakers, probability-band tolerances, any minimum number of parlays, parlay overlap semantics, whether futures count among the 3N, and any participation reward or lineup-provenance eligibility (none approved), including whether weekly results require a human-set lineup.
+**Still provisional (no owner approval; the numbers behind the owner-approved futures and no-clamp policies included):** starting balance, event prices, margins, stake and exposure limits, carryover, futures budgets, betting-record metric and tie-breakers, probability-band tolerances, any minimum number of parlays, parlay overlap semantics, the numerical futures budget, exposure limits, band tolerances and refund details (§6.6), and any participation reward or lineup-provenance eligibility (none approved), including whether weekly results require a human-set lineup.
 
 **PR references, refreshed 2026-12-22 (verified through GitHub; earlier SHAs in this document are historical):** #152 merged (`54cbd33`) and #155 merged (`ed29776`) into master `ed29776`, whose `test` and `deploy` jobs succeeded. #156 head `852f1ba8` (draft, open, contains master `ed29776`). #157 head `ec63efae` (draft, open, does **not** contain `ed29776`; it still needs master merged in).
 
 
-Status: **Approved** · **Awaiting owner approval** · **Technical validation required**. All numbers are provisional.
+Status: **Approved** · **Awaiting owner approval** · **Technical validation required**. Numbers are provisional unless a row says approved (and approved playtest values are not proven balanced).
 
 | # | Decision | Status | Recommended default | Main tradeoff | Exact approval question |
 |---|---|---|---|---|---|
 | D1 | Rollout order | **Approved** (R1, R2) | Fantasy earnings + positive self events first; betting later, built in a draft branch | none | *(already approved; not asked again)* |
 | D2 | How wagers and purchases coexist | **Approved core** (R5–R7, rules C1–C3). A block-level "wagers or purchases" rule is a **[DEPARTURE]**: **awaiting owner approval** | Keep the approved team-based rules only; do **not** adopt the block rule | Block rule is airtight for one account but stops a user buying a self event while also betting on unrelated games in that block; team-based keeps both freedoms | "Confirm you do NOT want an additional block-level 'wagers or purchases' restriction?" |
 | D3a | Starting balance (equal for every human is approved) | **Awaiting owner approval** | 600 Credits | Higher = faster engagement, earlier inflation | "Approve a starting balance of 600 Credits for every human?" |
-| D3b | Seasonal allowance | **Approved 2026-12-22 as a playtest value** (240 per eligible human, equal total across formats, deterministic installments); late join, inactivity, departure and delegation eligibility remain **Awaiting owner approval** | 240/season: 60 at each of 4 window opens (120 x2 humans-only) | n/a | n/a |
+| D3b | Seasonal allowance | **Approved 2026-12-22 as a playtest value** (240 per eligible human, equal total across formats, deterministic installments); late join, inactivity, departure and delegation eligibility remain **Awaiting owner approval** | 240/season: 60 at each of 4 window opens, or 120 at each of 2 | n/a | n/a |
 | D4 | Definitions inside the approved own-team and exclusion rules | **Awaiting owner approval** (principle approved; these definitions are not) | (a) "Against" = opponent in a game, or another team in the own-division winner market; conference/title picks of other teams are **not** against; (b) totals disallowed on own game; (c) own-team-backing stakes halved, ≤1 own-team parlay leg; (d) exclusion persists if a purchase is later refunded; (e) R6 uses *participants* (the team named in the wager), not the wider "affected" set | Wider sets close more indirect routes but bar events for anyone holding a future; narrower sets leave small indirect effects (§4.4) | "Approve (a)–(e) as written, or say which to change; in particular should R6's exclusion extend from the named team to its whole division for division futures?" |
 | D5 | Opponent-targeted events (timing, magnitudes, limits, naming the buyer) | **Awaiting owner approval** | Only after release 1; Minor/Moderate; N1–N3 with §7.2 limits; buyer named | Powerful but griefable; cooperating accounts cannot be prevented (§4.6) | "Approve opponent-targeted events as a later phase with these magnitudes and limits, accepting that cooperating accounts cannot be prevented, or should they never ship?" |
 | D6a | Fantasy weekly rewards | **Approved 2026-12-22 as playtest values** (win 20, tie 10, loss 5, high score +10; no participation reward; each tied human gets the full bonus; AI none); whether weekly results require a human-set lineup is **Awaiting owner approval** | as approved | n/a | n/a |
 | D6b | Fantasy final placement rewards | **Approved 2026-12-22 as playtest values**: overall rank among all ten; 200 / 120 / 70 / 70 / 40 / 20 / 10 / 10 / 0 / 0; AI places unissued and not redistributed; current-member eligibility frozen at the season-completion checkpoint (§14.2); not proven balanced | as approved | n/a | n/a |
-| D6c | Balance cap and mint clamp | **Awaiting owner approval** | Cap 2,000; no more than 1,000 minted per user per season | Low cap limits hoarding but may feel punitive | "Approve a 2,000 balance cap and 1,000/season mint clamp?" |
+| D6c | Balance cap; issuance clamp | **Cap 2,000: awaiting owner approval. Issuance clamp: no runtime clamp, APPROVED 2026-12-22** | Cap 2,000; 1,000 gross faucet issuance per account, league and season is an informational model diagnostic that blocks nothing (§3.2) | Low cap limits hoarding but may feel punitive; the model shows 9% of hoarders at the cap by season 12 | "Approve a 2,000 balance cap?" |
 | D6d | Carryover and decay | **Awaiting owner approval** | First 800 carry 100%, above 40%, carryover max 1,400 | Stronger decay prevents hoards but erodes saving | "Approve this rollover rule?" |
 | D6e | Relief grant | **Awaiting owner approval** | Top up to 120 at block open, max 2 per season, not in a block with net wager loss | Catch-up vs gaming a loss | "Approve this relief grant?" |
 | D6f | Event prices and ticket limit | **Awaiting owner approval** | E1 120, E2 150, E3 250, E4 100, E5 80; max 3 positive self tickets/season; 75% price for bottom-third fantasy rank | Count cap blocks hoard-buying but limits spending | "Approve these prices and the 3-ticket limit?" |
-| D6g | Wager stake limits | **Awaiting owner approval** | Min 10; max min(100, 25% of available) per ticket; 250 open per block; parlay ≤50; futures ≤200/season and ≤25% available | Tight limits cap leader compounding | "Approve these stake limits?" |
+| D6g | Wager stake limits | **Numbers awaiting owner approval** (futures count toward both a seasonal futures budget and the overall exposure limit: approved, §6.6) | Min 10; max min(100, 25% of available) per ticket; 250 open per block; parlay ≤50; futures ≤200/season and ≤25% available | Tight limits cap leader compounding | "Approve these stake limits?" |
 | D6h | Payout limits | **Awaiting owner approval** | Max payout 800/ticket; net win cap 400/block; leg odds 1.20–8.00; parlay ≤8.0× | Caps blunt big wins | "Approve these payout limits?" |
 | D6i | Odds margins | **Awaiting owner approval** (Technical validation also needed before use) | 8% single, 12% parlay | Margin is the sink; too high feels unfair | "Approve 8% and 12% margins as starting values?" |
-| D7 | Reveal-gated displayed balance | **Awaiting owner approval** | Hide a settlement until the user's reveal or the next checkpoint | Preserves spoilers; adds a display/spendable lag and implementation cost | "Should a user's balance hide a result until they reveal it?" |
+| D7 | Reveal-gated displayed balance | **Superseded by the approved D14/D15 (shared checkpoint disclosure; proceeds spendable at the checkpoint; no per-viewer watch-to-spend; broadcast viewing optional)**; the row below is the withdrawn proposal | Hide a settlement until the user's reveal or the next checkpoint | Preserves spoilers; adds a display/spendable lag and implementation cost | "Should a user's balance hide a result until they reveal it?" |
 | D8 | Document restore/undo once the economy is live | **Awaiting owner approval**; the `engine-lock-and-dynasty-undo` branch is unreviewed (**Technical validation required**) | A restore past a market close voids markets and refunds, never reopens | Prevents bet-see-undo-rebet; may surprise users and complicates support | "May a restore/undo past a market close exist at all, and if so must it void and refund the affected markets?" |
 | D9 | League-level on/off | **Awaiting owner approval** | Commissioner sets it at creation or in preseason only, never mid-block | Flexibility vs fairness of mid-season starts | "May the commissioner enable or disable the economy after a season has started?" |
 | D10 | Names | **Awaiting owner approval** | "Credits" and "predictions" | Neutral vs thematic | "Approve 'Credits' and 'predictions' as the player-facing names?" |
-| D11 | Fantasy interface and AI treatment | **Technical validation required** (fantasy agent UNANSWERED) | `FantasyWeekFinal` / `FantasySeasonFinal`; human-only rank; AI has no wallet | Depends on their schema; a wrong key breaks idempotency | *(for the fantasy agent, not the owner)* "Confirm the authoritative score table, finalisation moment, correction counter, season-complete signal and AI flag." |
+| D11 | Fantasy interface and AI treatment | **Technical validation required** (fantasy agent answered; remaining facts pending) | `FantasyWeekFinal` / `FantasySeasonFinal`; overall rank among all ten; AI has no wallet | Depends on their schema; a wrong key breaks idempotency | *(for the fantasy agent, not the owner)* "Confirm the authoritative score table, finalisation moment, correction counter, season-complete signal and AI flag." |
 | D14 | Disclosure at the settlement checkpoint | **Approved 2026-12-22** | (a) the checkpoint leaving a block discloses its results to all GMs and settles eligible bets and fantasy rewards; (b) before disclosure show only permitted player statistics, label partial fantasy totals, withhold complete matchups and standings until all contributing games are disclosed | n/a (decided) | n/a (decided) |
 | D15 | When settled Credits become spendable | **Approved 2026-12-22**: at the settlement checkpoint; the two in-season segment advances leave a gap (see the timeline); any fix is a **new owner choice** | Spendable at settlement | n/a | n/a |
 | D16 | Futures settlement timing | **Approved 2026-12-22**: division at regular-season completion, championship at playoff completion, pending beforehand | As approved | n/a | n/a |
@@ -822,7 +1039,7 @@ Status: **Approved** · **Awaiting owner approval** · **Technical validation re
 Settled, not a decision: the **wallet implementation owner** is the betting agent (§9); acknowledgments from it and the fantasy
 agent are PENDING. **R10 (#152 deployed) is a deployment prerequisite, not a decision.**
 
-Provisional-number register (approved for playtesting only: weekly 20/10/5/+10, placement 200/120/70/70/40/20/10/10/0/0, allowance 240; all others unapproved): starting balance 600; relief floor 120 ×2; mint clamp 1,000; cap 2,000; carry 800 @ 100% then 40%, max 1,400; ticket prices
+Provisional-number register (approved for playtesting only: weekly 20/10/5/+10, placement 200/120/70/70/40/20/10/10/0/0, allowance 240; all others unapproved): starting balance 600; relief floor 120 ×2; cap 2,000; informational issuance diagnostic 1,000 (blocks nothing); carry 800 @ 100% then 40%, max 1,400; ticket prices
 80–250; 3 positive tickets/season; 75% fantasy-bottom-third discount; stake min 10, 100/ticket, 25%, 250/block, parlay ≤ 50,
 payout 800, net-win 400, futures 200/25%; margins 8%/12%; odds clamp [1.20, 8.00]; p ∈ [0.12, 0.85]; calibration ±3pp;
 |ρ| < 0.02; 18 fantasy weeks (the model); N1–N3 magnitudes and limits.
