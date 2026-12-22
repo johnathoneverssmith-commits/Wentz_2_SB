@@ -10,7 +10,6 @@
  * Run it with `npm run online` (and `npm run online:migrate` once).
  */
 import { redactTrainingCamp } from "./campView.js";
-import { stripFantasyJournal } from "./fantasy/journal.js";
 import { maskUnsettledProspects, stripOthersGamePlans, stripReplayInputs, stripPrivatePlayerFields } from "./privacyView.js";
 import { applyScoutingView, onlineScoutingAllowed } from "./scouting.js";
 import { deferBlockJobs } from "./blockJobs.js";
@@ -454,7 +453,6 @@ get("/leagues/:id", async (ctx) => {
     rewindInjuries(state, revealedWeek(state, franchise?.gmId ?? "", state.injuryLedger.phase));
   }
   delete state.injuryLedger;
-  stripFantasyJournal(state); // fantasy's block journal holds unrevealed statistics, like the ledger
   state.games = redactedGames(state, franchise?.gmId ?? "");
   // past seasons' games, only the ones this GM had revealed (`visibleArchive`)
   if (state.gameArchive) state.gameArchive = visibleArchive(state.gameArchive, franchise?.gmId ?? "");

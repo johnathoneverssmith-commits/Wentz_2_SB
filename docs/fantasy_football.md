@@ -53,14 +53,19 @@ Owner of a real fix (ids in the trace) should be the engine owner; until then th
 
 ## Checkpoint journal, multi-block commits and recovery
 
-`simulateBlock` (online/src/blocks.ts) ends with `recordCheckpoint` (online/src/fantasy/journal.ts), one added line.
-When fantasy is switched on (`state.fantasyFootball`, set by enabling it) it appends **one journal entry per regular-season block** to
-`state.fantasyJournal`: team of every fantasy-position player and the injury report **at the start of the block**,
-the ambiguous names, and the block's supported statistics. It runs after the games, reads nothing it could change,
-draws no random numbers, and a test shows the committed games are identical with fantasy on or off.
-Because it is in the league document it is committed **atomically with the games**, whatever the fantasy hook does,
-and it travels inside a prepared block's delta (#155). It holds unrevealed results, so it is stripped from every client view
-(`stripFantasyJournal`). Whole-season retention, dropped when the season changes; about 100-200 KB for a season.
+**Fantasy owns its bookkeeping; nothing of it is in the NFL league document.** `simulateBlock` (online/src/blocks.ts) ends with `recordCheckpoint`
+(online/src/fantasy/journal.ts), one added line. After each regular-season block it leaves **one journal entry** (the team of every fantasy-position
+player and the injury report **at the start of the block**, the ambiguous names, the block's supported statistics) on a *transient* key of the in-memory
+state, which rides the worker's reply and a prepared block's delta like any other key. `withLeague` (db.ts) takes it off the state **before the document
+is serialised** (`takeFantasyCapture`) and writes it to `fantasy_journal` in the same transaction that commits the games, and only for a league whose
+fantasy switch is on (a `fantasy_leagues` row for the season). That row is not in the savepoint: if it cannot be written the advance is refused and rolled
+back (retry is safe), because losing a block's journal would lose its statistics for good. This is the one coupling of the NFL advance to fantasy storage.
+The switch itself is that `fantasy_leagues` row, so enabling or disabling fantasy writes nothing to the document and does not change its version.
+Consequences, all tested: the document never holds a `fantasy*` key; **no fantasy action (enable, enroll, autopilot, draft pick, lineup edit, correction,
+journal write) changes a byte of the document or its version**, and the prepared-block fingerprint covers every top-level key, so none of them can unprepare a
+block; the prepared-block test makes fantasy writes between preparation and the press and still gets a hit. The capture runs after the games, reads
+nothing it could change, draws no random numbers; a test shows the committed games are identical with fantasy on or off. The journal holds unrevealed
+results, so it is in no client view because it is in no document. Whole-season retention in its own table (about 100-200 KB a season, deleted with the season's fantasy row).
 
 `processCheckpoints` (store.ts) is the only thing that locks blocks. It runs in the NFL commit hook **and** is what recovery
 repeats: it locks *every* played, unlocked block, in order, from each block's own journal entry. So:
@@ -80,7 +85,7 @@ committed document, never from a prepared cache. **Revealed**: per account (`rev
 `fantasy_week_facts` row exists for the week, which happens in the same transaction that records the statistics. Nobody has to watch anything for a week to finalize.
 
 - **Lineups.** Set during the decision window; the advance that opens the block locks them atomically. Setting or not setting one never affects readiness.
-  Fantasy adds no stage, clock or readiness. Fantasy tables are separate from `league_state`; the only fantasy keys in the league document are `fantasyFootball` (the enable flag) and `fantasyJournal` (see above), neither of which a lineup edit touches.
+  Fantasy adds no stage, clock or readiness. Fantasy's tables (including its switch and journal) are separate from `league_state`, which carries no fantasy key.
 - **Provenance** per (team, week), immutable once locked (a trigger refuses an UPDATE of a locked lineup): `human_submitted` (the owner submitted it),
   `human_delegated` (the owner switched autopilot on, recorded with who and when), `automatic_fallback` (an AI manager, or an owner who set and delegated nothing).
   The facts carry the actor and timestamp; the view shows only owner / carry-over / default / AI, never an account. Fantasy does not decide what any of them earns.
@@ -145,15 +150,14 @@ chooser); the owner can resume at any time; there is no silent transfer.
 #155's head (a81a97d) contains #152's (9b40831) and is the integration base; this branch merges it (master b8fb516). Runtime, not just textual,
 compatibility is tested on native PostgreSQL: `fantasy-prepared.test.ts` runs a real background-prepared block (real worker thread) and shows fantasy locks
 nothing while it is only prepared, then locks and scores exactly the block's statistics when the prepared delta is applied at commit, with the journal
-carried inside the delta. Shared-file edits are additive: the transaction hook in `db.ts` (kept alongside #155's `noteCommit`), one import in `index.ts` plus
-`stripFantasyJournal`, tables appended to `schema.sql`, one line in `blocks.ts`, a nav item/route, a How It Works topic. The per-league hidden-draw secret
+carried inside the delta and written to `fantasy_journal`. Shared-file edits are additive: the transaction hook and the capture take/persist calls in `db.ts` (kept alongside #155's `noteCommit`), tables appended to `schema.sql`, one line in `blocks.ts`, a nav item/route, a How It Works topic. The per-league hidden-draw secret
 (#152) is why a test that compares two copies of a league must copy `league_secrets` too.
 
 ## Limitations
 
 - Fumbles lost and 2-pt conversions are unsupported. Same-team same-name players are withheld, not resolved (needs ids in the engine trace).
 - If no injury report was recorded for a block, nobody is treated as out at lock; in-block injuries never trigger substitution.
-- One competition per league per season; enrolment requires league membership. Enabling fantasy is the one fantasy action that writes the NFL document (a flag).
+- One competition per league per season; enrolment requires league membership. Fantasy writes nothing to the NFL document; the journal is persisted by the advance transaction itself.
 - No waivers/trades/playoffs; draft pool capped. Rewards are not enabled and their rules are not approved.
 - A block played partially and retried loses the earlier weeks' ledger (pre-existing behaviour of `simulateBlock`); those weeks would be left unscored.
 - No SSE for fantasy (polling/reload). The browser journey (`online/dev/fantasy-browser-journey.mjs`) uses HTTP for league plumbing and is not part of `npm run e2e`.

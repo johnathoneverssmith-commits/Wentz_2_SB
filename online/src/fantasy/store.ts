@@ -19,7 +19,7 @@ import type { LeagueState } from "@/domain";
 import { seasonShape } from "@/state/leagueFormat.ts";
 import { segmentEndsFor } from "@/state/seasonSegments.ts";
 
-import { ActionError, onLeagueTransaction, pool, withLeague } from "../db.js";
+import { ActionError, onLeagueTransaction, pool } from "../db.js";
 import {
   AI_MANAGERS,
   NEUTRAL_STYLE,
@@ -30,7 +30,7 @@ import {
   replacementLevels,
   type PublicPlayer,
 } from "./ai.js";
-import { ambiguousPlayerIds, fantasyOn, journalOf, type BlockJournal } from "./journal.js";
+import { ambiguousPlayerIds, type BlockJournal } from "./journal.js";
 import { carriedLineup, defaultLineup, type LockSnapshot } from "./lineup.js";
 import {
   FANTASY_TEAMS,
@@ -244,31 +244,31 @@ const refusePaused = (info: LeagueInfo) => {
 // enable / enroll
 
 export async function enableFantasy(leagueId: string, userId: string, on: boolean): Promise<{ ok: true }> {
-  // Switching fantasy on is the ONE fantasy action that writes the NFL document, and only a small flag in it
-  // (`fantasyFootball`): it is what tells `simulateBlock` to keep a checkpoint journal (journal.ts), so a league that
-  // never uses fantasy carries nothing. It goes through `withLeague` (commissioner re-checked under the row lock).
-  const { result } = await withLeague(leagueId, async (loaded, c) => {
-    const state = loaded.state;
-    const f = (await c.query<FantasyRow>(`SELECT * FROM fantasy_leagues WHERE league_id = $1 FOR UPDATE`, [leagueId])).rows[0] ?? null;
-    const doc = state as LeagueState & { fantasyFootball?: { season: number } };
+  // Fantasy's switch is fantasy's own row (`fantasy_leagues`): it never touches the NFL document, so switching it on or off
+  // cannot unprepare a block. Only the commissioner may, re-checked under the row locks (fantasyTx takes them).
+  return fantasyTx(leagueId, async (c, info, f) => {
+    const lg = await c.query<{ commissioner: string; archived_at: Date | null }>(`SELECT commissioner, archived_at FROM leagues WHERE id = $1`, [leagueId]);
+    if (!lg.rows[0] || lg.rows[0].archived_at) throw new ActionError("No such league.", 404);
+    if (lg.rows[0].commissioner !== userId) throw new ActionError("Only the commissioner can switch fantasy football on or off.", 403);
     if (!on) {
-      if (f && f.status !== "enrollment") throw new ActionError("The fantasy draft has started, so it can no longer be switched off this season. It simply ends with the season.", 409);
-      if (!f && !doc.fantasyFootball) return { result: { ok: true } as const, state, unchanged: true };
-      if (f) await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]);
-      delete doc.fantasyFootball;
-      delete (doc as { fantasyJournal?: unknown }).fantasyJournal;
-      return { result: { ok: true } as const, state };
+      if (!f) return { ok: true } as const;
+      if (f.status !== "enrollment") throw new ActionError("The fantasy draft has started, so it can no longer be switched off this season. It simply ends with the season.", 409);
+      await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]);
+      return { ok: true } as const;
     }
-    if (f && f.season === state.season && doc.fantasyFootball?.season === state.season) return { result: { ok: true } as const, state, unchanged: true }; // idempotent
-    if (!ENROLL_STAGES.has(state.stage)) {
+    if (f && f.season === info.season) return { ok: true } as const; // idempotent
+    if (!ENROLL_STAGES.has(info.stage)) {
       throw new ActionError("Fantasy football can only be switched on before the regular season starts. Try again in the next preseason.", 409);
     }
+    refusePaused(info);
     if (f) await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]); // last season's, finished
-    await c.query(`INSERT INTO fantasy_leagues (league_id, season, status) VALUES ($1, $2, 'enrollment')`, [leagueId, state.season]);
-    doc.fantasyFootball = { season: state.season };
-    return { result: { ok: true } as const, state };
-  }, { actorUserId: userId, commissionerOnly: userId });
-  return result;
+    // hook_version = the live NFL version: nothing has been played that fantasy would have to catch up on
+    await c.query(
+      `INSERT INTO fantasy_leagues (league_id, season, status, hook_version) SELECT $1, $2, 'enrollment', s.version::text FROM league_state s WHERE s.league_id = $1`,
+      [leagueId, info.season],
+    );
+    return { ok: true } as const;
+  }, "none");
 }
 
 export async function enroll(leagueId: string, userId: string): Promise<{ ok: true; teamId: string }> {
@@ -496,6 +496,12 @@ async function beginDraft(c: pg.PoolClient, leagueId: string, f: FantasyRow, sta
   return "started";
 }
 
+/** One block's checkpoint journal, from fantasy's own table (null if none was captured: a league that predates it). */
+async function readJournal(c: Pick<pg.Pool, "query">, leagueId: string, season: number, blockFirst: number): Promise<BlockJournal | null> {
+  const r = await c.query<{ entry: BlockJournal }>(`SELECT entry FROM fantasy_journal WHERE league_id = $1 AND season = $2 AND block_first = $3`, [leagueId, season, blockFirst]);
+  return r.rows[0]?.entry ?? null;
+}
+
 async function loadLeagueState(c: Pick<pg.Pool, "query">, leagueId: string): Promise<LeagueState> {
   const r = await c.query<{ state: LeagueState }>(`SELECT state FROM league_state WHERE league_id = $1`, [leagueId]);
   return r.rows[0]!.state;
@@ -606,7 +612,7 @@ export function buildLockSnapshot(state: LeagueState, block: { first: number; la
  */
 async function captureBlock(c: pg.PoolClient, leagueId: string, state: LeagueState, block: { first: number; last: number }, poolIds: string[], version: string | null): Promise<boolean> {
   const ids = new Set(poolIds);
-  const entry: BlockJournal | undefined = journalOf(state)?.blocks[String(block.first)];
+  const entry = await readJournal(c, leagueId, state.season, block.first);
   let snapshot: LockSnapshot;
   let statsOk: boolean;
   let source: "journal" | "ledger";
@@ -1144,8 +1150,8 @@ export async function reconcileBlock(leagueId: string, userId: string, blockFirs
     const blk = (await c.query<{ last_week: number; revision: number }>(`SELECT last_week, revision FROM fantasy_blocks WHERE league_id = $1 AND first_week = $2 FOR UPDATE`, [leagueId, blockFirst])).rows[0];
     if (!blk) throw new ActionError("That block has not been locked, so there is nothing to correct.", 404);
     const state = await loadLeagueState(c, leagueId);
-    const entry = journalOf(state)?.blocks[String(blockFirst)];
-    if (!entry || entry.season !== f.season) throw new ActionError("The league no longer holds that block's checkpoint record, so its statistics cannot be re-derived. Nothing was changed.", 409);
+    const entry = await readJournal(c, leagueId, f.season, blockFirst);
+    if (!entry) throw new ActionError("Fantasy no longer holds that block's checkpoint record, so its statistics cannot be re-derived. Nothing was changed.", 409);
     const ids = new Set((await c.query<{ player_id: string }>(`SELECT player_id FROM fantasy_players WHERE league_id = $1`, [leagueId])).rows.map((r) => r.player_id));
     const want = new Map<string, FantasyStatLine>();
     for (const [wk, lines] of Object.entries(entry.stats)) {

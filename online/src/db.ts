@@ -11,6 +11,7 @@ import type { LeagueState } from "@/domain";
 import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs } from "./blockJobs.js";
+import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
 import { applyDelta, invalidate as invalidatePrepared, noteCommit, takePrepared } from "./prepare.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
@@ -563,6 +564,9 @@ async function withLeagueLocked<T>(
         trace.blockMs = Date.now() - simStarted;
       }
     }
+    // fantasy's per-block capture rides the state out of the worker (blocks.ts); it is taken off here, before the document is
+    // serialised, so it is never stored, fingerprinted or sent to a client (fantasy/journal.ts)
+    const fantasyCapture = takeFantasyCapture(out.state);
     if (out.unchanged) {
       await client.query("ROLLBACK");
       trace.outcome = "unchanged";
@@ -592,6 +596,8 @@ async function withLeagueLocked<T>(
     );
     const newVersion = updated.rows[0]?.version;
     if (!newVersion) throw new ActionError("Another change landed first — try again.", 409);
+    // written by THIS transaction, not in the hook's savepoint: the journal must land with the games whatever the hook does
+    if (fantasyCapture) await persistFantasyJournal(client, leagueId, fantasyCapture);
 
     // A fired GM who took a new team (`hotSeat.ts`) changed seats inside the
     // document; the seat table follows it, so every later action finds them

@@ -8,8 +8,7 @@ import { checkpointToken } from "@/state/seasonSegments.ts";
 import { saveGamePlan } from "../src/actions.js";
 import { pool } from "../src/db.js";
 import { readyUp } from "../src/phases.js";
-import { enableFantasy, enroll, startDraft } from "../src/fantasy/store.js";
-import { journalOf } from "../src/fantasy/journal.js";
+import { enableFantasy, enroll, setAutopilot, startDraft } from "../src/fantasy/store.js";
 import { dropFixture, makeFixture, readRow, writeRow, type Fixture } from "./helpers/prepare-fixture.js";
 import { hasEntry, prepLog, recordPrepLog, startRealPreparation, stopPreparation, until } from "./helpers/prepare-harness.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
@@ -76,13 +75,23 @@ describe("fantasy with a prepared block", () => {
     expect((await pool.query(`SELECT 1 FROM fantasy_week_stats WHERE league_id = $1`, [f.leagueId])).rowCount).toBe(0);
     expect((await pool.query(`SELECT 1 FROM fantasy_lineups WHERE league_id = $1`, [f.leagueId])).rowCount).toBe(0);
 
+    // Fantasy's own writes between preparation and the press must not unprepare the block: its switch, enrollment, draft
+    // turns and journal are not part of the NFL document, so the prepared fingerprint still matches.
+    const nfl = async () => (await pool.query<{ v: string; h: string }>(`SELECT version::text AS v, md5(state::text) AS h FROM league_state WHERE league_id = $1`, [f.leagueId])).rows[0]!;
+    const nflBefore = await nfl();
+    await enableFantasy(f.leagueId, f.users[0], true); // idempotent
+    await setAutopilot(f.leagueId, f.users[1] ?? f.users[0], true);
+    await setAutopilot(f.leagueId, f.users[1] ?? f.users[0], false);
+    expect(await nfl()).toEqual(nflBefore);
+    expect(hasEntry(f.leagueId)).toBe(true); // still prepared
     const token = checkpointToken((await readRow(pool, f.leagueId)).state)!;
     await readyUp(f.leagueId, f.gm.GB, true, "preseason", f.seat("GB"), token);
     expect(prepLog.filter((e) => e.event === "hit")).toHaveLength(1);
     expect(prepLog.some((e) => e.event === "league-tx" && e.sim === "prepared")).toBe(true);
 
     const after = (await readRow(pool, f.leagueId)).state;
-    const j = journalOf(after)!.blocks["1"]!; // it travelled inside the prepared delta
+    expect(Object.keys(after).filter((k) => /^fantasy(Football|Journal|Capture)/.test(k))).toEqual([]); // never in the document
+    const j = (await pool.query<{ entry: { weeks: number[] } }>(`SELECT entry FROM fantasy_journal WHERE league_id = $1 AND block_first = 1`, [f.leagueId])).rows[0]!.entry; // it travelled inside the prepared delta
     expect(j.weeks).toEqual([1, 2, 3, 4]);
     const blocks = (await pool.query(`SELECT first_week, stats_ok, source FROM fantasy_blocks WHERE league_id = $1`, [f.leagueId])).rows;
     expect(blocks).toEqual([{ first_week: 1, stats_ok: true, source: "journal" }]);

@@ -8,7 +8,7 @@ import { claimTeam, createOnlineLeague, leaveLeague } from "../src/leagues.js";
 import { readyUp } from "../src/phases.js";
 import { runBlockJob } from "../src/blockJobs.js";
 import { enableFantasy, enroll, fantasyView, humanPick, onNflCommit, processCheckpoints, reconcileBlock, setAutopilot, settleDraft, startDraft, submitLineup, withdraw } from "../src/fantasy/store.js";
-import { journalOf, stripFantasyJournal } from "../src/fantasy/journal.js";
+import type { BlockJournal } from "../src/fantasy/journal.js";
 import { REWARDS_APPROVED } from "../src/fantasy/rewards.js";
 import { advanceCursor, currentSeasonFacts, currentWeekFacts, getCursor, leaguesWithUnread, readEvents, weekFactHistory } from "../src/fantasy/facts.js";
 import { unavailableReason } from "../src/fantasy/lineup.js";
@@ -46,6 +46,9 @@ async function makeLeague(tag: string, humans: number): Promise<Fixture> {
 async function setStage(leagueId: string, stage: string) {
   await pool.query(`UPDATE league_state SET state = jsonb_set(state, '{stage}', to_jsonb($2::text)), stage = $2 WHERE league_id = $1`, [leagueId, stage]);
 }
+const journals = async (leagueId: string): Promise<Record<string, BlockJournal>> =>
+  Object.fromEntries((await pool.query<{ block_first: number; entry: BlockJournal }>(`SELECT block_first, entry FROM fantasy_journal WHERE league_id = $1 ORDER BY block_first`, [leagueId])).rows.map((r) => [String(r.block_first), r.entry]));
+const fantasyKeys = (s: object) => Object.keys(s).filter((k) => /^fantasy(Football|Journal|Capture)/.test(k));
 const readState = async (leagueId: string) => (await pool.query<{ state: LeagueState }>(`SELECT state FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.state;
 const versionOf = async (leagueId: string) => (await pool.query<{ version: string }>(`SELECT version FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.version;
 
@@ -125,18 +128,19 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
     await enableFantasy(fx.leagueId, fx.users[0]!, true);
     for (const u of fx.users) await enroll(fx.leagueId, u);
     const s0 = await readState(fx.leagueId);
-    expect((s0 as any).fantasyFootball).toMatchObject({ season: s0.season });
+    expect(fantasyKeys(s0)).toEqual([]); // fantasy's switch is its own row: the NFL document carries nothing of it
     for (const p of Object.values(s0.players)) before[p.id] = supportedOf((p as any).season_stats);
     await playBlocksInOneTransaction(fx, BLOCKS);
 
     const s1 = await readState(fx.leagueId);
-    expect(Object.keys(journalOf(s1)!.blocks).sort()).toEqual(["1", "10", "14", "5"]);
+    expect(fantasyKeys(s1)).toEqual([]);
+    expect(Object.keys(await journals(fx.leagueId)).sort()).toEqual(["1", "10", "14", "5"]); // one journal row per block, in fantasy's own table
     const blocks = (await pool.query(`SELECT first_week, last_week, stats_ok, source FROM fantasy_blocks WHERE league_id = $1 ORDER BY first_week`, [fx.leagueId])).rows;
     expect(blocks.map((b: any) => [b.first_week, b.last_week, b.stats_ok, b.source])).toEqual(BLOCKS.map(([a, b]) => [a, b, true, "journal"]));
     const rows = await weekRows(fx.leagueId);
     expect([...new Set(rows.map((r) => r.week))]).toEqual(Array.from({ length: 18 }, (_, i) => i + 1)); // the EARLIER weeks are retained
     // independent oracle: the sum of a player's weekly rows is exactly what the engine's cumulative season total grew by
-    const ambiguous = new Set(Object.values(journalOf(s1)!.blocks).flatMap((b) => b.ambiguous));
+    const ambiguous = new Set(Object.values(await journals(fx.leagueId)).flatMap((b) => b.ambiguous));
     const sums = new Map<string, Record<string, number>>();
     for (const r of rows) { const a = sums.get(r.player_id) ?? {}; for (const k of SUPPORTED) a[k] = (a[k] ?? 0) + (r.stats[k] ?? 0); sums.set(r.player_id, a); }
     let compared = 0;
@@ -389,7 +393,7 @@ describe("a failed fantasy hook never loses a lock or a statistic, and recovery 
       await expect(submitLineup(fx.leagueId, fx.users[0]!, { blockFirst: 1, rev: lineup.rev, starters: lineup.starters, bench: lineup.bench })).rejects.toThrow(/could not confirm/);
 
       // hindsight attempt: facts that came AFTER the checkpoint (a trade, a new injury, rewritten box-score totals)
-      const j0 = JSON.parse(JSON.stringify(journalOf(s1)!.blocks["1"]));
+      const j0 = JSON.parse(JSON.stringify((await journals(fx.leagueId))["1"]));
       const drafted = (await pool.query<{ player_id: string }>(`SELECT player_id FROM fantasy_picks WHERE league_id = $1`, [fx.leagueId])).rows.map((r) => r.player_id);
       const victim = drafted.find((id) => j0.teamOf[id] && s1.players[id]!.position === "WR")!;
       tamperedId = victim;
@@ -405,7 +409,7 @@ describe("a failed fantasy hook never loses a lock or a statistic, and recovery 
     const blk = (await pool.query(`SELECT first_week, stats_ok, source, snapshot FROM fantasy_blocks WHERE league_id = $1`, [fx.leagueId])).rows;
     expect(blk).toHaveLength(1);
     expect(blk[0]).toMatchObject({ first_week: 1, stats_ok: true, source: "journal" });
-    const j = journalOf(await readState(fx.leagueId))!.blocks["1"]!;
+    const j = (await journals(fx.leagueId))["1"]!;
     expect(tamperedId).toBeTruthy();
     expect(blk[0].snapshot.teamOf[tamperedId]).not.toBe("NYG"); // the trade came after the checkpoint
     expect(blk[0].snapshot.teamOf[tamperedId]).toBe(j.teamOf[tamperedId]);
@@ -469,7 +473,7 @@ describe("two players with one name on one team", () => {
     const s3 = await readState(fx.leagueId);
     const ledgerSaw = Object.values(s3.statLedger!).some((w) => (w[qb.id]?.passYds ?? 0) > 0 || (w[twin.id]?.passYds ?? 0) > 0);
     expect(ledgerSaw).toBe(true); // the box score did produce a line under that name...
-    const j = journalOf(s3)!.blocks["1"]!;
+    const j = (await journals(fx.leagueId))["1"]!;
     expect(j.ambiguous).toContain(qb.id);
     const rows = await weekRows(fx.leagueId);
     expect(rows.filter((r) => r.player_id === qb.id || r.player_id === twin.id)).toEqual([]); // ...and fantasy credited it to nobody
@@ -485,21 +489,40 @@ describe("two players with one name on one team", () => {
 
 // ------------------------------------------------------------------------------------------------
 describe("the checkpoint journal is private and optional", () => {
-  maybe("a league that never switches fantasy on carries no journal, and the client view drops it", async () => {
+  maybe("a league that never switches fantasy on stores no journal; one that does keeps it out of the NFL document", async () => {
     const fx = await makeLeague("nojournal", 1);
     await setStage(fx.leagueId, "preseason");
     await playBlocksInOneTransaction(fx, [[1, 4]]);
     const s = await readState(fx.leagueId);
-    expect((s as any).fantasyJournal).toBeUndefined();
-    expect((s as any).fantasyFootball).toBeUndefined();
+    expect(fantasyKeys(s)).toEqual([]);
+    expect(Object.keys(await journals(fx.leagueId))).toEqual([]);
     const fx2 = await makeLeague("journal", 1);
     await enableFantasy(fx2.leagueId, fx2.users[0]!, true);
     await setStage(fx2.leagueId, "preseason");
     await playBlocksInOneTransaction(fx2, [[1, 4]]);
     const s2 = await readState(fx2.leagueId);
-    expect(journalOf(s2)).not.toBeNull();
-    stripFantasyJournal(s2);
-    expect(JSON.stringify(s2)).not.toContain("fantasyJournal");
+    expect(Object.keys(await journals(fx2.leagueId))).toEqual(["1"]);
+    expect(fantasyKeys(s2)).toEqual([]); // the capture is taken off the state before it is written
+    expect(JSON.stringify(s2)).not.toMatch(/fantasyCapture|fantasyJournal|fantasyFootball/);
+    expect((await journals(fx2.leagueId))["1"]!.weeks).toEqual([1, 2, 3, 4]);
   }, 300_000);
+
+  maybe("fantasy's own actions never write the NFL document: enable, enroll, autopilot, lineup edits, corrections", async () => {
+    const fx = await makeLeague("inert", 2);
+    await setStage(fx.leagueId, "preseason");
+    const snapNfl = async () => (await pool.query<{ v: string; h: string }>(`SELECT version::text AS v, md5(state::text) AS h FROM league_state WHERE league_id = $1`, [fx.leagueId])).rows[0]!;
+    const a = await snapNfl();
+    await enableFantasy(fx.leagueId, fx.users[0]!, true);
+    await expect(enableFantasy(fx.leagueId, fx.users[1]!, true)).rejects.toThrow(/Only the commissioner/);
+    await enableFantasy(fx.leagueId, fx.users[0]!, false);
+    await enableFantasy(fx.leagueId, fx.users[0]!, true);
+    for (const u of fx.users) await enroll(fx.leagueId, u);
+    await setAutopilot(fx.leagueId, fx.users[1]!, true);
+    await setAutopilot(fx.leagueId, fx.users[1]!, false);
+    const b = await snapNfl();
+    expect(b).toEqual(a); // not one byte of the document, and not the version (which is what a prepared block is checked against)
+    expect((await pool.query(`SELECT hook_version FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rows[0].hook_version).toBe(a.v);
+  }, 120_000);
+
 
 });

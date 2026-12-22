@@ -45,6 +45,7 @@ function start(cmd, args, env, readyRe, label) {
     const p = spawn(cmd, args, { env: cleanEnv, stdio: ["ignore", "pipe", "pipe"], detached: true });
     children.push(p);
     let buf = "";
+    p.output = () => buf;
     const timer = setTimeout(() => reject(new Error(`${label} did not become ready:\n${buf.slice(-1500)}`)), 120_000);
     const onData = (d) => {
       buf += d.toString();
@@ -66,7 +67,7 @@ async function main() {
   await admin.query(`DROP DATABASE IF EXISTS ${DB_NAME}`);
   await admin.query(`CREATE DATABASE ${DB_NAME}`);
   await admin.end();
-  await start("npx", ["tsx", "--tsconfig", "online/tsconfig.json", "online/dev/local-server.ts", "--test-database", DB_URL, "--port", String(API_PORT), "--client-origin", UI], {}, /local league server ready/, "league server");
+  const server = await start("npx", ["tsx", "--tsconfig", "online/tsconfig.json", "online/dev/local-server.ts", "--test-database", DB_URL, "--port", String(API_PORT), "--client-origin", UI], {}, /local league server ready/, "league server");
   await start("npm", ["--prefix", "ui-source", "run", "dev", "--", "--host", "127.0.0.1", "--port", String(UI_PORT), "--strictPort"], { VITE_LEAGUE_API: API }, /Local:/, "vite");
   const db = new pg.Client({ connectionString: DB_URL });
   await db.connect();
@@ -123,9 +124,11 @@ async function main() {
   await pageA.screenshot({ path: `${OUT}/01-off.png` });
   await pageA.getByRole("button", { name: "Switch fantasy football on" }).click();
   await pageA.getByText("Enrollment open").first().waitFor();
-  // switching it on is the one fantasy action that writes the NFL document (the flag that turns the checkpoint journal on): baseline AFTER it
+  // switching fantasy on is fantasy's own row: it writes nothing to the NFL document, so it cannot unprepare a block
   const versionAfterEnable = (await db.query(`SELECT version FROM league_state WHERE league_id = $1`, [leagueId])).rows[0].version;
-  check(versionAfterEnable !== versionBefore, "enabling is the one fantasy action that bumps the NFL version (it sets the journal flag)");
+  check(versionAfterEnable === versionBefore, "switching fantasy on left the NFL league version untouched");
+  const docKeys = (await db.query(`SELECT array_agg(k) AS ks FROM league_state, jsonb_object_keys(state) k WHERE league_id = $1 AND k ~* 'fantasy(Football|Journal|Capture)'`, [leagueId])).rows[0].ks;
+  check(docKeys === null, "the NFL document carries no fantasy key");
 
   step("enrollment: the 10-human limit is explained before anyone enrolls");
   await pageA.getByText(/at most 10 human fantasy teams/).first().waitFor();
@@ -176,6 +179,8 @@ async function main() {
   check(done.status === "active" && done.draft_completion === "draft", "the draft completed by the teams' own picks (120)");
   const dup = (await db.query(`SELECT count(*)::int - count(DISTINCT player_id)::int AS d FROM fantasy_picks WHERE league_id = $1`, [leagueId])).rows[0].d;
   check(dup === 0, "no NFL player is on two fantasy rosters");
+  const bySide = (await db.query(`SELECT t.kind, count(*)::int AS n FROM fantasy_picks k JOIN fantasy_teams t ON t.league_id = k.league_id AND t.team_id = k.team_id WHERE k.league_id = $1 GROUP BY t.kind`, [leagueId])).rows;
+  check(bySide.find((r) => r.kind === "human")?.n === 24 && bySide.find((r) => r.kind === "ai")?.n === 96, `turn-based snake draft: humans picked their own 24, the eight AI managers took their 96 turns automatically (${JSON.stringify(bySide)})`);
 
   step("Alice sets a lineup for weeks 1-4 and a bench priority; Bob does nothing");
   await pageA.reload();
@@ -193,7 +198,48 @@ async function main() {
   // Alice makes one more unsaved-looking edit, to try after the lock
   await pageA.locator("ol.fb-bench li").nth(2).getByRole("button", { name: /Move .* up/ }).click();
 
+  step("background preparation neither locks nor is disturbed by fantasy: lineups stay editable, then advancement locks");
+  const logs = () => server.output();
+  const prepared0 = (logs().match(/"event":"prepared"/g) ?? []).length;
+  const DEFAULT_PLAN = {"passRate":0,"fourthRedZone":0,"fourthOpp":0,"fourthOwn":0,"blitz":0,"p11":60,"p12":30,"p13":10,"rbCommittee":35,"qbRun":0,"twoPoint":0,"fourthShort":0,"fourthLong":0,"kickoff":0,"returns":0,"rookies":0}; // @/state/gamePlan DEFAULT_PLAN
+  const strat = await alice.api.post(`${API}/leagues/${leagueId}/actions/gameplan`, { data: { plan: { ...DEFAULT_PLAN, passRate: 3 } } }); // a real NFL commit: what wakes the preparer
+  check(strat.ok(), `a real NFL commit wakes block preparation (${strat.status()})`);
+  let prepared = false;
+  for (let i = 0; i < 240 && !prepared; i++) {
+    prepared = (logs().match(/"event":"prepared"/g) ?? []).length > prepared0;
+    if (!prepared) await pageA.waitForTimeout(500);
+  }
+  check(prepared, "the server prepared the block in the background");
+  const nflKeysAtPrep = (await db.query(`SELECT version::text AS v, md5(state::text) AS h FROM league_state WHERE league_id = $1`, [leagueId])).rows[0];
+  const lockedRows = async () => (await db.query(`SELECT (SELECT count(*) FROM fantasy_blocks WHERE league_id = $1)::int AS blocks, (SELECT count(*) FROM fantasy_week_stats WHERE league_id = $1)::int AS stats, (SELECT count(*) FROM fantasy_journal WHERE league_id = $1)::int AS journal, (SELECT count(*) FROM fantasy_lineups WHERE league_id = $1 AND locked_at IS NOT NULL)::int AS locked, (SELECT count(*) FROM fantasy_week_facts WHERE league_id = $1)::int AS facts`, [leagueId])).rows[0];
+  const pre = await lockedRows();
+  check(pre.blocks === 0 && pre.stats === 0 && pre.journal === 0 && pre.locked === 0 && pre.facts === 0, `a prepared block locked nothing and recorded nothing (${JSON.stringify(pre)})`);
+  // Alice edits again while the block is prepared, through the screen: still accepted (nothing has locked), and it does not touch the NFL document
+  await pageA.getByRole("button", { name: "Save lineup" }).click();
+  await pageA.getByText("Lineup saved for this block.").waitFor();
+  const rev2 = (await db.query(`SELECT rev, starters, bench FROM fantasy_lineups WHERE league_id = $1 AND block_first = 1 AND team_id = $2`, [leagueId, `u-${idA}`])).rows[0];
+  check(rev2.rev === 2, `the second save is revision ${rev2.rev}`);
+  const nflAfterEdit = (await db.query(`SELECT version::text AS v, md5(state::text) AS h FROM league_state WHERE league_id = $1`, [leagueId])).rows[0];
+  check(nflAfterEdit.v === nflKeysAtPrep.v && nflAfterEdit.h === nflKeysAtPrep.h, "a lineup edit changed nothing in the NFL document (so the prepared block stays valid)");
+  // a stale submission (an old revision, e.g. from another tab) is refused before the lock
+  const stale = await alice.api.post(`${API}/leagues/${leagueId}/fantasy/lineup`, { data: { blockFirst: 1, rev: 0, starters: rev2.starters, bench: rev2.bench } });
+  check(stale.status() === 409 && /changed elsewhere/.test(await stale.text()), "a stale revision is refused (409, 'changed elsewhere')");
+  // reconnect: a brand-new page in the same session shows the saved lineup (server-side state, not browser state)
+  const fresh = await alice.ctx.newPage();
+  await fresh.addInitScript((id) => window.localStorage.setItem("fs.online.leagueId", id), leagueId);
+  await fresh.goto(`${UI}/`);
+  await fresh.getByRole("link", { name: "Fantasy Football" }).click({ timeout: 60_000 });
+  await fresh.getByRole("tab", { name: "My team" }).click();
+  await fresh.getByRole("heading", { name: /Lineup for weeks 1–4/ }).waitFor({ timeout: 30_000 });
+  const freshBench = await fresh.locator("ol.fb-bench li span").allTextContents();
+  check(JSON.stringify(freshBench.map((t) => t.replace(/^\d+\.\s*/, ""))) !== "[]" && freshBench.length === rev2.bench.length, "after reconnecting, the saved lineup is what the server holds");
+  await fresh.close();
+  // Bob never watches anything and never touches fantasy: he is simply not in the way
+  const bobSeen = (await db.query(`SELECT count(*)::int AS n FROM fantasy_lineups WHERE league_id = $1 AND team_id = $2`, [leagueId, `u-${idB}`])).rows[0].n;
+  check(bobSeen === 0, "Bob has set nothing and nothing is waiting on him");
+  await pageA.locator("ol.fb-bench li").nth(3).getByRole("button", { name: /Move .* up/ }).click(); // an unsaved edit left on the page, to try after the lock
   step("the commissioner advances the NFL league: real games are committed and block 1 locks");
+  const hitsBefore = (logs().match(/"event":"hit"/g) ?? []).length;
   const token = `${(await db.query(`SELECT season FROM league_state WHERE league_id = $1`, [leagueId])).rows[0].season}:pre`;
   const t0 = Date.now();
   const adv = await alice.api.post(`${API}/leagues/${leagueId}/actions/ready`, { data: { ready: true, stage: "preseason", checkpoint: token } });
@@ -202,12 +248,31 @@ async function main() {
   check(games >= 60, `committed regular-season games exist (${games})`);
   const blocks = (await db.query(`SELECT first_week, last_week, stats_ok FROM fantasy_blocks WHERE league_id = $1`, [leagueId])).rows;
   check(blocks.length === 1 && blocks[0].first_week === 1 && blocks[0].stats_ok, "block 1 locked in the same commit, with its statistics");
+  check((logs().match(/"event":"hit"/g) ?? []).length === hitsBefore + 1, "the advance used the prepared block (a hit): preparation never locked anything, advancement did");
+  const post = await lockedRows();
+  check(post.blocks === 1 && post.journal === 1 && post.locked === 10 && post.facts === 40, `locked at the checkpoint: 1 block, 1 journal row, 10 lineups, 40 week facts (${JSON.stringify(post)})`);
+  const docAfter = (await db.query(`SELECT array_agg(k) AS ks FROM league_state, jsonb_object_keys(state) k WHERE league_id = $1 AND k ~* 'fantasy(Football|Journal|Capture)'`, [leagueId])).rows[0].ks;
+  check(docAfter === null, "after the advance the NFL document still carries no fantasy key (the journal is fantasy's own row)");
+  const prov = (await db.query(`SELECT team_id, provenance FROM fantasy_lineups WHERE league_id = $1 AND block_first = 1 AND team_id LIKE 'u-%' ORDER BY team_id`, [leagueId])).rows;
+  check(prov.find((r) => r.team_id === `u-${idA}`)?.provenance === "human_submitted" && prov.find((r) => r.team_id === `u-${idB}`)?.provenance === "automatic_fallback", "provenance: Alice's was human_submitted, Bob's the automatic fallback");
+  // scored at the shared checkpoint: facts and statistics exist although nobody has watched a single game
+  const revealed = (await db.query(`SELECT state->'reveal' AS r FROM league_state WHERE league_id = $1`, [leagueId])).rows[0].r;
+  check(!revealed || Object.values(revealed.regularWeek ?? {}).every((w) => !w), "nobody has revealed (watched) any week, yet block 1 is already scored and final");
 
-  step("a stale lineup page is refused after the lock, in plain words");
-  await pageA.getByRole("button", { name: "Save lineup" }).click();
-  await pageA.getByRole("alert").filter({ hasText: /has locked|moved on/ }).waitFor({ timeout: 15_000 });
+  step("a stale lineup is refused after the lock, in plain words");
+  // The open page learns of the lock by itself (live updates) and moves to the next block, or, if it acts first, is refused.
+  // Either is correct; what must never happen is a late save landing in the locked block.
+  const moved = pageA.getByRole("heading", { name: /Lineup for weeks 5–9/ });
+  const refused = pageA.getByRole("alert").filter({ hasText: /has locked/ });
+  const saveBtn = pageA.getByRole("button", { name: "Save lineup" });
+  if (await saveBtn.isEnabled().catch(() => false)) await saveBtn.click({ timeout: 5_000 }).catch(() => {});
+  await Promise.race([moved.waitFor({ timeout: 20_000 }), refused.waitFor({ timeout: 20_000 })]);
   await pageA.screenshot({ path: `${OUT}/04-locked.png` });
-  check(true, "refusal shown");
+  check((await moved.count()) > 0 || (await refused.count()) > 0, "the stale page either moved on to the next block or was refused in plain words");
+  const late = await alice.api.post(`${API}/leagues/${leagueId}/fantasy/lineup`, { data: { blockFirst: 1, rev: 2, starters: rev2.starters, bench: rev2.bench } });
+  check(late.status() === 409 && /has locked/.test(await late.text()), "a late API submission for the locked block is refused (409, 'has locked')");
+  const after = (await db.query(`SELECT rev, starters, bench FROM fantasy_lineups WHERE league_id = $1 AND block_first = 1 AND team_id = $2`, [leagueId, `u-${idA}`])).rows[0];
+  check(after.rev === 2 && JSON.stringify(after.starters) === JSON.stringify(rev2.starters), "the locked lineup is exactly what was saved before the checkpoint");
 
   step("scores publish only for weeks a viewer has revealed");
   await pageB.reload();
@@ -215,7 +280,7 @@ async function main() {
   await pageB.getByText(/No fantasy week has been revealed to you yet/).waitFor();
   check(true, "Bob (revealed nothing) sees no scores");
   const bobLeague = await (await bob.api.get(`${API}/leagues/${leagueId}`)).text();
-  check(bobLeague.length > 1000 && !bobLeague.includes("fantasyJournal"), `the league document sent to Bob (${bobLeague.length} chars) carries no checkpoint journal`);
+  check(bobLeague.length > 1000 && !/fantasy(Journal|Capture|Football)/.test(bobLeague), `the league document sent to Bob (${bobLeague.length} chars) carries no checkpoint journal`);
   const rev = await alice.api.post(`${API}/leagues/${leagueId}/actions/reveal`, { data: { through: 4 } });
   check(rev.ok(), "Alice reveals weeks 1-4 through the real reveal route");
   await pageA.reload();

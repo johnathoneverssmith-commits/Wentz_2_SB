@@ -390,3 +390,15 @@ CREATE OR REPLACE FUNCTION fantasy_refuse_locked_lineup_update() RETURNS trigger
 BEGIN IF OLD.locked_at IS NOT NULL THEN RAISE EXCEPTION 'fantasy: a locked lineup is immutable'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS fantasy_lineups_locked ON fantasy_lineups;
 CREATE TRIGGER fantasy_lineups_locked BEFORE UPDATE ON fantasy_lineups FOR EACH ROW EXECUTE FUNCTION fantasy_refuse_locked_lineup_update();
+
+-- Fantasy's per-block checkpoint journal (what a regular-season block produced and who was where at its start). Fantasy-owned:
+-- it lives here, not in the NFL league document, so nothing fantasy does can change a simulation input or unprepare a block.
+-- Written by the same transaction that commits the block's games (online/src/db.ts), read by the commit hook and by recovery.
+CREATE TABLE IF NOT EXISTS fantasy_journal (
+  league_id   TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  season      INTEGER NOT NULL,
+  block_first INTEGER NOT NULL,
+  entry       JSONB NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, season, block_first)
+);
