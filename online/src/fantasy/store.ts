@@ -19,7 +19,7 @@ import type { LeagueState } from "@/domain";
 import { seasonShape } from "@/state/leagueFormat.ts";
 import { segmentEndsFor } from "@/state/seasonSegments.ts";
 
-import { ActionError, onLeagueTransaction, pool } from "../db.js";
+import { ActionError, onLeagueTransaction, pool, withLeague } from "../db.js";
 import {
   AI_MANAGERS,
   NEUTRAL_STYLE,
@@ -30,6 +30,7 @@ import {
   replacementLevels,
   type PublicPlayer,
 } from "./ai.js";
+import { ambiguousPlayerIds, fantasyOn, journalOf, type BlockJournal } from "./journal.js";
 import { carriedLineup, defaultLineup, type LockSnapshot } from "./lineup.js";
 import {
   FANTASY_TEAMS,
@@ -49,6 +50,7 @@ import {
 import { buildSchedule, computeStandings } from "./schedule.js";
 import { SCORING, SUPPORTED_STAT_KEYS, UNSUPPORTED_CATEGORIES, pickSupported, type FantasyStatLine } from "./scoring.js";
 import { lineupKey, scoreSeason, type BlockInput } from "./season.js";
+import { seasonKey, weekKey, type FantasySeasonFact, type FantasyWeekFact } from "./rewards.js";
 
 // ---------------------------------------------------------------------------------------------
 // stages
@@ -92,6 +94,8 @@ interface FantasyRow {
   pick_deadline: Date | null;
   plan: { ends: number[]; weeks: number } | null;
   note: string | null;
+  hook_version: string | null;
+  completed_at: Date | null;
 }
 
 interface TeamRow {
@@ -127,21 +131,69 @@ interface LeagueInfo {
 // ---------------------------------------------------------------------------------------------
 // transactions
 
-/** One fantasy write: league_state FOR SHARE, then the fantasy row FOR UPDATE. */
-export async function fantasyTx<T>(leagueId: string, fn: (c: pg.PoolClient, info: LeagueInfo, f: FantasyRow | null) => Promise<T>): Promise<T> {
+/**
+ * If the fantasy commit hook did not finish for the NFL version now live (it failed inside its savepoint, or never ran),
+ * do now what it would have done, from the NFL document's checkpoint journal, and COMMIT it. `strict` refuses the caller
+ * (503) when that cannot be done. Cheap when there is nothing to do: one small query, no lock.
+ */
+export async function recoverCheckpoints(leagueId: string, strict = false): Promise<void> {
+  const stale = await pool.query<{ stale: boolean }>(
+    `SELECT (f.hook_version IS DISTINCT FROM s.version::text) AS stale FROM fantasy_leagues f JOIN league_state s ON s.league_id = f.league_id WHERE f.league_id = $1`,
+    [leagueId],
+  );
+  if (!stale.rows[0]?.stale) return;
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
     await c.query("SET LOCAL lock_timeout = 20000");
-    const r = await c.query<{ season: number; stage: string; paused: boolean; pick_timeout_hours: number }>(
-      `SELECT s.season, s.stage, (s.state->'pause') IS NOT NULL AND (s.state->'pause') <> 'null'::jsonb AS paused, l.pick_timeout_hours
+    const v = await c.query<{ version: string }>(`SELECT version::text AS version FROM league_state WHERE league_id = $1 FOR SHARE`, [leagueId]);
+    const f = (await c.query<FantasyRow>(`SELECT * FROM fantasy_leagues WHERE league_id = $1 FOR UPDATE`, [leagueId])).rows[0];
+    if (v.rows[0] && f && f.hook_version !== v.rows[0].version) await catchUp(c, leagueId, f, v.rows[0].version);
+    await c.query("COMMIT");
+  } catch (err) {
+    await c.query("ROLLBACK").catch(() => {});
+    // eslint-disable-next-line no-console
+    console.error(`league ${leagueId}: fantasy catch-up failed`, err instanceof Error ? err.message : err);
+    if (strict) throw new ActionError("Fantasy football could not confirm which lineup blocks have already locked, so nothing was changed. Try again in a moment.", 503);
+  } finally {
+    c.release();
+  }
+}
+
+/** One fantasy write: league_state FOR SHARE, then the fantasy row FOR UPDATE. */
+export async function fantasyTx<T>(
+  leagueId: string,
+  fn: (c: pg.PoolClient, info: LeagueInfo, f: FantasyRow | null) => Promise<T>,
+  /**
+   * "try" (default): if the commit hook did not finish for the NFL version now live (it failed and was rolled back),
+   * catch up from the NFL document's checkpoint journal first, and carry on if that cannot be done.
+   * "required": the same, but refuse the request if the catch-up fails (a lineup must never be accepted when it is
+   * not known whether its block has already been committed). "none": no catch-up.
+   */
+  recover: "try" | "required" | "none" = "try",
+): Promise<T> {
+  if (recover !== "none") await recoverCheckpoints(leagueId, recover === "required");
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SET LOCAL lock_timeout = 20000");
+    const r = await c.query<{ season: number; stage: string; paused: boolean; pick_timeout_hours: number; version: string }>(
+      `SELECT s.season, s.stage, s.version::text AS version, (s.state->'pause') IS NOT NULL AND (s.state->'pause') <> 'null'::jsonb AS paused, l.pick_timeout_hours
          FROM league_state s JOIN leagues l ON l.id = s.league_id WHERE s.league_id = $1 FOR SHARE OF s`,
       [leagueId],
     );
     const row = r.rows[0];
     if (!row) throw new ActionError("No such league.", 404);
     const f = await c.query<FantasyRow>(`SELECT * FROM fantasy_leagues WHERE league_id = $1 FOR UPDATE`, [leagueId]);
-    const out = await fn(c, { season: row.season, stage: row.stage, paused: row.paused, pickTimeoutHours: row.pick_timeout_hours }, f.rows[0] ?? null);
+    const fr = f.rows[0] ?? null;
+    // A catch-up is its own committed transaction (`recoverCheckpoints`, run before this one began): were it part of this
+    // one, a request that is then refused (a lineup for a block that turns out to be locked) would roll the recovery back.
+    // If the hook is STILL behind here (an NFL commit failed its hook in the instant between the two), a request that must
+    // know the lock state is refused rather than guessed.
+    if (fr && recover === "required" && fr.hook_version !== row.version) {
+      throw new ActionError("Fantasy football could not confirm which lineup blocks have already locked, so nothing was changed. Try again in a moment.", 503);
+    }
+    const out = await fn(c, { season: row.season, stage: row.stage, paused: row.paused, pickTimeoutHours: row.pick_timeout_hours }, fr);
     await c.query("COMMIT");
     return out;
   } catch (err) {
@@ -190,23 +242,31 @@ const refusePaused = (info: LeagueInfo) => {
 // enable / enroll
 
 export async function enableFantasy(leagueId: string, userId: string, on: boolean): Promise<{ ok: true }> {
-  return fantasyTx(leagueId, async (c, info, f) => {
-    const lg = await c.query<{ commissioner: string }>(`SELECT commissioner FROM leagues WHERE id = $1`, [leagueId]);
-    if (lg.rows[0]?.commissioner !== userId) throw new ActionError("Only the commissioner can turn fantasy football on or off.", 403);
-    refusePaused(info);
+  // Switching fantasy on is the ONE fantasy action that writes the NFL document, and only a small flag in it
+  // (`fantasyFootball`): it is what tells `simulateBlock` to keep a checkpoint journal (journal.ts), so a league that
+  // never uses fantasy carries nothing. It goes through `withLeague` (commissioner re-checked under the row lock).
+  const { result } = await withLeague(leagueId, async (loaded, c) => {
+    const state = loaded.state;
+    const f = (await c.query<FantasyRow>(`SELECT * FROM fantasy_leagues WHERE league_id = $1 FOR UPDATE`, [leagueId])).rows[0] ?? null;
+    const doc = state as LeagueState & { fantasyFootball?: { season: number } };
     if (!on) {
       if (f && f.status !== "enrollment") throw new ActionError("The fantasy draft has started, so it can no longer be switched off this season. It simply ends with the season.", 409);
+      if (!f && !doc.fantasyFootball) return { result: { ok: true } as const, state, unchanged: true };
       if (f) await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]);
-      return { ok: true } as const;
+      delete doc.fantasyFootball;
+      delete (doc as { fantasyJournal?: unknown }).fantasyJournal;
+      return { result: { ok: true } as const, state };
     }
-    if (f && f.season === info.season) return { ok: true } as const; // idempotent
-    if (!ENROLL_STAGES.has(info.stage)) {
+    if (f && f.season === state.season && doc.fantasyFootball?.season === state.season) return { result: { ok: true } as const, state, unchanged: true }; // idempotent
+    if (!ENROLL_STAGES.has(state.stage)) {
       throw new ActionError("Fantasy football can only be switched on before the regular season starts. Try again in the next preseason.", 409);
     }
     if (f) await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]); // last season's, finished
-    await c.query(`INSERT INTO fantasy_leagues (league_id, season, status) VALUES ($1, $2, 'enrollment')`, [leagueId, info.season]);
-    return { ok: true } as const;
-  });
+    await c.query(`INSERT INTO fantasy_leagues (league_id, season, status) VALUES ($1, $2, 'enrollment')`, [leagueId, state.season]);
+    doc.fantasyFootball = { season: state.season };
+    return { result: { ok: true } as const, state };
+  }, { actorUserId: userId, commissionerOnly: userId });
+  return result;
 }
 
 export async function enroll(leagueId: string, userId: string): Promise<{ ok: true; teamId: string }> {
@@ -279,8 +339,10 @@ export function planBlocks(plan: { ends: number[] }): { first: number; last: num
 /** The league's fantasy-eligible players as the public sees them, bounded per position. */
 export function buildPool(state: LeagueState): PublicPlayer[] {
   const out: PublicPlayer[] = [];
+  // a player whose name a teammate shares cannot be told apart from him in a box score: not draftable (see journal.ts)
+  const ambiguous = ambiguousPlayerIds(state);
   for (const p of Object.values(state.players)) {
-    if (p.retired || p.free_agent || !p.nfl_team || p.nfl_team.startsWith("PS:")) continue;
+    if (p.retired || p.free_agent || !p.nfl_team || p.nfl_team.startsWith("PS:") || ambiguous.has(p.id)) continue;
     const pub = publicPlayerOf(p as Parameters<typeof publicPlayerOf>[0]);
     if (pub) out.push(pub);
   }
@@ -501,17 +563,27 @@ function regSeasonStarted(state: LeagueState): boolean {
   return state.games.some((g) => g.phase === "REG" && g.played);
 }
 
-export function buildLockSnapshot(state: LeagueState, block: { first: number; last: number }, poolIds: readonly string[]): { snapshot: LockSnapshot; injuriesKnown: boolean } {
-  const teamOf: Record<string, string> = {};
-  for (const id of poolIds) {
-    const p = state.players[id];
-    if (p && !p.retired && !p.free_agent && p.nfl_team && !p.nfl_team.startsWith("PS:")) teamOf[id] = p.nfl_team;
-  }
+/** Weeks of the block each NFL team has no game: the schedule, fixed long before any lock. */
+function byesFor(state: LeagueState, block: { first: number; last: number }): Record<string, number[]> {
   const byes: Record<string, number[]> = {};
   for (let w = block.first; w <= block.last; w++) {
     const playing = new Set<string>();
     for (const g of state.schedule) if (g.phase === "REG" && g.week === w) { playing.add(g.homeTeam); playing.add(g.awayTeam); }
     for (const code of Object.keys(state.teams)) if (!playing.has(code)) (byes[code] ??= []).push(w);
+  }
+  return byes;
+}
+
+/**
+ * The lock snapshot for a block, from the NFL document AS IT STANDS NOW. Only the legacy fallback uses this (a league
+ * that has no checkpoint journal for the block); the journal path never reads the live document for lock inputs.
+ */
+export function buildLockSnapshot(state: LeagueState, block: { first: number; last: number }, poolIds: readonly string[]): { snapshot: LockSnapshot; injuriesKnown: boolean } {
+  const teamOf: Record<string, string> = {};
+  const ambiguous = ambiguousPlayerIds(state);
+  for (const id of poolIds) {
+    const p = state.players[id];
+    if (p && !p.retired && !p.free_agent && p.nfl_team && !p.nfl_team.startsWith("PS:")) teamOf[id] = p.nfl_team;
   }
   // The injury report at the START of this block (`snapshotInjuries` ran before any of its games): the lock point.
   const ledger = state.injuryLedger;
@@ -523,36 +595,67 @@ export function buildLockSnapshot(state: LeagueState, block: { first: number; la
       if (st && st.status === "out") out[id] = Math.max(1, st.weeks_out_est?.[1] ?? 1);
     }
   }
-  return { snapshot: { first: block.first, last: block.last, teamOf, byes, out }, injuriesKnown };
+  return { snapshot: { first: block.first, last: block.last, teamOf, byes: byesFor(state, block), out, ambiguous: poolIds.filter((id) => ambiguous.has(id)) }, injuriesKnown };
 }
 
-async function captureBlock(c: pg.PoolClient, leagueId: string, state: LeagueState, block: { first: number; last: number }, poolIds: string[]): Promise<boolean> {
-  const { snapshot } = buildLockSnapshot(state, block, poolIds);
-  const ledger = state.statLedger ?? {};
-  const weeksPresent = Object.keys(ledger).map(Number).filter((w) => w >= block.first && w <= block.last);
-  const statsOk = weeksPresent.length > 0;
+/**
+ * Lock one block: its lock snapshot, its statistics, and every team's lineup, all from the block's checkpoint journal.
+ * First write wins on every row, so running this twice (a retry, a recovery after a failed hook) changes nothing.
+ */
+async function captureBlock(c: pg.PoolClient, leagueId: string, state: LeagueState, block: { first: number; last: number }, poolIds: string[], version: string | null): Promise<boolean> {
   const ids = new Set(poolIds);
-  if (statsOk) {
+  const entry: BlockJournal | undefined = journalOf(state)?.blocks[String(block.first)];
+  let snapshot: LockSnapshot;
+  let statsOk: boolean;
+  let source: "journal" | "ledger";
+  const rows: [number, string, FantasyStatLine][] = [];
+  if (entry && entry.season === state.season) {
+    source = "journal";
+    snapshot = {
+      first: block.first,
+      last: block.last,
+      teamOf: Object.fromEntries(Object.entries(entry.teamOf).filter(([id]) => ids.has(id))),
+      byes: byesFor(state, block),
+      out: Object.fromEntries(Object.entries(entry.out).filter(([id]) => ids.has(id))),
+      ambiguous: entry.ambiguous.filter((id) => ids.has(id)),
+    };
+    statsOk = entry.weeks.some((w) => w >= block.first && w <= block.last);
+    for (const [wk, lines] of Object.entries(entry.stats)) {
+      const w = Number(wk);
+      if (w < block.first || w > block.last) continue;
+      for (const [pid, line] of Object.entries(lines)) if (ids.has(pid)) rows.push([w, pid, line]);
+    }
+  } else {
+    // No journal (a league that switched fantasy on before journals existed): the old, narrower path. Only the LAST
+    // block's ledger is still in the document; an earlier block's weeks are simply not scored (never estimated).
+    source = "ledger";
+    snapshot = buildLockSnapshot(state, block, poolIds).snapshot;
+    const ledger = state.statLedger ?? {};
+    const weeksPresent = Object.keys(ledger).map(Number).filter((w) => w >= block.first && w <= block.last);
+    statsOk = weeksPresent.length > 0;
+    const amb = new Set(snapshot.ambiguous ?? []);
     for (const w of weeksPresent) {
       for (const [pid, line] of Object.entries(ledger[w]!)) {
-        if (!ids.has(pid)) continue;
+        if (!ids.has(pid) || amb.has(pid)) continue;
         const stats = pickSupported(line as unknown as Record<string, unknown>);
-        if (Object.keys(stats).length === 0) continue;
-        // first write wins: a replayed snapshot cannot change a score
-        await c.query(`INSERT INTO fantasy_week_stats (league_id, week, player_id, stats) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [leagueId, w, pid, stats]);
+        if (Object.keys(stats).length) rows.push([w, pid, stats]);
       }
     }
   }
+  for (const [w, pid, stats] of rows) {
+    // first write wins: a replayed snapshot cannot change a score (an audited correction is the only way to change one)
+    await c.query(`INSERT INTO fantasy_week_stats (league_id, week, player_id, stats) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [leagueId, w, pid, stats]);
+  }
   await c.query(
-    `INSERT INTO fantasy_blocks (league_id, first_week, last_week, snapshot, stats_ok) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
-    [leagueId, block.first, block.last, snapshot, statsOk],
+    `INSERT INTO fantasy_blocks (league_id, first_week, last_week, snapshot, stats_ok, source, nfl_version) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+    [leagueId, block.first, block.last, snapshot, statsOk, source, version],
   );
-  await finalizeLineups(c, leagueId, block.first, snapshot);
+  await finalizeLineups(c, leagueId, block.first, snapshot, version);
   return statsOk;
 }
 
 /** At the lock, every team gets a lineup: its owner's if submitted, else carried over / built by the default rule. */
-async function finalizeLineups(c: pg.PoolClient, leagueId: string, blockFirst: number, snapshot: LockSnapshot): Promise<void> {
+async function finalizeLineups(c: pg.PoolClient, leagueId: string, blockFirst: number, snapshot: LockSnapshot, version: string | null): Promise<void> {
   const teams = (await c.query<TeamRow>(`SELECT team_id, kind, user_id, manager_key, name, slot, autopilot, autopilot_note FROM fantasy_teams WHERE league_id = $1`, [leagueId])).rows;
   const pool_ = (await c.query<PoolRow>(`SELECT player_id, name, position, age, team, overall, career_ppg FROM fantasy_players WHERE league_id = $1`, [leagueId])).rows;
   const byId = new Map(pool_.map((p) => [p.player_id, p]));
@@ -566,6 +669,7 @@ async function finalizeLineups(c: pg.PoolClient, leagueId: string, blockFirst: n
     const idSet = new Set(ids);
     const roster = ids.map((id) => ({ id, position: byId.get(id)!.position, value: projection(toPublic(byId.get(id)!)) }));
     let lineup: Lineup | null = null;
+    let setBy = "system:default";
     if (t.kind === "human") {
       // nothing was submitted before the lock: the owner's most recent lineup is carried over if it is still usable
       const prev = await c.query<{ starters: Lineup["starters"]; bench: string[] }>(
@@ -573,41 +677,70 @@ async function finalizeLineups(c: pg.PoolClient, leagueId: string, blockFirst: n
         [leagueId, t.team_id, blockFirst],
       );
       lineup = carriedLineup(prev.rows[0] ?? null, idSet);
+      if (lineup) setBy = "system:carried";
     }
+    if (t.kind === "ai") setBy = "system:ai";
     lineup ??= defaultLineup(roster, snapshot);
     await c.query(
-      `INSERT INTO fantasy_lineups (league_id, team_id, block_first, starters, bench, source) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
-      [leagueId, t.team_id, blockFirst, JSON.stringify(lineup.starters), JSON.stringify(lineup.bench), t.kind === "ai" ? "ai" : "autopilot"],
+      `INSERT INTO fantasy_lineups (league_id, team_id, block_first, starters, bench, source, set_by, locked_at, lock_version) VALUES ($1,$2,$3,$4,$5,$6,$7, now(), $8) ON CONFLICT DO NOTHING`,
+      [leagueId, t.team_id, blockFirst, JSON.stringify(lineup.starters), JSON.stringify(lineup.bench), t.kind === "ai" ? "ai" : "autopilot", setBy, version],
     );
   }
+  // lineups the owners submitted before the lock are stamped with the commit that locked them
+  await c.query(`UPDATE fantasy_lineups SET locked_at = now(), lock_version = $3 WHERE league_id = $1 AND block_first = $2 AND locked_at IS NULL`, [leagueId, blockFirst, version]);
 }
 
 /**
  * Runs inside the NFL league transaction, after the league row is written (see `onLeagueTransaction`).
  * Cheap: a lookup, then work only when the regular season has started and a block has just been committed.
  */
-export async function onNflCommit(c: pg.PoolClient, ctx: { leagueId: string; state: LeagueState }): Promise<void> {
+export async function onNflCommit(c: pg.PoolClient, ctx: { leagueId: string; state: LeagueState; version?: string }): Promise<void> {
   const fr = await c.query<FantasyRow>(`SELECT * FROM fantasy_leagues WHERE league_id = $1 FOR UPDATE`, [ctx.leagueId]);
   const f = fr.rows[0];
-  if (!f || f.status === "closed" || f.season !== ctx.state.season) return;
-  if (!regSeasonStarted(ctx.state)) return;
-  const hours = (await c.query<{ pick_timeout_hours: number }>(`SELECT pick_timeout_hours FROM leagues WHERE id = $1`, [ctx.leagueId])).rows[0]?.pick_timeout_hours ?? 12;
-  // the completion rule: the regular season has been advanced into, so the draft is over now
-  if (f.status === "enrollment") {
-    if ((await beginDraft(c, ctx.leagueId, f, ctx.state, hours)) === "no-humans") return;
+  if (!f) return;
+  await processCheckpoints(c, ctx.leagueId, ctx.state, f, ctx.version ?? null);
+}
+
+/** Recovery: the hook did not finish for this NFL version, so do now what it would have done, from the document itself. */
+async function catchUp(c: pg.PoolClient, leagueId: string, f: FantasyRow, version: string): Promise<void> {
+  const state = await loadLeagueState(c, leagueId);
+  await processCheckpoints(c, leagueId, state, f, version);
+}
+
+/**
+ * Everything fantasy does at an NFL commit, and everything recovery repeats: complete the draft if the season has been
+ * advanced into, then lock EVERY block the document shows as played that is not locked yet (several, if one
+ * transaction played several), in order, from each block's own checkpoint journal. Idempotent, and it reads nothing
+ * but the document's journal and fantasy's own tables, so a late run reaches the same answer an on-time one would.
+ */
+export async function processCheckpoints(c: pg.PoolClient, leagueId: string, state: LeagueState, f: FantasyRow, version: string | null): Promise<void> {
+  if (f.status !== "closed" && f.season === state.season && regSeasonStarted(state)) {
+    const hours = (await c.query<{ pick_timeout_hours: number }>(`SELECT pick_timeout_hours FROM leagues WHERE id = $1`, [leagueId])).rows[0]?.pick_timeout_hours ?? 12;
+    // the completion rule: the regular season has been advanced into, so the draft is over now
+    if (f.status === "enrollment") await beginDraft(c, leagueId, f, state, hours);
+    if (f.status === "drafting") {
+      const d = await loadDraft(c, leagueId, f);
+      await advanceDraft(d, await currentMemberIds(c, leagueId), { now: new Date(), force: true, pickHours: hours });
+    }
+    if (f.status === "active") {
+      const plan = f.plan ?? blockPlan(state);
+      const played = new Set(state.games.filter((g) => g.phase === "REG" && g.played).map((g) => g.week));
+      const locked = new Set((await c.query<{ first_week: number }>(`SELECT first_week FROM fantasy_blocks WHERE league_id = $1`, [leagueId])).rows.map((r) => r.first_week));
+      const poolIds = (await c.query<{ player_id: string }>(`SELECT player_id FROM fantasy_players WHERE league_id = $1`, [leagueId])).rows.map((r) => r.player_id);
+      for (const b of planBlocks(plan)) {
+        if (locked.has(b.first) || !played.has(b.first)) continue;
+        await captureBlock(c, leagueId, state, b, poolIds, version);
+      }
+      // season complete: every block locked with statistics (committed results are final; nothing more can arrive)
+      const done = (await c.query<{ n: string; ok: string }>(`SELECT count(*) AS n, count(*) FILTER (WHERE stats_ok) AS ok FROM fantasy_blocks WHERE league_id = $1`, [leagueId])).rows[0]!;
+      if (Number(done.n) === planBlocks(plan).length && Number(done.ok) === Number(done.n)) {
+        await c.query(`UPDATE fantasy_leagues SET completed_at = now() WHERE league_id = $1 AND completed_at IS NULL`, [leagueId]);
+      }
+    }
   }
-  if (f.status === "drafting") {
-    const d = await loadDraft(c, ctx.leagueId, f);
-    await advanceDraft(d, await currentMemberIds(c, ctx.leagueId), { now: new Date(), force: true, pickHours: hours });
-  }
-  if (f.status !== "active") return;
-  const plan = f.plan ?? blockPlan(ctx.state);
-  const played = new Set(ctx.state.games.filter((g) => g.phase === "REG" && g.played).map((g) => g.week));
-  const locked = new Set((await c.query<{ first_week: number }>(`SELECT first_week FROM fantasy_blocks WHERE league_id = $1`, [ctx.leagueId])).rows.map((r) => r.first_week));
-  const poolIds = (await c.query<{ player_id: string }>(`SELECT player_id FROM fantasy_players WHERE league_id = $1`, [ctx.leagueId])).rows.map((r) => r.player_id);
-  for (const b of planBlocks(plan)) {
-    if (locked.has(b.first) || !played.has(b.first)) continue;
-    await captureBlock(c, ctx.leagueId, ctx.state, b, poolIds);
+  if (version) {
+    await c.query(`UPDATE fantasy_leagues SET hook_version = $2 WHERE league_id = $1`, [leagueId, version]);
+    f.hook_version = version;
   }
 }
 
@@ -664,14 +797,14 @@ export async function submitLineup(
     if (same && cur.source === "human") return { ok: true, rev: curRev, unchanged: true } as const;
     const next = curRev + 1;
     await c.query(
-      `INSERT INTO fantasy_lineups (league_id, team_id, block_first, starters, bench, rev, source) VALUES ($1,$2,$3,$4,$5,$6,'human')
-       ON CONFLICT (league_id, team_id, block_first) DO UPDATE SET starters = $4, bench = $5, rev = $6, source = 'human', updated_at = now()`,
-      [leagueId, me.team_id, open.first, JSON.stringify(input.starters), JSON.stringify(input.bench), next],
+      `INSERT INTO fantasy_lineups (league_id, team_id, block_first, starters, bench, rev, source, set_by) VALUES ($1,$2,$3,$4,$5,$6,'human',$7)
+       ON CONFLICT (league_id, team_id, block_first) DO UPDATE SET starters = $4, bench = $5, rev = $6, source = 'human', set_by = $7, updated_at = now()`,
+      [leagueId, me.team_id, open.first, JSON.stringify(input.starters), JSON.stringify(input.bench), next, userId],
     );
     // submitting is taking control: the missed-lock autopilot note clears (an explicit autopilot switch stays until Resume)
     await c.query(`UPDATE fantasy_teams SET autopilot_note = NULL WHERE league_id = $1 AND team_id = $2 AND autopilot = FALSE`, [leagueId, me.team_id]);
     return { ok: true, rev: next } as const;
-  });
+  }, "required");
 }
 
 /**
@@ -695,6 +828,8 @@ async function draftLineupFor(c: Pick<pg.Pool, "query">, leagueId: string, teamI
 
 export async function fantasyView(leagueId: string, userId: string, weekParam?: number): Promise<unknown> {
   const { gmId } = await requireMember(pool, leagueId, userId);
+  // a hook that failed at the last NFL commit is made good before anything is shown
+  await recoverCheckpoints(leagueId);
   const ls = await pool.query<{ season: number; stage: string; revealed: string | null }>(
     `SELECT season, stage, state #>> ARRAY['reveal','regularWeek',$2::text] AS revealed FROM league_state WHERE league_id = $1`,
     [leagueId, gmId ?? ""],
@@ -769,16 +904,16 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
 
   // blocks, lineup, matchups
   const plan = f.plan!;
-  const blockRows = (await pool.query<{ first_week: number; last_week: number; snapshot: BlockInput["snapshot"]; stats_ok: boolean }>(`SELECT first_week, last_week, snapshot, stats_ok FROM fantasy_blocks WHERE league_id = $1 ORDER BY first_week`, [leagueId])).rows;
+  const blockRows = (await pool.query<{ first_week: number; last_week: number; snapshot: BlockInput["snapshot"]; stats_ok: boolean; revision: number }>(`SELECT first_week, last_week, snapshot, stats_ok, revision FROM fantasy_blocks WHERE league_id = $1 ORDER BY first_week`, [leagueId])).rows;
   const lockedFirsts = new Set(blockRows.map((b) => b.first_week));
   const open = planBlocks(plan).find((b) => !lockedFirsts.has(b.first)) ?? null;
-  view.blocks = planBlocks(plan).map((b) => ({ ...b, locked: lockedFirsts.has(b.first) }));
+  view.blocks = planBlocks(plan).map((b) => ({ ...b, locked: lockedFirsts.has(b.first), revision: blockRows.find((r) => r.first_week === b.first)?.revision ?? null }));
   view.nextLock = open && { first: open.first, last: open.last, rule: `Locks the moment the NFL block for weeks ${open.first}–${open.last} is committed (the advance that plays it).` };
   if (me) {
     const roster = picks.filter((p) => p.team_id === me.team_id).map((p) => poolById.get(p.player_id)!);
     // the NFL team he is on NOW (as of the latest lock), not the one he was on when the draft pool was frozen
     const latest = blockRows[blockRows.length - 1]?.snapshot;
-    view.roster = roster.map((p) => ({ id: p.player_id, name: p.name, position: p.position, team: latest ? latest.teamOf[p.player_id] ?? "—" : p.team }));
+    view.roster = roster.map((p) => ({ id: p.player_id, name: p.name, position: p.position, team: latest ? latest.teamOf[p.player_id] ?? "—" : p.team, ambiguous: !!latest?.ambiguous?.includes(p.player_id) }));
     if (open) {
       const cur = (await pool.query<{ starters: Lineup["starters"]; bench: string[]; rev: number; source: string }>(`SELECT starters, bench, rev, source FROM fantasy_lineups WHERE league_id = $1 AND team_id = $2 AND block_first = $3`, [leagueId, me.team_id, open.first])).rows[0];
       const lineup = cur ?? { ...(await draftLineupFor(pool, leagueId, me.team_id, open.first, roster)), rev: 0, source: "suggested" };
@@ -791,7 +926,15 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
 
   // results: only weeks this viewer has revealed, and only locked blocks
   const slotToTeam = new Map(teams.filter((t) => t.slot !== null).map((t) => [t.slot!, t.team_id]));
-  const lineupRows = (await pool.query<{ team_id: string; block_first: number; starters: Lineup["starters"]; bench: string[]; source: string }>(`SELECT team_id, block_first, starters, bench, source FROM fantasy_lineups WHERE league_id = $1`, [leagueId])).rows;
+  const lineupRows = (await pool.query<{ team_id: string; block_first: number; starters: Lineup["starters"]; bench: string[]; source: string; set_by: string | null; locked_at: Date | null }>(`SELECT team_id, block_first, starters, bench, source, set_by, locked_at FROM fantasy_lineups WHERE league_id = $1`, [leagueId])).rows;
+  // who set a lineup, WITHOUT naming accounts: the owner, the carry-over rule, the default rule, or an AI manager
+  const provenance = (teamId: string, week: number) => {
+    const blk = blockRows.find((b) => week >= b.first_week && week <= b.last_week);
+    const l = blk && lineupRows.find((x) => x.team_id === teamId && x.block_first === blk.first_week);
+    if (!l) return null;
+    const by = l.source === "ai" ? "ai" : l.source === "human" ? "owner" : l.set_by === "system:carried" ? "carried-over" : "default";
+    return { by, lockedAt: l.locked_at };
+  };
   const lineups = new Map(lineupRows.map((l) => [lineupKey(l.team_id, l.block_first), { starters: l.starters, bench: l.bench }]));
   const statRows = revealed > 0
     ? (await pool.query<{ week: number; player_id: string; stats: FantasyStatLine }>(`SELECT week, player_id, stats FROM fantasy_week_stats WHERE league_id = $1 AND week <= $2`, [leagueId, revealed])).rows
@@ -810,17 +953,130 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
   const week = weekParam && scoredWeeks.includes(weekParam) ? weekParam : scoredWeeks[scoredWeeks.length - 1] ?? null;
   view.weeks = scoredWeeks;
   view.unscoredNote = blockRows.some((b) => !b.stats_ok) ? "Some weeks have no stored statistics and are left unscored; nothing is estimated." : null;
+  view.seasonComplete = !!f.completed_at && revealed >= plan.weeks;
   const mySlot = me?.slot ?? null;
   const nm = (p: string | null) => (p ? poolById.get(p)?.name ?? p : null);
   const shape = (tw: (typeof results)[number]["home"]) => ({
     slot: tw.slot, teamId: slotToTeam.get(tw.slot), name: nameOfSlot.get(tw.slot), hundredths: tw.hundredths,
+    lineup: provenance(slotToTeam.get(tw.slot)!, week ?? 0),
     slots: tw.slots.map((s) => ({ slot: s.slot, named: nm(s.named || null), player: nm(s.playerId), position: s.playerId ? poolById.get(s.playerId)?.position : null, substituted: s.substituted, note: s.note, hundredths: s.score?.hundredths ?? 0, rows: s.score?.rows ?? [] })),
   });
   view.week = week;
   view.matchups = week === null ? [] : results.filter((r) => r.week === week).map((r) => ({
-    week: r.week, mine: mySlot !== null && (r.home.slot === mySlot || r.away.slot === mySlot), home: shape(r.home), away: shape(r.away),
+    week: r.week, final: true, revision: blockRows.find((b) => r.week >= b.first_week && r.week <= b.last_week)?.revision ?? 1,
+    mine: mySlot !== null && (r.home.slot === mySlot || r.away.slot === mySlot), home: shape(r.home), away: shape(r.away),
   }));
   return view;
+}
+
+// ---------------------------------------------------------------------------------------------
+// audited corrections
+
+/**
+ * Re-derive one block's statistics from the NFL document's checkpoint journal and, where they differ from what fantasy
+ * stored, change them: each changed row writes an audit row (old, new, who, why), the block's revision goes up by one,
+ * and every score follows (none is stored). Commissioner only. It can only ever move statistics TO what the committed
+ * block produced; nobody can type a number in. Lock inputs (teams, byes, who was out, lineups) are never touched.
+ */
+export async function reconcileBlock(leagueId: string, userId: string, blockFirst: number, reason: string): Promise<{ ok: true; changed: number; revision: number }> {
+  const why = reason.trim();
+  if (why.length < 5 || why.length > 300) throw new ActionError("Say why in a few words (5-300 characters): corrections are audited.", 400);
+  return fantasyTx(leagueId, async (c, info, f) => {
+    if (!f) throw new ActionError("Fantasy football is not switched on in this league.", 404);
+    const lg = await c.query<{ commissioner: string }>(`SELECT commissioner FROM leagues WHERE id = $1`, [leagueId]);
+    if (lg.rows[0]?.commissioner !== userId) throw new ActionError("Only the commissioner can correct fantasy statistics.", 403);
+    refusePaused(info);
+    const blk = (await c.query<{ last_week: number; revision: number; stats_ok: boolean }>(`SELECT last_week, revision, stats_ok FROM fantasy_blocks WHERE league_id = $1 AND first_week = $2 FOR UPDATE`, [leagueId, blockFirst])).rows[0];
+    if (!blk) throw new ActionError("That block has not been locked, so there is nothing to correct.", 404);
+    const state = await loadLeagueState(c, leagueId);
+    const entry = journalOf(state)?.blocks[String(blockFirst)];
+    if (!entry || entry.season !== f.season) throw new ActionError("The league no longer holds that block's checkpoint record, so its statistics cannot be re-derived. Nothing was changed.", 409);
+    const ids = new Set((await c.query<{ player_id: string }>(`SELECT player_id FROM fantasy_players WHERE league_id = $1`, [leagueId])).rows.map((r) => r.player_id));
+    const want = new Map<string, FantasyStatLine>();
+    for (const [wk, lines] of Object.entries(entry.stats)) {
+      const w = Number(wk);
+      if (w < blockFirst || w > blk.last_week) continue;
+      for (const [pid, line] of Object.entries(lines)) if (ids.has(pid)) want.set(`${w}|${pid}`, line);
+    }
+    const have = new Map<string, FantasyStatLine>();
+    for (const r of (await c.query<{ week: number; player_id: string; stats: FantasyStatLine }>(`SELECT week, player_id, stats FROM fantasy_week_stats WHERE league_id = $1 AND week BETWEEN $2 AND $3 FOR UPDATE`, [leagueId, blockFirst, blk.last_week])).rows) have.set(`${r.week}|${r.player_id}`, r.stats);
+    const diffs: { week: number; pid: string; old: FantasyStatLine | null; next: FantasyStatLine | null }[] = [];
+    for (const k of new Set([...want.keys(), ...have.keys()])) {
+      const a = have.get(k) ?? null, b = want.get(k) ?? null;
+      if (JSON.stringify(a) === JSON.stringify(b)) continue;
+      const [w, pid] = k.split("|");
+      diffs.push({ week: Number(w), pid: pid!, old: a, next: b });
+    }
+    if (diffs.length === 0) return { ok: true, changed: 0, revision: blk.revision } as const;
+    const revision = blk.revision + 1;
+    for (const d of diffs) {
+      if (d.next) await c.query(`INSERT INTO fantasy_week_stats (league_id, week, player_id, stats) VALUES ($1,$2,$3,$4) ON CONFLICT (league_id, week, player_id) DO UPDATE SET stats = $4`, [leagueId, d.week, d.pid, d.next]);
+      else await c.query(`DELETE FROM fantasy_week_stats WHERE league_id = $1 AND week = $2 AND player_id = $3`, [leagueId, d.week, d.pid]);
+      await c.query(`INSERT INTO fantasy_corrections (league_id, block_first, week, player_id, old_stats, new_stats, revision, reason, actor) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [leagueId, blockFirst, d.week, d.pid, d.old, d.next, revision, why, userId]);
+    }
+    await c.query(`UPDATE fantasy_blocks SET revision = $3, stats_ok = stats_ok OR $4 WHERE league_id = $1 AND first_week = $2`, [leagueId, blockFirst, revision, entry.weeks.length > 0]);
+    return { ok: true, changed: diffs.length, revision } as const;
+  }, "none");
+}
+
+// ---------------------------------------------------------------------------------------------
+// final facts for the shared wallet (server-internal; see rewards.ts)
+
+/**
+ * Authoritative weekly and season facts, each with its idempotency key. NOT a client response: a fact is true before
+ * anybody has watched the week, so a consumer must honour `payable` (every enrolled account that still has a seat has
+ * revealed the week) before it does anything a player can see.
+ */
+export async function finalFacts(leagueId: string): Promise<{ weeks: FantasyWeekFact[]; seasons: FantasySeasonFact[]; payableThrough: number }> {
+  const f = (await pool.query<FantasyRow>(`SELECT * FROM fantasy_leagues WHERE league_id = $1`, [leagueId])).rows[0];
+  if (!f || !f.plan) return { weeks: [], seasons: [], payableThrough: 0 };
+  const teams = (await pool.query<TeamRow>(`SELECT team_id, kind, user_id, manager_key, name, slot, autopilot, autopilot_note FROM fantasy_teams WHERE league_id = $1`, [leagueId])).rows;
+  // the furthest week every enrolled account that still holds a seat has revealed
+  const marks = (await pool.query<{ mark: string | null }>(
+    `SELECT s.state #>> ARRAY['reveal','regularWeek', fr.gm_id] AS mark
+       FROM fantasy_teams t JOIN franchises fr ON fr.league_id = t.league_id AND fr.user_id = t.user_id AND fr.team_code NOT LIKE 'unclaimed:%'
+       JOIN league_state s ON s.league_id = t.league_id
+      WHERE t.league_id = $1 AND t.kind = 'human'`,
+    [leagueId],
+  )).rows.map((r) => Math.max(0, Number(r.mark ?? 0)));
+  const payableThrough = marks.length ? Math.min(...marks) : 0;
+  const poolRows = (await pool.query<PoolRow>(`SELECT player_id, name, position, age, team, overall, career_ppg FROM fantasy_players WHERE league_id = $1`, [leagueId])).rows;
+  const blockRows = (await pool.query<{ first_week: number; last_week: number; snapshot: BlockInput["snapshot"]; stats_ok: boolean; revision: number }>(`SELECT first_week, last_week, snapshot, stats_ok, revision FROM fantasy_blocks WHERE league_id = $1 ORDER BY first_week`, [leagueId])).rows;
+  const lineupRows = (await pool.query<{ team_id: string; block_first: number; starters: Lineup["starters"]; bench: string[] }>(`SELECT team_id, block_first, starters, bench FROM fantasy_lineups WHERE league_id = $1`, [leagueId])).rows;
+  const stats = new Map<number, Map<string, FantasyStatLine>>();
+  for (const r of (await pool.query<{ week: number; player_id: string; stats: FantasyStatLine }>(`SELECT week, player_id, stats FROM fantasy_week_stats WHERE league_id = $1`, [leagueId])).rows) (stats.get(r.week) ?? stats.set(r.week, new Map()).get(r.week)!).set(r.player_id, r.stats);
+  const slotToTeam = new Map(teams.filter((t) => t.slot !== null).map((t) => [t.slot!, t.team_id]));
+  const byTeam = new Map(teams.map((t) => [t.team_id, t]));
+  const blocks: BlockInput[] = blockRows.map((b) => ({ first: b.first_week, last: b.last_week, snapshot: b.snapshot, statsOk: b.stats_ok }));
+  const revOf = (week: number) => blockRows.find((b) => week >= b.first_week && week <= b.last_week)?.revision ?? 1;
+  const { results, weekResults } = scoreSeason(
+    { schedule: buildSchedule(f.plan.weeks), teamIdOfSlot: slotToTeam, lineups: new Map(lineupRows.map((l) => [lineupKey(l.team_id, l.block_first), { starters: l.starters, bench: l.bench }])), blocks, stats, positionOf: new Map(poolRows.map((p) => [p.player_id, p.position])) },
+    f.plan.weeks,
+  );
+  const weeks: FantasyWeekFact[] = [];
+  for (const r of results) {
+    for (const [mine, theirs] of [[r.home, r.away], [r.away, r.home]] as const) {
+      const tid = slotToTeam.get(mine.slot)!;
+      const t = byTeam.get(tid)!;
+      const revision = revOf(r.week);
+      weeks.push({
+        key: weekKey(leagueId, f.season, r.week, tid, revision), kind: "fantasy-week", leagueId, season: f.season, week: r.week, teamId: tid,
+        userId: t.kind === "human" ? t.user_id : null, human: t.kind === "human", hundredths: mine.hundredths, opponentTeamId: slotToTeam.get(theirs.slot)!,
+        result: mine.hundredths > theirs.hundredths ? "W" : mine.hundredths < theirs.hundredths ? "L" : "T", revision, payable: r.week <= payableThrough,
+      });
+    }
+  }
+  const seasons: FantasySeasonFact[] = [];
+  if (f.completed_at) {
+    const standings = computeStandings(teams.filter((t) => t.slot !== null).map((t) => t.slot!), weekResults);
+    const revision = Math.max(1, ...blockRows.map((b) => b.revision));
+    standings.forEach((s, i) => {
+      const tid = slotToTeam.get(s.slot)!;
+      const t = byTeam.get(tid)!;
+      seasons.push({ key: seasonKey(leagueId, f.season, tid), kind: "fantasy-final", leagueId, season: f.season, teamId: tid, userId: t.kind === "human" ? t.user_id : null, human: t.kind === "human", rank: i + 1, wins: s.wins, losses: s.losses, ties: s.ties, pointsHundredths: s.pointsFor, revision, payable: f.plan!.weeks <= payableThrough });
+    });
+  }
+  return { weeks, seasons, payableThrough };
 }
 
 // ---------------------------------------------------------------------------------------------

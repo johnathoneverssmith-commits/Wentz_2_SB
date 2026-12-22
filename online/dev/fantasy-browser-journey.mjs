@@ -85,7 +85,8 @@ async function main() {
   const leagueId = created.leagueId;
   check(!!leagueId, "league created through the real route");
   const claimA = await alice.api.post(`${API}/leagues/${leagueId}/claim`, { data: { teamCode: "KC" } });
-  const claimB = await bob.api.post(`${API}/leagues/${leagueId}/claim`, { data: { teamCode: "BUF" } });
+  const claimB = await bob.api.post(`${API}/leagues/${leagueId}/claim`, { data: { teamCode: "BUF", inviteCode: created.inviteCode } }); // joining takes the invite code (#152)
+  if (!claimA.ok() || !claimB.ok()) console.log(`  claim refused: ${claimA.status()} ${await claimA.text()} / ${claimB.status()} ${await claimB.text()}`);
   check(claimA.ok() && claimB.ok(), "both humans hold a seat");
   const gmA = (await claimA.json()).gmId;
   const gmB = (await claimB.json()).gmId;
@@ -122,6 +123,9 @@ async function main() {
   await pageA.screenshot({ path: `${OUT}/01-off.png` });
   await pageA.getByRole("button", { name: "Switch fantasy football on" }).click();
   await pageA.getByText("Enrollment open").first().waitFor();
+  // switching it on is the one fantasy action that writes the NFL document (the flag that turns the checkpoint journal on): baseline AFTER it
+  const versionAfterEnable = (await db.query(`SELECT version FROM league_state WHERE league_id = $1`, [leagueId])).rows[0].version;
+  check(versionAfterEnable !== versionBefore, "enabling is the one fantasy action that bumps the NFL version (it sets the journal flag)");
 
   step("enrollment: the 10-human limit is explained before anyone enrolls");
   await pageA.getByText(/at most 10 human fantasy teams/).first().waitFor();
@@ -143,7 +147,7 @@ async function main() {
   check(teamRows === 10, `ten teams listed (${teamRows})`);
   check((await pageA.getByText(/AI manager ·/).count()) === 8, "eight named AI managers");
   const nfl = (await db.query(`SELECT version FROM league_state WHERE league_id = $1`, [leagueId])).rows[0].version;
-  check(nfl === versionBefore, "no fantasy action has changed the NFL league version");
+  check(nfl === versionAfterEnable, "no other fantasy action (enroll, start the draft) has changed the NFL league version");
 
   step("both humans draft through the screen; AI managers pick between them");
   const rotation = ["QB", "RB", "RB", "WR", "WR", "TE", "WR", "RB", "WR", "WR", "RB", "WR"];
@@ -210,6 +214,8 @@ async function main() {
   await pageB.getByRole("tab", { name: "Matchup" }).click();
   await pageB.getByText(/No fantasy week has been revealed to you yet/).waitFor();
   check(true, "Bob (revealed nothing) sees no scores");
+  const bobLeague = await (await bob.api.get(`${API}/leagues/${leagueId}`)).text();
+  check(bobLeague.length > 1000 && !bobLeague.includes("fantasyJournal"), `the league document sent to Bob (${bobLeague.length} chars) carries no checkpoint journal`);
   const rev = await alice.api.post(`${API}/leagues/${leagueId}/actions/reveal`, { data: { through: 4 } });
   check(rev.ok(), "Alice reveals weeks 1-4 through the real reveal route");
   await pageA.reload();

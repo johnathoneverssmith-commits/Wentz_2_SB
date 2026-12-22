@@ -34,6 +34,8 @@
     "hot-seat.test.ts",
     "advance-failure.test.ts",
     "fantasy-db.test.ts",
+    "fantasy-checkpoints.test.ts",
+    "fantasy-prepared.test.ts",
     "prepare-db.test.ts",
     "prepare-http.test.ts",
     "sim-timeout-db.test.ts",

@@ -5,10 +5,10 @@
  * to duplicate across retries, reconnects, restarts or server processes. Nothing is accumulated anywhere; a
  * week's score is recomputed from the immutable stored rows each time it is read.
  *
- * Corrections policy: committed NFL results are final in this game (no stat corrections exist), and the
- * statistics rows are written once per (league, week, player) with ON CONFLICT DO NOTHING, so a replayed
- * snapshot cannot change a score. If an operator ever repairs a block, they delete that block's
- * `fantasy_week_stats`/`fantasy_blocks` rows and the next commit re-snapshots; every score and the
+ * Corrections policy: committed NFL results are final in this game, and statistics rows are written once per
+ * (league, week, player) with ON CONFLICT DO NOTHING, so a replayed snapshot cannot change a score. The only way a
+ * stored statistic changes is `reconcileBlock` (store.ts): commissioner-only, re-derived from the committed block's
+ * checkpoint journal, audited in `fantasy_corrections`, and it bumps the block's revision. Every score and the
  * standings follow automatically because none of them are stored.
  */
 import { resolveWeek, type LockSnapshot, type SlotOutcome } from "./lineup.js";

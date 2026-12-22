@@ -23,13 +23,19 @@ export interface LockSnapshot {
   byes: Record<string, number[]>;
   /** players officially out at lock, with the longest projected absence in weeks counted from `first` */
   out: Record<string, number>;
+  /**
+   * Players whose name a teammate shares, so a box score cannot say whose statistics are whose (it is keyed by name).
+   * Known at the checkpoint; treated as unavailable for the block rather than risk crediting the wrong man.
+   */
+  ambiguous?: string[];
 }
 
-export type Unavailable = "bye" | "out" | "no-team";
+export type Unavailable = "bye" | "out" | "no-team" | "ambiguous";
 
 export function unavailableReason(snap: LockSnapshot, playerId: string, week: number): Unavailable | null {
   const team = snap.teamOf[playerId];
   if (!team) return "no-team";
+  if (snap.ambiguous?.includes(playerId)) return "ambiguous";
   if (snap.byes[team]?.includes(week)) return "bye";
   const weeksOut = snap.out[playerId];
   if (weeksOut !== undefined && week - snap.first + 1 <= weeksOut) return "out";
@@ -51,6 +57,7 @@ const REASON_TEXT: Record<Unavailable, string> = {
   bye: "on a bye",
   out: "officially out at lineup lock",
   "no-team": "not on an NFL roster at lineup lock",
+  ambiguous: "shares a name with a teammate, so his statistics cannot be told apart (nothing is guessed)",
 };
 
 /**

@@ -468,6 +468,8 @@ describe("fantasy cannot change what the NFL simulation produces", () => {
     const sa = await readState(a.leagueId);
     await pool.query(`UPDATE league_state SET state = $2 WHERE league_id = $1`, [b.leagueId, JSON.stringify(sa)]);
     await enableFantasy(a.leagueId, a.users[0]!, true);
+    // hidden draws come off each league's own secret (#152/#155): a faithful copy carries the secret too
+    await pool.query(`INSERT INTO league_secrets (league_id, scout_salt) SELECT $2, scout_salt FROM league_secrets WHERE league_id = $1 ON CONFLICT (league_id) DO UPDATE SET scout_salt = EXCLUDED.scout_salt`, [a.leagueId, b.leagueId]);
     for (const u of a.users) await enroll(a.leagueId, u);
     await startDraft(a.leagueId, a.users[0]!);
     const vBefore = await versionOf(a.leagueId);

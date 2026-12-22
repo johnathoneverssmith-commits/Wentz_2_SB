@@ -261,3 +261,32 @@ CREATE TABLE IF NOT EXISTS fantasy_lineups (
   PRIMARY KEY (league_id, team_id, block_first),
   FOREIGN KEY (league_id, team_id) REFERENCES fantasy_teams(league_id, team_id) ON DELETE CASCADE
 );
+
+-- Fantasy: recovery, finality, corrections and provenance (additive; every statement is idempotent).
+--  hook_version   the NFL league version the fantasy commit hook last finished for. When it differs from league_state.version
+--                 the hook failed (its SAVEPOINT was rolled back) or has not run, and the next fantasy call catches up from the
+--                 NFL document's own checkpoint journal.
+--  revision       bumped by an audited correction; part of any reward idempotency key.
+ALTER TABLE fantasy_leagues ADD COLUMN IF NOT EXISTS hook_version TEXT;
+ALTER TABLE fantasy_leagues ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE fantasy_blocks  ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE fantasy_blocks  ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'journal';   -- 'journal' | 'ledger' (legacy, last block only)
+ALTER TABLE fantasy_blocks  ADD COLUMN IF NOT EXISTS nfl_version TEXT;                         -- the NFL commit that locked it
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS set_by TEXT;                              -- user id, or 'system'
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ;
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS lock_version TEXT;
+
+CREATE TABLE IF NOT EXISTS fantasy_corrections (
+  id          BIGSERIAL PRIMARY KEY,
+  league_id   TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  block_first INTEGER NOT NULL,
+  week        INTEGER NOT NULL,
+  player_id   TEXT NOT NULL,
+  old_stats   JSONB,
+  new_stats   JSONB,
+  revision    INTEGER NOT NULL,                     -- the block revision this correction produced
+  reason      TEXT NOT NULL,
+  actor       TEXT NOT NULL,                        -- user id of the commissioner
+  at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS fantasy_corrections_league ON fantasy_corrections (league_id, block_first);

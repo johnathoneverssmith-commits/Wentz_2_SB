@@ -354,7 +354,7 @@ function MyTeam({ view, busy, act, leagueId }: { view: FantasyView; busy: boolea
         {!complete && <span className="fb-note"> Every slot needs a player.</span>}
       </div>
       <h3>Roster</h3>
-      <p>{roster.map((p) => `${p.name} (${p.position})`).join(" · ")}</p>
+      <p>{roster.map((p) => `${p.name} (${p.position})${p.ambiguous ? " — shares a name with a teammate: unavailable, nothing is guessed" : ""}`).join(" · ")}</p>
     </div>
   );
 }
@@ -363,6 +363,7 @@ function SideCard({ side }: { side: MatchupSide }) {
   return (
     <div className="fb-side">
       <h3>{side.name} — {pts(side.hundredths)}</h3>
+      {side.lineup && <p className="fb-sub">Lineup set by {{ owner: "its owner", "carried-over": "the carry-over rule (owner submitted nothing)", default: "the default rule", ai: "its AI manager" }[side.lineup.by]}; locked with the NFL commit.</p>}
       <table className="stbl fb-table">
         <caption className="sr-only">{side.name} scoring</caption>
         <thead><tr><th>Slot</th><th>Player</th><th>Pts</th></tr></thead>
@@ -404,7 +405,8 @@ function Matchup({ view, week, setWeek }: { view: FantasyView; week: number | un
   const mine = list.find((m) => m.mine);
   return (
     <div>
-      <h2>Week {view.week} matchups</h2>
+      <h2>Week {view.week} matchups{(list[0]?.revision ?? 1) > 1 ? ` (corrected, revision ${list[0]!.revision})` : ""}</h2>
+      {view.seasonComplete && <p className="fb-note">The fantasy regular season is complete for you: these are the final standings.</p>}
       <label htmlFor="fb-week">Week </label>
       <select id="fb-week" value={week ?? view.week ?? weeks[weeks.length - 1]} onChange={(e) => setWeek(Number(e.target.value))}>
         {weeks.map((w) => <option key={w} value={w}>Week {w}</option>)}

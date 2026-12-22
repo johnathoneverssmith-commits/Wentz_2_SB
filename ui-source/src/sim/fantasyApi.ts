@@ -39,13 +39,13 @@ export interface FantasyTeamView {
   blurb: string | null;
   autopilot: boolean;
 }
-export interface RosterPlayer { id: string; name: string; position: string; team: string }
+export interface RosterPlayer { id: string; name: string; position: string; team: string; ambiguous?: boolean }
 export interface DraftPlayer extends RosterPlayer { age: number; overall: number; projection: number }
 export interface SlotView {
   slot: string; named: string | null; player: string | null; position: string | null; substituted: boolean;
   note: string | null; hundredths: number; rows: { key: string; label: string; units: number; hundredths: number }[];
 }
-export interface MatchupSide { slot: number; teamId: string; name: string; hundredths: number; slots: SlotView[] }
+export interface MatchupSide { slot: number; teamId: string; name: string; hundredths: number; slots: SlotView[]; lineup?: { by: "owner" | "carried-over" | "default" | "ai"; lockedAt: string | null } | null }
 export interface FantasyView {
   enabled: boolean;
   isCommissioner: boolean;
@@ -76,8 +76,10 @@ export interface FantasyView {
   weeks?: number[];
   week?: number | null;
   unscoredNote?: string | null;
+  /** every block locked with statistics AND this viewer has revealed the last week */
+  seasonComplete?: boolean;
   standings?: { slot: number; teamId: string; name: string; wins: number; losses: number; ties: number; pointsFor: number; pointsAgainst: number; pct: number; rank: number }[];
-  matchups?: { week: number; mine: boolean; home: MatchupSide; away: MatchupSide }[];
+  matchups?: { week: number; final?: boolean; revision?: number; mine: boolean; home: MatchupSide; away: MatchupSide }[];
 }
 
 export const fantasyApi = {

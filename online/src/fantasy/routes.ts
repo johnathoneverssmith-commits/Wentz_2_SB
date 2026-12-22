@@ -4,7 +4,7 @@
  */
 import { ActionError } from "../db.js";
 import { get, post, requireUser, type Ctx } from "../http.js";
-import { enableFantasy, enroll, fantasyView, humanPick, setAutopilot, settleDraft, startDraft, submitLineup, withdraw } from "./store.js";
+import { enableFantasy, enroll, fantasyView, humanPick, reconcileBlock, setAutopilot, settleDraft, startDraft, submitLineup, withdraw } from "./store.js";
 
 function body(ctx: Ctx): Record<string, unknown> {
   const b = ctx.body;
@@ -51,3 +51,4 @@ post("/leagues/:id/fantasy/lineup", async (ctx) => {
   }
   return submitLineup(ctx.params.id!, requireUser(ctx).id, { blockFirst: int(ctx, "blockFirst"), rev: int(ctx, "rev"), starters: clean, bench: bench as string[] });
 });
+post("/leagues/:id/fantasy/correct", async (ctx) => reconcileBlock(ctx.params.id!, requireUser(ctx).id, int(ctx, "blockFirst"), str(ctx, "reason")));
