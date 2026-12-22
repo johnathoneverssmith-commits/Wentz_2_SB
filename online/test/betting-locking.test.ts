@@ -5,7 +5,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { LeagueState } from "@/domain";
 
 import { closeWindow } from "../src/betting/close.js";
-import { assertNoDependentOpenBets, board, placeBet, quoteBet, recordEventPurchaseExclusion } from "../src/betting/service.js";
+import { assertNoDependentOpenBets, board, quoteBet, recordEventPurchaseExclusion } from "../src/betting/service.js";
+import { placeTurn } from "./helpers/betting-turn.js";
 import { futuresLockKey } from "../src/betting/windows.js";
 import { onLeagueCommit, pool, withLeague } from "../src/db.js";
 import { makeFixture, type Fixture } from "./helpers/betting-fixture.js";
@@ -94,7 +95,7 @@ describe("placement never takes the league row lock, and never waits through a s
       await closeWindow(closer, f.leagueId, `${s.season}:reg:w1`); // what the advancement does, and holds until it commits
       const t = Date.now();
       let err: { status?: number; message?: string } = {};
-      await placeBet(f.leagueId, f.users.a, { token: q.token, key: f.idem() }).catch((e) => (err = e));
+      await placeTurn(f.leagueId, f.users.a, { token: q.token, key: f.idem() }).catch((e) => (err = e));
       const took = Date.now() - t;
       expect(err.status).toBe(409);
       expect(err.message).toMatch(/closing|closed/i);
@@ -302,9 +303,9 @@ describe("every rejection leaves the wallet, the ledger and the bets exactly as 
     await tryIt("a parlay over its own stake cap", () => f.bet(f.users.a, [mlHome, { kind: "total", game: key(game(s, 2, [f.aTeam, f.bTeam])), side: "over" }], 90));
     await tryIt("betting against your own team", () => f.bet(f.users.a, [{ kind: "moneyline", game: key(own), side: own.homeTeam === f.aTeam ? "away" : "home" }], 20));
     await tryIt("a spread on your own game", () => f.bet(f.users.a, [{ kind: "spread", game: key(own), side: own.homeTeam === f.aTeam ? "home" : "away" }], 20));
-    await tryIt("a forged token", () => placeBet(f.leagueId, f.users.a, { token: good.token + "x", key: f.idem() }));
-    await tryIt("someone else's token", () => placeBet(f.leagueId, f.users.b, { token: good.token, key: f.idem() }));
-    await tryIt("no key", () => placeBet(f.leagueId, f.users.a, { token: good.token }));
+    await tryIt("a forged token", () => placeTurn(f.leagueId, f.users.a, { token: good.token + "x", key: f.idem() }));
+    await tryIt("someone else's token", () => placeTurn(f.leagueId, f.users.b, { token: good.token, key: f.idem() }));
+    await tryIt("no key", () => placeTurn(f.leagueId, f.users.a, { token: good.token }));
     await tryIt("a game that is not on the board", () => f.bet(f.users.a, [{ kind: "moneyline", game: "99:AAA:BBB", side: "home" }], 20));
     // exposure: 250 cap with 40 open -> a 100 + 100 + 100 would break it
     await f.bet(f.users.a, [{ kind: "total", game: key(game(s, 3, [f.aTeam, f.bTeam])), side: "over" }], 100);
@@ -316,10 +317,10 @@ describe("every rejection leaves the wallet, the ledger and the bets exactly as 
     // a closed window
     await closeWindowAndKeep(s.season);
     await tryIt2(snapFull, "a closed market", () => quoteBet(f.leagueId, f.users.a, { legs: [mlHome], stake: 20 }));
-    await tryIt2(snapFull, "a placement on a closed market", () => placeBet(f.leagueId, f.users.a, { token: good.token, key: f.idem() }));
+    await tryIt2(snapFull, "a placement on a closed market", () => placeTurn(f.leagueId, f.users.a, { token: good.token, key: f.idem() }));
     // a paused league
     await f.mutate((st) => void (st.pause = { by: "test", at: new Date().toISOString() } as never));
-    await tryIt2(snapFull, "a paused league", () => placeBet(f.leagueId, f.users.a, { token: good.token, key: f.idem() }));
+    await tryIt2(snapFull, "a paused league", () => placeTurn(f.leagueId, f.users.a, { token: good.token, key: f.idem() }));
   });
   const closeWindowAndKeep = async (season: number) => {
     const c = await pool.connect();

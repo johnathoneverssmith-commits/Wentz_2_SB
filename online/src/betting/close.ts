@@ -9,6 +9,8 @@ export async function closeWindow(c: pg.PoolClient, leagueId: string, lockKey: s
      ON CONFLICT (league_id, lock_key) DO UPDATE SET status = 'closed', locked_at = clock_timestamp()`,
     [leagueId, lockKey],
   );
+  // the window's betting draft ends with the window (a turn nobody reached is simply not taken); same transaction, after the window row
+  await c.query(`UPDATE betting_drafts SET status = 'complete', completed_at = COALESCE(completed_at, now()), version = version + (status = 'open')::int WHERE league_id = $1 AND window_key = $2`, [leagueId, lockKey]);
 }
 
 /**

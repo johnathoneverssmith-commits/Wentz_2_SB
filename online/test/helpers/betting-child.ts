@@ -3,7 +3,8 @@
  * league, started together with its parent at START_AT (epoch ms). Prints one JSON line per attempt.
  */
 import { setPrerequisitesForTest } from "../../src/betting/prerequisites.js";
-import { placeBet, quoteBet } from "../../src/betting/service.js";
+import { quoteBet } from "../../src/betting/service.js";
+import { placeTurn } from "./betting-turn.js";
 import { pool } from "../../src/db.js";
 
 setPrerequisitesForTest(async () => [
@@ -24,7 +25,7 @@ for (let i = 0; i < count; i++) {
   const t = Date.now();
   try {
     const q = await quoteBet(league, user, { legs, stake });
-    await placeBet(league, user, { token: q.token, key: `child-${process.pid}-${i}-${t}` });
+    await placeTurn(league, user, { token: q.token, key: `child-${process.pid}-${i}-${t}` });
     results.push({ ok: true, ms: Date.now() - t, at: t });
   } catch (e) {
     results.push({ ok: false, status: (e as { status?: number }).status, message: (e as Error).message, ms: Date.now() - t, at: t });

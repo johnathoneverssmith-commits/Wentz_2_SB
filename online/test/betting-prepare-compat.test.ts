@@ -10,7 +10,8 @@ import { fillRosterGaps } from "@/state/seed.ts";
 import { MockSimulationService } from "@/sim/MockSimulationService";
 
 import { setPrerequisitesForTest } from "../src/betting/prerequisites.js";
-import { board, placeBet, quoteBet } from "../src/betting/service.js";
+import { board, quoteBet } from "../src/betting/service.js";
+import { placeTurn } from "./helpers/betting-turn.js";
 import { pool } from "../src/db.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
@@ -92,7 +93,7 @@ describe("betting beside background preparation", () => {
     const g = s0.schedule.find((x) => x.phase === "REG" && x.week === 1 && x.homeTeam !== "GB" && x.awayTeam !== "GB" && x.homeTeam !== "KC" && x.awayTeam !== "KC")!;
     const legs = [{ kind: "total", game: key(g), side: "over" }];
     const mid = P.prepareStats();
-    const placedDuring = await quoteBet(fx.leagueId, gb.userId, { legs, stake: 20 }).then((q) => placeBet(fx.leagueId, gb.userId, { token: q.token, key: `prep-during-${Date.now()}` }));
+    const placedDuring = await quoteBet(fx.leagueId, gb.userId, { legs, stake: 20 }).then((q) => placeTurn(fx.leagueId, gb.userId, { token: q.token, key: `prep-during-${Date.now()}` }));
     expect(placedDuring.bet.status).toBe("open");
     void mid;
 
@@ -105,7 +106,7 @@ describe("betting beside background preparation", () => {
     // more of everything, now that a prepared block exists
     for (const [u, side] of [[kc.userId, "under"], [gb.userId, "over"], [kc.userId, "over"]] as const) {
       const q = await quoteBet(fx.leagueId, u, { legs: [{ kind: "total", game: key(g), side }], stake: 15 });
-      await placeBet(fx.leagueId, u, { token: q.token, key: `prep-after-${u}-${side}-${Date.now()}` });
+      await placeTurn(fx.leagueId, u, { token: q.token, key: `prep-after-${u}-${side}-${Date.now()}` });
       await board(fx.leagueId, u);
     }
     expect(JSON.stringify(P.prepareStats())).toBe(stats); // entries, versions, queue and runner: exactly as they were
@@ -151,7 +152,7 @@ describe("measurement: placement latency and advancement duration", () => {
     deferBlockJobs(true);
     sp.setWorkerFactoryForTest(() => new Worker(new URL("../src/simWorker.ts", import.meta.url), { execArgv: ["--import", "tsx"], env: { ...process.env, TSX_TSCONFIG_PATH: new URL("../tsconfig.json", import.meta.url).pathname } }));
     const park = async () => {
-      for (const t of ["betting_market_locks", "bets", "points_ledger", "points_accounts"]) await pool.query(`DELETE FROM ${t} WHERE league_id = $1`, [fx.leagueId]);
+      for (const t of ["betting_claims", "betting_drafts", "betting_market_locks", "bets", "points_ledger", "points_accounts"]) await pool.query(`DELETE FROM ${t} WHERE league_id = $1`, [fx.leagueId]);
       const { state } = await F.readRow(pool, fx.leagueId);
       state.stage = "preseason";
       state.readiness = {};
@@ -186,7 +187,7 @@ describe("measurement: placement latency and advancement duration", () => {
           const t = Date.now();
           try {
             const q = await quoteBet(fx.leagueId, u, { legs, stake: 10 });
-            await placeBet(fx.leagueId, u, { token: q.token, key: k });
+            await placeTurn(fx.leagueId, u, { token: q.token, key: k });
             return { ms: Date.now() - t, ok: true as const };
           } catch (e) {
             return { ms: Date.now() - t, ok: false as const, msg: (e as Error).message };

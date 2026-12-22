@@ -8,7 +8,8 @@ import type { LeagueState } from "@/domain";
 import { signSession } from "../src/auth.js";
 import { MARKET_KINDS, enabledMarkets, exposureLimits } from "../src/betting/config.js";
 import { checkActivation, setPrerequisitesForTest } from "../src/betting/prerequisites.js";
-import { board, placeBet, quoteBet } from "../src/betting/service.js";
+import { board, quoteBet } from "../src/betting/service.js";
+import { placeTurn } from "./helpers/betting-turn.js";
 import { pool } from "../src/db.js";
 import { server } from "../src/index.js";
 import { allPrerequisites, makeFixture, type Fixture } from "./helpers/betting-fixture.js";
@@ -127,7 +128,7 @@ describe("activation requires the protections it depends on", () => {
       const before = await f.snapshot(f.users.a);
       setPrerequisitesForTest(missing(id));
       expect(await refusal(quoteBet(f.leagueId, f.users.a, { legs, stake: 20 }))).toMatch(/isn't available on this server yet/);
-      expect(await refusal(placeBet(f.leagueId, f.users.a, { token: good.token, key: f.idem() }))).toMatch(/isn't available on this server yet/);
+      expect(await refusal(placeTurn(f.leagueId, f.users.a, { token: good.token, key: f.idem() }))).toMatch(/isn't available on this server yet/);
       const view = await board(f.leagueId, f.users.a);
       expect(view.activation.ok).toBe(false);
       expect(view.games).toEqual([]);

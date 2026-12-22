@@ -8,7 +8,8 @@ import { emptyReveal } from "@/state/reveal.ts";
 import { fillRosterGaps } from "@/state/seed.ts";
 
 import { setPrerequisitesForTest, type Prerequisite } from "../../src/betting/prerequisites.js";
-import { quoteBet, placeBet } from "../../src/betting/service.js";
+import { quoteBet } from "../../src/betting/service.js";
+import { placeTurn } from "./betting-turn.js";
 import { pool, readLeague, withLeague } from "../../src/db.js";
 import { claimTeam, createOnlineLeague } from "../../src/leagues.js";
 import { requireDatabaseInCi, type prepareDatabase } from "../requireDatabase.js";
@@ -30,7 +31,7 @@ export interface Fixture {
   mutate: (change: (s: LeagueState) => void) => Promise<unknown>;
   restore: () => Promise<void>;
   raw: () => Promise<LeagueState>;
-  bet: (user: string, legs: unknown[], stake?: number, key?: string) => Promise<{ q: Awaited<ReturnType<typeof quoteBet>>; placed: Awaited<ReturnType<typeof placeBet>> }>;
+  bet: (user: string, legs: unknown[], stake?: number, key?: string) => Promise<{ q: Awaited<ReturnType<typeof quoteBet>>; placed: Awaited<ReturnType<typeof placeTurn>> }>;
   idem: () => string;
   snapshot: (user: string) => Promise<{ available: string; reserved: string; settled_net: string; ledger: number; bets: number } | null>;
   teardown: () => Promise<void>;
@@ -68,7 +69,7 @@ export async function makeFixture(tag: string, prepare: typeof prepareDatabase):
   f.baseline = JSON.stringify((await readLeague(f.leagueId))!.state);
   f.raw = async () => (await readLeague(f.leagueId))!.state;
   f.restore = async () => {
-    for (const t of ["betting_market_locks", "betting_team_exclusions", "betting_game_voids", "bets", "points_ledger", "points_accounts"]) await pool.query(`DELETE FROM ${t} WHERE league_id = $1`, [f.leagueId]);
+    for (const t of ["betting_claims", "betting_drafts", "betting_market_locks", "betting_team_exclusions", "betting_game_voids", "bets", "points_ledger", "points_accounts"]) await pool.query(`DELETE FROM ${t} WHERE league_id = $1`, [f.leagueId]);
     await pool.query(`UPDATE franchises SET user_id = CASE team_code WHEN $2 THEN $3 WHEN $4 THEN $5 ELSE user_id END WHERE league_id = $1 AND team_code IN ($2, $4)`, [f.leagueId, f.aTeam, f.users.a, f.bTeam, f.users.b]);
     await withLeague(f.leagueId, async () => ({ result: null, state: JSON.parse(f.baseline) as LeagueState, events: [] }), { allowWhilePaused: true });
   };
@@ -76,7 +77,7 @@ export async function makeFixture(tag: string, prepare: typeof prepareDatabase):
   f.idem = () => `k-${stamp}-${++n}-${Math.random().toString(36).slice(2)}`;
   f.bet = async (user, legs, stake = 50, key = f.idem()) => {
     const q = await quoteBet(f.leagueId, user, { legs, stake });
-    return { q, placed: await placeBet(f.leagueId, user, { token: q.token, key }) };
+    return { q, placed: await placeTurn(f.leagueId, user, { token: q.token, key }) };
   };
   f.snapshot = async (user) => {
     const a = await pool.query(`SELECT available, reserved, settled_net FROM points_accounts WHERE league_id=$1 AND user_id=$2`, [f.leagueId, user]);

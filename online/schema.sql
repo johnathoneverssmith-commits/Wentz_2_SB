@@ -261,3 +261,30 @@ CREATE TABLE IF NOT EXISTS betting_game_voids (
   at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (league_id, season, game_key)
 );
+
+-- The betting DRAFT (provisional, awaiting owner approval of order/rounds/absence): one row per market window. It is outside
+-- the league document on purpose, so a selection never invalidates a prepared block and preparation never touches it.
+CREATE TABLE IF NOT EXISTS betting_drafts (
+  league_id       TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  window_key      TEXT NOT NULL,
+  season          INTEGER NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'complete')),
+  cursor          JSONB NOT NULL,
+  version         INTEGER NOT NULL DEFAULT 1,
+  turn_started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  completed_at    TIMESTAMPTZ,
+  PRIMARY KEY (league_id, window_key)
+);
+
+-- One row per claimed offering. The primary key IS the exclusivity: exactly one selection can ever hold an offering.
+CREATE TABLE IF NOT EXISTS betting_claims (
+  league_id    TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  window_key   TEXT NOT NULL,
+  offering_key TEXT NOT NULL,
+  market_key   TEXT,
+  user_id      TEXT NOT NULL,
+  bet_id       TEXT NOT NULL,
+  claimed_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, window_key, offering_key)
+);
+CREATE INDEX IF NOT EXISTS betting_claims_user_idx ON betting_claims (league_id, window_key, user_id, market_key);

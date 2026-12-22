@@ -17,6 +17,7 @@ import { MAX_OPEN_EXPOSURE, MAX_STAKE } from "../src/betting/config.js";
 import { ECONOMY_CONFIG } from "../src/economy/config.js";
 const STARTING_BALANCE = ECONOMY_CONFIG.startingBalance;
 import { assertNoDependentOpenBets, board, openBetsAgainst, correctSettledBet, placeBet, quoteBet, recordEventPurchaseExclusion, revealSealed, voidGame } from "../src/betting/service.js";
+import { onTurn, placeTurn } from "./helpers/betting-turn.js";
 import { setPrerequisitesForTest, type Prerequisite } from "../src/betting/prerequisites.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
@@ -38,7 +39,7 @@ const teamsOf = () => Object.keys(((JSON.parse(baseline) as LeagueState).teams))
 
 const mutate = (change: (s: LeagueState) => void) => withLeague(leagueId, async ({ state }) => (change(state), { result: null, state, events: [] }));
 const restore = async () => {
-  await pool.query(`DELETE FROM betting_market_locks WHERE league_id = $1`, [leagueId]);
+  for (const t of ["betting_claims", "betting_drafts", "betting_market_locks"]) await pool.query(`DELETE FROM ${t} WHERE league_id = $1`, [leagueId]);
   await pool.query(`DELETE FROM betting_team_exclusions WHERE league_id = $1`, [leagueId]);
   await pool.query(`DELETE FROM betting_game_voids WHERE league_id = $1`, [leagueId]);
   await pool.query(`DELETE FROM bets WHERE league_id = $1`, [leagueId]);
@@ -103,7 +104,7 @@ let n = 0;
 const idem = () => `k-${stamp}-${++n}-${Math.random().toString(36).slice(2)}`;
 const bet = async (user: string, legs: unknown[], stake = 50, k = idem()) => {
   const q = await quoteBet(leagueId, user, { legs, stake });
-  return { q, placed: await placeBet(leagueId, user, { token: q.token, key: k }) };
+  return { q, placed: await placeTurn(leagueId, user, { token: q.token, key: k }) };
 };
 const raw = async () => (await readLeague(leagueId))!.state;
 const ledgerSum = async (user: string) => {
@@ -194,7 +195,7 @@ describe("accounting, duplicates and concurrency", () => {
     const g = game(s, 1, [aTeam]);
     const q = await quoteBet(leagueId, users.a, { legs: [{ kind: "moneyline", game: key(g), side: "home" }], stake: 60 });
     const k = idem();
-    const results = await Promise.all([1, 2, 3, 4, 5].map(() => placeBet(leagueId, users.a, { token: q.token, key: k })));
+    const results = await Promise.all([1, 2, 3, 4, 5].map(() => placeTurn(leagueId, users.a, { token: q.token, key: k })));
     expect(new Set(results.map((r) => r.bet.id)).size).toBe(1);
     expect(Number((await acct(users.a)).reserved)).toBe(60);
     expect((await pool.query(`SELECT 1 FROM bets WHERE league_id=$1 AND user_id=$2`, [leagueId, users.a])).rowCount).toBe(1);
@@ -203,7 +204,7 @@ describe("accounting, duplicates and concurrency", () => {
     const s = await raw();
     const games = s.schedule.filter((g) => g.phase === "REG" && g.week <= 2 && ![aTeam].includes(g.homeTeam) && ![aTeam].includes(g.awayTeam)).slice(0, 12);
     const quotes = await Promise.all(games.map((g) => quoteBet(leagueId, users.a, { legs: [{ kind: "total", game: key(g), side: "over" }], stake: MAX_STAKE })));
-    const outcomes = await Promise.allSettled(quotes.map((q) => placeBet(leagueId, users.a, { token: q.token, key: idem() })));
+    const outcomes = await Promise.allSettled(quotes.map((q) => placeTurn(leagueId, users.a, { token: q.token, key: idem() })));
     const ok = outcomes.filter((o) => o.status === "fulfilled").length;
     expect(ok).toBe(Math.floor(MAX_OPEN_EXPOSURE / MAX_STAKE));
     const r = await acct(users.a);
@@ -217,7 +218,7 @@ describe("accounting, duplicates and concurrency", () => {
     const s = await raw();
     const g = game(s, 1, [aTeam]);
     const q = await quoteBet(leagueId, users.a, { legs: [{ kind: "total", game: key(g), side: "over" }], stake: 50 });
-    await rejects(placeBet(leagueId, users.a, { token: q.token, key: idem() }), /enough available points|% of your available points/);
+    await rejects(placeTurn(leagueId, users.a, { token: q.token, key: idem() }), /enough available points|% of your available points/);
     expect(Number((await acct(users.a)).available)).toBe(5);
     expect((await pool.query(`SELECT 1 FROM bets WHERE league_id=$1`, [leagueId])).rowCount).toBe(0);
   });
@@ -225,13 +226,13 @@ describe("accounting, duplicates and concurrency", () => {
     const s = await raw();
     const g = game(s, 1, [aTeam, bTeam]);
     const q = await quoteBet(leagueId, users.b, { legs: [{ kind: "moneyline", game: key(g), side: "home" }], stake: 50 });
-    await rejects(placeBet(leagueId, users.a, { token: q.token, key: idem() }), /isn't yours/);
-    await rejects(placeBet(leagueId, users.b, { token: q.token.slice(0, -3) + "AAA", key: idem() }), /isn't valid/);
+    await rejects(placeTurn(leagueId, users.a, { token: q.token, key: idem() }), /isn't yours/);
+    await rejects(placeTurn(leagueId, users.b, { token: q.token.slice(0, -3) + "AAA", key: idem() }), /isn't valid/);
     // a roster move changes the public strength, so the held price no longer stands
     await mutate((st) => {
       for (const p of Object.values(st.players)) if (p.nfl_team === g.homeTeam && p.position === "QB") p.overall = Math.max(30, p.overall - 25);
     });
-    await rejects(placeBet(leagueId, users.b, { token: q.token, key: idem() }), /price moved/);
+    await rejects(placeTurn(leagueId, users.b, { token: q.token, key: idem() }), /price moved/);
     expect((await acct(users.b))?.reserved ?? "0").toEqual("0");
   });
   maybe("a token cannot be reused under a new key once the price has moved, and an expired quote is refused", async () => {
@@ -241,7 +242,7 @@ describe("accounting, duplicates and concurrency", () => {
     const real = Date.now;
     Date.now = () => real() + 10 * 60_000;
     try {
-      await rejects(placeBet(leagueId, users.a, { token: q.token, key: idem() }), /expired/);
+      await rejects(placeTurn(leagueId, users.a, { token: q.token, key: idem() }), /expired/);
     } finally {
       Date.now = real;
     }
@@ -329,7 +330,7 @@ describe("the checkpoint closes the market, atomically", () => {
     const s = await raw();
     const g = game(s, 1, [aTeam]);
     const q = await quoteBet(leagueId, users.a, { legs: [{ kind: "total", game: key(g), side: "over" }], stake: 50 });
-    const first = await placeBet(leagueId, users.a, { token: q.token, key: idem() });
+    const first = await placeTurn(leagueId, users.a, { token: q.token, key: idem() });
     deferBlockJobs(true);
     try {
       await withLeague(leagueId, async ({ state }) => {
@@ -343,7 +344,7 @@ describe("the checkpoint closes the market, atomically", () => {
     expect((await pool.query(`SELECT lock_key FROM betting_market_locks WHERE league_id=$1 ORDER BY 1`, [leagueId])).rows.map((r) => r.lock_key)).toEqual([`${s.season}:futures`, `${s.season}:reg:w1`]);
     const q2 = await quoteBet(leagueId, users.a, { legs: [{ kind: "total", game: key(g), side: "under" }], stake: 50 }).catch((e: Error) => e);
     expect(q2).toBeInstanceOf(Error);
-    await rejects(placeBet(leagueId, users.a, { token: q.token, key: idem() }), /closed|isn't open|Betting is closed|isn't on the board/);
+    await rejects(placeTurn(leagueId, users.a, { token: q.token, key: idem() }), /closed|isn't open|Betting is closed|isn't on the board/);
     expect(Number((await acct(users.a)).reserved)).toBe(50);
     expect(first.bet.status).toBe("open");
     const v = await board(leagueId, users.a);
@@ -360,15 +361,17 @@ describe("the checkpoint closes the market, atomically", () => {
       runOrDefer(state, { kind: "block", phase: "REG", from: 1, to: 4 });
       return { result: null, state, events: [] };
     });
-    const placed = await Promise.allSettled(quotes.map((q) => placeBet(leagueId, users.a, { token: q.token, key: idem() })));
+    const turn = await onTurn(leagueId, users.a); // all six try the SAME turn: at most one can hold it
+    const placed = await Promise.allSettled(quotes.map((q) => placeBet(leagueId, users.a, { token: q.token, key: idem(), turn })));
     await advance;
     deferBlockJobs(false);
     const accepted = placed.filter((p) => p.status === "fulfilled").length;
-    const r = await acct(users.a);
+    expect(accepted).toBeLessThanOrEqual(1);
+    const r = (await pool.query(`SELECT available, reserved FROM points_accounts WHERE league_id=$1 AND user_id=$2`, [leagueId, users.a])).rows[0] ?? { available: STARTING_BALANCE, reserved: 0 };
     expect(Number(r.reserved)).toBe(accepted * 20);
     expect(Number(r.available)).toBe(STARTING_BALANCE - accepted * 20);
     expect((await pool.query(`SELECT 1 FROM bets WHERE league_id=$1`, [leagueId])).rowCount).toBe(accepted);
-    const after = await Promise.allSettled([placeBet(leagueId, users.a, { token: quotes[0]!.token, key: idem() })]);
+    const after = await Promise.allSettled([placeTurn(leagueId, users.a, { token: quotes[0]!.token, key: idem() })]);
     expect(after[0]!.status).toBe("rejected");
   });
 });
@@ -541,8 +544,18 @@ describe("http", () => {
     const m = view.games[0]!.markets.find((x) => !x.blocked)!;
     const q = (await (await call(users.a, `/leagues/${leagueId}/betting/quote`, { legs: [m.req], stake: 30 })).json()) as { token: string };
     const k = idem();
-    const p1 = (await (await call(users.a, `/leagues/${leagueId}/betting/place`, { token: q.token, key: k })).json()) as { bet: { id: string } };
-    const p2 = (await (await call(users.a, `/leagues/${leagueId}/betting/place`, { token: q.token, key: k })).json()) as { bet: { id: string }; replay: boolean };
+    // the draft: only the GM on the clock may select; the other passes (over the real route) if it is not A's turn
+    let turn = (view as unknown as { draft: { turn: number; yourTurn: boolean } }).draft;
+    const notYet = await call(users.a, `/leagues/${leagueId}/betting/place`, { token: q.token, key: idem(), turn: turn.turn + 1 });
+    expect(notYet.status).toBe(409); // a turn number nobody was shown
+    if (!turn.yourTurn) {
+      const passed = await call(users.b, `/leagues/${leagueId}/betting/pass`, { turn: turn.turn });
+      expect(passed.status).toBe(200);
+      turn = (await (await call(users.a, `/leagues/${leagueId}/betting`)).json() as { draft: { turn: number; yourTurn: boolean } }).draft;
+      expect(turn.yourTurn).toBe(true);
+    }
+    const p1 = (await (await call(users.a, `/leagues/${leagueId}/betting/place`, { token: q.token, key: k, turn: turn.turn })).json()) as { bet: { id: string } };
+    const p2 = (await (await call(users.a, `/leagues/${leagueId}/betting/place`, { token: q.token, key: k, turn: turn.turn })).json()) as { bet: { id: string }; replay: boolean };
     expect(p1.bet.id).toBe(p2.bet.id);
     expect(p2.replay).toBe(true);
     const bad = await call(users.a, `/leagues/${leagueId}/betting/place`, { token: q.token });
@@ -659,7 +672,7 @@ describe("seasons, seats and logs", () => {
       const g = game(s, 1, [aTeam]);
       const { q } = await bet(users.a, [{ kind: "total", game: key(g), side: "over" }], 30);
       await board(leagueId, users.a);
-      await placeBet(leagueId, users.a, { token: "bad.token", key: idem() }).catch(() => undefined);
+      await placeTurn(leagueId, users.a, { token: "bad.token", key: idem() }).catch(() => undefined);
       expect(lines.join("\n")).not.toContain(q.token);
       expect(lines.join("\n")).not.toMatch(/homeScore|awayScore|seed/i);
     } finally {
