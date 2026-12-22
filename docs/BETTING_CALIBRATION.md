@@ -9,7 +9,17 @@ Waiting for the betting and economy agents to confirm pricing, offering identity
 |---|---|---|
 | `master` | `ed2977602f3055eac99f7500be54e513de1d1c78` | no betting code |
 | `claude/points-betting` (PR #156, draft) | `852f1ba86b4543ecb8e1172ed2d6fd71269fd34a` | read only; the fixed 3N board is not in it |
-| Economy design | none | uncommitted in the economy session |
+| `claude/elegant-noether-gfx4z6` (PR #157, fantasy) | `ec63efa` | reported by the economy agent |
+| PR #155 (preparation) | `6b9dbe8` | reported by its agent to the economy agent |
+| Economy design | none | uncommitted, not readable |
+
+## Board conventions (economy agent's reply, 2026-12-22)
+
+**Owner-approved, as relayed by the economy agent:** N offerings near each of 75%, 50% and 25% (estimates, never guarantees); parlays on the board, each counting as one selection; payouts inverse to estimated probability with one pricing and rounding method and consistent margin treatment; division and championship futures, offered in the first eligible window; fail closed rather than replenish or enable unvalidated markets.
+
+**Economy agent's recommendations, NOT approved:** bands of ±5 points around each target; band on the model probability before margin, conditional on no push (push rule stated per market, stake refunded); parlay probability estimated with correlation; one margin applied once to a parlay. All numerical limits are provisional. Whether futures count among the 3N is unstated; assume they do until the betting agent says otherwise.
+
+A ±5 band and a ±5 calibration tolerance together would let an offering's true probability sit 10 points from its target. Both need the owner's decision together.
 
 ## Preliminary observations at `852f1ba`
 
