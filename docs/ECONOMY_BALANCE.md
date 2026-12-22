@@ -143,6 +143,8 @@ For the economy designer. Its balance tables should not be relied on until these
 4. Design §3.5 still says placement is paid on **human-only** rank, against the approved overall rank; two rows in the
    decision register still call approved amounts unapproved.
 5. The 1,000 mint clamp is in the design but not in the script.
+6. It draws the weekly high score independently of the matchup result, and season placement independently of the
+   weekly results.
 
 Also open: `correct()` on #156 (`852f1ba`) still records a shortfall without keeping an amount owed.
 
