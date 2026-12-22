@@ -1,0 +1,43 @@
+# Betting calibration (Agent B)
+
+**Status: calibration NOT STARTED. No market is validated; recommendation for every market is "leave off".**
+Waiting for the betting and economy agents to confirm pricing, offering identity, board rules and reference SHAs.
+
+## References
+
+| What | SHA | State |
+|---|---|---|
+| `master` | `ed2977602f3055eac99f7500be54e513de1d1c78` | no betting code |
+| `claude/points-betting` (PR #156, draft) | `852f1ba86b4543ecb8e1172ed2d6fd71269fd34a` | read only; the fixed 3N board is not in it |
+| Economy design | none | uncommitted in the economy session |
+
+## Preliminary observations at `852f1ba`
+
+From reading the code plus normal-distribution arithmetic. **No engine simulation was run**, so none of these is a calibration result.
+
+| # | Observation | Proposed change (not approved) |
+|---|---|---|
+| 1 | Spread and total sit on the posted line, so they are about 50% by construction. With one line per market, a 75% offering can only be a moneyline with an expected margin near 8.9 points (6.9 for 70%, at margin sd 13.2). | None yet; measure how often quotas fill. Fail closed otherwise. |
+| 2 | A 75% parlay needs two legs of about 0.87 each. Two 50% legs give a 25% parlay. | Expect parlays mostly in the 25% band. |
+| 3 | The discrete normal gives a moneyline tie about 3% mass near an even game; playoff games cannot tie. | Measure the engine tie rate and replace. |
+| 4 | Parlays multiply vigged, floored leg odds: hold about 8.8% (2 legs) and 12.9% (3 legs) against 4.5% for singles. | Apply one margin to the combined probability, or document the compounding. |
+| 5 | Legs must be in different games, but one team can appear in two weeks of a block. Those legs share pricing error and injuries. | Parlay legs share no team. |
+| 6 | The 1.05 odds floor pays above fair when q > 0.952. | Exclude such offerings. |
+| 7 | Team strength is rescaled to a 5-point league spread times talent scale, over only the league's teams. | Test small humans-only leagues separately. |
+| 8 | Pricing omits coaching, depth charts, injuries, synergy and weather, all of which the engine uses. | The held-out study decides whether public inputs are enough. |
+
+## Planned method (to be fixed before any held-out sample is drawn)
+
+* **Truth:** the TypeScript engine, with the franchise options a real block uses (talent scale, weather, staffs, depth, injuries carried across a block). Seeds come from a study-only namespace. No prepared result, saved game or league random stream is read.
+* **Quotes:** the betting module's pure board function, fed only `PricingInput`.
+* **Unit of replication:** the generated league. Offerings within a league are dependent, so intervals are bootstrap intervals clustered by league; single-offering frequencies get Wilson 95% intervals.
+* **Split:** fit leagues and held-out leagues use disjoint seeds. Any refit uses fit leagues only; held-out is read once per pricing version. A version change means new held-out seeds.
+* **Strata:** market type, band, roster spread (balanced / typical / lopsided), CPU strategy mix, talent scale, season stage and weeks ahead within a block, league format and size, N.
+* **Sample size:** from a pilot on fit leagues, sized so the held-out 95% interval on each band-by-market mean error is at most ±2 points. Cells that cannot reach it are reported as inconclusive.
+* **Metrics:** quoted minus empirical frequency (signed and absolute), reliability table, Brier score against the base-rate reference, share of offerings whose true probability falls outside its band, bettor expected value at the quoted odds.
+* **Futures:** whole-season engine replications per league, including the real tiebreakers and bracket, not the pricing module's simplified one.
+* **Feasibility:** share of (league, window, N) cases that fill exactly N per band, and why the others fail. No replenishment and no parlay minimum is assumed.
+
+## Proposed activation rule (needs owner approval)
+
+A market kind is recommended only if, on held-out leagues and in every supported stratum, the 95% interval of its mean calibration error lies within ±5 points, and no offering sold has positive bettor expected value beyond sampling error. Anything else fails closed. An estimate is never moved into a band by relabeling it.
