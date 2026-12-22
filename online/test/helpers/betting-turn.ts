@@ -21,7 +21,7 @@ export async function onTurn(leagueId: string, userId: string): Promise<number> 
     await c.query("BEGIN");
     await c.query(`SET LOCAL lock_timeout = '250ms'`);
     const r = await c.query<{ version: number }>(
-      `UPDATE betting_drafts SET status = 'open', turn_started_at = now(),
+      `UPDATE betting_drafts SET status = 'open',
               cursor = jsonb_build_object('order', jsonb_build_array($3::text), 'turn', 0, 'round', 1, 'done', '[]'::jsonb, 'picks', '{}'::jsonb)
         WHERE league_id = $1 AND window_key = $2 AND status = 'open' RETURNING version`,
       [leagueId, w.lockKey, userId],

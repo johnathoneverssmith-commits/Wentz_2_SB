@@ -5,6 +5,7 @@
 import { setPrerequisitesForTest } from "../../src/betting/prerequisites.js";
 import { quoteBet } from "../../src/betting/service.js";
 import { placeTurn } from "./betting-turn.js";
+import { placeBet } from "../../src/betting/service.js";
 import { pool } from "../../src/db.js";
 
 setPrerequisitesForTest(async () => [
@@ -25,7 +26,13 @@ for (let i = 0; i < count; i++) {
   const t = Date.now();
   try {
     const q = await quoteBet(league, user, { legs, stake });
-    await placeTurn(league, user, { token: q.token, key: `child-${process.pid}-${i}-${t}` });
+    if (process.env.DIRECT === "1") {
+      // production's shape: the turn is whatever the draft shows now (a plain read, no helper, no lock of its own)
+      const v = await pool.query<{ version: number }>(`SELECT version FROM betting_drafts WHERE league_id = $1 ORDER BY window_key LIMIT 1`, [league]);
+      await placeBet(league, user, { token: q.token, key: `child-${process.pid}-${i}-${t}`, turn: v.rows[0]!.version });
+    } else {
+      await placeTurn(league, user, { token: q.token, key: `child-${process.pid}-${i}-${t}` });
+    }
     results.push({ ok: true, ms: Date.now() - t, at: t });
   } catch (e) {
     results.push({ ok: false, status: (e as { status?: number }).status, message: (e as Error).message, ms: Date.now() - t, at: t });

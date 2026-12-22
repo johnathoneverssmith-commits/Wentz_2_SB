@@ -11,7 +11,8 @@ import { MockSimulationService } from "@/sim/MockSimulationService";
 
 import { setPrerequisitesForTest } from "../src/betting/prerequisites.js";
 import { board, quoteBet } from "../src/betting/service.js";
-import { placeTurn } from "./helpers/betting-turn.js";
+import { onTurn, placeTurn } from "./helpers/betting-turn.js";
+import { passDraftTurn } from "../src/betting/service.js";
 import { pool } from "../src/db.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
@@ -69,6 +70,11 @@ const maybe = (name: string, fn: () => Promise<void>) =>
   }, 240_000);
 const key = (g: { week: number; homeTeam: string; awayTeam: string }) => `${g.week}:${g.homeTeam}:${g.awayTeam}`;
 
+/** Ends the window's betting draft the way a league does before its commissioner presses the button: everyone has passed. */
+async function finishDraft(leagueId: string, users: string[]): Promise<void> {
+  for (const u of users) await passDraftTurn(leagueId, u, { turn: await onTurn(leagueId, u) }).catch(() => undefined);
+}
+
 describe("betting beside background preparation", () => {
   maybe("placing, quoting and reading the board during and after a preparation touch nothing it prepared; the press still applies it and closes the market", async () => {
     // park at the preseason checkpoint with a real schedule and full rosters
@@ -117,6 +123,7 @@ describe("betting beside background preparation", () => {
 
     // the press: the prepared block is applied (a hit), and the markets close with it
     const token = checkpointToken((await F.readRow(pool, fx.leagueId)).state)!;
+    await finishDraft(fx.leagueId, [gb.userId, kc.userId]);
     await readyUp(fx.leagueId, gb.gmId, true, "preseason", gb, token);
     expect(H.prepLog.filter((e) => e.event === "hit")).toHaveLength(1);
     const after = await board(fx.leagueId, gb.userId);
@@ -197,12 +204,14 @@ describe("measurement: placement latency and advancement duration", () => {
         const token = checkpointToken((await F.readRow(pool, fx.leagueId)).state)!;
         const loaded = round % 2 === 1;
         let done = false;
+        // KC alone holds the clock (the order is the test's to set), so the child's selections are valid turns until the window closes
+        await pool.query(`UPDATE betting_drafts SET status = 'open', turn_started_at = now(), cursor = jsonb_build_object('order', jsonb_build_array($2::text), 'turn', 0, 'round', 1, 'done', '[]'::jsonb, 'picks', '{}'::jsonb) WHERE league_id = $1`, [fx.leagueId, kc.userId]);
         const startGun = Date.now() + 5000;
         const burst = loaded
           ? new Promise<{ ok: boolean; message?: string; ms: number; at: number }[]>((resolve, reject) => {
               const p = spawn(process.execPath, ["--import", "tsx", "test/helpers/betting-child.ts"], {
                 cwd: new URL("..", import.meta.url).pathname,
-                env: { ...process.env, TSX_TSCONFIG_PATH: "tsconfig.json", NODE_ENV: "test", LEAGUE: fx.leagueId, BET_USER: kc.userId, LEGS: JSON.stringify(legs), STAKE: "10", COUNT: "120", START_AT: String(startGun) },
+                env: { ...process.env, TSX_TSCONFIG_PATH: "tsconfig.json", NODE_ENV: "test", LEAGUE: fx.leagueId, BET_USER: kc.userId, DIRECT: "1", LEGS: JSON.stringify(legs), STAKE: "10", COUNT: "120", START_AT: String(startGun) },
               });
               let buf = "";
               p.stdout.on("data", (d: Buffer) => (buf += d));
@@ -215,6 +224,8 @@ describe("measurement: placement latency and advancement duration", () => {
             })
           : Promise.resolve([]);
         await new Promise((r) => setTimeout(r, loaded ? Math.max(0, startGun + 400 - Date.now()) : 0)); // the child is already placing when the press lands
+        // the draft is still open when the button is pressed: the absent GM's turn has run out, which is what lets a real press through
+        await pool.query(`UPDATE betting_drafts SET turn_started_at = now() - interval '30 days' WHERE league_id = $1`, [fx.leagueId]);
         const t0 = Date.now();
         const press = readyUp(fx.leagueId, gb.gmId, true, "preseason", gb, token).then(() => {
           done = true;
