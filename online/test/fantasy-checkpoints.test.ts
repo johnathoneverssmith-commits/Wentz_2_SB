@@ -250,10 +250,14 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
 
 // ------------------------------------------------------------------------------------------------
 describe("a failed fantasy hook never loses a lock or a statistic, and recovery uses only checkpoint-time facts", () => {
-  const FAIL = `CREATE OR REPLACE FUNCTION fantasy_test_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'injected fantasy failure'; END $$ LANGUAGE plpgsql`;
-  const failOn = async () => { await pool.query(FAIL); await pool.query(`DROP TRIGGER IF EXISTS fantasy_test_fail ON fantasy_blocks`); await pool.query(`CREATE TRIGGER fantasy_test_fail BEFORE INSERT ON fantasy_blocks FOR EACH ROW EXECUTE FUNCTION fantasy_test_fail()`); };
-  const failOff = async () => { await pool.query(`DROP TRIGGER IF EXISTS fantasy_test_fail ON fantasy_blocks`); };
-  afterAll(async () => { if (reachable) await failOff().catch(() => {}); });
+  // Fault injection must be scoped to ONE league: CI runs test files in parallel against one database, and a table-wide trigger
+  // would fail every other suite's fantasy hook while it is on. The league id is a trigger argument, so only its rows fail.
+  const FAIL = `CREATE OR REPLACE FUNCTION fantasy_test_fail() RETURNS trigger AS $$ BEGIN IF NEW.league_id = TG_ARGV[0] THEN RAISE EXCEPTION 'injected fantasy failure'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`;
+  const armed = new Set<string>();
+  const trig = (leagueId: string) => `fantasy_test_fail_${leagueId.replace(/[^a-z0-9]/gi, "").slice(0, 24)}`;
+  const failOn = async (leagueId: string) => { await pool.query(FAIL); armed.add(leagueId); await pool.query(`DROP TRIGGER IF EXISTS ${trig(leagueId)} ON fantasy_blocks`); await pool.query(`CREATE TRIGGER ${trig(leagueId)} BEFORE INSERT ON fantasy_blocks FOR EACH ROW EXECUTE FUNCTION fantasy_test_fail('${leagueId}')`); };
+  const failOff = async (leagueId: string) => { await pool.query(`DROP TRIGGER IF EXISTS ${trig(leagueId)} ON fantasy_blocks`); armed.delete(leagueId); };
+  afterAll(async () => { if (reachable) for (const id of [...armed]) await failOff(id).catch(() => {}); });
 
   maybe("the NFL commit lands; a lineup is refused while lock status is unknown; recovery locks from the journal, not from later facts", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -269,7 +273,7 @@ describe("a failed fantasy hook never loses a lock or a statistic, and recovery 
     const lineup = open.lineup;
     let tamperedId = "";
 
-    await failOn();
+    await failOn(fx.leagueId);
     try {
       const vBefore = await versionOf(fx.leagueId);
       await advance(fx, "preseason"); // plays block 1; the fantasy hook throws inside its savepoint
@@ -291,7 +295,7 @@ describe("a failed fantasy hook never loses a lock or a statistic, and recovery 
       s2.injuryLedger = { phase: "REG", fromWeek: 1, start: { [victim]: { status: { status: "out", weeks_out_est: [9, 9] } } } } as never;
       for (const w of Object.keys(s2.statLedger ?? {})) for (const pid of Object.keys(s2.statLedger![Number(w)]!)) (s2.statLedger![Number(w)]![pid] as any).recYds = 5000;
       await pool.query(`UPDATE league_state SET state = $2, version = version + 1 WHERE league_id = $1`, [fx.leagueId, JSON.stringify(s2)]);
-    } finally { await failOff(); }
+    } finally { await failOff(fx.leagueId); }
 
     // the first fantasy call that can, catches up: the block is locked and the late lineup is refused as late
     await expect(submitLineup(fx.leagueId, fx.users[0]!, { blockFirst: 1, rev: lineup.rev, starters: lineup.starters, bench: lineup.bench })).rejects.toThrow(/has locked/);
@@ -320,8 +324,8 @@ describe("a failed fantasy hook never loses a lock or a statistic, and recovery 
     await enableFantasy(fx.leagueId, fx.users[0]!, true);
     for (const u of fx.users) await enroll(fx.leagueId, u);
     await setStage(fx.leagueId, "preseason");
-    await failOn();
-    try { await playBlocksInOneTransaction(fx, [[1, 4]]); } finally { await failOff(); }
+    await failOn(fx.leagueId);
+    try { await playBlocksInOneTransaction(fx, [[1, 4]]); } finally { await failOff(fx.leagueId); }
     expect((await pool.query(`SELECT 1 FROM fantasy_blocks WHERE league_id = $1`, [fx.leagueId])).rowCount).toBe(0);
     await playBlocksInOneTransaction(fx, [[5, 9]]); // an ordinary later commit, hook healthy again
     const blocks = (await pool.query(`SELECT first_week, stats_ok FROM fantasy_blocks WHERE league_id = $1 ORDER BY 1`, [fx.leagueId])).rows;
