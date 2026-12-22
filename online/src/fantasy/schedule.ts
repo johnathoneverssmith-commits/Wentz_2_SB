@@ -70,11 +70,13 @@ export interface StandingRow {
   pointsAgainst: number;
   pct: number;
   rank: number;
+  /** what separated this team from the one ranked directly above it (rank 1: none) */
+  decidedBy: "none" | "win_pct" | "points" | "head_to_head" | "slot";
 }
 
 export function computeStandings(slots: readonly number[], results: readonly WeekResult[]): StandingRow[] {
   const rows = new Map<number, StandingRow>();
-  for (const s of slots) rows.set(s, { slot: s, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0, pct: 0, rank: 0 });
+  for (const s of slots) rows.set(s, { slot: s, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0, pct: 0, rank: 0, decidedBy: "none" });
   // head-to-head: wins of a over b
   const h2h = new Map<string, number>();
   const bump = (a: number, b: number, v: number) => h2h.set(`${a}>${b}`, (h2h.get(`${a}>${b}`) ?? 0) + v);
@@ -107,6 +109,7 @@ export function computeStandings(slots: readonly number[], results: readonly Wee
     const g = row.wins + row.losses + row.ties;
     row.pct = g === 0 ? 0 : (row.wins + row.ties / 2) / g;
   }
+  const h2hPairs = new Set<string>(); // level pairs a decisive head-to-head separated
   const list = [...rows.values()].sort((x, y) => y.pct - x.pct || y.pointsFor - x.pointsFor || x.slot - y.slot);
   // head-to-head only for a level pair (same pct and same points scored) that has met with an unequal result
   for (let i = 0; i + 1 < list.length; ) {
@@ -117,10 +120,15 @@ export function computeStandings(slots: readonly number[], results: readonly Wee
       const b = list[j]!;
       const ab = h2h.get(`${a.slot}>${b.slot}`) ?? 0;
       const ba = h2h.get(`${b.slot}>${a.slot}`) ?? 0;
+      if (ba !== ab) h2hPairs.add(`${Math.min(a.slot, b.slot)}-${Math.max(a.slot, b.slot)}`);
       if (ba > ab) [list[i], list[j]] = [b, a];
     }
     i = j + 1;
   }
-  list.forEach((r, i) => (r.rank = i + 1));
+  list.forEach((r, i) => {
+    r.rank = i + 1;
+    const above = list[i - 1];
+    r.decidedBy = !above ? "none" : above.pct !== r.pct ? "win_pct" : above.pointsFor !== r.pointsFor ? "points" : h2hPairs.has(`${Math.min(above.slot, r.slot)}-${Math.max(above.slot, r.slot)}`) ? "head_to_head" : "slot";
+  });
   return list;
 }

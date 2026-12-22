@@ -752,7 +752,7 @@ export async function processCheckpoints(c: pg.PoolClient, leagueId: string, sta
         await captureBlock(c, leagueId, state, b, poolIds, version);
         await finalizeBlockWeeks(c, leagueId, f, plan, b);
       }
-      await completeSeasonIfDone(c, leagueId, f, plan);
+      await completeSeasonIfDone(c, leagueId, f, plan, version);
     }
   }
   if (version) {
@@ -1049,9 +1049,9 @@ function scoreWeekTeams(sc: ScoringCtx, week: number): TeamWeekInput[] | null {
 async function insertWeekFacts(c: Pick<pg.PoolClient, "query">, facts: readonly WeekFact[]): Promise<void> {
   for (const f of facts) {
     await c.query(
-      `INSERT INTO fantasy_week_facts (league_id, season, week, team_id, revision, supersedes, batch_id, owner_kind, owner_user_id, hundredths, opponent_team_id, result, high_score, lineup_provenance, lineup_actor, lineup_at, finalised_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT DO NOTHING`,
-      [f.leagueId, f.season, f.week, f.teamId, f.revision, f.supersedes, f.batchId, f.owner.kind, f.owner.kind === "user" ? f.owner.userId : null, f.hundredths, f.opponentTeamId, f.result, f.highScore, f.lineup.provenance, f.lineup.actor, f.lineup.at, f.finalisedAt],
+      `INSERT INTO fantasy_week_facts (league_id, season, week, team_id, revision, supersedes, batch_id, owner_kind, owner_user_id, hundredths, opponent_team_id, result, high_score, lineup_provenance, lineup_actor, lineup_at, finalised_at, high_score_holders)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT DO NOTHING`,
+      [f.leagueId, f.season, f.week, f.teamId, f.revision, f.supersedes, f.batchId, f.owner.kind, f.owner.kind === "user" ? f.owner.userId : null, f.hundredths, f.opponentTeamId, f.result, f.highScore, f.lineup.provenance, f.lineup.actor, f.lineup.at, f.finalisedAt, f.highScoreHolders],
     );
   }
 }
@@ -1080,7 +1080,7 @@ async function finalizeBlockWeeks(c: pg.PoolClient, leagueId: string, f: Fantasy
 }
 
 /** Standings as complete season facts for every team, from the CURRENT week facts. */
-async function seasonFactsNow(c: Pick<pg.PoolClient, "query">, leagueId: string, f: FantasyRow, plan: { weeks: number }, sc: ScoringCtx, revision: number, batchId: string, finalisedAt: string): Promise<SeasonFact[]> {
+async function seasonFactsNow(c: Pick<pg.PoolClient, "query">, leagueId: string, f: FantasyRow, plan: { weeks: number }, sc: ScoringCtx, revision: number, batchId: string, finalisedAt: string, frozen: { members: Map<string, boolean | null>; checkpoint: string }): Promise<SeasonFact[]> {
   const latest = await latestWeekFacts(c, leagueId, f.season);
   const results = sc.inputs.schedule.filter((m) => m.week <= plan.weeks).map((m) => {
     const h = latest.get(`${m.week}|${sc.slotToTeam.get(m.home)}`), a = latest.get(`${m.week}|${sc.slotToTeam.get(m.away)}`);
@@ -1091,7 +1091,8 @@ async function seasonFactsNow(c: Pick<pg.PoolClient, "query">, leagueId: string,
     const tid = sc.slotToTeam.get(s.slot)!;
     return {
       key: seasonKey(leagueId, f.season, tid, revision), kind: "fantasy-final" as const, leagueId, season: f.season, teamId: tid, owner: ownerOf(sc.byTeam.get(tid)!),
-      rank: i + 1, wins: s.wins, losses: s.losses, ties: s.ties, pointsHundredths: s.pointsFor, revision, supersedes: revision > 1 ? revision - 1 : null, batchId, finalisedAt, visibleAt: { phase: "REG" as const, week: plan.weeks },
+      rank: i + 1, wins: s.wins, losses: s.losses, ties: s.ties, pointsHundredths: s.pointsFor, decidedBy: s.decidedBy,
+      memberAtCompletion: frozen.members.get(tid) ?? null, completionCheckpoint: frozen.checkpoint, revision, supersedes: revision > 1 ? revision - 1 : null, batchId, finalisedAt, visibleAt: { phase: "REG" as const, week: plan.weeks },
     };
   });
 }
@@ -1099,9 +1100,9 @@ async function seasonFactsNow(c: Pick<pg.PoolClient, "query">, leagueId: string,
 async function insertSeasonFacts(c: Pick<pg.PoolClient, "query">, facts: readonly SeasonFact[]): Promise<void> {
   for (const f of facts) {
     await c.query(
-      `INSERT INTO fantasy_season_facts (league_id, season, team_id, revision, supersedes, batch_id, owner_kind, owner_user_id, rank, wins, losses, ties, points_hundredths, finalised_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING`,
-      [f.leagueId, f.season, f.teamId, f.revision, f.supersedes, f.batchId, f.owner.kind, f.owner.kind === "user" ? f.owner.userId : null, f.rank, f.wins, f.losses, f.ties, f.pointsHundredths, f.finalisedAt],
+      `INSERT INTO fantasy_season_facts (league_id, season, team_id, revision, supersedes, batch_id, owner_kind, owner_user_id, rank, wins, losses, ties, points_hundredths, finalised_at, decided_by, member_at_completion, completion_checkpoint)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT DO NOTHING`,
+      [f.leagueId, f.season, f.teamId, f.revision, f.supersedes, f.batchId, f.owner.kind, f.owner.kind === "user" ? f.owner.userId : null, f.rank, f.wins, f.losses, f.ties, f.pointsHundredths, f.finalisedAt, f.decidedBy, f.memberAtCompletion, f.completionCheckpoint],
     );
   }
 }
@@ -1110,13 +1111,17 @@ async function insertSeasonFacts(c: Pick<pg.PoolClient, "query">, facts: readonl
  * The season is complete when EVERY week the fantasy schedule for this league contains (`plan.weeks`: not a fixed 18; a
  * humans-only league is shorter) has finalized facts. Durable: `completed_at`, the season facts, and one `season.completed` row.
  */
-async function completeSeasonIfDone(c: pg.PoolClient, leagueId: string, f: FantasyRow, plan: { ends: number[]; weeks: number }): Promise<void> {
+async function completeSeasonIfDone(c: pg.PoolClient, leagueId: string, f: FantasyRow, plan: { ends: number[]; weeks: number }, version: string | null): Promise<void> {
   if ((await c.query(`SELECT 1 FROM fantasy_leagues WHERE league_id = $1 AND completed_at IS NOT NULL`, [leagueId])).rowCount) return;
   const n = (await c.query<{ n: string }>(`SELECT count(DISTINCT week) AS n FROM fantasy_week_facts WHERE league_id = $1 AND season = $2 AND week <= $3`, [leagueId, f.season, plan.weeks])).rows[0]!;
   if (Number(n.n) !== plan.weeks) return;
   const sc = await loadScoring(c, leagueId, plan);
   const batchId = `${leagueId}:${f.season}:season:r1`;
-  const facts = await seasonFactsNow(c, leagueId, f, plan, sc, 1, batchId, new Date().toISOString());
+  // Membership is resolved HERE, inside the checkpoint that completes the season, and frozen into the facts: nobody has to query it later,
+  // a departure or readmission afterwards changes nothing, and a revision carries it unchanged. An AI team has no account (null).
+  const current = await currentMemberIds(c, leagueId);
+  const members = new Map(sc.teams.map((t) => [t.team_id, t.kind === "human" && t.user_id ? current.has(t.user_id) : null] as const));
+  const facts = await seasonFactsNow(c, leagueId, f, plan, sc, 1, batchId, new Date().toISOString(), { members, checkpoint: `${leagueId}:${f.season}:v${version ?? "unversioned"}` });
   await insertSeasonFacts(c, facts);
   await appendEvent(c, { leagueId, season: f.season, kind: "season.completed", week: null, batchId, dedupeKey: "season:r1", facts });
   await c.query(`UPDATE fantasy_leagues SET completed_at = now(), season_revision = 1 WHERE league_id = $1`, [leagueId]);
@@ -1204,7 +1209,11 @@ export async function reconcileBlock(leagueId: string, userId: string, blockFirs
     if (weeksRevised.length && f.completed_at) {
       const rev = (await c.query<{ season_revision: number }>(`SELECT season_revision FROM fantasy_leagues WHERE league_id = $1`, [leagueId])).rows[0]!.season_revision + 1;
       const batchId = `${repairId}:season`;
-      const facts = await seasonFactsNow(c, leagueId, f, plan, sc, rev, batchId, now);
+      // eligibility is frozen at completion: a revision restates it exactly as the completing checkpoint resolved it
+      const first = (await c.query<{ team_id: string; member_at_completion: boolean | null; completion_checkpoint: string }>(
+        `SELECT team_id, member_at_completion, completion_checkpoint FROM fantasy_season_facts WHERE league_id = $1 AND season = $2 AND revision = 1`, [leagueId, f.season])).rows;
+      const frozen = { members: new Map(first.map((r) => [r.team_id, r.member_at_completion] as const)), checkpoint: first[0]?.completion_checkpoint ?? "" };
+      const facts = await seasonFactsNow(c, leagueId, f, plan, sc, rev, batchId, now, frozen);
       await insertSeasonFacts(c, facts);
       await appendEvent(c, { leagueId, season: f.season, kind: "season.revised", week: null, batchId, dedupeKey: batchId, facts });
       await c.query(`UPDATE fantasy_leagues SET season_revision = $2 WHERE league_id = $1`, [leagueId, rev]);

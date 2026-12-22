@@ -180,6 +180,56 @@ describe("schedule and standings", () => {
   });
 });
 
+describe("standings: unique ranks, and what decided each one", () => {
+  const win = (week: number, home: number, away: number, h = 600, a = 500) => ({ week, home, away, homeScore: h, awayScore: a });
+  const ranksUnique = (rows: { rank: number }[]) => expect(rows.map((r) => r.rank).sort((a, b) => a - b)).toEqual(rows.map((_, i) => i + 1));
+  it("a level pair with a decisive head-to-head: head_to_head, and the winner of the meeting is ahead", () => {
+    const s = computeStandings([0, 1, 2, 3], [
+      { week: 1, home: 1, away: 0, homeScore: 600, awayScore: 500 },
+      { week: 2, home: 0, away: 2, homeScore: 600, awayScore: 500 },
+      { week: 3, home: 1, away: 3, homeScore: 500, awayScore: 600 },
+      { week: 4, home: 2, away: 3, homeScore: 0, awayScore: 0 },
+    ]);
+    ranksUnique(s);
+    const a = s.find((r) => r.slot === 1)!, b = s.find((r) => r.slot === 0)!;
+    expect(a.rank).toBeLessThan(b.rank);
+    expect(b.decidedBy).toBe("head_to_head");
+  });
+  it("a level pair with no decisive head-to-head (never met, or split): slot", () => {
+    const s = computeStandings([0, 1, 2, 3], [win(1, 0, 2), win(2, 1, 3)]);
+    ranksUnique(s);
+    expect(s.map((r) => r.slot).slice(0, 2)).toEqual([0, 1]);
+    expect(s.find((r) => r.slot === 1)!.decidedBy).toBe("slot");
+    expect(s.find((r) => r.slot === 0)!.decidedBy).toBe("none");
+    const split = computeStandings([0, 1], [win(1, 0, 1), win(2, 1, 0, 500, 500 - 0)]); // 1-0-1 vs 0-1-1 style split resolved by record
+    ranksUnique(split);
+  });
+  it("3- and 4-team level groups fall to slot order, with unique ranks", () => {
+    for (const n of [3, 4]) {
+      const slots = Array.from({ length: n * 2 }, (_, i) => i);
+      const s = computeStandings(slots, Array.from({ length: n }, (_, i) => win(1, i, i + n)));
+      ranksUnique(s);
+      expect(s.slice(0, n).map((r) => r.slot)).toEqual(Array.from({ length: n }, (_, i) => i));
+      expect(s.slice(1, n).every((r) => r.decidedBy === "slot")).toBe(true); // h2h is only for a pair
+    }
+  });
+  it("all ten level: unique ranks in slot order", () => {
+    const slots = Array.from({ length: 10 }, (_, i) => i);
+    const s = computeStandings(slots, [0, 2, 4, 6, 8].map((h) => ({ week: 1, home: h, away: h + 1, homeScore: 500, awayScore: 500 })));
+    ranksUnique(s);
+    expect(s.map((r) => r.slot)).toEqual(slots);
+    expect(s[0]!.decidedBy).toBe("none");
+    expect(s.slice(1).every((r) => r.decidedBy === "slot")).toBe(true);
+  });
+  it("win percentage and points are named when they decide", () => {
+    const s = computeStandings([0, 1, 2, 3], [win(1, 0, 1, 700, 500), win(1, 2, 3, 600, 500)]);
+    expect(s.map((r) => r.slot)).toEqual([0, 2, 1, 3]);
+    expect(s.find((r) => r.slot === 2)!.decidedBy).toBe("points");
+    expect(s.find((r) => r.slot === 1)!.decidedBy).toBe("win_pct");
+    expect(s.find((r) => r.slot === 3)!.decidedBy).toBe("slot"); // 1 and 3 are level and never met
+  });
+});
+
 const snap = (over: Partial<LockSnapshot> = {}): LockSnapshot => ({
   first: 1, last: 4,
   teamOf: { q: "A", r1: "A", r2: "B", w1: "C", w2: "D", t: "E", f: "F", b1: "G", b2: "H", b3: "A", b4: "A", b5: "A", z: "A" },

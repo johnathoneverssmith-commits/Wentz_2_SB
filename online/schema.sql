@@ -402,3 +402,9 @@ CREATE TABLE IF NOT EXISTS fantasy_journal (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (league_id, season, block_first)
 );
+
+-- facts: how many share the week's top score; what decided each rank; membership frozen at the season-completing checkpoint
+ALTER TABLE fantasy_week_facts   ADD COLUMN IF NOT EXISTS high_score_holders INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS decided_by TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS member_at_completion BOOLEAN;
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS completion_checkpoint TEXT NOT NULL DEFAULT '';

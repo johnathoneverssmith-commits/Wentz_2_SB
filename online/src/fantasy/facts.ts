@@ -42,6 +42,8 @@ export interface WeekFact {
   result: "W" | "L" | "T";
   /** the week's top score (ties: every holder) */
   highScore: boolean;
+  /** how many teams (human or AI) share the week's top score: 1 unless tied */
+  highScoreHolders: number;
   lineup: { provenance: Provenance; actor: string; at: string | null };
   revision: number;
   supersedes: number | null;
@@ -62,6 +64,15 @@ export interface SeasonFact {
   losses: number;
   ties: number;
   pointsHundredths: number;
+  /** what separated this team from the one ranked directly above it (rank 1: none); ranks are always unique */
+  decidedBy: "none" | "win_pct" | "points" | "head_to_head" | "slot";
+  /**
+   * Whether this account was a CURRENT member of the league at the checkpoint that completed the season, resolved in that
+   * transaction and frozen: a later revision carries it unchanged. null for an AI team (it has no account).
+   */
+  memberAtCompletion: boolean | null;
+  /** the checkpoint that completed the season: `{league}:{season}:v{NFL version}` */
+  completionCheckpoint: string;
   revision: number;
   supersedes: number | null;
   batchId: string;
@@ -129,6 +140,7 @@ export function buildWeekFacts(
       opponentTeamId: t.opponentTeamId,
       result: !opp || t.hundredths === opp.hundredths ? "T" : t.hundredths > opp.hundredths ? "W" : "L",
       highScore: t.hundredths === top,
+      highScoreHolders: teams.filter((x) => x.hundredths === top).length,
       lineup: t.provenance,
       revision,
       supersedes: prev > 0 ? prev : null,
@@ -140,8 +152,8 @@ export function buildWeekFacts(
 }
 
 /** The comparable content of a week fact: what a consumer would act on. A revision is written only if this changes. */
-export const weekContent = (f: Pick<WeekFact, "hundredths" | "result" | "highScore" | "opponentTeamId" | "lineup">): string =>
-  JSON.stringify([f.hundredths, f.result, f.highScore, f.opponentTeamId, f.lineup.provenance, f.lineup.actor]);
+export const weekContent = (f: Pick<WeekFact, "hundredths" | "result" | "highScore" | "highScoreHolders" | "opponentTeamId" | "lineup">): string =>
+  JSON.stringify([f.hundredths, f.result, f.highScore, f.highScoreHolders, f.opponentTeamId, f.lineup.provenance, f.lineup.actor]);
 
 // ---------------------------------------------------------------------------------------------
 // row mapping
@@ -149,11 +161,11 @@ export const weekContent = (f: Pick<WeekFact, "hundredths" | "result" | "highSco
 export interface WeekFactRow {
   league_id: string; season: number; week: number; team_id: string; revision: number; supersedes: number | null; batch_id: string;
   owner_kind: "user" | "ai" | "none"; owner_user_id: string | null; hundredths: number; opponent_team_id: string; result: "W" | "L" | "T";
-  high_score: boolean; lineup_provenance: Provenance; lineup_actor: string; lineup_at: Date | null; finalised_at: Date;
+  high_score: boolean; high_score_holders: number; lineup_provenance: Provenance; lineup_actor: string; lineup_at: Date | null; finalised_at: Date;
 }
 export interface SeasonFactRow {
   league_id: string; season: number; team_id: string; revision: number; supersedes: number | null; batch_id: string;
-  owner_kind: "user" | "ai" | "none"; owner_user_id: string | null; rank: number; wins: number; losses: number; ties: number; points_hundredths: number; finalised_at: Date;
+  owner_kind: "user" | "ai" | "none"; owner_user_id: string | null; rank: number; wins: number; losses: number; ties: number; points_hundredths: number; decided_by: SeasonFact["decidedBy"]; member_at_completion: boolean | null; completion_checkpoint: string; finalised_at: Date;
 }
 const ownerFromRow = (kind: "user" | "ai" | "none", userId: string | null): FactOwner => (kind === "user" && userId ? { kind: "user", userId } : kind === "ai" ? { kind: "ai" } : { kind: "none" });
 
@@ -161,7 +173,7 @@ export function weekFactFromRow(r: WeekFactRow, plan: { weeks: number }): WeekFa
   void plan;
   return {
     key: weekKey(r.league_id, r.season, r.week, r.team_id, r.revision), kind: "fantasy-week", leagueId: r.league_id, season: r.season, week: r.week, teamId: r.team_id,
-    owner: ownerFromRow(r.owner_kind, r.owner_user_id), hundredths: r.hundredths, opponentTeamId: r.opponent_team_id, result: r.result, highScore: r.high_score,
+    owner: ownerFromRow(r.owner_kind, r.owner_user_id), hundredths: r.hundredths, opponentTeamId: r.opponent_team_id, result: r.result, highScore: r.high_score, highScoreHolders: r.high_score_holders,
     lineup: { provenance: r.lineup_provenance, actor: r.lineup_actor, at: r.lineup_at ? r.lineup_at.toISOString() : null },
     revision: r.revision, supersedes: r.supersedes, batchId: r.batch_id, finalisedAt: r.finalised_at.toISOString(), visibleAt: { phase: "REG", week: r.week },
   };
@@ -169,7 +181,7 @@ export function weekFactFromRow(r: WeekFactRow, plan: { weeks: number }): WeekFa
 export function seasonFactFromRow(r: SeasonFactRow, lastWeek: number): SeasonFact {
   return {
     key: seasonKey(r.league_id, r.season, r.team_id, r.revision), kind: "fantasy-final", leagueId: r.league_id, season: r.season, teamId: r.team_id,
-    owner: ownerFromRow(r.owner_kind, r.owner_user_id), rank: r.rank, wins: r.wins, losses: r.losses, ties: r.ties, pointsHundredths: r.points_hundredths,
+    owner: ownerFromRow(r.owner_kind, r.owner_user_id), rank: r.rank, wins: r.wins, losses: r.losses, ties: r.ties, pointsHundredths: r.points_hundredths, decidedBy: r.decided_by, memberAtCompletion: r.member_at_completion, completionCheckpoint: r.completion_checkpoint,
     revision: r.revision, supersedes: r.supersedes, batchId: r.batch_id, finalisedAt: r.finalised_at.toISOString(), visibleAt: { phase: "REG", week: lastWeek },
   };
 }

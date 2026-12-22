@@ -177,6 +177,17 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
     expect(weeks.filter((w) => w.owner.kind === "ai").every((w) => !("userId" in w.owner))).toBe(true); // no wallet-addressable owner for an AI team
     expect(weeks.filter((w) => w.owner.kind === "user")).toHaveLength(2 * 18);
     expect(weeks.every((w) => !("amount" in w) && !("entitlement" in w))).toBe(true);
+    for (const wk of new Set(weeks.map((w) => w.week))) {
+      const ofWeek = weeks.filter((w) => w.week === wk);
+      expect(ofWeek.every((w) => w.highScoreHolders === ofWeek.filter((x) => x.highScore).length && w.highScoreHolders >= 1)).toBe(true); // holder count = every flagged holder
+    }
+    const seasonR1 = await currentSeasonFacts(fx.leagueId);
+    expect(seasonR1.map((f) => f.rank).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]); // unique, no shared places
+    expect(seasonR1.find((f) => f.rank === 1)!.decidedBy).toBe("none");
+    expect(seasonR1.filter((f) => f.rank > 1).every((f) => ["win_pct", "points", "head_to_head", "slot"].includes(f.decidedBy))).toBe(true);
+    expect(seasonR1.every((f) => f.completionCheckpoint.startsWith(`${fx.leagueId}:`))).toBe(true);
+    expect(seasonR1.filter((f) => f.owner.kind === "user").every((f) => f.memberAtCompletion === true)).toBe(true);
+    expect(seasonR1.filter((f) => f.owner.kind === "ai").every((f) => f.memberAtCompletion === null)).toBe(true);
     const events = await readEvents(fx.leagueId);
     expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1)); // gapless
     expect(events.filter((e) => e.kind === "week.finalized")).toHaveLength(18); // one batch per week, all ten teams in it
@@ -271,6 +282,12 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
     const season = events.find((e) => e.kind === "season.revised")!;
     expect(season.facts).toHaveLength(10); // every team restated, complete
     expect(season.facts.every((f: any) => f.revision === 2 && f.supersedes === 1)).toBe(true);
+    const firstSeason = (await readEvents(fx.leagueId)).find((e) => e.kind === "season.completed")!.facts as any[];
+    for (const f of season.facts as any[]) { // frozen eligibility and checkpoint are carried unchanged; ranks stay unique
+      const o = firstSeason.find((x) => x.teamId === f.teamId);
+      expect([f.memberAtCompletion, f.completionCheckpoint]).toEqual([o.memberAtCompletion, o.completionCheckpoint]);
+    }
+    expect((season.facts as any[]).map((f) => f.rank).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     for (const e of revised) {
       expect(e.facts.length).toBeGreaterThanOrEqual(1);
       for (const f of e.facts as any[]) {
@@ -337,6 +354,7 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
       await pool.query(`DELETE FROM fantasy_season_facts WHERE league_id = $1`, [fx.leagueId]);
       await pool.query(`UPDATE fantasy_leagues SET completed_at = NULL, season_revision = 0 WHERE league_id = $1`, [fx.leagueId]);
     };
+    await leaveLeague(fx.leagueId, fx.users[1]!); // a member who has left by the completing checkpoint
     await wipe();
     await pool.query(`DELETE FROM fantasy_week_facts WHERE league_id = $1 AND week >= 12`, [fx.leagueId]);
     await pool.query(`UPDATE fantasy_leagues SET plan = jsonb_set(plan, '{weeks}', '12') WHERE league_id = $1`, [fx.leagueId]);
@@ -352,6 +370,12 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
     expect((done[0]!.facts as any[]).every((f) => f.visibleAt.week === 11)).toBe(true);
     const games = (done[0]!.facts as any[]).reduce((n, f) => n + f.wins + f.losses + f.ties, 0);
     expect(games).toBe(11 * 10); // 11 weeks of 5 matchups, two teams each: only the schedule's own weeks count
+    const frozen = done[0]!.facts as any[];
+    expect(frozen.find((f) => f.owner.userId === fx.users[0])!.memberAtCompletion).toBe(true);
+    expect(frozen.find((f) => f.owner.userId === fx.users[1])!.memberAtCompletion).toBe(false); // left: resolved in the completing checkpoint and frozen
+    expect(frozen.filter((f) => f.owner.kind === "ai").every((f) => f.memberAtCompletion === null)).toBe(true);
+    await claimTeam(fx.leagueId, fx.users[1]!, TEAMS[1]!); // readmission later creates nothing: the stored fact is not touched
+    expect((await currentSeasonFacts(fx.leagueId)).find((f) => f.owner.kind === "user" && f.owner.userId === fx.users[1])!.memberAtCompletion).toBe(false);
   });
 });
 
