@@ -109,6 +109,8 @@ skilled than autopilot -281; the 8-manager mix -234; lineup required -244. The d
 - Betting uses an abstract 3N board. **Not checked:** whether a small humans-only league has enough games to fill it
   (four teams play two games a week); the approved rule fails closed if it cannot.
 - Fantasy is assumed to run the league's own regular season in every format, with random team scores, not box scores.
+- The designer reports an implementation default of at least three participants for betting (not approved). If it
+  stands, the betting figures for one and two humans above would not occur.
 - Events are positive self tickets only, flat 160, limit 3. Futures, parlays, departures and late joins are not modelled.
 - The 14/4 and 18/2 layouts exist in no league; they only isolate one factor.
 
