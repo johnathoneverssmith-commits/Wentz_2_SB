@@ -133,16 +133,22 @@ describe("a failed preparation is not retried for the same inputs, and a new inp
 });
 
 /**
- * Two ways the same input can be prepared twice, found while chasing a flaky "no retry loop" assertion in
- * prepare-db.test.ts. Neither can corrupt a result (a prepared block is only ever used when its fingerprint matches
- * under the row lock), but each is a preparation the design says must not happen. They are written as the behaviour the
- * design wants and marked `fails` until production code is changed to match; when it is, vitest flags them to be
- * switched to plain `it`.
+ * The two ways the same input used to be prepared twice (found chasing a flaky "no retry loop" count in
+ * prepare-db.test.ts, whose original CI trigger was never observed). Both are reproduced here by holding the document
+ * read open, so no clock decides the outcome.
  */
-describe("known gaps: the same inputs prepared twice", () => {
-  it.fails("a commit that changes nothing while the document is being read does not schedule a second run", async () => {
+describe("an outstanding read", () => {
+  const hold = () => {
     let release!: () => void;
     gate = new Promise<void>((r) => (release = r));
+    return () => {
+      gate = null;
+      release();
+    };
+  };
+
+  it("a commit that changes nothing while the document is being read does not schedule a second run", async () => {
+    const release = hold();
     commit(1, "v2");
     await wait(() => reads === 1, "the read to start"); // the debounce fired: begin() is waiting on the database
     const loaded = row.version;
@@ -152,11 +158,24 @@ describe("known gaps: the same inputs prepared twice", () => {
     await wait(() => of("failed").length >= 1, "the failure");
     await quiet();
     expect(of("queued")).toHaveLength(1);
+    expect(reads).toBe(1);
   });
 
-  it.fails("a read still in flight when preparation is shut down queues nothing in the next session", async () => {
-    let release!: () => void;
-    gate = new Promise<void>((r) => (release = r));
+  it("an edit that changes an input while the document is being read prepares the latest inputs, not the read in flight", async () => {
+    const release = hold();
+    commit(1, "v2"); // odd: a run on this document would fail
+    await wait(() => reads === 1, "the read to start");
+    commit(2, "v3"); // even: prepares
+    release();
+    await wait(() => of("prepared").length === 1, "the latest document prepared");
+    await quiet();
+    expect(of("queued").map((e) => e.version)).toEqual(["v3"]); // the stale read queued nothing
+    expect(of("failed")).toHaveLength(0);
+    expect(prepareStats().versions[L]).toBe("v3");
+  });
+
+  it("a read still in flight when preparation is shut down queues nothing, and nothing in a restarted session", async () => {
+    const release = hold();
     commit(1, "v2");
     await wait(() => reads === 1, "the read to start");
     shutdownPreparation();
@@ -166,5 +185,38 @@ describe("known gaps: the same inputs prepared twice", () => {
     release();
     await quiet();
     expect(of("queued")).toHaveLength(0);
+    expect(of("failed")).toHaveLength(0);
+    expect(prepareStats().queued).toEqual([]);
+    // the new session works from its own commits
+    commit(2, "v3");
+    await wait(() => of("prepared").length === 1, "the new session's preparation");
+    expect(of("queued").map((e) => e.version)).toEqual(["v3"]);
+  });
+
+  it("a read that fails after shutdown is not logged or counted as a failure of the new session", async () => {
+    let fail!: () => void;
+    gate = new Promise<void>((_, rej) => (fail = () => rej(new Error("late read error"))));
+    commit(1, "v2");
+    await wait(() => reads === 1, "the read to start");
+    shutdownPreparation();
+    setPrepWorkerFactoryForTest(stubWorker);
+    events.length = 0;
+    gate = null;
+    start();
+    fail();
+    await quiet();
+    expect(of("failed")).toHaveLength(0);
+  });
+
+  it("one failed read does not suppress a later relevant edit", async () => {
+    let fail!: () => void;
+    gate = new Promise<void>((_, rej) => (fail = () => rej(new Error("db down"))));
+    commit(1, "v2");
+    await wait(() => reads === 1, "the read to start");
+    gate = null;
+    fail();
+    await wait(() => of("failed").length === 1, "the read failure");
+    commit(2, "v3");
+    await wait(() => of("prepared").length === 1, "the next preparation");
   });
 });

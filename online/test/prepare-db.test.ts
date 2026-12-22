@@ -321,10 +321,7 @@ describe("what a press commits when preparation cannot help", () => {
       await until(() => prepLog.some((e) => e.event === "failed"), 30_000, `the ${name} failure`);
       expect(hasEntry(f.leagueId)).toBe(false);
       // That a failed run is not repeated for the same inputs is asserted deterministically, without a clock, in
-      // prepare-epochs.test.ts. It is not asserted here: a run left over from the previous test's session, or a no-op commit
-      // landing while the document is being read, can queue a second run for the same inputs on a slow machine (the two
-      // known gaps documented there), which made a count of `queued` events here flaky. What this test owns is that the
-      // failure leaves the league untouched and the press ordinary.
+      // prepare-epochs.test.ts (including the outstanding-read cases that used to make a count of `queued` events here flaky).
       expect(prepLog.filter((e) => e.event === "failed" && e.league === f.leagueId).length, `${name}: a failure was logged`).toBeGreaterThanOrEqual(1);
       expect((await now()).version).not.toBe(v); // only the touch committed: the failed run changed nothing
       expect((await now()).state.games).toHaveLength(0);
