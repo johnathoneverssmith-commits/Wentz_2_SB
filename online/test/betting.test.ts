@@ -436,11 +436,8 @@ describe("settlement is published only as results are revealed", () => {
     });
     await checkpoint(); // the shared checkpoint posts it to the ledger ...
     expect(Number((await acct(users.b)).reserved)).toBe(0);
-    const hiddenView = await board(leagueId, users.b); // ... but B has not watched the game, so B is shown nothing
-    expect(hiddenView.bets[0]!.status).toBe("open");
-    expect(hiddenView.balance).toMatchObject({ available: STARTING_BALANCE - 100, reserved: 100 });
-    const bGm = (await raw()).gms.find((x) => x.teamCode === bTeam)!.id;
-    await mutate((st) => markRevealed(st, bGm, "REG", 1));
+    // the checkpoint also discloses the block's bet results to every GM (option A): B has not watched the game and is still shown it,
+    // and the payout is spendable
     const v = await board(leagueId, users.b);
     expect(v.bets[0]!.status).toBe("won");
     expect(v.bets[0]!.returned).toBe(placed.bet.totalReturn);
@@ -536,7 +533,7 @@ describe("settlement is published only as results are revealed", () => {
     });
     await checkpoint();
     const early = await board(leagueId, users.a);
-    expect(early.bets.every((b) => b.status === "open")).toBe(true); // posted, but A has not watched: shown as open
+    expect(early.bets.every((b) => b.status === "won" || b.status === "lost")).toBe(true); // disclosed at the checkpoint: no one had to watch
     const gms = (await raw()).gms.filter((x) => x.isHuman).map((x) => x.id);
     await mutate((st) => {
       for (const gm of gms) {
@@ -638,11 +635,11 @@ describe("seasons, seats and logs", () => {
     await checkpoint();
     const ledgerB = await ledgerSum(users.b);
     expect(ledgerB.reserved).toBe(0); // posted: nothing is stranded in reserve
-    // B is shown nothing: the same open bets, the same points at risk, the pre-settlement balance
+    // B watched nothing and is shown the decided bets all the same (the disclosure checkpoint), with the ledger's balance
     const seenB = await board(leagueId, users.b);
-    expect(seenB.bets.every((x) => x.status === "open" && x.returned === null && x.legs.every((l) => l.result === null))).toBe(true);
-    expect(seenB.balance).toMatchObject({ available: STARTING_BALANCE - 70, reserved: 70 });
-    expect(JSON.stringify(seenB)).not.toMatch(/"status":"(won|lost)"/);
+    expect(seenB.bets.every((x) => x.status === "won" || x.status === "lost")).toBe(true);
+    expect(seenB.balance.reserved).toBe(0);
+    expect(seenB.balance.available).toBe(ledgerB.available);
     // A, who watched, sees exactly what happened
     const seenA = await board(leagueId, users.a);
     expect(seenA.bets.every((x) => x.status === "won" || x.status === "lost")).toBe(true);

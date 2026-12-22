@@ -145,31 +145,14 @@ re-simulation. A game that was never played in a block that was simulated is voi
 decide when the regular season is complete, title futures from the saved bracket's champion. Before the rollover clears the
 games, `finalizeEndedSeason` forces whatever was never decided to void. No stake is left reserved indefinitely.
 
-**What a GM is shown (privacy; current behavior, unchanged).** A bet that posted on games its owner has not been allowed to see
-(judged only from that owner's own reveal markers) is hidden: it looks open, its stake counts as reserved and at risk, and a
-payout it would have made is not in the available points shown or spendable, so no balance, receipt, limit or refusal can reveal
-a result. It stops being hidden when the owner's own reveals reach it. Bets of a season the league has left are not hidden.
-
-### The remaining watch-to-spend restriction, and a proposal
-
-Settlement is automatic and shared, but a GM who has not watched the games still cannot **spend** the payout (nor see it), and
-the next window's draft order reads only results every human GM may know. So a GM who wants the turn-based betting experience
-to keep moving must watch, or wait for the season to roll over. That is a real limit on the requested experience.
-
-**Proposal: a shared disclosure checkpoint.** At a fixed league checkpoint, the **bet-leg outcomes** of the block that has just
-been settled become league-public: each bet's result (won, lost, push, void), its payout and the final score of **the games
-that carried a bet** are shown in a "betting results" panel to every GM, and the wallet shows the payout as spendable. Nothing
-else is disclosed: games no one bet on, box scores, play-by-play, injuries and standings stay behind each GM's own reveal
-markers, and the replay and broadcast remain spoiler-optional. Viewing is never required. The disclosed set is exactly what
-`publicRecords` already treats as known, so the draft order ("worst betting record first") becomes meaningful in every window.
-
-Candidate triggers (an owner choice): (A) the checkpoint that opens the next betting draft (recommended, so results exist before
-the order is set); (B) the checkpoint that simulates the block (earliest; spoils the bet games for everyone at once);
-(C) when every human GM has revealed, or the commissioner presses "disclose" (no new spoiler, but needs a human to act).
-
-**Owner decision still needed:** whether the final result of a game that carried a bet may become league-public without the
-GM having watched it. That is a change to the reveal rules (the "football is revealed, not spoiled" principle of the off-field
-circuit redesign, D7/D14), so it is **not implemented**; with it, no one has to watch in order to spend.
+**Disclosure checkpoint (owner-approved option A).** The results of a block's bets become league-public when the next betting
+window opens (`betDisclosed` in `service.ts`): a bet is disclosed once all its game legs are in weeks before the window open now;
+with no window open and the league past the regular season, every leg (futures included) is. A disclosed payout is spendable;
+nobody has to watch. Only bet results and the final scores of the bet games are disclosed; box scores, plays, injuries and
+standings stay behind each GM's reveal markers. Before the checkpoint a settled bet is not yet shown (it reads open). The draft
+order's "betting record" is net points on disclosed bets, so it is meaningful in every window. Consequence: proceeds of a block
+cannot fund the window that closes at the same advance (first usable the window after).
+(The per-viewer overlay `hiddenSettled` remains only as the guard for bets not yet disclosed.)
 
 ## Ledger
 

@@ -236,7 +236,7 @@ export function Betting() {
                   <BetCard key={b.id} b={b} />
                 ))}
                 <h3>Settled</h3>
-                {settled.length === 0 && <p className="bet-note">Nothing is shown as settled yet. Bets settle at the league's checkpoints; a result appears here, and its payout becomes spendable, once you have watched the games it depends on.</p>}
+                {settled.length === 0 && <p className="bet-note">Nothing is shown as settled yet. Bets settle at the league's checkpoints; a block's results are disclosed to everyone when the next window opens, and the payout is spendable then; no watching needed.</p>}
                 {settled.map((b) => (
                   <BetCard key={b.id} b={b} />
                 ))}

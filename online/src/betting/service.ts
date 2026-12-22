@@ -249,13 +249,29 @@ export async function publicRecords(c: pg.PoolClient | typeof pool, leagueId: st
   const voids = new Set(voidRows.rows.map((r) => r.game_key));
   const views = s.gms.filter((g) => g.isHuman).map((g) => revealedFor(s, [g.id]));
   for (const b of rows.rows) {
-    const known = b.season !== s.season || views.every((rv) => {
+    const known = betDisclosed(b, s) || views.every((rv) => {
       const seen = b.legs.map((l) => legResult(l, s, rv, voids));
       return seen.includes("lost") || seen.every((r) => r !== null);
     });
     if (known) net.set(b.user_id, (net.get(b.user_id) ?? 0) + Number(b.returned ?? 0) - Number(b.stake));
   }
   return net;
+}
+
+
+/**
+ * THE SHARED DISCLOSURE CHECKPOINT (owner-approved option A). The results of a block's bets become league-public when the next
+ * betting window opens: a bet is disclosed once every one of its game legs is in a week BEFORE the window that is open now (a
+ * block's results settle at the advance that leaves it, which is also when the next window becomes the open one). Once no window
+ * is open and the league is past the regular season, every leg is disclosed. Only the bet-leg results are disclosed (win/lose,
+ * payout, the bet's own games); box scores, plays, injuries and standings stay behind each GM's own reveal markers. Viewing is
+ * never required, and a disclosed payout is spendable.
+ */
+export function betDisclosed(b: { season: number; legs: Leg[] }, s: LeagueState): boolean {
+  if (b.season !== s.season) return true;
+  const win = windowOf(s);
+  if (win) return b.legs.every((l) => !!l.game && l.game.week < win.firstWeek);
+  return s.stage !== "preseason" && s.stage !== "regularSeason";
 }
 
 /** Creates the window's draft (order and the fixed board) if it is not there yet. Public pricing information only. */
@@ -958,6 +974,7 @@ async function hiddenSettled(c: pg.PoolClient | typeof pool, leagueId: string, s
   const voids = new Set(voidRows.rows.map((r) => r.game_key));
   const rv = revealedFor(s, await gmsOf(c, leagueId, s, userId));
   return rows.rows.filter((b) => {
+    if (betDisclosed(b, s)) return false; // disclosed to everyone at the checkpoint that opened the next window
     const seen = b.legs.map((l) => legResult(l, s, rv, voids));
     return !(seen.includes("lost") || seen.every((r) => r !== null));
   });

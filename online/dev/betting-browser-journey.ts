@@ -239,9 +239,8 @@ await withLeague(leagueId, async ({ state }) => {
 const bobId = await userId(b);
 const bobDb = (await pool.query<{ available: string; reserved: string }>(`SELECT available, reserved FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [leagueId, bobId])).rows[0]!;
 check(Number(bobDb.reserved) === 0, "the checkpoint posted Bob's bet to the ledger: nothing is left reserved");
-const bobHidden = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { balance: { reserved: number; available: number }; bets: { status: string; returned: number | null }[] };
-check(bobHidden.balance.reserved === bobBefore.balance.reserved && bobHidden.balance.available === bobBefore.balance.available, "yet Bob is shown the same balance: nothing leaks before he has watched", () => JSON.stringify(bobHidden.balance));
-check(bobHidden.bets.every((x) => x.status === "open" && x.returned === null), "and his bet still reads as open, with no returned amount");
+const bobShown = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { balance: { reserved: number; available: number }; bets: { status: string; returned: number | null }[] };
+check(bobShown.balance.reserved === 0 && bobShown.bets.length >= 1 && bobShown.bets.every((x) => ["won", "lost", "push", "void"].includes(x.status)), "the disclosure checkpoint shows Bob his decided bets without his having watched anything", () => JSON.stringify(bobShown));
 const champion = (await pool.query<{ c: string | null }>(`SELECT state->'bracket'->>'champion' AS c FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.c;
 await withLeague(leagueId, async ({ state }) => ({ result: advanceStage(state), state, events: [] })); // the real rollover: finalization runs first
 const season2 = (await pool.query<{ season: number }>(`SELECT season FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.season;
