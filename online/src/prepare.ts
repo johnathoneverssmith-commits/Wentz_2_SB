@@ -1,0 +1,546 @@
+import { engineStamp } from "./engineStamp.js";
+import { Worker } from "node:worker_threads";
+
+import type { LeagueState } from "@/domain";
+
+import type { BlockJob } from "./blockJobs.js";
+import {
+  applyDelta,
+  codeTag,
+  fingerprint,
+  inputDigest,
+  inputParts,
+  isPreparableJob,
+  keyHashes,
+  type PreparedDelta,
+} from "./prepareCore.js";
+import type { PrepReply } from "./prepWorker.js";
+
+/**
+ * Background precomputation of the preseason and regular-season blocks.
+ *
+ * THE IDEA. Pressing "advance" at a season checkpoint plays a block of games inside the league's locked transaction, which
+ * is the one slow thing a press does. While the league sits at the checkpoint (GMs setting depth charts and game plans)
+ * this module plays that block speculatively, on a COPY, on its own worker thread, and keeps the answer in memory. A press
+ * that finds the league's inputs unchanged applies the stored answer instead of simulating; any other press simulates, as
+ * it always did. Nothing here can change a league: the only writer is the existing advance transaction, which decides.
+ *
+ * WHY IT CANNOT BE WRONG.
+ *  1. A prepared result is reused only inside the advance transaction (`db.ts`, after the seat, the commissioner and the
+ *     checkpoint token have been checked under the row lock), and only when the fingerprint of the document AS THE
+ *     TRANSACTION HOLDS IT, after the real transition ran, equals the fingerprint of the copy the result was computed
+ *     from (`prepareCore.ts`: every key except a short list of irrelevant ones, the jobs, the build). A different roster,
+ *     depth chart, game plan, staff, injury, setting, schedule, event or code is a different fingerprint: a miss, and the
+ *     press simulates from the current document.
+ *  2. Every commit is also compared with the one before it (`noteCommit`): any change to a fingerprinted key throws the
+ *     prepared result away at once and starts a fresh preparation from the new document. This is explicit, in addition to
+ *     (never instead of) the fingerprint, and it catches every writer because every writer commits through `withLeague`:
+ *     human actions, staff and delegated actions, CPU turns, automatic repairs, the clock's sweep.
+ *  3. A run is tagged with the league's `epoch` when it starts; an invalidation bumps the epoch, so a run that was already
+ *     going when the league changed can only ever be discarded (or, if it can be, cancelled by stopping its worker).
+ *  4. The results live in this process's memory only. Another process, a restart, or an expiry is simply a miss.
+ *
+ * ISOLATION. One dedicated worker, separate from the foreground pool (`simPool.ts`): cancelling or timing out a
+ * speculative run terminates THAT worker and nothing a real press is using. Concurrency 1, a bounded queue (one place per
+ * league), a bounded cache (entries and size), a time-to-live, a per-run deadline.
+ *
+ * PRIVACY. Results exist only here and in the transaction that applies them. They are never serialised to a client or a
+ * log; log lines carry league id, stage, durations and reasons, never plans, rosters, scores or documents.
+ */
+
+/** The stages whose "advance" plays a preseason or regular-season block. Never the playoffs, never any other offseason stage. */
+export const PREPARABLE_STAGES: ReadonlySet<string> = new Set([
+  "offseasonDepthChart", // the press that opens the preseason block (and nothing else about the offseason is prepared)
+  "preseason", // opens regular-season weeks 1-4
+  "leagueDevelopments", // the same, behind the hooded figure's screen
+  "regularSeason", // the next segment of the regular season, where the league is mid-season
+  "midseasonDepthChart", // opens the block after the trade deadline
+]);
+
+export interface PrepareConfig {
+  enabled: boolean;
+  /** quiet time after the last change before a preparation starts */
+  debounceMs: number;
+  /** how long a result stays usable */
+  ttlMs: number;
+  /** most results kept, across leagues */
+  maxEntries: number;
+  /** most leagues waiting for the worker */
+  maxQueue: number;
+  /** most characters of results kept, across leagues */
+  maxChars: number;
+  /** how long one run may take before it is stopped */
+  jobTimeoutMs: number;
+}
+
+export const PREPARE_DEFAULTS: PrepareConfig = {
+  enabled: true,
+  debounceMs: 4_000,
+  ttlMs: 20 * 60_000,
+  maxEntries: 6,
+  maxQueue: 8,
+  maxChars: 80_000_000,
+  jobTimeoutMs: 90_000,
+};
+
+export function readPrepareConfig(env: Record<string, string | undefined>): { config: PrepareConfig; warnings: string[] } {
+  const warnings: string[] = [];
+  const num = (name: string, fallback: number, min: number, max: number): number => {
+    const raw = env[name];
+    if (raw === undefined || raw === "") return fallback;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < min || n > max) {
+      warnings.push(`${name}=${JSON.stringify(raw.slice(0, 20))} ignored: expected a whole number from ${min} to ${max}; using ${fallback}`);
+      return fallback;
+    }
+    return n;
+  };
+  const switchValue = (env.PREPARE_BLOCKS ?? "").toLowerCase();
+  return {
+    config: {
+      enabled: !["off", "0", "false", "no", "disabled"].includes(switchValue),
+      debounceMs: num("PREPARE_DEBOUNCE_MS", PREPARE_DEFAULTS.debounceMs, 0, 600_000),
+      ttlMs: num("PREPARE_TTL_MS", PREPARE_DEFAULTS.ttlMs, 1_000, 24 * 3_600_000),
+      maxEntries: num("PREPARE_MAX_ENTRIES", PREPARE_DEFAULTS.maxEntries, 1, 64),
+      maxQueue: num("PREPARE_MAX_QUEUE", PREPARE_DEFAULTS.maxQueue, 1, 64),
+      maxChars: num("PREPARE_MAX_CHARS", PREPARE_DEFAULTS.maxChars, 1_000_000, 2_000_000_000),
+      jobTimeoutMs: num("PREPARE_JOB_TIMEOUT_MS", PREPARE_DEFAULTS.jobTimeoutMs, 1_000, 600_000),
+    },
+    warnings,
+  };
+}
+
+export interface PrepareDeps {
+  /** a league document read WITHOUT a lock or transaction (a snapshot) */
+  readLeague: (leagueId: string) => Promise<{ state: LeagueState; version: string } | null>;
+  /** leagues sitting at a preparable stage, for the start-up scan */
+  listCandidates: (stages: string[], limit: number) => Promise<string[]>;
+  /** the league's hidden-draw key, hex, by a plain read (never creating it); null when the league has none */
+  readKey: (leagueId: string) => Promise<string | null>;
+}
+
+interface Entry {
+  fingerprint: string;
+  keys: Record<string, string>;
+  delta: PreparedDelta;
+  createdAt: number;
+  forVersion: string;
+  jobs: string[];
+}
+interface Slot {
+  /** bumped by every change to a fingerprinted input: a run belongs to the epoch it started in */
+  epoch: number;
+  /** the epoch a run last finished (prepared, skipped or failed) for: no retry loop on the same inputs */
+  settledEpoch: number;
+  timer?: NodeJS.Timeout;
+}
+interface Run {
+  id: number;
+  leagueId: string;
+  epoch: number;
+  key: string;
+  state: LeagueState;
+  version: string;
+  enqueuedAt: number;
+  startedAt?: number;
+  timer?: NodeJS.Timeout;
+}
+
+let config: PrepareConfig = { ...PREPARE_DEFAULTS, enabled: false };
+let deps: PrepareDeps | null = null;
+let sweepTimer: NodeJS.Timeout | undefined;
+const slots = new Map<string, Slot>();
+const entries = new Map<string, Entry>();
+const entrySize = new Map<string, number>();
+const lastDigest = new Map<string, { version: string; digest: string }>();
+const queue: Run[] = [];
+let active: Run | null = null;
+let worker: Worker | null = null;
+let nextId = 1;
+let makeWorker: () => Worker = () => new Worker(new URL("./prepWorker.ts", import.meta.url));
+
+/** Test-only: a controlled worker. */
+export function setPrepWorkerFactoryForTest(factory: (() => Worker) | null): void {
+  makeWorker = factory ?? (() => new Worker(new URL("./prepWorker.ts", import.meta.url)));
+}
+
+function log(event: Record<string, unknown>): void {
+  // eslint-disable-next-line no-console
+  console.log(`block-prep ${JSON.stringify(event)}`);
+}
+
+const slotOf = (leagueId: string): Slot => {
+  let s = slots.get(leagueId);
+  if (!s) slots.set(leagueId, (s = { epoch: 0, settledEpoch: -1 }));
+  return s;
+};
+
+export function prepareEnabled(): boolean {
+  return config.enabled && deps !== null;
+}
+
+/** What is held right now: for tests and the shutdown check. */
+export function prepareStats(): { enabled: boolean; entries: string[]; versions: Record<string, string>; queued: string[]; running: string | null; chars: number; worker: boolean } {
+  return {
+    versions: Object.fromEntries([...entries].map(([k, e]) => [k, e.forVersion])),
+    enabled: prepareEnabled(),
+    entries: [...entries.keys()],
+    queued: queue.map((r) => r.leagueId),
+    running: active?.leagueId ?? null,
+    chars: [...entrySize.values()].reduce((a, b) => a + b, 0),
+    worker: worker !== null,
+  };
+}
+
+/** Turns preparation on, with the pieces that touch the database. The server calls this; nothing else should. */
+export function startPreparation(next: PrepareDeps, overrides: Partial<PrepareConfig> = {}): PrepareConfig {
+  const read = readPrepareConfig(process.env);
+  for (const w of read.warnings) console.warn(`block preparation: ${w}`);
+  config = { ...read.config, ...overrides };
+  deps = next;
+  if (!config.enabled) {
+    log({ event: "disabled", note: "PREPARE_BLOCKS is off: every advance simulates as it always did" });
+    return config;
+  }
+  clearInterval(sweepTimer);
+  sweepTimer = setInterval(expireOld, 30_000);
+  sweepTimer.unref();
+  return config;
+}
+
+/** The leagues already sitting at a preparable checkpoint when the server starts (a restart empties the cache). */
+export async function scanForCandidates(): Promise<void> {
+  if (!prepareEnabled()) return;
+  try {
+    const ids = await deps!.listCandidates([...PREPARABLE_STAGES], config.maxQueue);
+    ids.forEach((id, i) => schedule(id, config.debounceMs + i * 500, "startup"));
+    if (ids.length) log({ event: "startup-scan", leagues: ids.length });
+  } catch (err) {
+    log({ event: "startup-scan-failed", error: String(err instanceof Error ? err.message : err).slice(0, 160) });
+  }
+}
+
+/** Stops everything and forgets everything: shutdown, and tests. */
+export function shutdownPreparation(): void {
+  clearInterval(sweepTimer);
+  sweepTimer = undefined;
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+  for (const s of slots.values()) clearTimeout(s.timer);
+  slots.clear();
+  entries.clear();
+  entrySize.clear();
+  lastDigest.clear();
+  queue.splice(0);
+  if (active?.timer) clearTimeout(active.timer);
+  active = null;
+  stopWorker();
+  config = { ...config, enabled: false };
+  deps = null;
+}
+
+function stopWorker(): void {
+  const w = worker;
+  worker = null;
+  if (!w) return;
+  w.removeAllListeners("message");
+  w.removeAllListeners("error");
+  w.removeAllListeners("exit");
+  w.on("error", () => undefined);
+  try {
+    void Promise.resolve(w.terminate()).catch(() => undefined);
+  } catch {
+    // already gone
+  }
+}
+
+function dropEntry(leagueId: string): boolean {
+  entrySize.delete(leagueId);
+  return entries.delete(leagueId);
+}
+
+function expireOld(): void {
+  const now = Date.now();
+  for (const [leagueId, e] of entries) {
+    if (now - e.createdAt > config.ttlMs) {
+      dropEntry(leagueId);
+      log({ event: "expired", league: leagueId, ageMs: now - e.createdAt });
+    }
+  }
+}
+
+/**
+ * A league's simulation inputs changed (or it left the stages that can be prepared, or was archived or deleted): the
+ * prepared result is unusable NOW, the running attempt (if any) is stopped or its output is doomed to be discarded, and
+ * the epoch moves on so nothing started earlier can become current.
+ */
+export function invalidate(leagueId: string, reason: string): void {
+  const slot = slots.get(leagueId);
+  if (slot) {
+    slot.epoch++;
+    clearTimeout(slot.timer);
+    delete slot.timer;
+  }
+  const had = dropEntry(leagueId);
+  const queuedAt = queue.findIndex((r) => r.leagueId === leagueId);
+  if (queuedAt >= 0) queue.splice(queuedAt, 1);
+  let cancelled = false;
+  if (active && active.leagueId === leagueId) {
+    // the worker may be mid-simulation: stop it. It is this module's own worker, so no real press loses anything.
+    const run = active;
+    if (run.timer) clearTimeout(run.timer);
+    active = null;
+    stopWorker();
+    cancelled = true;
+    log({ event: "cancelled", league: leagueId, reason, ranMs: Date.now() - (run.startedAt ?? run.enqueuedAt) });
+    pump();
+  }
+  if (had || cancelled || queuedAt >= 0) log({ event: "invalidated", league: leagueId, reason, hadResult: had, cancelledRun: cancelled, wasQueued: queuedAt >= 0 });
+}
+
+/** The league is gone (archived, deleted): nothing to keep, nothing to prepare. */
+export function forgetLeague(leagueId: string, reason: string): void {
+  if (!deps && slots.size === 0 && entries.size === 0) return;
+  invalidate(leagueId, reason);
+  slots.delete(leagueId);
+  lastDigest.delete(leagueId);
+}
+
+function schedule(leagueId: string, delayMs: number, why: string): void {
+  if (!prepareEnabled()) return;
+  const slot = slotOf(leagueId);
+  clearTimeout(slot.timer);
+  const epoch = slot.epoch;
+  slot.timer = setTimeout(() => {
+    delete slot.timer;
+    void begin(leagueId, epoch, why);
+  }, delayMs);
+  slot.timer.unref();
+}
+
+async function begin(leagueId: string, epoch: number, why: string): Promise<void> {
+  const slot = slotOf(leagueId);
+  if (slot.epoch !== epoch || !prepareEnabled()) return;
+  if (queue.length >= config.maxQueue) {
+    log({ event: "skipped", league: leagueId, reason: "queue-full" });
+    return;
+  }
+  try {
+    const loaded = await deps!.readLeague(leagueId);
+    if (!loaded) return;
+    // No key row yet means no ordinary advance has run under this league's secret: nothing to match, so nothing to prepare.
+    const key = await deps!.readKey(leagueId);
+    if (!key) {
+      slot.settledEpoch = epoch;
+      log({ event: "skipped", league: leagueId, reason: "no-hidden-key" });
+      return;
+    }
+    if (slot.epoch !== epoch) return; // changed while it was being read
+    if (!PREPARABLE_STAGES.has(loaded.state.stage) || loaded.state.pause) return;
+    queue.push({ id: nextId++, leagueId, epoch, key, state: loaded.state, version: loaded.version, enqueuedAt: Date.now() });
+    log({ event: "queued", league: leagueId, stage: loaded.state.stage, version: loaded.version, why });
+    pump();
+  } catch (err) {
+    slot.settledEpoch = epoch;
+    log({ event: "failed", league: leagueId, phase: "read", error: String(err instanceof Error ? err.message : err).slice(0, 160) });
+  }
+}
+
+/** An idle preparation worker is stopped after this long: it holds a copy of the last league it prepared. */
+const IDLE_STOP_MS = 60_000;
+let idleTimer: NodeJS.Timeout | undefined;
+
+function pump(): void {
+  if (active) return;
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+  while (queue.length > 0) {
+    const run = queue.shift()!;
+    if (slotOf(run.leagueId).epoch !== run.epoch) continue;
+    let w: Worker;
+    try {
+      w = worker ?? startWorker();
+    } catch (err) {
+      slotOf(run.leagueId).settledEpoch = run.epoch;
+      log({ event: "failed", league: run.leagueId, phase: "worker-start", error: String(err instanceof Error ? err.message : err).slice(0, 160) });
+      continue;
+    }
+    active = run;
+    run.startedAt = Date.now();
+    run.timer = setTimeout(() => onTimeout(run), config.jobTimeoutMs);
+    run.timer.unref();
+    try {
+      w.postMessage({ id: run.id, state: run.state, key: run.key, codeTag: buildTag() });
+    } catch (err) {
+      clearTimeout(run.timer);
+      active = null;
+      slotOf(run.leagueId).settledEpoch = run.epoch;
+      log({ event: "failed", league: run.leagueId, phase: "post", error: String(err instanceof Error ? err.message : err).slice(0, 160) });
+      continue;
+    }
+    return;
+  }
+  if (worker) {
+    idleTimer = setTimeout(() => {
+      if (!active && queue.length === 0 && worker) {
+        stopWorker();
+        log({ event: "worker-idle-stopped" });
+      }
+    }, IDLE_STOP_MS);
+    idleTimer.unref();
+  }
+}
+
+function startWorker(): Worker {
+  const w = makeWorker();
+  w.unref();
+  w.on("message", (msg: PrepReply) => onReply(w, msg));
+  const died = (err: unknown) => {
+    if (worker !== w) return;
+    worker = null;
+    const run = active;
+    active = null;
+    if (run) {
+      if (run.timer) clearTimeout(run.timer);
+      slotOf(run.leagueId).settledEpoch = run.epoch;
+      log({ event: "failed", league: run.leagueId, phase: "worker", error: String(err instanceof Error ? err.message : err).slice(0, 160) });
+    }
+    pump();
+  };
+  w.on("error", died);
+  w.on("exit", (code) => died(new Error(`exit ${code}`)));
+  worker = w;
+  return w;
+}
+
+function onTimeout(run: Run): void {
+  if (active !== run) return;
+  active = null;
+  stopWorker();
+  slotOf(run.leagueId).settledEpoch = run.epoch;
+  log({ event: "failed", league: run.leagueId, phase: "timeout", deadlineMs: config.jobTimeoutMs });
+  pump();
+}
+
+function onReply(w: Worker, msg: PrepReply): void {
+  const run = active;
+  // a reply from a worker that was stopped, or for a run that is no longer the active one: obsolete output, never used
+  if (worker !== w || !run || run.id !== msg.id) {
+    log({ event: "late-output-discarded", id: msg.id });
+    return;
+  }
+  if (run.timer) clearTimeout(run.timer);
+  active = null;
+  const slot = slotOf(run.leagueId);
+  if (slot.epoch !== run.epoch) {
+    log({ event: "late-output-discarded", league: run.leagueId, reason: "inputs-changed-during-run" });
+    pump();
+    return;
+  }
+  slot.settledEpoch = run.epoch;
+  if (msg.outcome === "prepared") {
+    store(run, msg);
+  } else if (msg.outcome === "skipped") {
+    log({ event: "skipped", league: run.leagueId, reason: msg.reason });
+  } else {
+    log({ event: "failed", league: run.leagueId, phase: "simulate", error: msg.error.split("\n")[0]!.slice(0, 200) });
+  }
+  pump();
+}
+
+function store(run: Run, msg: Extract<PrepReply, { outcome: "prepared" }>): void {
+  dropEntry(run.leagueId);
+  const entry: Entry = { fingerprint: msg.fingerprint, keys: msg.keys, delta: msg.delta, createdAt: Date.now(), forVersion: run.version, jobs: msg.jobs };
+  entries.set(run.leagueId, entry);
+  entrySize.set(run.leagueId, msg.delta.size);
+  // bounded: oldest out first, by count and by size
+  while (entries.size > config.maxEntries || [...entrySize.values()].reduce((a, b) => a + b, 0) > config.maxChars) {
+    const oldest = entries.keys().next().value as string;
+    if (oldest === run.leagueId && entries.size === 1) break;
+    dropEntry(oldest);
+    log({ event: "evicted", league: oldest, reason: "cache-bound" });
+  }
+  log({
+    event: "prepared",
+    league: run.leagueId,
+    version: run.version,
+    jobs: msg.jobs,
+    waitMs: (run.startedAt ?? run.enqueuedAt) - run.enqueuedAt,
+    transitionMs: msg.transitionMs,
+    simMs: msg.simMs,
+    chars: msg.delta.size,
+  });
+}
+
+/**
+ * Called after a league's transaction COMMITS (and only then: a rolled-back one changed nothing). `next` is the document
+ * as committed, `loadedVersion` the version the transaction started from.
+ */
+export function noteCommit(leagueId: string, next: LeagueState, loadedVersion: string, newVersion: string): void {
+  if (!prepareEnabled()) return;
+  try {
+    const eligible = PREPARABLE_STAGES.has(next.stage) && !next.pause;
+    if (!eligible) {
+      lastDigest.delete(leagueId);
+      if (entries.has(leagueId) || active?.leagueId === leagueId || slots.get(leagueId)?.timer) invalidate(leagueId, "stage-not-preparable");
+      return;
+    }
+    const digest = inputDigest(next);
+    const prev = lastDigest.get(leagueId);
+    lastDigest.set(leagueId, { version: newVersion, digest });
+    const unchanged = prev !== undefined && prev.version === loadedVersion && prev.digest === digest;
+    const slot = slotOf(leagueId);
+    if (!unchanged) {
+      // any change to a simulation input, however small, however it was made: the whole block is unprepared
+      invalidate(leagueId, prev ? "inputs-changed" : "checkpoint-entered");
+      schedule(leagueId, config.debounceMs, "inputs-changed");
+    } else if (!entries.has(leagueId) && !active && !queue.some((r) => r.leagueId === leagueId) && slot.settledEpoch !== slot.epoch && !slot.timer) {
+      schedule(leagueId, config.debounceMs, "no-result");
+    }
+  } catch (err) {
+    // preparation is never a reason to disturb a committed action; the safe default is no prepared result
+    invalidate(leagueId, "commit-hook-error");
+    log({ event: "failed", league: leagueId, phase: "commit-hook", error: String(err instanceof Error ? err.message : err).slice(0, 160) });
+  }
+}
+
+/**
+ * Inside the advance transaction: the prepared answer for `state` (the document as the transaction holds it, after the
+ * stage transition and before any block was played) and `jobs`, or null for "simulate it". Synchronous, no I/O.
+ */
+export function takePrepared(leagueId: string, state: LeagueState, jobs: readonly BlockJob[]): { delta: PreparedDelta; ageMs: number } | null {
+  if (!prepareEnabled()) return null;
+  const miss = (reason: string): null => {
+    log({ event: "miss", league: leagueId, reason });
+    return null;
+  };
+  if (jobs.length === 0 || !jobs.every(isPreparableJob)) return miss("not-a-preparable-block");
+  const entry = entries.get(leagueId);
+  if (!entry) return miss(active?.leagueId === leagueId ? "still-running" : "no-result");
+  const now = Date.now();
+  if (now - entry.createdAt > config.ttlMs) {
+    dropEntry(leagueId);
+    log({ event: "expired", league: leagueId, ageMs: now - entry.createdAt });
+    return miss("expired");
+  }
+  const started = now;
+  const parts = inputParts(state);
+  const print = fingerprint(parts, jobs, buildTag());
+  if (print !== entry.fingerprint) {
+    // stale for good: whatever it was computed from is not what this transaction holds
+    dropEntry(leagueId);
+    const now_ = keyHashes(parts);
+    const differing = [...new Set([...Object.keys(now_), ...Object.keys(entry.keys)])].filter((k) => now_[k] !== entry.keys[k]);
+    log({ event: "miss", league: leagueId, reason: "fingerprint-mismatch", differingKeys: differing });
+    return null;
+  }
+  log({ event: "hit", league: leagueId, jobs: entry.jobs, ageMs: now - entry.createdAt, checkMs: Date.now() - started });
+  return { delta: entry.delta, ageMs: now - entry.createdAt };
+}
+
+/** The build a prepared block is valid under: the deploy plus the engine's own content stamp (a block from another engine misses). */
+function buildTag(): string {
+  return `${codeTag()}|${engineStamp()}`;
+}
+
+export { applyDelta };

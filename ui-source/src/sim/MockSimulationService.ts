@@ -4,6 +4,7 @@
  * Everything is deterministic in the seed so a session replays identically and
  * a later swap to the real engine is comparable.
  */
+import { hiddenRng } from "@/state/hiddenDraws";
 import { isHumansOnly } from "@/state/leagueFormat";
 import { talentScaleOf } from "@/state/talentImpact";
 import { coachToUi } from "@/state/coachScale";
@@ -88,7 +89,7 @@ import { expectedRookieOverall, rookieOverallSpread, SPECIALIST_ROOKIE_OFFSET } 
 import { winChance, winProbability, type Venue } from "./win-probability.ts";
 import { futureDiscount, pickSlotFactor } from "@/state/draftPicks.ts";
 import { contractSurplusM } from "@/state/contractValue.ts";
-import { releasePenalty } from "@/state/releaseCost.ts";
+import { releaseObligation } from "@/state/releaseCost.ts";
 import { judgeTrade } from "@/state/tradeModel.ts";
 import { marketScale } from "@/state/capEconomy.ts";
 import { authoritativeStandings } from "@/state/standings.ts";
@@ -548,7 +549,8 @@ export class MockSimulationService implements SimulationService {
         team_id: team,
         years_remaining: years,
         total_value: round1(capHit * years),
-        guaranteed: round1(capHit * years * rng.float(0.3, 0.8)),
+        // the guarantee still unpaid on a deal already part-played, which is what a release owes (`releaseCost.ts`)
+        guaranteed: round1(capHit * years * rng.float(0.3, 0.8) * 0.5),
         cap_hit_by_year: [...Array(years)].map((_, i) => round1(capHit * (1 + i * 0.08))),
         signing_bonus: round1(capHit * rng.float(0.2, 0.6)),
       },
@@ -826,11 +828,17 @@ export class MockSimulationService implements SimulationService {
       // League DNA classes: the class's own quality and this position's strength, and now and then an
       // exceptional prospect, more often in a class that is deep at the position
       const cd = dna?.cls.positions[pos];
-      const exceptional = dna && cd ? (rng.random() < 0.012 * cd.tail * dna.cls.tail ? rng.int(4, 9) : 0) : 0;
+      let exceptional = dna && cd ? (rng.random() < 0.012 * cd.tail * dna.cls.tail ? rng.int(4, 9) : 0) : 0;
+      // the hidden half of a prospect (his rating off the curve, and whether he is exceptional) is drawn from the
+      // league's secret where it keeps one, never from the seed a client holds (`state/hiddenDraws.ts`); the stream
+      // above is still consumed as before, so every visible field is what it was
+      const secret = hiddenRng(`prospect|${year}|${i}`);
+      if (secret && dna && cd) exceptional = secret.random() < 0.012 * cd.tail * dna.cls.tail ? secret.int(4, 9) : 0;
       const dnaShift = dna && cd ? Math.round(dna.cls.quality + cd.quality) + exceptional : 0;
+      const drawn = rng.normal(0, rookieOverallSpread(boardSlot));
       const trueOverall = clamp(
         Math.round(
-          expectedRookieOverall(boardSlot) + rng.normal(0, rookieOverallSpread(boardSlot)),
+          expectedRookieOverall(boardSlot) + (secret ? secret.normal(0, rookieOverallSpread(boardSlot)) : drawn),
         ) +
           specialist +
           (tilt?.[pos]?.quality ?? 0) +
@@ -1478,7 +1486,7 @@ export function playerContractValue(state: LeagueState, p: Player): number {
     agedFirst: !inSeason,
     firstYearShare: inSeason ? clamp(1 - state.week / 18, 0.1, 1) : 1,
   });
-  const floor = -releasePenalty(p);
+  const floor = -releaseObligation(p);
   const ceiling = 2.5 * contractValueFor(p.overall, p.position, scale);
   return TRADE_CONTRACT_WEIGHT * clamp(surplus, floor, ceiling);
 }

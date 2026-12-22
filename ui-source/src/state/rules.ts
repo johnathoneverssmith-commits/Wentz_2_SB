@@ -13,6 +13,7 @@ import { ERAS } from "@/sim/leagueDna";
  * same `LeagueState` it returns the same answer, on a server or in a tab,
  * which is what lets one set of rules govern both.
  */
+import { deadBySeason, deadNextYearFor } from "./releaseCost.ts";
 import { eventAppealFor, eventCapPendingFor, turnEventCapYear } from "./randomEvents.ts";
 import { marketOfStage } from "./faValue.ts";
 import { onInjuredReserve } from "./injuries";
@@ -20,6 +21,7 @@ import { buildSchedule } from "./contractStructure.ts";
 import { expectedSalary } from "./freeAgencyValues";
 import { fittedAttributes } from "@/sim/attributeFit";
 import { applyArchetype, archetypeById } from "@/sim/leagueDna/archetypes";
+import { hiddenRng, hiddenSeed } from "./hiddenDraws.ts";
 import { Rng } from "@/sim/rng";
 import { replacementLevels, unitGainer } from "./unitValue.ts";
 import {
@@ -1693,6 +1695,18 @@ export function rookieCapHits(slot: number): number[] {
   return [slot, slot * 1.05, slot * 1.1, slot * 1.15].map((x) => Math.round(x * 100) / 100);
 }
 
+
+/**
+ * A rookie's hidden ceiling draw. The stream is seeded by the prospect id, which every client holds, so a draw from it
+ * can be redone by anyone: the league's secret supplies the value where there is one (`hiddenDraws.ts`), and the
+ * stream is consumed either way so the rest of the rookie (his decline age) is unchanged.
+ */
+function ceilingDraw(rng: Rng, prospectId: string, mean: number, sd: number): number {
+  const drawn = rng.normal(mean, sd);
+  const secret = hiddenRng(`ceiling|${prospectId}`);
+  return secret ? secret.normal(mean, sd) : drawn;
+}
+
 export function upsertRookiePlayer(
   s: LeagueState,
   prospectId: string,
@@ -1735,7 +1749,7 @@ export function upsertRookiePlayer(
     potential: Math.min(
       99,
       pr.trueOverall +
-        Math.max(2, Math.round(rng.normal(9 + Math.max(0, 3 - round) - Math.max(0, pr.age - 21) * 1.5, round <= 2 ? 6 : 4.5))),
+        Math.max(2, Math.round(ceilingDraw(rng, prospectId, 9 + Math.max(0, 3 - round) - Math.max(0, pr.age - 21) * 1.5, round <= 2 ? 6 : 4.5))),
     ),
     position: pr.position,
     ...(arch ? { archetype: arch.id } : {}),
@@ -1761,7 +1775,8 @@ export function upsertRookiePlayer(
           ...(round === 1 ? { rookie_deal: true } : {}),
           // the total is what the four cap hits actually add up to
           total_value: rookieCapHits(slot).reduce((a, b) => a + b, 0),
-          guaranteed: rookieCapHits(slot).reduce((a, b) => a + b, 0),
+          // a rookie deal is guaranteed through its first year (the slot): releasing him owes that, not the whole scale
+          guaranteed: slot,
           cap_hit_by_year: rookieCapHits(slot),
           signing_bonus: slot,
         },
@@ -1790,7 +1805,10 @@ export function upsertRookiePlayer(
  * nothing is generated at load. The review screen and the commit both read this.
  */
 export function retirementSeed(s: Pick<LeagueState, "season" | "seed">): number {
-  return s.season + leagueSalt(s);
+  // Who retires is hidden until the stage that announces it, and `retirementOutcomes` is a pure function of public
+  // players and this number, so an online league draws it from its secret rather than the seed a pull carries
+  // (`hiddenDraws.ts`). The online review shows the committed retirements, never a recomputation.
+  return hiddenSeed(`retire|${s.season}`) ?? s.season + leagueSalt(s);
 }
 
 export function commitRetirements(s: LeagueState): void {
@@ -2230,7 +2248,7 @@ export function planCoreResign(
   // what next season already costs: every deal that runs past this one
   let committed = roster.reduce(
     (n, p) => n + ((p.contract!.years_remaining ?? 0) >= 2 ? (p.contract!.cap_hit_by_year[1] ?? 0) : 0),
-    eventCapPendingFor(s, code),
+    eventCapPendingFor(s, code) + deadNextYearFor(s, code),
   );
   const rankAt = (p: Player): number => roster.filter((x) => x.position === p.position && x.overall > p.overall).length;
   const expiring = roster
@@ -2244,7 +2262,11 @@ export function planCoreResign(
     .sort((a, b) => draftValue(b.overall, b.position) - draftValue(a.overall, a.position));
   const out: { player: Player; ask: ReturnType<typeof extensionAsk> }[] = [];
   // What the club will owe in each later season, for the contract evaluator: the deals that run past this one, and each extension as it is planned
+  // plus the dead money a release already booked for the later years
   const owed = [...(commitmentsOf(roster).get(code) ?? [])];
+  deadBySeason(s, code).forEach((d, t) => {
+    if (t > 0 && d > 0) owed[t] = (owed[t] ?? 0) + d;
+  });
   const difficulty = difficultyFor(s, code);
   const outlook = outlookFor(timeline.get(code), difficulty.longTermWeight);
   for (const p of expiring) {
@@ -2286,7 +2308,7 @@ export function resignAiCore(s: LeagueState): number {
     // next year's commitments after the extensions, for the options and the tag below
     let committed = roster.reduce(
       (n, p) => n + ((p.contract!.years_remaining ?? 0) >= 2 ? (p.contract!.cap_hit_by_year[1] ?? 0) : 0),
-      eventCapPendingFor(s, code),
+      eventCapPendingFor(s, code) + deadNextYearFor(s, code),
     );
     // the first-round rookie deals worth a fifth year, then the one star the
     // money ran out for: tagged rather than lost for nothing

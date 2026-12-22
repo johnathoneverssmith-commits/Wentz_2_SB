@@ -15,7 +15,12 @@ import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
  */
 const url = process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL;
 const stamp = Date.now();
-const DEADLINE_MS = 5_000;
+const DEADLINE_MS = 5_000; // the hung worker: the real, shortest deadline an operator can set (SIM_JOB_TIMEOUT_MS)
+// The healthy recovery simulation (five real weeks) takes 4-6 s on slow hardware, so it must not share the hung press's
+// 5 s. Once the hung press has timed out, the child raises the deadline for later jobs only (stdin, test-only; see
+// helpers/http-server-hung-worker-child.ts). Timeout correctness is proved by the first press at 5 s; the recovery just
+// has to finish, and 60 s is more than ten times the slowest healthy run measured, so only a real hang could trip it.
+const RECOVERY_DEADLINE_MS = 60_000;
 
 type Res = { status: number; body: any };
 class Session {
@@ -56,7 +61,7 @@ describe("a hung simulation worker, over real HTTP", () => {
     const proc = spawn(process.execPath, ["--import", "tsx", "test/helpers/http-server-hung-worker-child.ts"], {
       cwd: new URL("..", import.meta.url).pathname,
       env: { ...process.env, NODE_ENV: "test", DB_POOL_MAX: "4", SIM_JOB_TIMEOUT_MS: String(DEADLINE_MS) },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
     });
     child = proc;
     proc.stderr!.on("data", (d) => (out += d));
@@ -93,6 +98,22 @@ describe("a hung simulation worker, over real HTTP", () => {
       await fn();
     }, timeout);
 
+  /** Raises the deadline for the jobs after the hung one, and waits for the child to confirm (no race with the next press). */
+  async function raiseRecoveryDeadline(): Promise<void> {
+    const confirmed = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`the server did not confirm the recovery deadline: ${out}`)), 10_000);
+      const poll = setInterval(() => {
+        if (out.includes("RECOVERY_DEADLINE_SET")) {
+          clearTimeout(timer);
+          clearInterval(poll);
+          resolve();
+        }
+      }, 20);
+    });
+    child!.stdin!.write(`RECOVERY_DEADLINE ${RECOVERY_DEADLINE_MS}\n`);
+    await confirmed;
+  }
+
   const read = async () => (await db!.query("SELECT state, version::text AS version FROM league_state WHERE league_id = $1", [leagueId])).rows[0] as { state: any; version: string };
   async function lockFree(): Promise<boolean> {
     const c = new pg.Client({ connectionString: url });
@@ -120,7 +141,9 @@ describe("a hung simulation worker, over real HTTP", () => {
     const created = await a.call("POST", "/leagues", { name: `Sim timeout ${stamp}`, humanSlots: 2 });
     leagueId = created.body.leagueId ?? created.body.id;
     expect((await a.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "GB" })).status).toBe(200);
-    expect((await b.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "KC" })).status).toBe(200);
+    // a seat is taken with the invite code (admission, #152)
+    const invite = (await db!.query("SELECT invite_code FROM leagues WHERE id = $1", [leagueId])).rows[0].invite_code as string;
+    expect((await b.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "KC", inviteCode: invite })).status).toBe(200);
     // the fixture: the first regular-season checkpoint (as in the database suites); everything after is the real server
     const seeded = (await read()).state;
     seeded.stage = "regularSeason";
@@ -161,7 +184,9 @@ describe("a hung simulation worker, over real HTTP", () => {
     expect(after.state.seasonSegments).toEqual({ ends: [4, 9, 13, 18], index: 0 });
     expect((await a.call("GET", `/leagues/${leagueId}`)).body.checkpoint).toBe(token);
 
-    // 4. the same press, same token, on a fresh (real) worker: advances once
+    // 4. the same press, same token, on a fresh (real) worker: advances once. The healthy simulation gets its own
+    // deadline (the hung press above already proved the short one); the token is still the one from step 1.
+    await raiseRecoveryDeadline();
     const ok = await press();
     expect(ok.status).toBe(200);
     const advanced = await read();

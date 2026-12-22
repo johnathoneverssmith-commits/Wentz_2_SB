@@ -51,7 +51,7 @@ export function WatchGame() {
   const online = onlineSession() !== null;
 
   useEffect(() => {
-    if (!gameId || saved || !online || archivedSeason !== null) return;
+    if (!gameId || saved || !online) return;
     let live = true;
     setLoading(true);
     setError(null);
@@ -68,7 +68,7 @@ export function WatchGame() {
     return () => {
       live = false;
     };
-  }, [gameId, saved, online, archivedSeason]);
+  }, [gameId, saved, online]);
 
   const broadcast = saved ?? fetched;
 
@@ -141,7 +141,7 @@ export function WatchGame() {
         {archivedSeason !== null && <p className="wg-season">{archivedSeason} season</p>}
         {archivedSeason !== null && (
           <p className="notice" role="note" data-testid="replay-note">
-            {archivedGameView(game).note}
+            {archivedGameView(game, { online }).note}
           </p>
         )}
         {archivedSeason !== null && !broadcast && game.totals && (

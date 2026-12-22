@@ -7,7 +7,7 @@ import { projectedStrengths } from "./unitReport.ts";
 import { difficultyFor, syncAiGms } from "./aiGms.ts";
 import { commitmentsOf } from "./contractValue.ts";
 import { cpuOfferYears } from "./cpuContracts.ts";
-import { releasePenalty } from "./releaseCost.ts";
+import { chargeRelease, demotionCharge, releaseCharge, releaseObligation, releasePenalty } from "./releaseCost.ts";
 import { departedFrom } from "./departures.ts";
 import { advanceSchedule } from "./contractStructure.ts";
 import { fittedAttributes } from "@/sim/attributeFit";
@@ -198,15 +198,29 @@ export function marketDeal(teamCode: string, p: Player, years: number, scale = 1
   return dealFor(teamCode, salary, Math.max(1, years));
 }
 
-let depthSeq = 0;
+/**
+ * The next free camp-body id for a season: one past the highest already in the document. It used to come from a counter
+ * in this module, which made the ids (and so the document) depend on how many camp bodies the PROCESS had ever made — two
+ * runs of the same advance from the same document disagreed, and a restarted server began again at 1 and could reuse an
+ * id a live player already held. Derived from the document alone, the same advance always makes the same players.
+ */
+function nextDepthId(state: Pick<LeagueState, "players">, season: number): string {
+  const prefix = `p_depth_${season}_`;
+  let highest = 0;
+  for (const id of Object.keys(state.players)) {
+    if (!id.startsWith(prefix)) continue;
+    const n = Number(id.slice(prefix.length));
+    if (Number.isInteger(n) && n > highest) highest = n;
+  }
+  return `${prefix}${highest + 1}`;
+}
 
 /**
  * A camp body: fictional, bottom-tier, minimum salary. Strictly below every
  * real player in the pool, so it fills a roster spot without ever displacing
  * a ranked player or showing up anywhere near a depth chart's top.
  */
-function makeDepthPlayer(position: Position, season: number, rng: Rng): Player {
-  const id = `p_depth_${season}_${++depthSeq}`;
+function makeDepthPlayer(position: Position, rng: Rng, id: string): Player {
   const overall = clamp(Math.round(rng.normal(56, 4)), 48, 63);
   const age = clamp(Math.round(rng.normal(25, 2)), 21, 31);
   return {
@@ -354,7 +368,7 @@ export function openCapRoomForFreeAgency(state: LeagueState): void {
     const freed = (p: Player): number => capHitOf(p) - releasePenalty(p);
     // A front office cutting for room cuts the deals that are cheap to leave: burning most of a
     // contract's hit as dead money to free the little that is left is not clearing room.
-    const cheapToLeave = (p: Player): boolean => releasePenalty(p) <= CUT_DAY_MAX_PENALTY_SHARE * capHitOf(p);
+    const cheapToLeave = (p: Player): boolean => releaseObligation(p) <= CUT_DAY_MAX_PENALTY_SHARE * capHitOf(p);
     let guard = 12; // a cut day, not a teardown
     while (used > target && guard-- > 0) {
       const keep = core();
@@ -659,10 +673,11 @@ export function releaseWithDeadMoney(state: LeagueState, p: Player): number {
   const code = p.nfl_team;
   const team = state.teams[code];
   const hit = capHitOf(p);
-  const penalty = releasePenalty(p);
+  const charge = releaseCharge(p);
+  const penalty = charge.now;
   releaseToMarket(state, p);
   if (team) {
-    team.cap.dead = Math.round(((team.cap.dead ?? 0) + penalty) * 10) / 10;
+    chargeRelease(team, charge);
     team.cap.used = capUsedOf(state, code);
   }
   return Math.round((hit - penalty) * 10) / 10;
@@ -684,10 +699,13 @@ export function releaseWithDeadMoney(state: LeagueState, p: Player): number {
  */
 export function expireContracts(state: LeagueState): void {
   // a new league year: last year's dead money is off the books
-  for (const t of Object.values(state.teams)) t.cap.dead = 0;
+  // ...except guaranteed money a release left owing: the next slot of `deadLater` is this year's, once
+  for (const t of Object.values(state.teams)) t.cap.dead = t.cap.deadLater?.shift() ?? 0;
   for (const p of Object.values(state.players)) {
     const c = p.contract;
     if (!c || p.retired || p.free_agent) continue;
+    // the year just played pays the guarantee down (guaranteed money is paid first)
+    c.guaranteed = Math.max(0, Math.round((c.guaranteed - (c.cap_hit_by_year[0] ?? 0)) * 10) / 10);
     c.years_remaining -= 1;
     if (c.cap_hit_by_year.length > 1) {
       c.cap_hit_by_year.shift();
@@ -747,35 +765,37 @@ function trimToLegalRoster(
   sizeLimit: number = ROSTER_SIZE,
   /** also cap each position at its `ROSTER_TEMPLATE` count */
   shapeToTemplate = true,
-  /** whose roster this is: a CPU team's cuts are charged like a GM's release (`releaseWithDeadMoney`) */
+  /** whose roster this is: every team's cuts are charged like a GM's release (`releaseWithDeadMoney`), a GM's included */
   teamCode = "",
 ): { used: number; released: number } {
   const cpu = state.teams[teamCode]?.controlledBy.kind === "ai";
   const priceScale = marketScale(state);
   const MIN_SALARY_M = minSalaryM(state);
   const CAP_WORKING_ROOM = BASE_CAP_WORKING_ROOM * priceScale;
-  // a CPU team's dead money is on its books, so it counts against the room the cuts are making
-  let used = roster.reduce((n, p) => n + capHitOf(p), 0) + (cpu ? (state.teams[teamCode]?.cap.dead ?? 0) : 0) - eventCapReliefFor(state, teamCode);
+  // a team's dead money is on its books (a GM's too), so it counts against the room the cuts are making
+  let used = roster.reduce((n, p) => n + capHitOf(p), 0) + (state.teams[teamCode]?.cap.dead ?? 0) - eventCapReliefFor(state, teamCode);
   let released = 0;
   /** Whether a CPU team's cut of him is a practice-squad move (`drop` does it whenever it can), which leaves no dead money. */
   const squadMove = (p: Player): boolean => cpu && practiceSquadEligible(p, priceScale) && checkToPracticeSquad(state, p).ok;
   /**
-   * What a cut really opens. A CPU team's squad move frees his cap hit less the squad pay that stays on the books,
-   * with no dead money; its other releases free the hit less the dead money they leave behind. A person's team
-   * counts the whole hit.
+   * What a cut really opens. A CPU team's squad move frees his cap hit less the squad pay that stays on the books
+   * and whatever his old deal still owed (`demotionCharge`); every other release, a GM's included, frees the hit
+   * less the dead money it leaves behind.
    */
   const netFreed = (p: Player): number =>
-    !cpu ? capHitOf(p) : squadMove(p) ? capHitOf(p) - practiceSquadSalaryM(state) : capHitOf(p) - releasePenalty(p);
-  /** Returns the cap the cut frees; `releaseToMarket` clears the contract. */
+    squadMove(p) ? capHitOf(p) - practiceSquadSalaryM(state) - demotionCharge(p).now : capHitOf(p) - releasePenalty(p);
+  /** Returns the cap the cut frees (the hit less what the release leaves owing); the contract is cleared as it is charged. */
   const drop = (p: Player): number => {
     // a CPU staff keeps a young cut on its practice squad rather than lose
     // him for nothing; a GM decides that for themselves on Roster & Cap
     // The squad move replaces his contract with the squad salary, which stays on the books: what it frees is the
     // hit he had less that salary, so the hit is read before the move.
     const hitBefore = capHitOf(p);
+    const owedNow = demotionCharge(p).now; // read before the move: what the old deal still owes lands on this year's cap
     const toSquad = cpu && practiceSquadEligible(p, priceScale) && toPracticeSquad(state, p).ok;
-    const freed = toSquad ? hitBefore - capHitOf(p) : cpu ? releaseWithDeadMoney(state, p) : capHitOf(p);
-    if (!toSquad && !cpu) releaseToMarket(state, p);
+    // a release is charged once, here, as the contract leaves the roster (`releaseWithDeadMoney` clears it), so a
+    // retry or a second pass finds nothing left to charge
+    const freed = toSquad ? hitBefore - capHitOf(p) - owedNow : releaseWithDeadMoney(state, p);
     roster.splice(roster.indexOf(p), 1);
     released++;
     return freed;
@@ -886,7 +906,12 @@ function trimToLegalRoster(
       // 3. the untouchables. A person's team gives them up when nothing else is left. A CPU team does too, but only
       // while it is still over what it can carry once its empty spots are refilled (`limit()`), and it pays for them
       // like any release: the way a GM who cannot get legal any other way moves a star.
-      () => (cpu ? (used > limit() ? onRealMoney(roster.filter((p) => coreIds().has(p.id))) : []) : roster.filter((p) => capHitOf(p) > 0)),
+      () =>
+        cpu
+          ? used > limit()
+            ? onRealMoney(roster.filter((p) => coreIds().has(p.id)))
+            : []
+          : onRealMoney(roster.filter((p) => capHitOf(p) > 0)), // a GM's cut now costs dead money: only one that opens room
     ];
     let pool: Player[] = [];
     let rung = 0;
@@ -1122,7 +1147,7 @@ export function fillRosterGaps(
     // The preseason fill still brings every roster to 53.
     const trimmed =
       human && spareGm
-        ? { used: roster.reduce((n, p) => n + capHitOf(p), 0), released: 0 }
+        ? { used: roster.reduce((n, p) => n + capHitOf(p), 0) + (state.teams[code]?.cap.dead ?? 0) - eventCapReliefFor(state, code), released: 0 }
         : trimToLegalRoster(state, roster, capTotal, ROSTER_SIZE, !human, code);
     let used = trimmed.used;
     marketSize += trimmed.released; // the cuts are on the market now
@@ -1220,7 +1245,7 @@ export function fillRosterGaps(
           break;
         }
         if (!p) {
-          p = makeDepthPlayer(pos, state.season, rng);
+          p = makeDepthPlayer(pos, rng, nextDepthId(state, state.season));
           state.players[p.id] = p;
         }
         sign(p, code, salary, DEPTH_YEARS);

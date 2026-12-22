@@ -72,6 +72,21 @@ CREATE TABLE IF NOT EXISTS franchises (
 
 CREATE INDEX IF NOT EXISTS franchises_user_idx ON franchises (user_id);
 
+-- How a person's last seat in a league ended. Someone who LEFT may rejoin with the invite code and an open seat; someone
+-- the commissioner REMOVED needs the commissioner's explicit re-admission (readmitted_at) first, however well they know
+-- the code. One row per (league, user), replaced by the latest exit and deleted when they take a seat again.
+CREATE TABLE IF NOT EXISTS league_exits (
+  league_id     TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  how           TEXT NOT NULL CHECK (how IN ('left', 'removed')),
+  team_code     TEXT,
+  ended_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  removed_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  readmitted_at TIMESTAMPTZ,
+  readmitted_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (league_id, user_id)
+);
+
 -- Append-only. Every accepted action lands here: it is the league's history,
 -- the feed a returning GM reads to find out what happened while they were
 -- away, and the audit trail when someone disputes a trade.
@@ -109,6 +124,14 @@ CREATE TABLE IF NOT EXISTS schema_meta (
 -- When each account's password last changed. Session cookies are signed,
 -- not stored, so this is what signs out the devices a GM was logged in on
 -- before the change: a cookie issued earlier is refused (auth.ts, userById).
+-- A logged-out session, by its token id: refused by every process on every route and stream until the token would
+-- have expired anyway (auth.ts, revokeSession). Old-format tokens have no id and are not listed here.
+CREATE TABLE IF NOT EXISTS revoked_sessions (
+  jti        TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS password_changes (
   user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   changed_at TIMESTAMPTZ NOT NULL

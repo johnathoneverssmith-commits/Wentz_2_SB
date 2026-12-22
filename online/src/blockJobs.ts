@@ -1,6 +1,7 @@
 import type { LeagueState } from "@/domain";
 
 import { simulateBlock, simulatePlayoffBlock } from "./blocks.js";
+import { currentHiddenKeyHex, withHiddenDraws } from "./hiddenDraws.js";
 
 /**
  * A block of games to simulate: a stretch of weeks, or the whole postseason.
@@ -17,11 +18,18 @@ import { simulateBlock, simulatePlayoffBlock } from "./blocks.js";
  * Outside the server (tests, scripts, `onStageEntered` called directly) the
  * block runs on the spot, exactly as before.
  */
-export type BlockJob =
+export type BlockJob = (
   | { kind: "block"; phase: "PRE" | "REG"; from: number; to: number }
   | { kind: "playoffs" }
   /** one postseason round: the next checkpoint is when every GM is set for the one after */
-  | { kind: "playoffRound" };
+  | { kind: "playoffRound" }
+) & {
+  /**
+   * The league's hidden-draw key, hex, taken from the transaction that queued the job: the games' dice come off it
+   * (`hiddenDraws.ts`) and the worker thread has no transaction of its own. Never logged, never stored.
+   */
+  key?: string;
+};
 
 let deferring = false;
 const pending = new WeakMap<LeagueState, BlockJob[]>();
@@ -39,9 +47,11 @@ export function runOrDefer(state: LeagueState, job: BlockJob): void {
     runBlockJob(state, job);
     return;
   }
+  const key = currentHiddenKeyHex();
+  const queued = key ? { ...job, key } : job;
   const list = pending.get(state);
-  if (list) list.push(job);
-  else pending.set(state, [job]);
+  if (list) list.push(queued);
+  else pending.set(state, [queued]);
 }
 
 export function takeBlockJobs(state: LeagueState): BlockJob[] {
@@ -58,6 +68,11 @@ export function takeStartedBlocks(state: LeagueState): BlockJob[] {
 }
 
 export function runBlockJob(state: LeagueState, job: BlockJob): void {
+  if (job.key) {
+    const { key, ...plain } = job;
+    withHiddenDraws(Buffer.from(key, "hex"), () => runBlockJob(state, plain));
+    return;
+  }
   if (job.kind === "playoffs") simulatePlayoffBlock(state);
   else if (job.kind === "playoffRound") {
     simulatePlayoffBlock(state, 1);

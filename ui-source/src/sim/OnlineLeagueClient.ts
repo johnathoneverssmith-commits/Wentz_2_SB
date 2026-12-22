@@ -350,7 +350,7 @@ export class OnlineLeagueClient {
 
   freeAgencyTurn = (
     leagueId: string,
-    move: { playerId?: string; salary?: number; years?: number; structure?: "even" | "backloaded" | "frontloaded"; pass?: boolean },
+    move: { playerId?: string; salary?: number; years?: number; structure?: "even" | "backloaded" | "frontloaded"; pass?: boolean; turn?: string },
     version: string,
   ) => this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/fa-turn`, {
     ...move,
@@ -384,8 +384,9 @@ export class OnlineLeagueClient {
       version,
     });
 
-  claimTeam = (leagueId: string, teamCode: string) =>
-    this.call<{ teamCode: string; gmId: string }>(`/leagues/${leagueId}/claim`, { teamCode });
+  /** Joining takes the league's invite code; the commissioner needs none. */
+  claimTeam = (leagueId: string, teamCode: string, inviteCode?: string) =>
+    this.call<{ teamCode: string; gmId: string }>(`/leagues/${leagueId}/claim`, { teamCode, ...(inviteCode ? { inviteCode } : {}) });
 
   /** The whole league, as the server has it. This is the source of truth. */
   load = (leagueId: string) => this.call<LeagueView>(`/leagues/${leagueId}`);
@@ -666,7 +667,7 @@ export class OnlineLeagueClient {
 
   /** Commissioner only: who holds which seat. */
   leagueGms = (leagueId: string) =>
-    this.call<{ gms: { teamCode: string; name: string; you: boolean }[]; turnHours?: number }>(`/leagues/${leagueId}/gms`);
+    this.call<{ gms: { teamCode: string; name: string; you: boolean }[]; removed?: { userId: string; name: string; teamCode: string | null; removedAt: string; readmitted: boolean }[]; turnHours?: number }>(`/leagues/${leagueId}/gms`);
 
   /** Commissioner only: the per-turn clock, from the next turn. */
   setTurnHours = (leagueId: string, hours: number) =>
@@ -682,14 +683,18 @@ export class OnlineLeagueClient {
   vacateSeat = (leagueId: string, teamCode: string) =>
     this.call<{ ok: true }>(`/leagues/${leagueId}/admin/vacate`, { teamCode });
 
+  /** Let a removed member rejoin (they still need the invite code and an open seat). */
+  readmitMember = (leagueId: string, userId: string) =>
+    this.call<{ ok: true }>(`/leagues/${leagueId}/admin/readmit`, { userId });
+
   /** Commissioner only: stop the clock and every league-moving request until `resumeLeague`. */
   pauseLeague = (leagueId: string) => this.call<{ ok: true }>(`/leagues/${leagueId}/admin/pause`, {});
   /** Commissioner only: lift a pause; the clock restarts with what was left on it. */
   resumeLeague = (leagueId: string) => this.call<{ ok: true }>(`/leagues/${leagueId}/admin/resume`, {});
 
   /** Commissioner only: the absent GM on the clock has their staff take the turn. */
-  takeTurnForAbsent = (leagueId: string) =>
-    this.call<{ played: string[] }>(`/leagues/${leagueId}/admin/take-turn`, {});
+  takeTurnForAbsent = (leagueId: string, team?: string) =>
+    this.call<{ played: string[] }>(`/leagues/${leagueId}/admin/take-turn`, team ? { team } : {});
 
   /**
    * Commissioner only: move the league on now. `stage` is the stage on the

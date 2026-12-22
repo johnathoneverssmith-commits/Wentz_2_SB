@@ -298,12 +298,11 @@ maybe("an archived game cannot be pulled by naming it, a GM id, or a query param
     for (const id of hidden) expect(body, `${id} via ${q}`).not.toContain(id);
   }
 
-  // the broadcast route refuses the archived games (not in the live list, so not revealed to anyone)
+  // the broadcast route: a GM who had not revealed an archived game is refused; one who had may replay it (docs/past_season_replay.md)
   for (const id of hidden) {
-    for (const u of [users.sleeper, users.watcher]) {
-      const res = await call(u, `/leagues/${leagueId}/games/${encodeURIComponent(id)}/broadcast`);
-      expect([403, 404], `${u} -> ${id}`).toContain(res.status);
-    }
+    const url = `/leagues/${leagueId}/games/${encodeURIComponent(id)}/broadcast`;
+    expect([403, 404], `sleeper -> ${id}`).toContain((await call(users.sleeper, url)).status);
+    expect([200, 404, 409], `watcher -> ${id}`).toContain((await call(users.watcher, url)).status);
   }
 
   // a stranger gets nothing at all
