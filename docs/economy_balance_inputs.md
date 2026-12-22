@@ -15,7 +15,20 @@ self-targeted events ship before betting; every human gets the same starting bal
 an exclusive draft with three selections each from a 3×N board split around 75/50/25% estimated success, parlays
 counting as one selection; a pass leaves the window; own-team bets are win-only; settlement is at league checkpoints.
 
-**No amount, price, rate, cap or limit is approved.**
+Also approved (owner message in the economy session, 2026-12-22 03:41 UTC):
+
+- Corrections: recover shortfalls, taking 50% of each eligible grant (rounded down, capped at what is owed) from block
+  allowances, fantasy weekly and fantasy placement rewards only; no forgiveness or expiry. A positive correction first
+  cancels the recovery tied to that reward.
+- The checkpoint that leaves a block discloses its results and settles; settled amounts become spendable then. Fantasy
+  results are withheld until every contributing game may be disclosed.
+- Division futures settle at the end of the regular season, championship futures at the end of the playoffs.
+
+**The 50% recovery rate is approved. No income amount, price, margin, cap or limit is.** The designer reports one open
+timing gap: proceeds from blocks 1 and 3 cannot fund the betting window that closes at their own checkpoint.
+
+The designer sent its proposed defaults on 2026-12-22. They are not copied here (the design is the source of truth, and
+they are unapproved). Where they differ from the #156 code (margin, stake floor, futures budget), model both as scenarios.
 
 ## Provisional values found in code (not approved, do not model as baseline)
 
@@ -65,13 +78,13 @@ Each needs a value or rule, its owner-approval status, and the spec SHA.
 Until this exists, betting scenarios are labelled hypothetical.
 
 ### 5. Corrections and timing (owner)
-- D13a–d (collect or forgive, rate, which income is offset, forgiveness deadline), D14a–b, D15, D16.
+- Policies are approved (above). Still needed: the answer to the block 1 and 3 timing gap.
 - Scenario range for how often corrections happen and how large they are (economy designer and fantasy agent).
 
 ### 6. League shapes to cover (economy designer)
 - Range of human GMs (1 to 32), NFL and humans-only formats, blocks per season.
-- From the #156 code: the current windows are one per regular-season block, so at most 12 selections per user per
-  season in a four-block league. To be confirmed in the spec.
+- Designer and #156 code agree: one window per regular-season block, three selections each, so at most 12 per user per
+  season with four blocks (humans-only leagues have two blocks). Futures ride the first window and use selections.
 
 ## Planned model (after the gate)
 
