@@ -80,6 +80,11 @@ export interface GameResult {
   staffs?: { home: import("@/state/coachScale").EngineStaff; away: import("@/state/coachScale").EngineStaff };
   /** game-day conditions, e.g. "34°F, wind 18 mph, snow" or "Indoors" (`describeWeather`) */
   weather?: string;
+  /**
+   * The game's dice came off the league's secret (`online/src/hiddenDraws.ts`), not the public matchup hash, so a
+   * replay must use it too. Absent on every game played before that: they replay from the public seed, as they always did.
+   */
+  seedKeyed?: true;
   week: number;
   /** "PRE" weeks 1-3, "REG" weeks 1-18, or a playoff round label. */
   phase: "PRE" | "REG" | "WC" | "DIV" | "CONF" | "SB";
@@ -110,6 +115,42 @@ export interface GameResult {
    * A replay reads them from here, never from the events as they stand now.
    */
   eventRatings?: Record<string, number>;
+  /**
+   * Fingerprints of the replay inputs read from the league as it stands (dressed players and ratings, depth chart,
+   * talent scale), per side, written when the game was played (`online/src/blocks.ts`). A replay that no longer
+   * matches is refused rather than shown as a different game. Absent on older results.
+   */
+  replayCheck?: { home: string; away: string };
+  /**
+   * The immutable inputs this game was simulated from, so its replay stays the played game after rosters, depth
+   * charts, staffs and settings change (`online/src/replayBook.ts`). The squads are references into
+   * `LeagueState.replayBook`; both stay on the server (`privacyView.stripReplayInputs`). Absent on older results,
+   * which fall back to `replayCheck`. `engine` is the stamp of the engine that played it (`online/src/engineStamp.ts`); an archived copy keeps the inputs for as long as it stays in the archive.
+   */
+  replayInputs?: { season: number; talentScale: number; offenseAdjust: number; home: string; away: string; engine?: string };
+}
+
+/** One player as a simulation reads him. */
+export interface ReplayPlayer {
+  id: string;
+  name: string;
+  position: string;
+  age: number;
+  years_pro: number;
+  overall: number;
+  attributes: Record<string, number>;
+  scheme_tags: string[];
+  potential?: number;
+}
+
+/**
+ * Content-addressed store of the simulation inputs behind this season's games: every distinct player rating line and
+ * every distinct (roster order, depth chart) once, however many games used it. Pruned to the games still held.
+ */
+export interface ReplayBook {
+  players: Record<string, ReplayPlayer>;
+  /** a team's roster as `Object.values(players)` gave it, plus its depth order */
+  squads: Record<string, { p: string[]; d?: Record<string, string[]> }>;
 }
 
 export interface ScheduledGame {

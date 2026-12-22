@@ -91,14 +91,14 @@ test.describe('UI-4 controlled deadline counter presentation',()=>{
   await page.getByRole('group',{name:'Trade workflow'}).getByRole('button',{name:'Review',exact:true}).click();
   await expect(page.getByRole('region',{name:'Selected trade assets'}).locator(`[data-asset-id="${pickId}"]`)).toBeVisible();
   await page.getByRole('button',{name:'Send Counter',exact:true}).click();await expect.poll(()=>transport.requests.length).toBe(1);
-  expect(transport.requests[0]!.payload.move).toEqual({kind:'modify',proposerGives:[theirs.id],proposerGets:[mine.id,pickId]});
+  {const {turn,...move}=transport.requests[0]!.payload.move as Record<string,unknown>;expect(move).toEqual({kind:'modify',proposerGives:[theirs.id],proposerGets:[mine.id,pickId]});expect(turn,'the move names the turn it was made for').toMatch(/^td\d+\./);}
   await expect(page.getByRole('button',{name:'Send Counter',exact:true})).toHaveCount(0);
   transport.setViewer({teamCode:otherCode,gmId:proposer.id});await page.reload();await expect(page.getByText('They countered.',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Counter',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Accept',exact:true}).click();
   const confirmDialog=page.getByRole('alertdialog',{name:'Accept this trade?'});await expect(confirmDialog).toBeVisible();
   await confirmDialog.getByRole('button',{name:'Accept trade'}).click();await expect.poll(()=>transport.requests.length).toBe(2);
-  expect(transport.requests[1]!.payload.move).toEqual({kind:'accept'});expect(transport.unexpected).toEqual([]);
+  {const {turn,...move}=transport.requests[1]!.payload.move as Record<string,unknown>;expect(move).toEqual({kind:'accept'});expect(turn).toMatch(/^td\d+\./);}expect(transport.unexpected).toEqual([]);
   await expect(page.getByRole('status').filter({hasText:'Your last negotiation'})).toContainText('trade made with');
  });
 });

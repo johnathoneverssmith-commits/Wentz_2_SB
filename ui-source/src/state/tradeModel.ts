@@ -36,7 +36,7 @@ import { strategyTradeAcceptanceShift } from "./aiStrategy.ts";
 import { marketScale } from "./capEconomy.ts";
 import { contractSurplusM } from "./contractValue.ts";
 import { windowEffect } from "./draftBoard.ts";
-import { releasePenalty } from "./releaseCost.ts";
+import { releaseObligation } from "./releaseCost.ts";
 import { readTeamTimeline } from "./teamTimeline.ts";
 
 /** The likelihood at which a team says yes. One number for every channel. */
@@ -261,7 +261,7 @@ export function judgeWith(
       });
       if (raw >= 0) return mine(a);
       const keep = playerPerformanceValue(state, p) + TRADE_CONTRACT_WEIGHT * RECEIVED_SHORTFALL_COST * raw;
-      const cut = -TRADE_CONTRACT_WEIGHT * releasePenalty(p);
+      const cut = -TRADE_CONTRACT_WEIGHT * releaseObligation(p);
       const w = Math.min(chart(a), Math.max(cut, keep));
       takenAt.set(assetKey(a), w);
       return w > 0 ? w * teamAssetMultiplier(state, a, fx) : w;

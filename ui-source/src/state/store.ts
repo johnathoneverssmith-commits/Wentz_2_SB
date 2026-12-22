@@ -239,6 +239,7 @@ export interface StoreActions {
     /** how the money is spread over the years (contractStructure.ts); absent = flat */
     structure?: "even" | "backloaded" | "frontloaded";
     pass?: boolean;
+    turn?: string;
   }) => { ok: boolean; reason?: string };
   /** Take a coach in the coaching fantasy draft. */
   draftCoach: (coachId: string) => { ok: boolean; reason?: string };

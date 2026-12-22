@@ -60,7 +60,7 @@ export function GameHistory(): JSX.Element {
           const opp = home ? g.awayTeam : g.homeTeam;
           const archived = g.season !== s.season;
           const trace = describeTrace(g);
-          const view = archived ? archivedGameView(g) : null;
+          const view = archived ? archivedGameView(g, { online: onlineSession() !== null }) : null;
           const result = us > them ? "W" : us < them ? "L" : "T";
           return (
             <div key={g.id} className="neg-row gdy-hrow" data-testid="history-row">

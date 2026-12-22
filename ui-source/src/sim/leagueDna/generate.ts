@@ -9,6 +9,7 @@ import { ARCHETYPES_BY_POSITION, applyArchetype, type Archetype } from "./archet
 import { type LeagueDna, REFERENCE } from "./dna.ts";
 import { UniqueNames, composeName } from "./identity.ts";
 import { stream } from "./streams.ts";
+import { hiddenRng } from "../../state/hiddenDraws.ts";
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
@@ -96,7 +97,8 @@ function makePlayer(dna: LeagueDna, pos: Position, idx: number, names: UniqueNam
   const arch = pickArchetype(pos, posDna.archetypes, r);
   const strength = 0.75 + r.float(0, 0.5);
   const attributes = attributesFor(pos, overall, arch, strength, r);
-  const room = developmentRoom(age, dev, dna.upside, r);
+  // his hidden ceiling comes off the league's secret where it keeps one: the DNA seed is in every pull
+  const room = developmentRoom(age, dev, dna.upside, hiddenRng(`pool|${pos}|${idx}`) ?? r);
   const name = names.take((attempt) => composeName(stream(dna.dnaSeed, "name", pos, idx, attempt)));
   return {
     id: idFor(dna, pos, idx),

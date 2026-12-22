@@ -21,6 +21,7 @@ Two environment variables matter in production and neither has a safe default:
 | | |
 |---|---|
 | `SESSION_SECRET` | Signs session cookies. The server refuses to start in production without it. Changing it logs everyone out. |
+| `TRUST_PROXY` | Set to `1` when a proxy you run sits in front (Render sets `RENDER`, which counts). Only then is the last `X-Forwarded-For` entry used to count sign-in attempts; reached directly, the header is ignored. |
 | `CLIENT_ORIGIN` | The exact origin the UI is served from. Sessions are cookies, so CORS can't use `*`. |
 | `SERVE_UI` | Optional: a path to the built UI's `index.html`. The server then serves it at `/`, from its own origin. |
 
@@ -73,6 +74,42 @@ apart is the case this exists for: the second one's cap check runs after the
 first one's signing has committed, sees the money gone, and is refused —
 rather than both succeeding and leaving a team $30M over.
 
+## Sessions, sign-in throttling and membership
+
+**Sessions.** A session cookie is `userId.expiry.jti.hmac`; `jti` is random per sign-in. Logout writes the `jti` to
+`revoked_sessions` (pruned after the token's own expiry), so a copied cookie is refused on every route and on a stream
+reconnect, and that session's open streams end at once in the process that handled the logout and at the next heartbeat
+revalidation (`stream.ts`) in any other. The same user's other sessions are untouched. A token minted before ids existed
+(`userId.expiry.hmac`) keeps working until it expires, so a deploy does not sign everybody out, but it **cannot be revoked
+individually**: logout only clears it from that browser. A password change (or reset code) ends every session, old format
+included, and every open stream; its time is stamped with the app server's clock, the clock that stamps `issuedAt`.
+Cookie renewal keeps the `jti`, so revoking it ends the renewed cookie too.
+
+**Sign-in throttling** (`throttle.ts`, `index.ts` `admit`). Goal: guessing is expensive, and failing under someone's name
+can never lock that person out.
+- Per (address, name): at most 10 attempts per 15 minutes, cleared by a success. Only that address is affected. Behind a
+  proxy the address is the last `X-Forwarded-For` entry (`TRUST_PROXY=1` or `RENDER`), unchanged.
+- Per name, across all addresses, a **guess budget that slows instead of blocking**: the first 30 unknown-device attempts
+  per 15 minutes are free; after that one attempt per 30 s is admitted for that name however many addresses it comes from
+  (429 + `Retry-After` for the rest). Address rotation therefore buys an attacker about 30 + 2/min guesses per name. A
+  success refunds the unit it spent.
+- A **known device** is never slowed by the name budget: a successful sign-in/registration/reset sets a signed, HttpOnly,
+  180-day `dv_*` cookie for that account name. It only proves "this browser signed in before"; it grants no access. A
+  known device is bounded only by its own address (60 per window).
+- Registration, a signed-in password change and the commissioner's reset code are not gated by the name budget (the reset
+  code is the way back in for a GM on a new device during a sustained attack on their name).
+- Limitation: an attacker who sends a request at every slot opening can occupy the slots, so a GM on a brand-new device
+  may need several tries while an attack is under way. State is in process memory (a restart forgives it).
+
+**Membership.** `league_exits` records how someone's last seat ended. A member who **left** may rejoin with the invite
+code and an open seat. A member the **commissioner removed** (vacate) is refused (403) on `claim` however well they know the
+invite code until the commissioner calls `POST /leagues/:id/admin/readmit {userId}`; re-admission is permission only, the
+invite and an open seat are still needed, and it is checked against the commissioner under the league lock.
+`GET /leagues/:id/gms` lists removed members for the commissioner. (API and client method only; no screen yet.)
+On a vacated seat, **team-owned** state stays with the franchise for its next GM (game plan, camp plan and results,
+scouting reports, roster, finances); **person-owned** state goes with the person (strategy, starred draft prospects,
+readiness, push subscriptions, session, and all access: seat, stream, every pull). Existing leagues need no migration.
+
 ## Async play
 
 Nobody can be allowed to stall a league by not logging in, and nobody should
@@ -88,6 +125,28 @@ an action would, so running it twice or during somebody's action is safe.
 
 The commissioner — whoever created the league — can force a phase on early,
 for the cases a timeout handles badly.
+
+## Hidden draws
+
+The league document, seed included, goes to every member, and the generators are shared code the client holds. So
+anything the league keeps hidden must not be a function of the seed, of an id, or of the matchup. `online/src/hiddenDraws.ts`
+derives a per-league key from the `league_secrets` salt (the row online scouting already keeps outside the document)
+and installs it for each league transaction and for league creation. These draws take their dice from it
+(`ui-source/src/state/hiddenDraws.ts`): a prospect's true rating, a rookie's hidden ceiling, a DNA league's players'
+ceilings, who retires, which random event lands where, and every game's seed. A game played under it carries
+`seedKeyed: true` and is replayed under it (the broadcast route reads the key; a keyed game with no key is refused,
+never replayed as some other game). Games and classes from before this existed carry no flag and replay from the public
+seed, exactly as they did. The key travels to the simulation worker inside the queued block job, in memory only.
+
+**Scope: newly created leagues.** These guarantees hold for leagues created after this change. There is deliberately
+no migration or regeneration of existing saves: a league created earlier keeps the hidden values it already generated
+(its draft classes, rookies' and DNA players' ceilings, its past games' dice), and those stay regenerable from the
+seed in that league's own pull. From the moment such a league is touched by a server that has the key, draws made
+*afterwards* (later classes, rookies, retirements, events, new games) are keyed; the leak that remains is for values
+already drawn. Treat the secrecy of an older league as best-effort, not guaranteed.
+
+Not covered, for any league: what the seed still decides and a client legitimately shows (draft-order tie-breaks,
+portraits, cap growth, coaching market).
 
 ## Layout
 
@@ -114,6 +173,11 @@ test/               decisions and phases run without a database; concurrency
 ```bash
 npm run online:test
 ```
+
+Not in CI: `online/dev/readmit-browser-journey.mjs` drives commissioner re-admission through the real screens in
+four browser contexts (it registers accounts, so loopback and a disposable database only). Start the server with
+the built UI as in `docs/MULTIPLAYER_RELIABILITY.md` ("browser journey"), then
+`BASE_URL=http://127.0.0.1:8790 CHROMIUM=/opt/pw-browsers/chromium SHOTS=/tmp/readmit-shots node online/dev/readmit-browser-journey.mjs`.
 
 47 pass without a database. The five concurrency tests need one — set
 `DATABASE_URL` and they'll run; without it they report themselves as skipped

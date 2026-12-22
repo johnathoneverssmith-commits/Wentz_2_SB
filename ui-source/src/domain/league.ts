@@ -1,7 +1,7 @@
 import type { BracketState } from "./bracket.ts";
 import type { Coach } from "./coach.ts";
 import type { DraftProspect, DraftState, DraftPickAsset } from "./draft.ts";
-import type { ArchivedGame, GameResult, ScheduledGame } from "./game.ts";
+import type { ArchivedGame, GameResult, ReplayBook, ScheduledGame } from "./game.ts";
 import type { HoodedFigureLeagueState } from "./hoodedFigure.ts";
 import type { EventFrequency, RandomEventsState } from "./randomEvents.ts";
 import type { Player } from "./player.ts";
@@ -461,6 +461,8 @@ export interface LeagueState {
    * (`rewindSeasonStats`).
    */
   statLedger?: Record<number, Record<string, PlayerStatLine>>;
+  /** Server-only: the inputs this season's games were simulated from, for exact replay (`online/src/replayBook.ts`). Never sent to a client. */
+  replayBook?: ReplayBook | undefined;
   /** Server-only: the injury report at the start of the current block (`rewindInjuries`). */
   injuryLedger?: import("@/state/injuries").InjuryLedger;
   /** Accumulated offset of each position from its baseline (`agingBalance`). */

@@ -24,6 +24,7 @@ import {
   TRADE_DEADLINE_ROUNDS,
   type DeadlineOffer,
   type TradeDeadlineState,
+  deadlineTurnToken,
 } from "@/state/tradeDeadline";
 import { useLeagueActions } from "@/state/useLeagueActions";
 
@@ -76,7 +77,7 @@ export function TradeDeadlineRoom() {
     setBusy(true);
     setError(null);
     void actions
-      .deadlineTurn(move)
+      .deadlineTurn({ ...move, turn: deadlineTurnToken(s) })
       .then((res) => {
         if (!res.ok) setError(res.reason ?? "That move isn't available.");
       })

@@ -7,9 +7,12 @@
  * is mostly these two.
  */
 import { eventCapPendingFor } from "./randomEvents.ts";
+import { deadBySeason, deadNextYearFor } from "./releaseCost.ts";
 import type { LeagueState, Player } from "@/domain";
-import { contractValueFor } from "@/sim/MockSimulationService";
+import { contractValueFor, MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 import { playerPriorities } from "@/sim/priorities";
+import { practiceSquadTeam } from "./practiceSquad.ts";
+import { isContractYears, termsProblem } from "./contractTerms.ts";
 
 import { BASE_MIN_SALARY_M, marketScale, minSalaryM, scaledM } from "./capEconomy.ts";
 import { type ContractStructure, dropSchedule, isStructure, planExtension, scheduleOf } from "./contractStructure.ts";
@@ -161,7 +164,13 @@ export function extendContract(
 ): ContractMoveResult {
   const c = p.contract;
   if (!c) return { ok: false, reason: "He isn't under contract." };
-  if (offer.years < 1) return { ok: false, reason: "An extension has to add at least a year." };
+  // the terms may be whatever a client sent: real numbers, whole years one to five, a salary no bigger than the game's
+  // biggest deal (or his own ask, which can sit a little above it for a young star), and a guarantee the deal can hold
+  const { baseSalary: sal, years: yrs, guaranteed: gtd } = offer as { baseSalary: unknown; years: unknown; guaranteed: unknown };
+  const scale = marketScale(state);
+  const ceiling = Math.max(round1(MAX_CONTRACT_M * scale), extensionAsk(p, scale).baseSalary);
+  const problem = termsProblem({ salary: sal, years: yrs, guaranteed: gtd }, ceiling);
+  if (problem) return { ok: false, reason: yrs !== undefined && !isContractYears(yrs) ? "An extension adds one to five whole years." : problem };
   if (offer.structure !== undefined && !isStructure(offer.structure)) return { ok: false, reason: "Unknown contract structure." };
 
   const ask = extensionAsk(p, marketScale(state));
@@ -175,7 +184,9 @@ export function extendContract(
     };
   }
 
-  const team = state.teams[p.nfl_team];
+  // a practice-squad player is held to his own club's cap (his code is "PS:<team>")
+  const clubCode = practiceSquadTeam(p) ?? p.nfl_team;
+  const team = state.teams[clubCode];
   if (team) {
     // the extension years have to fit under the cap in the first of them:
     // next year's commitments (every deal that runs past this one), with his
@@ -186,7 +197,7 @@ export function extendContract(
     const structured = offer.structure && offer.years >= 2 ? offer.structure : undefined;
     const plan = planExtension(c, { ...offer, structure: structured }, minSalaryM(state));
     const capNextYear =
-      nextYearCommitments(state, p.nfl_team) - (c.years_remaining >= 2 ? (c.cap_hit_by_year[1] ?? 0) : 0) + (plan.hits[0] ?? offer.baseSalary);
+      nextYearCommitments(state, clubCode) - (c.years_remaining >= 2 ? (c.cap_hit_by_year[1] ?? 0) : 0) + (plan.hits[0] ?? offer.baseSalary);
     if (capNextYear > team.cap.total) {
       const over = round1(capNextYear - team.cap.total);
       return {
@@ -196,7 +207,7 @@ export function extendContract(
     }
     // a shape must fit in every season it spans, not just the first: pushing the bill to a year
     // the club cannot pay is not a way to sign him
-    const future = commitmentsBySeason(state, p.nfl_team);
+    const future = commitmentsBySeason(state, clubCode);
     for (let t = 1; t < plan.hits.length; t++) {
       const later = (future[t + 1] ?? 0) - (c.years_remaining > t + 1 ? (c.cap_hit_by_year[t + 1] ?? 0) : 0) + (plan.hits[t] ?? 0);
       if (later > team.cap.total) {
@@ -216,6 +227,10 @@ export function commitmentsBySeason(state: LeagueState, teamCode: string): numbe
     if (x.nfl_team !== teamCode || x.retired || x.free_agent || !x.contract) continue;
     for (let t = 0; t < x.contract.years_remaining; t++) out[t] = (out[t] ?? 0) + (x.contract.cap_hit_by_year[t] ?? 0);
   }
+  // the dead money a release left owing lands in its years too (`deadLater`), not only next year's
+  deadBySeason(state, teamCode).forEach((d, t) => {
+    if (t > 0 && d > 0) out[t] = (out[t] ?? 0) + d;
+  });
   return out;
 }
 
@@ -227,7 +242,7 @@ export function nextYearCommitments(state: LeagueState, teamCode: string): numbe
     if ((x.contract.years_remaining ?? 0) >= 2) n += x.contract.cap_hit_by_year[1] ?? 0;
   }
   // cap news from random events that lands when the league year turns (costs positive, relief negative)
-  n += eventCapPendingFor(state, teamCode);
+  n += eventCapPendingFor(state, teamCode) + deadNextYearFor(state, teamCode);
   return Math.round(n * 10) / 10;
 }
 
@@ -306,13 +321,30 @@ export function fifthYearPrice(state: LeagueState, p: Player): number {
   return round1(Math.max(avg, capHit(p) * 1.1, minSalaryM(state)));
 }
 
-/** Next year's cap with this player's next-year hit replaced by `price`. */
+/**
+ * Next year's cap with this player's deal replaced by `price`: the same baseline `extendContract` uses.
+ *
+ * Next year's commitments are every deal that runs past this one (`nextYearCommitments`: it adds the dead money a
+ * release already deferred into next year and the event cap news that lands then), plus the tender of any other
+ * player already tagged this season (a tag is a one-year deal that exists only once the contract expires), plus
+ * `price`. A tag or an option applies in the player's LAST year, so he has no next-year hit in the commitments to
+ * take out; if he somehow did, it is replaced. This used to start from THIS year's payroll (`cap.used`), which holds
+ * the contracts that are about to expire (including his own, so his old deal and his tender were both counted) and
+ * this year's non-recurring dead money, and misses the deferred dead money that does land next year.
+ */
 function fitsNextYear(state: LeagueState, p: Player, price: number): ContractMoveResult {
   const team = state.teams[p.nfl_team];
   const c = p.contract;
   if (!team || !c) return { ok: true };
-  const capNextYear = team.cap.used - (c.cap_hit_by_year[1] ?? 0) + price;
-  if (capNextYear > team.cap.total) {
+  const otherTags = Object.values(state.players).reduce(
+    (n, x) =>
+      x.id !== p.id && x.nfl_team === p.nfl_team && !x.retired && !x.free_agent && x.contract?.franchise_tag_season === state.season && (x.contract.years_remaining ?? 0) === 1
+        ? n + (x.contract.franchise_tag_price ?? 0)
+        : n,
+    0,
+  );
+  const capNextYear = nextYearCommitments(state, p.nfl_team) - (c.years_remaining >= 2 ? (c.cap_hit_by_year[1] ?? 0) : 0) + otherTags + price;
+  if (capNextYear > team.cap.total + 1e-6) {
     return {
       ok: false,
       reason: `That puts next year's cap $${round1(capNextYear - team.cap.total).toFixed(1)}M over. Clear room first.`,
@@ -452,7 +484,7 @@ export function startHoldouts(state: LeagueState, humanTeams: Set<string>): Play
     if (v === undefined) {
       v = Object.values(state.players)
         .filter((x) => x.nfl_team === team && !x.retired && (x.contract?.years_remaining ?? 0) >= 2)
-        .reduce((n, x) => n + (x.contract!.cap_hit_by_year[1] ?? 0), eventCapPendingFor(state, team));
+        .reduce((n, x) => n + (x.contract!.cap_hit_by_year[1] ?? 0), eventCapPendingFor(state, team) + deadNextYearFor(state, team));
       committed.set(team, v);
     }
     return v;

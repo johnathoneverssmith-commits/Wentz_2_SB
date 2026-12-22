@@ -1,4 +1,5 @@
 import { ManualPicksInput } from "@/components/ManualPicksInput";
+import { ReadmitRemoved } from "../components/ReadmitRemoved";
 import { CopyButton, inviteLink } from "@/components/CopyButton";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { displaySeasonFor } from "@/state/stageMachine";
@@ -860,7 +861,7 @@ function JoinByInvite({
             busy={busy}
             onPick={(codeStr) =>
               void attempt(async () => {
-                await client.claimTeam(found.league.id, codeStr);
+                await client.claimTeam(found.league.id, codeStr, code.trim());
                 await onJoined(found.league.id);
               })
             }
@@ -1296,10 +1297,13 @@ function ManageGms({
   const [turnHours, setTurnHoursState] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // a seat opened here makes a removed member the re-admission list must show now
+  const [removedRev, setRemovedRev] = useState(0);
   const load = useCallback(() => {
     void client
       .leagueGms(leagueId)
       .then((r) => {
+        setRemovedRev((v) => v + 1);
         setGms(r.gms);
         setTurnHoursState(r.turnHours ?? null);
       })
@@ -1429,6 +1433,7 @@ function ManageGms({
           )}
         </div>
       ))}
+      <ReadmitRemoved leagueId={leagueId} client={client} reloadKey={removedRev} />
       {note && (
         <p className="lobby-sub online-gms-note" role="status">
           {note}

@@ -172,7 +172,7 @@ describe("game history", () => {
 });
 
 describe("past-season replay", () => {
-  it("never offers a replay for an archived game and says why when no trace was kept", () => {
+  it("offline, never offers a replay for an archived game and says why when no trace was kept", () => {
     const v = archivedGameView(game("x"));
     expect(v.canReplay).toBe(false);
     expect(v.watchLabel).not.toMatch(/replay/i);
@@ -185,6 +185,19 @@ describe("past-season replay", () => {
     const full = archivedGameView(game("f", { broadcast: bc }));
     expect(full.canReplay).toBe(false);
     expect(full.note).toMatch(/recorded when the game was played/);
+  });
+  it("online, offers a server replay for a past game without a trace, and says it can be refused", () => {
+    const v = archivedGameView(game("x"), { online: true });
+    expect(v.canReplay).toBe(true);
+    expect(v.note).toMatch(/rebuilt play by play/);
+    expect(v.note).toMatch(/refused/);
+    expect(archivedGameView(game("f", { broadcast: bc }), { online: true }).canReplay).toBe(false);
+  });
+  it("keeps a game's server-only replay inputs on its archived copy, and they go when the archive drops it", () => {
+    const g = game("a", { replayInputs: { season: 2026, talentScale: 1, offenseAdjust: 0, home: "h", away: "w", engine: "e" } });
+    const s = league([g]);
+    archiveSeasonGames(s);
+    expect(findGame(s, "a")?.replayInputs?.home).toBe("h");
   });
   it("keeps the original trace byte-identical in the archive", () => {
     const s = league([game("a", { broadcast: bc })]);

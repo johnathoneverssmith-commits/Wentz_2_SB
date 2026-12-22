@@ -68,6 +68,8 @@ export interface InboxFacts {
   stage: string;
   /** Your turn in a turn-based event, if it is one — the inbox only knew the player draft. */
   turn: "freeAgency" | "coachingDraft" | "coachingHiring" | "tradeDeadline" | null;
+  /** The commissioner has paused the league: every move is refused until they resume. */
+  paused: boolean;
 }
 
 const WATCH_STAGES = new Set(["preseason", "regularSeason", "playoffs"]);
@@ -87,6 +89,9 @@ const STAGE_TODO: Record<string, string> = {
   playoffs: "Watch the playoff rounds, then check in.",
   endOfSeasonWin: "Look back on the season, then check in for the offseason.",
   endOfSeasonConsolation: "Look back on the season, then check in for the offseason.",
+  offseasonHotSeat: "Read your job review — if you were fired, pick your next team — then check in.",
+  hoodedFigureEncounter: "Decide what to do about the visitor, then check in.",
+  leagueDevelopments: "See what changed around the league, then check in.",
   offseasonRetirement: "Review the retirements and the draft class, then check in.",
   offseasonDraftSummary: "Sign or release your draft class, then check in.",
   trainingCamp: "Set your camp focuses, then check in.",
@@ -146,6 +151,7 @@ export function factsFromState(
     ).length,
     stage: state.stage,
     turn,
+    paused: !!state.pause,
   };
 }
 
@@ -175,6 +181,7 @@ export async function inboxFacts(
     roster_count: string;
     stage: string;
     turn: string | null;
+    paused: boolean;
   }>(
     `SELECT
        COALESCE(s.state->'draft'->'pickOrder'->>((s.state->'draft'->>'currentPickIndex')::int), '')
@@ -204,6 +211,7 @@ export async function inboxFacts(
        s.state->'teams'->$2->'cap'->>'total'                            AS cap_total,
        s.state->'teams'->$2->'cap'->>'dead'                             AS cap_dead,
        s.state->>'stage'                                                AS stage,
+       (s.state->'pause' IS NOT NULL AND s.state->'pause' <> 'null'::jsonb) AS paused,
        CASE
          WHEN s.state->>'stage' IN ('freeAgency', 'midseasonFreeAgency')
               AND s.state->'freeAgencyEvent' IS NOT NULL
@@ -263,11 +271,25 @@ export async function inboxFacts(
     rosterCount: Number(r.roster_count),
     stage: r.stage,
     turn: (r.turn as InboxFacts["turn"]) ?? null,
+    paused: !!r.paused,
   };
 }
 
-function itemsFor(facts: InboxFacts): InboxItem[] {
+export function itemsFor(facts: InboxFacts): InboxItem[] {
   const items: InboxItem[] = [];
+
+  // a paused league refuses every move (db.ts): a turn or a check-in listed here would only bounce
+  if (facts.paused) {
+    return [
+      {
+        kind: "ready",
+        title: "The league is paused.",
+        detail: "The commissioner paused it. Nothing moves and the clocks are stopped until they resume.",
+        href: "/",
+        urgency: "whenever",
+      },
+    ];
+  }
 
   // on the clock — the only thing that genuinely stops the league
   if (facts.onTheClock) {

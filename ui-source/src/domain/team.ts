@@ -80,6 +80,9 @@ export interface TeamState {
     total: number;
     used: number;
     dead: number;
+    /** Guaranteed money still owed after a release that outlives the season: [next league year, the year after, ...].
+     *  Rolled into `dead` one slot a year when contracts expire (`expireContracts`), so it lands exactly once. */
+    deadLater?: number[];
   };
   /** Postseason only. 1–7, or 0 if not seeded. */
   playoffSeed: number;

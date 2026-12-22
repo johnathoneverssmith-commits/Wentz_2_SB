@@ -50,7 +50,7 @@ function overloadTeam(s: LeagueState, code: string): void {
       team_id: code,
       years_remaining: 4,
       total_value: 32,
-      guaranteed: 16,
+      guaranteed: 8, // one year, as a rookie deal is (a first round costs a first year)
       cap_hit_by_year: [8],
       signing_bonus: 0,
     };
@@ -215,7 +215,7 @@ describe("getting cap-compliant after a draft class", () => {
           team_id: code,
           years_remaining: 4,
           total_value: salary * 4,
-          guaranteed: salary * 4,
+          guaranteed: salary, // a rookie deal is guaranteed through its first year
           cap_hit_by_year: [salary, salary, salary, salary],
           signing_bonus: salary,
         },

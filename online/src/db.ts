@@ -12,7 +12,8 @@ import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs } from "./blockJobs.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
-import { ScoutingUnavailable, scoutContextFor, withScoutContext } from "./scouting.js";
+import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
+import { ScoutingUnavailable, ensureScoutSalt, scoutContextFor, withScoutContext } from "./scouting.js";
 import { takeNotes } from "./notes.js";
 import { attentionOf, deliverNudges, nudgesFor, type Attention } from "./push.js";
 import { isSimulationLimitError, runBlockJobs, SimulationTimeoutError } from "./simPool.js";
@@ -365,10 +366,18 @@ export class ActionError extends Error {
  * a stale view is harmless (readying up) and pass it where it isn't
  * (anything that spends money or moves a player).
  */
+export interface WithLeagueOpts {
+  expectedVersion?: string | undefined;
+  actorUserId?: string | undefined;
+  allowWhilePaused?: boolean | undefined;
+  /** Refused with 403 unless this user is the commissioner AT THE MOMENT THE ROW LOCK IS HELD (a check made before the lock can be stale after a transfer). */
+  commissionerOnly?: string | undefined;
+}
+
 export async function withLeague<T>(
   leagueId: string,
   apply: (loaded: LoadedLeague, client: pg.PoolClient) => Promise<{ result: T } & Applied>,
-  opts: { expectedVersion?: string | undefined; actorUserId?: string | undefined; allowWhilePaused?: boolean | undefined } = {},
+  opts: WithLeagueOpts = {},
 ): Promise<{ result: T; version: string }> {
   const queued = Date.now();
   // one budget for the whole request, however many separate waits it passes through
@@ -385,7 +394,7 @@ export async function withLeague<T>(
 async function withLeagueLocked<T>(
   leagueId: string,
   apply: (loaded: LoadedLeague, client: pg.PoolClient) => Promise<{ result: T } & Applied>,
-  opts: { expectedVersion?: string | undefined; actorUserId?: string | undefined; allowWhilePaused?: boolean | undefined },
+  opts: WithLeagueOpts,
   queueMs = 0,
   budgetEnd = Number.POSITIVE_INFINITY,
 ): Promise<{ result: T; version: string }> {
@@ -427,12 +436,13 @@ async function withLeagueLocked<T>(
       phase_ends_at: Date | null;
       name: string;
       commissioner: string;
+      archived_at: Date | null;
       invite_code: string;
       phase_timeout_hours: number;
       pick_timeout_hours: number;
     }>(
       `SELECT s.state, s.version, s.phase_ends_at,
-              l.name, l.commissioner, l.invite_code,
+              l.name, l.commissioner, l.archived_at, l.invite_code,
               l.phase_timeout_hours, l.pick_timeout_hours
          FROM league_state s JOIN leagues l ON l.id = s.league_id
         WHERE s.league_id = $1
@@ -443,6 +453,22 @@ async function withLeagueLocked<T>(
     if (!row) throw new ActionError("No such league.", 404);
     trace.lockedAt = Date.now();
     trace.outcome = "rolled-back";
+    // The join above is locked on `league_state` only: when this request waited for that lock, READ COMMITTED re-checks the
+    // locked row but hands back the `leagues` columns from the snapshot taken BEFORE the wait, so a commissioner transfer or an
+    // archive that committed meanwhile is not seen. Re-read them with a fresh statement, now that the lock is held.
+    const fresh = await client.query<{ commissioner: string; archived_at: Date | null }>(
+      `SELECT commissioner, archived_at FROM leagues WHERE id = $1`,
+      [leagueId],
+    );
+    if (fresh.rows[0]) {
+      row.commissioner = fresh.rows[0].commissioner;
+      row.archived_at = fresh.rows[0].archived_at;
+    }
+    // An archived league is read-only: every action, sweep and timeout enters here, so one check under the lock covers them all.
+    if (row.archived_at) throw new ActionError("That league has been archived, so nothing in it can change.", 409);
+    if (opts.commissionerOnly !== undefined && row.commissioner !== opts.commissionerOnly) {
+      throw new ActionError("Only the commissioner can do that.", 403);
+    }
     trace.stage = row.state?.stage;
     trace.version = row.version;
     trace.checkpoint = row.state ? checkpointToken(row.state) : null;
@@ -484,7 +510,10 @@ async function withLeagueLocked<T>(
     // Scouting: the secret is read (and made, once) here, under the row lock, and stays in scope for everything the
     // action does, including the CPU teams buying their reports as a draft opens (`scouting.ts`).
     const scout = await scoutContextFor(client, leagueId, loaded.state, isConnectionError);
-    const out = await withScoutContext(scout, () => apply(loaded, client));
+    // Hidden draws (a prospect's true rating, a rookie's ceiling, which event lands where) come off the league's secret,
+    // never off the seed every member receives (`hiddenDraws.ts`). Read, and made once, under the same row lock.
+    const hiddenKey = hiddenKeyFrom(await ensureScoutSalt(client, leagueId));
+    const out = await withHiddenDraws(hiddenKey, () => withScoutContext(scout, () => apply(loaded, client)));
     // a stage that opened a block of games queued it rather than playing it
     // on the event loop; play it now, off-thread, before anything is written
     const jobs = takeBlockJobs(out.state);
