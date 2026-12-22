@@ -33,8 +33,10 @@ import {
 import { ambiguousPlayerIds, type BlockJournal } from "./journal.js";
 import { carriedLineup, defaultLineup, type LockSnapshot } from "./lineup.js";
 import {
+  FANTASY_POSITIONS,
   FANTASY_TEAMS,
   MAX_HUMANS,
+  MIN_AT,
   ROSTER_SIZE,
   TOTAL_PICKS,
   countsOf,
@@ -261,6 +263,8 @@ export async function enableFantasy(leagueId: string, userId: string, on: boolea
       throw new ActionError("Fantasy football can only be switched on before the regular season starts. Try again in the next preseason.", 409);
     }
     refusePaused(info);
+    const short = poolShortfall(buildPool(await loadLeagueState(c, leagueId)));
+    if (short) throw new ActionError(short, 409);
     if (f) await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]); // last season's, finished
     // hook_version = the live NFL version: nothing has been played that fantasy would have to catch up on
     await c.query(
@@ -356,6 +360,19 @@ export function buildPool(state: LeagueState): PublicPlayer[] {
     kept.push(...list.slice(0, POOL_CAPS[pos as FantasyPos]));
   }
   return kept;
+}
+
+/**
+ * Whether a league's NFL teams hold enough fantasy-eligible players for a ten-team draft of ROSTER_SIZE each: TOTAL_PICKS
+ * distinct players, and at each position enough for every team's required starters. A small humans-only league (4 or 6
+ * teams) cannot: it is refused up front, in plain words, rather than left with a draft that cannot finish.
+ */
+export function poolShortfall(pool: readonly PublicPlayer[]): string | null {
+  const by: Record<string, number> = {};
+  for (const p of pool) by[p.position] = (by[p.position] ?? 0) + 1;
+  const lacking = FANTASY_POSITIONS.filter((pos) => (by[pos] ?? 0) < MIN_AT[pos] * FANTASY_TEAMS);
+  if (pool.length >= TOTAL_PICKS && lacking.length === 0) return null;
+  return `This league's NFL teams hold only ${pool.length} fantasy-eligible players, and a ${FANTASY_TEAMS}-team fantasy draft needs at least ${TOTAL_PICKS} (with enough at every position). Fantasy football is not available in a league this small.`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -462,12 +479,18 @@ async function advanceDraft(d: DraftCtx, members: Set<string>, opts: { now: Date
 }
 
 /** Freeze participation, fill with AI managers, set the seeded order, snapshot the pool, and run due picks. */
-async function beginDraft(c: pg.PoolClient, leagueId: string, f: FantasyRow, state: LeagueState, pickHours: number): Promise<"started" | "no-humans"> {
+async function beginDraft(c: pg.PoolClient, leagueId: string, f: FantasyRow, state: LeagueState, pickHours: number): Promise<"started" | "no-humans" | "no-pool"> {
   const humans = (await c.query<{ team_id: string }>(`SELECT team_id FROM fantasy_teams WHERE league_id = $1 AND kind = 'human' ORDER BY enrolled_at, team_id`, [leagueId])).rows;
   if (humans.length === 0) {
     await c.query(`UPDATE fantasy_leagues SET status = 'closed', note = 'Nobody enrolled before the draft, so there is no fantasy competition this season.' WHERE league_id = $1`, [leagueId]);
     f.status = "closed";
     return "no-humans";
+  }
+  const short = poolShortfall(buildPool(state));
+  if (short) {
+    await c.query(`UPDATE fantasy_leagues SET status = 'closed', note = $2 WHERE league_id = $1`, [leagueId, short]);
+    f.status = "closed";
+    return "no-pool";
   }
   for (let i = 0; i < FANTASY_TEAMS - humans.length; i++) {
     const m = AI_MANAGERS[i]!;

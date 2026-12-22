@@ -36,6 +36,7 @@
     "fantasy-db.test.ts",
     "fantasy-checkpoints.test.ts",
     "fantasy-prepared.test.ts",
+    "fantasy-formats.test.ts",
     "prepare-db.test.ts",
     "prepare-http.test.ts",
     "sim-timeout-db.test.ts",

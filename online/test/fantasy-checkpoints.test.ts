@@ -307,6 +307,75 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
     expect(await reconcileBlock(fx.leagueId, fx.users[0]!, 1, "again, nothing differs", "req-2")).toMatchObject({ changed: 0, revision: 2 });
   });
 
+  maybe("a consumer that uses only the read interface: duplicates, out-of-order revisions and restarts all converge on the facts tables", async () => {
+    // A stand-in for the wallet-side reader (which does not exist yet in #156): it sees ONLY readEvents and a cursor, keys every
+    // fact by its logical id (league, season, kind, week, team), and keeps the highest revision. It computes no amount.
+    type AnyFact = { kind: string; leagueId: string; season: number; week?: number; teamId: string; key: string; revision: number; supersedes: number | null; batchId: string; hundredths?: number; rank?: number; owner: { kind: string; userId?: string } };
+    class Consumer {
+      latest = new Map<string, AnyFact>();
+      seen = new Set<string>();
+      applied = 0;
+      apply(facts: AnyFact[]) {
+        for (const f of facts) {
+          if (this.seen.has(f.key)) continue; // duplicate delivery
+          this.seen.add(f.key);
+          const logical = `${f.kind}|${f.leagueId}|${f.season}|${f.week ?? "-"}|${f.teamId}`;
+          const cur = this.latest.get(logical);
+          if (!cur || f.revision > cur.revision) this.latest.set(logical, f);
+          this.applied++;
+        }
+      }
+    }
+    const all = await readEvents(fx.leagueId, 0, 500);
+    const truth = new Map<string, AnyFact>();
+    for (const f of await currentWeekFacts(fx.leagueId)) truth.set(`${f.kind}|${f.leagueId}|${f.season}|${f.week}|${f.teamId}`, f as never);
+    for (const f of await currentSeasonFacts(fx.leagueId)) truth.set(`${f.kind}|${f.leagueId}|${f.season}|-|${f.teamId}`, f as never);
+    const snapshot = (m: Map<string, AnyFact>) => [...m.entries()].map(([k, f]) => [k, f.key, f.revision]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+
+    const once = new Consumer();
+    for (const e of all) once.apply(e.facts as never);
+    expect(snapshot(once.latest)).toEqual(snapshot(truth)); // the outbox says exactly what the facts tables say
+
+    const twice = new Consumer();
+    for (const e of all) { twice.apply(e.facts as never); twice.apply(e.facts as never); } // every event delivered twice
+    expect(snapshot(twice.latest)).toEqual(snapshot(once.latest));
+    expect(twice.applied).toBe(once.applied);
+
+    const reversed = new Consumer();
+    for (const e of [...all].reverse()) reversed.apply(e.facts as never); // a revision arriving before its original
+    expect(snapshot(reversed.latest)).toEqual(snapshot(once.latest));
+
+    // restart recovery: read in pages, persist the cursor after each page, "crash" between pages, resume from the stored cursor only
+    const crashy = new Consumer();
+    let cursor = await getCursor("contract-consumer", fx.leagueId);
+    expect(cursor).toBe(0);
+    for (let round = 0; round < 100; round++) {
+      const page = await readEvents(fx.leagueId, cursor, 7);
+      if (page.length === 0) break;
+      for (const e of page) crashy.apply(e.facts as never);
+      if (round % 2 === 0) { // the cursor is saved only on even pages: the next odd page is re-read after the "restart" (duplicates)
+        cursor = await advanceCursor("contract-consumer", fx.leagueId, page[page.length - 1]!.seq);
+      } else {
+        cursor = await getCursor("contract-consumer", fx.leagueId); // restart: forget everything but the stored cursor
+      }
+    }
+    expect(snapshot(crashy.latest)).toEqual(snapshot(once.latest));
+    expect(await getCursor("contract-consumer", fx.leagueId)).toBeLessThanOrEqual(all.length);
+
+    // identities and AI exclusion hold in what a consumer receives
+    for (const f of once.latest.values()) {
+      expect(f.leagueId).toBe(fx.leagueId);
+      if (f.owner.kind === "ai") expect("userId" in f.owner).toBe(false);
+      if (f.owner.kind === "user") expect(typeof f.owner.userId).toBe("string");
+    }
+    // a superseded revision stays readable and is referenced
+    const sample = all.flatMap((e) => e.facts as never as AnyFact[]).find((f) => f.revision === 2)!;
+    expect(sample.supersedes).toBe(1);
+    // reveal privacy: nothing from this interface is served to a client by any route
+    const routes = (await import("node:fs")).readFileSync(new URL("../src/fantasy/routes.ts", import.meta.url), "utf8");
+    expect(routes).not.toMatch(/facts\.js|readEvents|fantasy_events|fantasy_week_facts|fantasy_season_facts/);
+  });
+
   maybe("rewards are off: no amount, wallet or grant exists anywhere in fantasy", async () => {
     expect(REWARDS_APPROVED).toBe(false);
     const f = (await currentSeasonFacts(fx.leagueId))[0]!;

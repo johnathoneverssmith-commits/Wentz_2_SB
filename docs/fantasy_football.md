@@ -111,6 +111,33 @@ entitlement or reward-rule version in fantasy, and no `grant()` call anywhere. `
 - **Repairs**: `POST /leagues/:id/fantasy/correct {blockFirst, reason, requestId?}`, commissioner only. It re-derives the block's statistics from the journal (nobody can enter a number), rewrites any that differ with an audit row each (old, new, actor, reason, `repair_id`), bumps the block revision, and restates only the facts whose content changed. A repeated `requestId` returns the first answer and writes nothing; a repair that finds nothing different writes nothing.
 - **Not built / agreed with nobody**: the consumer itself, a wallet, reward amounts and rule versions are another workstream's. This interface was specified by the economy session and **not yet agreed with the betting session**; it is a proposal.
 
+## League formats
+
+Plan and length come from `seasonShape` / `blockPlan`, never assumed. Verified by running them (`fantasy-formats.test.ts`):
+
+| format | regular-season weeks | block ends | fantasy |
+|---|---|---|---|
+| NFL | 18 | 4, 9, 13, 18 | full season tested in fantasy-checkpoints.test.ts |
+| humans-only, 4 teams | 18 | 4, 9, 13, 18 | **refused**: 64 eligible players |
+| humans-only, 6 teams | 15 | 7, 15 | **refused**: 96 eligible players |
+| humans-only, 8 teams | 14 | 7, 14 | full season tested |
+| humans-only, 10 teams | 18 | 4, 9, 13, 18 | full season tested |
+| humans-only, 12 teams | 22 | 11, 22 | plan verified; no full season run |
+
+A ten-team draft needs 120 distinct players and enough at every position, so a league whose NFL teams hold fewer eligible players cannot run it. Enablement
+is refused in plain words (409, "not available in a league this small"); the draft start re-checks and closes fantasy with that note rather than stalling.
+For each format that can hold fantasy, a complete season is played one block per transaction, and after every block exactly the weeks played so far have facts
+(each once, ten teams a week), block locks equal the plan, and `season.completed` appears only after the final scheduled week.
+**Caveat:** the humans-only *state* in these tests is the standard league cut down the way `formHumansOnlyLeague` cuts one but keeping real rosters (the real
+stage flow needs a whole NFL player draft; `humans-only-circuit.test.ts` covers that flow without fantasy). Fantasy has not been played through that real flow.
+
+### Consumer contract (stand-in reader)
+
+`fantasy-checkpoints.test.ts` runs a reference consumer that uses only `readEvents` and a cursor: it keys each fact by its logical id (league, season, kind, week,
+team), keeps the highest revision, and ignores a repeated fact key. It converges on the facts tables under duplicate delivery, reversed (out-of-order) delivery
+and restarts from a stored cursor. **This is not the wallet's reader**: #156 contains a ledger with an idempotent `grant(key)` but no fantasy reader, so no joint
+test against it is possible yet; agreement with the wallet owner on the read shape is outstanding.
+
 ## Draft
 
 Snake, optional, never blocks NFL advancement. Every pick (human, AI, autopick) goes through one
