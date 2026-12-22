@@ -394,14 +394,15 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "The betting draft",
         body: [
-          "Betting is a draft, not a free-for-all. For each block of games the GMs take turns: on your turn you pick one selection and a stake, or you pass. A selection you take is yours alone: it disappears from the board for everyone else. Taking one side of a game leaves the other side for someone else, and nobody may hold both sides of one market.",
-          "Draft order, rounds and what happens when a GM is away are provisional. The proposal: the order is random for the first block and worst record first after that, reversing each round; three picks each; passing ends your turns; a turn nobody takes within the league's pick timeout is passed for the absent GM (it never places a bet for them). The draft ends when everyone has passed or used their picks. While it is open, the commissioner's checkpoint button waits for it, and a force-advance skips that wait.",
+          "Betting is a draft, not a free-for-all. When a block of games opens for betting, the league puts up a fixed board of exactly three offerings for every GM in the league, split evenly across three levels of how likely they are to succeed: about three in four, about one in two, and about one in four. A parlay on the board is one offering: taking it counts as one selection, and its legs are not offerings of their own. Each offering shows its estimated chance and its odds.",
+          "The GMs take turns. On your turn you take one offering and choose your stake, or you pass. An offering you take leaves the board for everyone else; if someone takes it first, yours is refused, nothing is taken from you, and the turn stays where it was. Taking one side of a game leaves the other side for someone else, and nobody may hold both sides of one game's market. You get three selections. Passing ends all your remaining turns for the block, and the others carry on without waiting for you.",
+          "The order is random for the season's first block, and for every later block it starts with the GM whose betting record is worst, then runs back and forth each round (a snake). The record used is only results every GM in the league is allowed to know, so the order can never tell you how a game you haven't watched ended. There is no timer: the draft waits for each turn. While it is open, the league's checkpoint button waits for it. If a GM is away, the commissioner can close betting and advance: selections already made stand, remaining turns are forfeited, and nothing is bet for anyone.",
         ],
       },
       {
         heading: "When betting closes",
         body: [
-          "The draft for a block closes the moment the league advances past the checkpoint that simulates it. It is a checkpoint, not a clock. A selection is either accepted before that, with its odds fixed, or refused with no points taken, and a refused selection leaves the offering available.",
+          "The draft for a block ends when everyone has finished, or the moment the league advances past the checkpoint that simulates it, whichever comes first. A selection is either accepted before that, with its odds fixed, or refused with no points taken, and a refused selection leaves the offering available.",
           "Prices come only from public rosters and the schedule. They never depend on results, and a price you were quoted holds only while nothing it was built from has changed.",
         ],
       },

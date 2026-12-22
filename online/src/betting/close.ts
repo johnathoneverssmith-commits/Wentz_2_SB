@@ -10,7 +10,7 @@ export async function closeWindow(c: pg.PoolClient, leagueId: string, lockKey: s
     [leagueId, lockKey],
   );
   // the window's betting draft ends with the window (a turn nobody reached is simply not taken); same transaction, after the window row
-  await c.query(`UPDATE betting_drafts SET status = 'complete', completed_at = COALESCE(completed_at, now()), version = version + (status = 'open')::int WHERE league_id = $1 AND window_key = $2`, [leagueId, lockKey]);
+  await c.query(`UPDATE betting_drafts SET status = 'complete', completed_at = COALESCE(completed_at, now()), completed_by = COALESCE(completed_by, 'checkpoint'), version = version + (status = 'open')::int WHERE league_id = $1 AND window_key = $2`, [leagueId, lockKey]);
 }
 
 /**

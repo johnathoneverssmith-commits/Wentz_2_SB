@@ -94,41 +94,47 @@ Singles and parlays share `maxOpenExposure` (250). Season futures have their own
 of available (25%), so neither uses the other's room. Both are overridable per server with
 `BETTING_MAX_OPEN_EXPOSURE` / `BETTING_MAX_FUTURES_EXPOSURE` (whole numbers; a bad value is ignored). All provisional.
 
-## The betting draft (owner-clarified; the details marked PROVISIONAL await approval)
+## The betting draft (owner-approved; numbers marked PROVISIONAL are not)
 
-Betting is an exclusive, turn-based draft, not concurrent placement, and it is separate from the fantasy player draft.
+Betting is an exclusive, turn-based draft, separate from the fantasy player draft. One draft per market window (the block a
+checkpoint will simulate); the season's futures ride the first window's draft.
 
-**Flow.** One draft per market window (the block of games a checkpoint will simulate; the season's futures ride the first
-window's draft). GMs take turns: one selection and a stake, or a pass. Turn, availability, eligibility, quote and balance are
-validated in ONE transaction; a rejection leaves the offering available, the turn where it was, and every balance unchanged.
-An accepted selection is removed from every other GM's board. A selection is judged at the turn number the GM was shown; a stale
-or foreign turn is a 409.
+**The board is fixed and built once.** With N participants the board holds exactly **N x 3 offerings**, split equally around
+estimated success probabilities of **75%, 50% and 25%** (N per tier). It is built when the draft is created, from public
+pricing inputs only (`betting/offerings.ts`, deterministic: the seed breaks only ties), stored in `betting_drafts.offerings`
+and never rebuilt or reordered. An offering is a single selection, a **predetermined parlay** or (first window only,
+three or more participants, at most one per tier, within 10 points of the tier) a future. A parlay is two legs in different
+games whose combined probability is near the tier. **A parlay is one offering and one selection**: its legs are not separate
+board offerings and never consume other offerings. The builder prefers selections every participant may take under the
+own-team rule, then fresh games.
 
-**Offering identity (approved).** `kind|subject|line|side`: moneyline/spread/total = the game, its quoted number and the side;
-futures = the market and the team. A selection claims exactly that one offering, never a larger market. The primary key of
-`betting_claims` is the exclusivity, so even two simultaneous claims leave one row. Decisions taken as recommended:
-- **Opposite sides:** the other side stays open for others; nobody may hold both sides of one market.
-- **Alternative lines:** each line is its own offering (the server quotes one line per market today).
-- **Futures:** each team is its own offering per market (one claim per team per market).
-- **Parlays:** a parlay claims every leg atomically, all or nothing, as one pick.
+**Three selections per participant.** On your turn you take one offering with a stake, or **pass**. Passing skips **all** of your
+remaining turns. A selection is judged at the turn number you were shown (a stale turn is a 409). Turn, availability, eligibility,
+quote and balance are validated in ONE transaction; a rejection leaves the offering available, the turn where it was and every
+balance unchanged. A taken offering leaves every other GM's board (`betting_claims` primary key: two simultaneous claims leave
+one row). Own team: win-only (moneyline), and a purchased event excludes the markets it touches, in both orderings.
 
-**Order, rounds, completion, absence (PROVISIONAL, awaiting approval).**
-- Order: seeded random for the first window; after games exist, worst record first; snake (round 2 reverses).
-- Rounds: up to 3 selections each (`DRAFT_ROUNDS`). A pass ends that GM's participation.
-- Completion: nobody left on the clock (all passed or used their picks), or the checkpoint closes the window.
-- Absence: a turn nobody takes within the league's `pickTimeoutHours` is passed for the absent GM. It never places a bet.
+**Order.** The season's first window: a random order (seeded from league and window). Every later window: **worst betting
+record first** (ascending net points on bets the league may know, see Privacy below; ties keep the seeded order), then a
+**snake** over the three rounds (round 2 reverses, round 3 as round 1).
 
-**The one new advancement gate (PROPOSED, awaiting approval).** While a window's draft has begun and a GM is on the clock, a GM's
-press of the season checkpoint button (`readyUp`, commissioner stages) is refused, naming who is on the clock. It cannot stall:
-turns expire, the force-advance carries no seat and skips it, and a draft nobody has opened has no gate. A selection, a pass or
-preparation finishing never sets or clears readiness. Everything else in `phases.ts` is unchanged.
+**No clock.** There is no hours-based auto-pass and no sweep that passes anyone. `betting_drafts.turn_started_at` is
+informational. The draft is complete when everyone has used three selections or passed.
 
-**Storage and preparation.** `betting_drafts` and `betting_claims` are outside the league document: a selection never invalidates
-a prepared block, and preparation never reads or closes a draft. The checkpoint closes the draft with the window.
+**Advancement.** Ordinary advancement (`readyUp`, the commissioner stage buttons, the sweep) waits for the draft to complete.
+The one way past an unfinished draft is the commissioner's explicit **close betting and advance** (`forceAdvance` with
+`closeBetting`, button `bet-close`, confirmed in the UI): selections already made stand, remaining turns are forfeited, nothing
+is bet for anyone, the draft records `completed_by = 'commissioner'`. A checkpoint that closes the window with a draft still open
+records `'checkpoint'`; a finished draft `'complete'`. A selection racing the close ends one of two ways (taken before it, or
+refused with nothing debited), never in between.
 
-**Lock order.** league row (advance only) -> window row -> draft row -> wallet rows. Placement takes the window FOR SHARE NOWAIT,
-then the draft row, then the wallet; it never takes the league row. `ensureDraft` reads before it inserts so that a window an
-advancement is closing cannot hold a placement up.
+**Lock order.** league row (advance only) -> window row -> draft row -> wallet rows, in every path. Placement takes the window
+`FOR SHARE NOWAIT`, then the draft row, then the wallet, and never the league row. The advance creates the window row if
+missing before it takes the draft row (a deadlock the close race test found). `ensureDraft` reads before it inserts so a window
+an advancement is closing cannot hold a placement up.
+
+**Storage and preparation.** `betting_drafts` and `betting_claims` are outside the league document: a selection never
+invalidates a prepared block, and preparation never reads or closes a draft.
 
 ## Settlement at the shared checkpoint (replaces owner-reveal settlement)
 
@@ -139,17 +145,38 @@ re-simulation. A game that was never played in a block that was simulated is voi
 decide when the regular season is complete, title futures from the saved bracket's champion. Before the rollover clears the
 games, `finalizeEndedSeason` forces whatever was never decided to void. No stake is left reserved indefinitely.
 
-**What a GM is shown (privacy; PROVISIONAL, awaiting the owner's decision on reveal rules).** A bet that posted on games its owner
-has not been allowed to see (judged only from that owner's own reveal markers) is hidden: it looks open, its stake counts as
-reserved and at risk, and a payout it would have made is not in the available points shown or spendable, so no balance, receipt,
-limit or refusal can reveal a result. It stops being hidden when the owner's own reveals reach it. Bets of a season the league
-has left are not hidden. The alternative (moving every GM's reveal marker to the block end at the checkpoint) changes reveal
-rules and is not done.
+**What a GM is shown (privacy; current behavior, unchanged).** A bet that posted on games its owner has not been allowed to see
+(judged only from that owner's own reveal markers) is hidden: it looks open, its stake counts as reserved and at risk, and a
+payout it would have made is not in the available points shown or spendable, so no balance, receipt, limit or refusal can reveal
+a result. It stops being hidden when the owner's own reveals reach it. Bets of a season the league has left are not hidden.
+
+### The remaining watch-to-spend restriction, and a proposal
+
+Settlement is automatic and shared, but a GM who has not watched the games still cannot **spend** the payout (nor see it), and
+the next window's draft order reads only results every human GM may know. So a GM who wants the turn-based betting experience
+to keep moving must watch, or wait for the season to roll over. That is a real limit on the requested experience.
+
+**Proposal: a shared disclosure checkpoint.** At a fixed league checkpoint, the **bet-leg outcomes** of the block that has just
+been settled become league-public: each bet's result (won, lost, push, void), its payout and the final score of **the games
+that carried a bet** are shown in a "betting results" panel to every GM, and the wallet shows the payout as spendable. Nothing
+else is disclosed: games no one bet on, box scores, play-by-play, injuries and standings stay behind each GM's own reveal
+markers, and the replay and broadcast remain spoiler-optional. Viewing is never required. The disclosed set is exactly what
+`publicRecords` already treats as known, so the draft order ("worst betting record first") becomes meaningful in every window.
+
+Candidate triggers (an owner choice): (A) the checkpoint that opens the next betting draft (recommended, so results exist before
+the order is set); (B) the checkpoint that simulates the block (earliest; spoils the bet games for everyone at once);
+(C) when every human GM has revealed, or the commissioner presses "disclose" (no new spoiler, but needs a human to act).
+
+**Owner decision still needed:** whether the final result of a game that carried a bet may become league-public without the
+GM having watched it. That is a change to the reveal rules (the "football is revealed, not spoiled" principle of the off-field
+circuit redesign, D7/D14), so it is **not implemented**; with it, no one has to watch in order to spend.
 
 ## Ledger
 
 `reserve` on acceptance, `settle` (payout, or 0 on a loss) or `release` (push, void) once, keyed `bet:<id>`; a repeat
-changes nothing. A corrected result posts only the difference (`correct`, floored at zero, shortfall recorded). A game that
+changes nothing. A correction posts the **signed** difference (`correct`): a credit first repays any `recovery_due`, a debit takes what the wallet has and
+records the rest as `recovery_due` (never silently dropped). Winnings and positive corrections repay it; grants and stake releases do not
+(PROVISIONAL). `available + reserved + recovery_due = grants + settled net - spends` always holds. A game that
 will not be played is voided with `voidGame`; its legs return at 1.00. The same idempotency key is the same bet.
 
 ## Departure, removal, firing

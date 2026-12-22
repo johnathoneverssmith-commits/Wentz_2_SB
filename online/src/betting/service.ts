@@ -21,8 +21,9 @@ import { ActionError, pool, readLeague } from "../db.js";
 import { BETTING_CONFIG, MAX_PAYOUT, MAX_STAKE, MIN_STAKE, QUOTE_TTL_MS, MAX_PARLAY_LEGS, MIN_PARLAY_LEGS, HOLD, bettingEnabled, enabledMarkets, exposureLimits, gateOfLeg, type MarketKind } from "./config.js";
 import { ACTIVATION_REFUSAL, checkActivation } from "./prerequisites.js";
 import { closeWindow } from "./close.js";
-import { assertTurn, draftView, ensureDraft, exclusivityOn, lockDraft, recordTurn, sweepDraft, type DraftRow } from "./draft.js";
-import { claimsOf, marketKey, offeringKey } from "./draftRules.js";
+import { assertTurn, draftView, ensureDraft, exclusivityOn, lockDraft, recordTurn, type DraftHooks, type DraftRow } from "./draft.js";
+import { marketKey, offeringKey } from "./draftRules.js";
+import { TIER_LABEL, buildOfferings, futureCandidates, singleCandidates, type Offering } from "./offerings.js";
 import { ECONOMY_CONFIG } from "../economy/config.js";
 import * as wallet from "../economy/ledger.js";
 import { WalletRefusal } from "../economy/ledger.js";
@@ -44,6 +45,7 @@ import {
   affectedTeams,
   assertLegAllowed,
   assertParlayAllowed,
+  combinedOddsX100,
   gameKey,
   parseGameKey,
   priced,
@@ -232,6 +234,67 @@ async function exclusionsOf(c: pg.PoolClient | typeof pool, leagueId: string, se
   return m;
 }
 
+/* ------------------------------ the draft board ------------------------------ */
+
+/**
+ * Each participant's DISCLOSED betting record: net points on settled bets whose results EVERY human GM is allowed to know (bets of
+ * a season the league has left, and bets whose games every human GM has revealed). Anything else would let the draft order tell
+ * a GM who won a bet on a game they have not watched. A participant with nothing disclosed counts as zero.
+ */
+export async function publicRecords(c: pg.PoolClient | typeof pool, leagueId: string, s: LeagueState, users: readonly string[]): Promise<Map<string, number>> {
+  const net = new Map<string, number>(users.map((u) => [u, 0]));
+  const rows = await c.query<BetRow & { user_id: string }>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = ANY($2) AND status IN ('won','lost')`, [leagueId, [...users]]);
+  if (!rows.rowCount) return net;
+  const voidRows = await c.query<{ game_key: string }>(`SELECT game_key FROM betting_game_voids WHERE league_id = $1 AND season = $2`, [leagueId, s.season]);
+  const voids = new Set(voidRows.rows.map((r) => r.game_key));
+  const views = s.gms.filter((g) => g.isHuman).map((g) => revealedFor(s, [g.id]));
+  for (const b of rows.rows) {
+    const known = b.season !== s.season || views.every((rv) => {
+      const seen = b.legs.map((l) => legResult(l, s, rv, voids));
+      return seen.includes("lost") || seen.every((r) => r !== null);
+    });
+    if (known) net.set(b.user_id, (net.get(b.user_id) ?? 0) + Number(b.returned ?? 0) - Number(b.stake));
+  }
+  return net;
+}
+
+/** Creates the window's draft (order and the fixed board) if it is not there yet. Public pricing information only. */
+async function ensureWindowDraft(leagueId: string, s: LeagueState, win: Window): Promise<void> {
+  const gates = enabledMarkets();
+  const futuresOn = gates.has("future") && win.futures && futuresOffered(s);
+  const hooks: DraftHooks = {
+    offerings: (n, teams) => {
+      const input = pricingInputOf(leagueId, s);
+      // prefer selections EVERY participant may take under the own-team rule (event exclusions are personal and unknown here)
+      const takeableByAll = (c: { leg: unknown }): boolean =>
+        teams.every((t) => {
+          try {
+            assertLegAllowed(c.leg as Leg, { ownTeam: t, excluded: new Map(), teams: input.teams });
+            return true;
+          } catch {
+            return false;
+          }
+        });
+      const cands = singleCandidates(input, win, new Set([...gates].filter((k) => k === "moneyline" || k === "spread" || k === "total")));
+      if (futuresOn) cands.push(...futureCandidates(input));
+      return buildOfferings(cands, n, `${leagueId}|${win.lockKey}`, { parlays: gates.has("parlay"), futures: futuresOn, takeableByAll });
+    },
+    // a season's first window is random; every later one goes worst disclosed record first
+    records: async (users) => (win.futures ? null : publicRecords(pool, leagueId, s, users)),
+  };
+  await ensureDraft(leagueId, s, win.lockKey, hooks);
+}
+
+/** The offering a quote names, from the window's frozen board. Refuses what is not on it or has been taken. */
+async function offeringOnBoard(leagueId: string, win: Window, id: unknown): Promise<Offering> {
+  if (typeof id !== "string" || id.length > 20) throw new Refusal("Pick an offering from the board.", "bad_request");
+  const d = (await pool.query<DraftRow>(`SELECT * FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, win.lockKey])).rows[0];
+  if (!d) throw new Refusal("The betting draft for this window hasn't opened.", "no_draft");
+  const o = d.offerings.find((x) => x.id === id);
+  if (!o) throw new Refusal("That isn't on the board.", "not_on_board");
+  return o;
+}
+
 /* ------------------------------ quotes ------------------------------ */
 
 const SECRET = process.env.BETTING_QUOTE_SECRET ?? process.env.SESSION_SECRET ?? "dev-only-insecure-secret";
@@ -242,6 +305,8 @@ interface TokenBody {
   exp: number;
   stake: number;
   legs: LegRequest[];
+  /** the offering on the draft board this quote is for (always present under the exclusive draft) */
+  o?: string;
   /** hash of the exact terms shown: lines and odds. Acceptance re-prices and refuses if this no longer matches. */
   h: string;
 }
@@ -350,25 +415,33 @@ async function requireActivation(leagueId: string): Promise<void> {
   if (!a.ok) throw new ActionError(ACTIVATION_REFUSAL, 503);
 }
 
-export async function quoteBet(leagueId: string, userId: string, body: { legs?: unknown; stake?: unknown }) {
+export async function quoteBet(leagueId: string, userId: string, body: { legs?: unknown; offering?: unknown; stake?: unknown }) {
   const loaded = await readLeague(leagueId);
   if (!loaded) throw new ActionError("No such league.", 404);
   const s = loaded.state;
   try {
     await requireActivation(leagueId);
     const seat = await seatOf(pool, leagueId, userId, s);
-    const reqs = cleanRequests(body.legs);
+    // the exclusive draft: a quote is for an OFFERING on the window's fixed board, never for legs the client chose
+    let offering: Offering | null = null;
+    if (exclusivityOn()) {
+      const w0 = windowOf(s);
+      if (!w0) throw new Refusal("Betting is closed right now.", "market_closed");
+      await ensureWindowDraft(leagueId, s, w0);
+      offering = await offeringOnBoard(leagueId, w0, body.offering);
+    }
+    const reqs = offering ? offering.reqs : cleanRequests(body.legs);
     const stake = checkStake(body.stake);
     const excluded = await exclusionsOf(pool, leagueId, s.season, userId);
     const slip = priceSlip(leagueId, s, reqs, stake);
     checkSlip(slip, seat, excluded);
     const { terms, type, window } = slip;
     checkStakeFor(type, stake, null);
-    const taken = !exclusivityOn() ? { rowCount: 0 } : await pool.query(`SELECT 1 FROM betting_claims WHERE league_id = $1 AND window_key = $2 AND offering_key = ANY($3)`, [leagueId, window!.lockKey, claimsOf(terms.legs)]);
+    const taken = !exclusivityOn() ? { rowCount: 0 } : await pool.query(`SELECT 1 FROM betting_claims WHERE league_id = $1 AND window_key = $2 AND offering_key = $3`, [leagueId, window!.lockKey, offering?.id ?? ""]);
     if (taken.rowCount) throw new Refusal("Someone else already took that selection.", "taken");
     if (await isLocked(pool, leagueId, [window!.lockKey, futuresLockKey(s.season)].filter((k) => k !== futuresLockKey(s.season) || type === "future"))) throw new Refusal("That market has closed.", "market_closed");
     const exp = Date.now() + QUOTE_TTL_MS;
-    const payload = b64(JSON.stringify({ l: leagueId, u: userId, exp, stake, legs: reqs, h: termsHash(terms.legs) } satisfies TokenBody));
+    const payload = b64(JSON.stringify({ l: leagueId, u: userId, exp, stake, legs: reqs, ...(offering ? { o: offering.id } : {}), h: termsHash(terms.legs) } satisfies TokenBody));
     return {
       type,
       stake,
@@ -390,30 +463,23 @@ export async function quoteBet(leagueId: string, userId: string, body: { legs?: 
 /* ------------------------------ acceptance ------------------------------ */
 
 
-async function pickTimeoutOf(leagueId: string): Promise<number> {
-  const r = await pool.query<{ h: number }>(`SELECT pick_timeout_hours AS h FROM leagues WHERE id = $1`, [leagueId]);
-  return r.rows[0]?.h ?? 24;
-}
-
 /**
- * Claims every offering a slip names, in the caller's transaction. The primary key of betting_claims is the exclusivity: an
- * offering that is already held makes this refuse (and the caller's rollback undoes everything). Nobody may hold both sides of
- * one market.
+ * Claims the ONE offering a selection is, in the caller's transaction. The primary key of betting_claims is the exclusivity: an
+ * offering that is already held makes this refuse (and the caller's rollback undoes everything). A parlay is a single offering:
+ * its legs claim nothing of their own. Nobody may hold both sides of one single market.
  */
-async function claimOfferings(c: pg.PoolClient, leagueId: string, windowKey: string, userId: string, betId: string, legs: readonly Leg[]): Promise<void> {
+async function claimOffering(c: pg.PoolClient, leagueId: string, windowKey: string, userId: string, betId: string, offering: Offering, legs: readonly Leg[]): Promise<void> {
   if (!exclusivityOn()) return;
-  for (const m of new Set(legs.map(marketKey).filter((x): x is string => !!x))) {
-    const held = await c.query(`SELECT 1 FROM betting_claims WHERE league_id = $1 AND window_key = $2 AND user_id = $3 AND market_key = $4`, [leagueId, windowKey, userId, m]);
+  const market = offering.type === "single" ? marketKey(legs[0]!) : null;
+  if (market) {
+    const held = await c.query(`SELECT 1 FROM betting_claims WHERE league_id = $1 AND window_key = $2 AND user_id = $3 AND market_key = $4`, [leagueId, windowKey, userId, market]);
     if (held.rowCount) throw new Refusal("You already hold a side of that market. You can't take both sides.", "both_sides");
   }
-  for (const leg of legs) {
-    const key = offeringKey(leg);
-    const ins = await c.query(
-      `INSERT INTO betting_claims (league_id, window_key, offering_key, market_key, user_id, bet_id) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
-      [leagueId, windowKey, key, marketKey(leg), userId, betId],
-    );
-    if (!ins.rowCount) throw new Refusal("Someone else already took that selection.", "taken");
-  }
+  const ins = await c.query(
+    `INSERT INTO betting_claims (league_id, window_key, offering_key, market_key, user_id, bet_id) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
+    [leagueId, windowKey, offering.id, market, userId, betId],
+  );
+  if (!ins.rowCount) throw new Refusal("Someone else already took that selection.", "taken");
 }
 
 /** Passing: ends this user's participation in the window's draft. Only the user on the clock, at the version they saw. */
@@ -427,13 +493,12 @@ export async function passDraftTurn(leagueId: string, userId: string, body: { tu
     await seatOf(pool, leagueId, userId, s);
     const window = windowOf(s);
     if (!window) throw new Refusal("Betting is closed right now.", "market_closed");
-    await ensureDraft(leagueId, s, window.lockKey);
-    const pickTimeout = await pickTimeoutOf(leagueId);
+    await ensureWindowDraft(leagueId, s, window);
     const c = await pool.connect();
     try {
       await c.query("BEGIN");
       await shareWindows(c, leagueId, [window.lockKey]);
-      const draft = await lockDraft(c, leagueId, window.lockKey, pickTimeout);
+      const draft = await lockDraft(c, leagueId, window.lockKey);
       assertTurn(draft, userId, body.turn);
       const next = await recordTurn(c, draft, "pass");
       await c.query("COMMIT");
@@ -466,8 +531,7 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
     if (!window) throw new Refusal("Betting is closed right now.", "market_closed");
     if (termsHash(terms.legs) !== tok.h) throw new Refusal("The price moved since you were quoted. Ask for a new quote.", "stale_quote");
     const windowKeys = [type === "future" ? futuresLockKey(s.season) : window.lockKey];
-    await ensureDraft(leagueId, s, window.lockKey);
-    const pickTimeout = await pickTimeoutOf(leagueId);
+    await ensureWindowDraft(leagueId, s, window);
 
     // ---- the transaction: window (FOR SHARE NOWAIT) -> wallet (FOR UPDATE) -> committed exclusions -> insert ----
     // It never takes the league's own row lock, so a placement cannot delay an advancement or invalidate a prepared block.
@@ -476,6 +540,9 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
       await c.query("BEGIN");
       await shareWindows(c, leagueId, windowKeys);
       await c.query(`SET LOCAL lock_timeout = '20s'`);
+      // LOCK ORDER: window (share) -> DRAFT row -> wallet. An advancement takes the window, then the draft, then wallets (settlement);
+      // a placement that took the wallet first and the draft second could deadlock with it.
+      const draft = await lockDraft(c, leagueId, window.lockKey);
       const seat = await seatOf(c, leagueId, userId, s);
       const bal = await wallet.lockAccount(c, W(leagueId, userId));
       // the same key again is the same bet: answered from the record, debited once
@@ -490,8 +557,13 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
       // THE DRAFT: it must be this user's turn, at the version they were shown, and every offering the slip names must still be
       // unclaimed. All of it is judged under the draft row's lock, in this transaction, so a refusal leaves the board, the turn
       // and every balance exactly as they were.
-      const draft = await lockDraft(c, leagueId, window.lockKey, pickTimeout);
       assertTurn(draft, userId, body.turn);
+      // the offering the quote named must be on this draft's fixed board (never a leg the client chose)
+      let offering: Offering | null = null;
+      if (exclusivityOn()) {
+        offering = draft.offerings.find((x) => x.id === tok.o) ?? null;
+        if (!offering || JSON.stringify(offering.reqs) !== JSON.stringify(tok.legs)) throw new Refusal("That isn't on the board.", "not_on_board");
+      }
       // what this participant may spend is what they are SHOWN: a payout whose result they have not been allowed to see yet is not
       // spendable, and a hidden stake still counts as at risk, so neither a refusal nor an acceptance can reveal a result
       const hid = hiddenEffect(await hiddenSettled(c, leagueId, s, userId));
@@ -514,7 +586,7 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
         [id, leagueId, userId, s.season, seat.teamCode, seat.gmId, type, terms.stake, terms.oddsX100, terms.totalReturn, terms.capped, JSON.stringify(terms.legs), [...new Set(terms.legs.flatMap((l) => l.affects))], key],
       );
       await wallet.reserve(c, W(leagueId, userId), { amount: terms.stake, key: `bet:${id}`, ref: ["bet", id] });
-      await claimOfferings(c, leagueId, window.lockKey, userId, id, terms.legs);
+      if (offering) await claimOffering(c, leagueId, window.lockKey, userId, id, offering, terms.legs);
       const next = await recordTurn(c, draft, "pick");
       const row = await c.query<BetRow>(`SELECT * FROM bets WHERE id = $1`, [id]);
       const balance = await shownBalance(c, leagueId, s, userId);
@@ -614,13 +686,12 @@ export async function board(leagueId: string, userId: string) {
   let draftRow: DraftRow | null = null;
   const names = new Map<string, string>();
   if (open) {
-    await ensureDraft(leagueId, s, win!.lockKey);
-    await sweepDraft(leagueId, win!.lockKey, await pickTimeoutOf(leagueId));
+    await ensureWindowDraft(leagueId, s, win!);
     for (const r of (await pool.query<{ offering_key: string }>(`SELECT offering_key FROM betting_claims WHERE league_id = $1 AND window_key = $2`, [leagueId, win!.lockKey])).rows) claimed.add(r.offering_key);
     draftRow = (await pool.query<DraftRow>(`SELECT * FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, win!.lockKey])).rows[0] ?? null;
     if (draftRow) for (const r of (await pool.query<{ id: string; name: string }>(`SELECT id, name FROM users WHERE id = ANY($1)`, [draftRow.cursor.order])).rows) names.set(r.id, r.name);
   }
-  const games = !open
+  const games = !open || exclusivityOn()
     ? []
     : input.schedule
         .filter((g) => g.week >= win!.firstWeek && g.week <= win!.lastWeek)
@@ -645,7 +716,7 @@ export async function board(leagueId: string, userId: string) {
         })
         .filter((g) => g.markets.length > 0); // a game none of whose markets is open is not on the board
   let futures: unknown = null;
-  if (open && gates.has("future") && win!.futures && futuresOffered(s) && !(await isLocked(pool, leagueId, [futuresLockKey(s.season)]))) {
+  if (open && !exclusivityOn() && gates.has("future") && win!.futures && futuresOffered(s) && !(await isLocked(pool, leagueId, [futuresLockKey(s.season)]))) {
     const fut = (kind: "division" | "champion") =>
       Object.keys(input.teams).sort().map((team) => {
         const leg = legFromRequest({ kind, team }, input, win, s);
@@ -654,6 +725,26 @@ export async function board(leagueId: string, userId: string) {
       }).filter((m): m is NonNullable<typeof m> => m !== null);
     futures = { division: fut("division"), champion: fut("champion") };
   }
+  // THE FIXED BOARD: what is still unclaimed, with the plain-language tier, estimated chance and price. Every participant sees the
+  // same list; only `blocked` (why THIS participant cannot take it) differs. Nobody's selection or stake is shown.
+  const offerings = !open || !draftRow || draftRow.status !== "open"
+    ? []
+    : draftRow.offerings
+        .filter((o) => !claimed.has(o.id))
+        .map((o) => {
+          const legs = o.reqs.map((r) => legFromRequest(r, input, win, s));
+          const blocked = o.reqs.map((r) => why(r)).find((m) => m !== null) ?? null;
+          return {
+            id: o.id,
+            tier: o.tier,
+            tierLabel: TIER_LABEL[o.tier],
+            type: o.type,
+            chance: Math.round(o.p * 100),
+            odds: combinedOddsX100(legs) / 100,
+            legs: legs.map((l) => ({ text: l.text, odds: l.oddsX100 / 100 })),
+            blocked,
+          };
+        });
   // Looking must never open an account while betting is unavailable: a starting grant is the wallet's first movement.
   const hasAccount = (await pool.query(`SELECT 1 FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [leagueId, userId])).rowCount;
   if (!activation.ok && !hasAccount) {
@@ -661,12 +752,13 @@ export async function board(leagueId: string, userId: string) {
     return {
       season: s.season,
       ownTeam: seat.teamCode,
-      balance: { available: 0, reserved: 0, settledNet: 0, maxExposure: lim0.singles, exposureLeft: lim0.singles, futuresExposure: 0, maxFuturesExposure: lim0.futures, futuresExposureLeft: lim0.futures },
+      balance: { available: 0, reserved: 0, settledNet: 0, recoveryDue: 0, maxExposure: lim0.singles, exposureLeft: lim0.singles, futuresExposure: 0, maxFuturesExposure: lim0.futures, futuresExposureLeft: lim0.futures },
       limits: { minStake: MIN_STAKE, maxStake: MAX_STAKE, maxPayout: MAX_PAYOUT, parlayLegs: [MIN_PARLAY_LEGS, MAX_PARLAY_LEGS], startingBalance: ECONOMY_CONFIG.startingBalance, maxParlayStake: BETTING_CONFIG.maxParlayStake, maxShareOfAvailable: BETTING_CONFIG.maxShareOfAvailable, maxFuturesShareOfAvailable: BETTING_CONFIG.maxFuturesShareOfAvailable, hold: HOLD, provisional: true },
       markets: { enabled: [...gates] },
       activation: { ok: false, missing: activation.missing.map((m) => m.label) },
       window: null,
       draft: null,
+      offerings: [] as typeof offerings,
       closedReason: ACTIVATION_REFUSAL,
       games: [] as typeof games,
       futures: null as unknown,
@@ -706,6 +798,7 @@ export async function board(leagueId: string, userId: string) {
         available: balance.available,
         reserved: balance.reserved,
         settledNet: balance.settledNet,
+        recoveryDue: balance.recoveryDue,
         maxExposure: lim.singles,
         exposureLeft: Math.max(0, lim.singles - exposure.singles),
         futuresExposure: exposure.futures,
@@ -717,6 +810,7 @@ export async function board(leagueId: string, userId: string) {
       activation: { ok: activation.ok, missing: activation.missing.map((m) => m.label) },
       window: open ? describeWindow(win, s) : null,
       draft: draftView(draftRow, userId, names),
+      offerings,
       closedReason: !activation.ok
         ? ACTIVATION_REFUSAL
         : open

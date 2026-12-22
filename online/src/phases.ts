@@ -33,7 +33,7 @@ import { beginTradeDeadline, runCpuTurns as runDeadlineTurns } from "@/state/tra
 import { currentBlock } from "@/state/revealBlocks.ts";
 import { checkpointToken, inSegmentAdvance, segmentEndsFor } from "@/state/seasonSegments.ts";
 import { bettingEnabled } from "./betting/config.js";
-import { bettingDraftBlocks } from "./betting/draft.js";
+import { bettingDraftBlocks, closeDraftForAdvance } from "./betting/draft.js";
 import { windowOf } from "./betting/windows.js";
 import { emptyReveal } from "@/state/reveal.ts";
 
@@ -231,10 +231,10 @@ export async function readyUp(
     // out loud, and their one press moves the league without waiting on anyone else's check-in.
     const commissionerAdvance = COMMISSIONER_ADVANCE_STAGES.has(state.stage) && !!seat;
     if (commissionerAdvance && ready && bettingEnabled()) {
-      // the betting draft for the block this press would simulate (see betting/draft.ts for the gate and why it cannot stall)
+      // the betting draft for the block this press would simulate: ordinary advancement waits for it (betting/draft.ts)
       const win = windowOf(state);
-      const onClock = win ? await bettingDraftBlocks(client, leagueId, win.lockKey, league.pickTimeoutHours) : null;
-      if (onClock) throw new ActionError(`The betting draft for this block isn't finished: ${onClock} is on the clock. They can pass or make a selection, their turn runs out on its own, or force the advance.`, 409);
+      const onClock = win ? await bettingDraftBlocks(client, leagueId, win.lockKey) : null;
+      if (onClock) throw new ActionError(`The betting draft for this block isn't finished: ${onClock} is on the clock. Wait for them, or the commissioner can close betting and advance.`, 409);
     }
     if (commissionerAdvance && ready) {
       if (seat!.userId !== league.commissioner) {
@@ -1192,6 +1192,19 @@ export async function sweep(): Promise<{ leagueId: string; autopiloted: string[]
             unchanged: true,
           } satisfies { result: { autopiloted: string[]; moved: boolean; inSeason: boolean } } & Applied;
         }
+        // An unfinished betting draft holds the season's checkpoint here too: a phase timeout does not close it (there is no clock on
+        // a betting turn). The clock restarts, nothing moves, and only the commissioner's explicit close-and-advance gets past it.
+        if (bettingEnabled() && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
+          const win = windowOf(state);
+          if (win && (await bettingDraftBlocks(client, leagueId, win.lockKey))) {
+            return {
+              result: { autopiloted: [] as string[], moved: false, inSeason: false },
+              state,
+              phaseEndsAt: deadlineFor(state, league),
+              events: [],
+            } satisfies { result: { autopiloted: string[]; moved: boolean; inSeason: boolean } } & Applied;
+          }
+        }
         const autopiloted = autopilotAbsent(state);
         // a deadline may not start a league that nobody has finished joining
         const moved =
@@ -1260,8 +1273,8 @@ export function requireStage(value: unknown): string {
  * behind) finds the league already moved and is refused instead of moving it
  * again past a stage nobody saw.
  */
-export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string, commissionerOnly = false): Promise<AdvanceOutcome> {
-  const { result } = await withLeague(leagueId, async ({ state, league }) => {
+export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string, commissionerOnly = false, closeBetting = false): Promise<AdvanceOutcome> {
+  const { result } = await withLeague(leagueId, async ({ state, league }, client) => {
     if (expectedStage !== undefined && expectedStage !== state.stage) {
       throw new ActionError(
         `The league has already moved on to ${stageName(state.stage)}, so that advance was not applied. Reload to see where things stand.`,
@@ -1277,6 +1290,18 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
         throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
       }
     }
+    // An unfinished betting draft holds ordinary advancement, the commissioner's plain force-advance included. The ONE way past it
+    // is this explicit close-and-advance (`closeBetting`): selections already made stand and every remaining turn is forfeited.
+    let closedBetting: string | null = null;
+    if (bettingEnabled() && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
+      const win = windowOf(state);
+      if (win) {
+        const closing = closeBetting && !!actorUserId;
+        const onClock = closing ? await closeDraftForAdvance(client, leagueId, win.lockKey) : await bettingDraftBlocks(client, leagueId, win.lockKey);
+        if (onClock && !closing) throw new ActionError(`The betting draft for this block isn't finished: ${onClock} is on the clock. Wait for them, or close betting and advance.`, 409);
+        closedBetting = onClock;
+      }
+    }
     const autopiloted = autopilotAbsent(state);
     const outcome = advanceStage(state);
     if (!outcome.moved && !outcome.playedRound && !outcome.playedSegment && !autopiloted.length) {
@@ -1289,7 +1314,7 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
       events: [
         {
           kind: "phase.forced",
-          summary: `The commissioner moved the league on to ${stageName(state.stage)}.`,
+          summary: `The commissioner moved the league on to ${stageName(state.stage)}${closedBetting ? `, closing the betting draft with ${closedBetting} still on the clock` : ""}.`,
         },
       ],
     } satisfies { result: AdvanceOutcome } & Applied;

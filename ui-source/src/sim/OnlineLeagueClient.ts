@@ -156,13 +156,27 @@ export interface BettingDraft {
   onTheClock: { user: string; name: string } | null;
   yourTurn: boolean;
   order: { user: string; name: string; picks: number; passed: boolean; you: boolean }[];
-  turnStartedAt: string;
+  /** how a finished draft ended: everyone finished, the checkpoint, or the commissioner's close-and-advance */
+  closedBy: "complete" | "checkpoint" | "commissioner" | null;
+}
+/** One thing on the draft's fixed board: a single, a season future, or a predetermined parlay (one selection). */
+export interface BettingOffering {
+  id: string;
+  tier: 75 | 50 | 25;
+  tierLabel: string;
+  type: "single" | "parlay" | "future";
+  /** estimated chance it succeeds, in percent */
+  chance: number;
+  odds: number;
+  legs: { text: string; odds: number }[];
+  /** why this participant may not take it (it stays on the board for the others), or null */
+  blocked: string | null;
 }
 
 export interface BettingBoard {
   season: number;
   ownTeam: string;
-  balance: { available: number; reserved: number; settledNet: number; maxExposure: number; exposureLeft: number; futuresExposure: number; maxFuturesExposure: number; futuresExposureLeft: number };
+  balance: { available: number; reserved: number; settledNet: number; recoveryDue: number; maxExposure: number; exposureLeft: number; futuresExposure: number; maxFuturesExposure: number; futuresExposureLeft: number };
   limits: { minStake: number; maxStake: number; maxPayout: number; parlayLegs: [number, number]; startingBalance: number; provisional: boolean };
   window: { weeks: [number, number]; closesAt: string; rule: string; futures: boolean } | null;
   closedReason: string | null;
@@ -171,6 +185,8 @@ export interface BettingBoard {
   activation: { ok: boolean; missing: string[] };
   /** the betting draft for the open window: whose turn it is, the order, your picks; null when no window is open */
   draft: BettingDraft | null;
+  /** what is still unclaimed on the fixed board, the same list for every participant */
+  offerings: BettingOffering[];
   games: { game: string; week: number; home: string; away: string; markets: BettingMarket[] }[];
   futures: { division: (BettingMarket & { team: string; division: string })[]; champion: (BettingMarket & { team: string; division: string })[] } | null;
   excludedTeams: { team: string; reason: string }[];
@@ -413,8 +429,8 @@ export class OnlineLeagueClient {
   /* ---- points betting (online/src/betting) -------------------------- */
 
   betting = (leagueId: string) => this.call<BettingBoard>(`/leagues/${leagueId}/betting`);
-  bettingQuote = (leagueId: string, legs: BettingLegRequest[], stake: number) =>
-    this.call<BettingQuote>(`/leagues/${leagueId}/betting/quote`, { legs, stake });
+  bettingQuote = (leagueId: string, offering: string, stake: number) =>
+    this.call<BettingQuote>(`/leagues/${leagueId}/betting/quote`, { offering, stake });
   /** `key` makes a retry the same bet: send the same one again after a dropped answer, a new one for a new bet. */
   /** The owner reveals their own sealed bets (a past season's results they had not watched). */
   bettingPlace = (leagueId: string, token: string, key: string, turn: number) =>
@@ -701,9 +717,9 @@ export class OnlineLeagueClient {
    * commissioner's screen; the server refuses (409) if the league has left it,
    * so a double press cannot skip one.
    */
-  forceAdvance = (leagueId: string, stage: string, checkpoint?: string) =>
+  forceAdvance = (leagueId: string, stage: string, checkpoint?: string, opts: { closeBetting?: boolean } = {}) =>
     this.call<{ moved: boolean; stage: string; autopiloted: string[] }>(
       `/leagues/${leagueId}/admin/advance`,
-      { stage, ...(checkpoint ? { checkpoint } : {}) },
+      { stage, ...(checkpoint ? { checkpoint } : {}), ...(opts.closeBetting ? { closeBetting: true } : {}) },
     );
 }

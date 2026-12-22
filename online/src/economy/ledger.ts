@@ -29,6 +29,8 @@ export interface Balance {
   available: number;
   reserved: number;
   settledNet: number;
+  /** points a correction clawed back that the wallet could not cover at the time; repaid out of later winnings, never forgotten */
+  recoveryDue: number;
 }
 
 type Ref = [string, string];
@@ -47,16 +49,16 @@ export async function ensureAccount(c: pg.PoolClient, w: Wallet): Promise<Balanc
  */
 export async function lockAccount(c: pg.PoolClient, w: Wallet): Promise<Balance> {
   await ensureAccount(c, w);
-  const r = await c.query<{ available: string; reserved: string; settled_net: string }>(`SELECT available, reserved, settled_net FROM points_accounts WHERE league_id = $1 AND user_id = $2 FOR UPDATE`, [w.leagueId, w.userId]);
+  const r = await c.query<{ available: string; reserved: string; settled_net: string; recovery_due: string }>(`SELECT available, reserved, settled_net, recovery_due FROM points_accounts WHERE league_id = $1 AND user_id = $2 FOR UPDATE`, [w.leagueId, w.userId]);
   const row = r.rows[0]!;
-  return { available: Number(row.available), reserved: Number(row.reserved), settledNet: Number(row.settled_net) };
+  return { available: Number(row.available), reserved: Number(row.reserved), settledNet: Number(row.settled_net), recoveryDue: Number(row.recovery_due) };
 }
 
 export async function balanceOf(c: pg.PoolClient, w: Wallet): Promise<Balance> {
-  const r = await c.query<{ available: string; reserved: string; settled_net: string }>(`SELECT available, reserved, settled_net FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [w.leagueId, w.userId]);
+  const r = await c.query<{ available: string; reserved: string; settled_net: string; recovery_due: string }>(`SELECT available, reserved, settled_net, recovery_due FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [w.leagueId, w.userId]);
   const row = r.rows[0];
   if (!row) throw new WalletRefusal("No points account.", "no_account");
-  return { available: Number(row.available), reserved: Number(row.reserved), settledNet: Number(row.settled_net) };
+  return { available: Number(row.available), reserved: Number(row.reserved), settledNet: Number(row.settled_net), recoveryDue: Number(row.recovery_due) };
 }
 
 interface Posting {
@@ -64,6 +66,8 @@ interface Posting {
   availableDelta?: number;
   reservedDelta?: number;
   netDelta?: number;
+  /** signed change to the recorded shortfall (positive: a clawback the wallet could not cover; negative: repaid) */
+  recoveryDelta?: number;
   key: string;
   ref?: Ref;
   meta?: unknown;
@@ -73,7 +77,7 @@ interface Posting {
 /** One ledger row and its balance change. A repeated key changes nothing and returns false. */
 async function post(c: pg.PoolClient, w: Wallet, m: Posting): Promise<boolean> {
   // the account row is the lock that serialises every movement of one wallet, whoever the caller is
-  const row = await c.query<{ available: string; reserved: string }>(`SELECT available, reserved FROM points_accounts WHERE league_id = $1 AND user_id = $2 FOR UPDATE`, [w.leagueId, w.userId]);
+  const row = await c.query<{ available: string; reserved: string; recovery_due: string }>(`SELECT available, reserved, recovery_due FROM points_accounts WHERE league_id = $1 AND user_id = $2 FOR UPDATE`, [w.leagueId, w.userId]);
   const cur = row.rows[0];
   if (!cur) throw new WalletRefusal("No points account.", "no_account");
   const dup = await c.query(`SELECT 1 FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key = $3`, [w.leagueId, w.userId, m.key]);
@@ -84,7 +88,9 @@ async function post(c: pg.PoolClient, w: Wallet, m: Posting): Promise<boolean> {
   const r = Number(cur.reserved) + dR;
   if (a < 0) throw new WalletRefusal("You don't have enough available points for that.", "insufficient");
   if (r < 0) throw new WalletRefusal("That would release more points than are reserved.", "ledger");
-  await c.query(`UPDATE points_accounts SET available = $3, reserved = $4, settled_net = settled_net + $5 WHERE league_id = $1 AND user_id = $2`, [w.leagueId, w.userId, a, r, m.netDelta ?? 0]);
+  const rec = Number(cur.recovery_due) + (m.recoveryDelta ?? 0);
+  if (rec < 0) throw new WalletRefusal("That would repay more than is owed.", "ledger");
+  await c.query(`UPDATE points_accounts SET available = $3, reserved = $4, settled_net = settled_net + $5, recovery_due = $6 WHERE league_id = $1 AND user_id = $2`, [w.leagueId, w.userId, a, r, m.netDelta ?? 0, rec]);
   await c.query(
     `INSERT INTO points_ledger (league_id, user_id, kind, available_delta, reserved_delta, available_after, reserved_after, idempotency_key, ref_kind, ref_id, meta, visible_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, COALESCE($12, now()))`,
@@ -124,7 +130,10 @@ export async function settle(c: pg.PoolClient, w: Wallet, key: string, payout: n
   const released = await c.query(`SELECT 1 FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key = $3`, [w.leagueId, w.userId, `${key}:release`]);
   if (released.rowCount) return false;
   const lost = payout <= 0;
-  return post(c, w, { kind: lost ? "forfeit" : "payout", availableDelta: payout, reservedDelta: -amount, netDelta: payout - amount, key: `${key}:settle`, meta: { of: key, payout } });
+  // winnings first repay a recorded shortfall (a correction that clawed back more than the wallet then held)
+  const owed = lost ? 0 : (await balanceOf(c, w)).recoveryDue;
+  const repaid = Math.min(owed, payout);
+  return post(c, w, { kind: lost ? "forfeit" : "payout", availableDelta: payout - repaid, reservedDelta: -amount, netDelta: payout - amount, recoveryDelta: -repaid, key: `${key}:settle`, meta: { of: key, payout, ...(repaid ? { repaidShortfall: repaid } : {}) } });
 }
 
 /** A purchase (an event): available -= amount. */
@@ -139,11 +148,18 @@ export async function refundSpend(c: pg.PoolClient, w: Wallet, key: string): Pro
 }
 
 /**
- * A correction after the fact: a new row moving available by `delta` (and the settled net by the same). It floors at zero, never
- * negative: a clawback larger than what is available takes what is there and records the shortfall on the row.
+ * A signed adjustment after the fact (a corrected result): a new row, once per key. `delta` is the full economic change and the
+ * settled net always takes all of it.
+ *  - A credit first repays any recorded shortfall, then lands in available.
+ *  - A debit takes what the wallet holds. What it cannot cover is NOT discarded: it is recorded as `recovery_due` (on the account
+ *    and on this row's meta as `owed`) and repaid out of the next winnings or credit correction. Available never goes negative.
+ * The invariant that holds after any sequence: available + reserved + recovery_due = grants + settled net - spends.
  */
 export async function correct(c: pg.PoolClient, w: Wallet, a: { delta: number; key: string; ref?: Ref; meta?: unknown }): Promise<boolean> {
   const bal = await balanceOf(c, w);
-  const applied = Math.max(a.delta, -bal.available);
-  return post(c, w, { kind: "correction", availableDelta: applied, netDelta: a.delta, key: a.key, ...(a.ref ? { ref: a.ref } : {}), meta: { ...(a.meta as object | undefined), delta: a.delta, shortfall: a.delta - applied } });
+  const credit = Math.max(0, a.delta);
+  const recovered = Math.min(bal.recoveryDue, credit);
+  const applied = a.delta >= 0 ? credit - recovered : Math.max(a.delta, -bal.available);
+  const owed = a.delta < 0 ? applied - a.delta : 0;
+  return post(c, w, { kind: "correction", availableDelta: applied, netDelta: a.delta, recoveryDelta: owed - recovered, key: a.key, ...(a.ref ? { ref: a.ref } : {}), meta: { ...(a.meta as object | undefined), delta: a.delta, applied, owed, recovered } });
 }

@@ -4,7 +4,7 @@
  * The draft's own rules are tested in betting-draft.test.ts, which never uses this.
  */
 import { pool, readLeague } from "../../src/db.js";
-import { ensureDraft, setExclusivityForTest } from "../../src/betting/draft.js";
+import { setExclusivityForTest } from "../../src/betting/draft.js";
 import { placeBet } from "../../src/betting/service.js";
 import { windowOf } from "../../src/betting/windows.js";
 
@@ -14,7 +14,14 @@ export async function onTurn(leagueId: string, userId: string): Promise<number> 
   const s = (await readLeague(leagueId))?.state;
   const w = s ? windowOf(s) : null;
   if (!s || !w) return 0;
-  await ensureDraft(leagueId, s, w.lockKey);
+  // these suites do not use the fixed board: the draft is just a turn holder for the one participant (the board is
+  // betting-draft.test.ts's concern, which never uses this helper)
+  // (a plain read first: an INSERT ... ON CONFLICT waits for a closing advancement's row lock, which a placement never does)
+  const there = await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, w.lockKey]);
+  if (!there.rowCount) await pool.query(
+    `INSERT INTO betting_drafts (league_id, window_key, season, status, cursor, offerings) VALUES ($1,$2,$3,'open',$4,'[]') ON CONFLICT (league_id, window_key) DO NOTHING`,
+    [leagueId, w.lockKey, s.season, JSON.stringify({ order: [userId], turn: 0, round: 1, done: [], picks: {} })],
+  );
   // a window an advancement is closing holds its draft row until commit: do not wait for it (production's placement does not either)
   const c = await pool.connect();
   try {

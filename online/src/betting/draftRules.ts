@@ -1,16 +1,16 @@
 /**
  * The betting draft's rules, pure: no database, no clock, no randomness beyond a seeded hash.
  *
- * PROVISIONAL (awaiting owner approval, see docs/POINTS_BETTING.md "The betting draft"): the order, the rounds, the
- * completion rule and the absence policy below. The OFFERING IDENTITY rules are the approved recommendation: a selection
- * claims exactly the one side of the one line it names, never a larger market.
+ * Owner-approved: three selections each, passing ends your turns, random first window then worst disclosed betting record first
+ * with snake rounds, and no clock. The offering identity is exact: a selection claims the ONE offering it names (a single side of a
+ * line, a future, or a predetermined parlay as a whole), never a larger market and never the legs inside a parlay.
  */
 import { createHash } from "node:crypto";
 
 import type { Leg } from "./rules.js";
 import { gameKey } from "./rules.js";
 
-/** Picks each human may make per window (a pass ends their participation). PROVISIONAL. */
+/** Picks each human may make per window (a pass ends their participation). */
 export const DRAFT_ROUNDS = 3;
 
 /**
@@ -30,26 +30,18 @@ export function marketKey(leg: Pick<Leg, "kind" | "game" | "team">): string | nu
   return leg.game ? `${leg.kind}|${gameKey(leg.game.week, leg.game.home, leg.game.away)}` : null;
 }
 
-/** Every offering a slip claims (a single bet claims one; a parlay claims each of its legs, all or none). */
-export const claimsOf = (legs: readonly Leg[]): string[] => [...new Set(legs.map(offeringKey))];
-
 const hashOf = (s: string): number => createHash("sha256").update(s).digest().readUInt32BE(0);
 
 /**
- * The order of the FIRST round: seeded per league and window for the preseason window (no table yet), and worst record
- * first (catch-up) for every later window. `table` is the league table best-first, `teamOf` maps a user to their team.
- * Later rounds snake: round 2 runs the other way.
+ * The order of the FIRST round (owner-approved): seeded random for a season's first window (`records` null), and worst
+ * betting record first for every later window. `records` is each participant's DISCLOSED betting record (net points on bets whose
+ * results every participant is allowed to know; lower is worse). A participant with no disclosed record counts as zero, and ties
+ * keep their seeded order. Later rounds snake: round 2 runs the other way.
  */
-export function draftOrder(users: readonly string[], leagueId: string, windowKey: string, table: readonly string[] | null, teamOf: ReadonlyMap<string, string>): string[] {
+export function draftOrder(users: readonly string[], leagueId: string, windowKey: string, records: ReadonlyMap<string, number> | null): string[] {
   const seeded = [...users].sort((a, b) => hashOf(`${leagueId}|${windowKey}|${a}`) - hashOf(`${leagueId}|${windowKey}|${b}`) || a.localeCompare(b));
-  if (!table || table.length === 0) return seeded;
-  const rank = (u: string): number => {
-    const t = teamOf.get(u);
-    const i = t ? table.indexOf(t) : -1;
-    return i < 0 ? -1 : i;
-  };
-  // worst record first = highest table index first; ties and unknowns keep their seeded order
-  return seeded.map((u, i) => ({ u, i })).sort((a, b) => rank(b.u) - rank(a.u) || a.i - b.i).map((x) => x.u);
+  if (!records) return seeded;
+  return seeded.map((u, i) => ({ u, i })).sort((a, b) => (records.get(a.u) ?? 0) - (records.get(b.u) ?? 0) || a.i - b.i).map((x) => x.u);
 }
 
 export interface DraftCursor {

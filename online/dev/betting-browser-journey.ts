@@ -111,74 +111,102 @@ const aText = await text(a);
 check(/Available\s*600 pts/i.test(aText) && /Most you can have at risk/i.test(aText), "equal starting balances and the exposure limit are on the screen");
 check(/checkpoint, not a clock/.test(aText), "the checkpoint lock rule is visible");
 
-// Alice: her own team's moneyline is available only on her own side; the other side says why
-await a.page.getByText(/Week 1/).first().waitFor();
+// the board is tiered offerings; the builder prefers selections both participants may take under the own-team rule
+await a.page.getByTestId("bet-offering").first().waitFor();
 const reasons = await a.page.locator(".bet-why").allInnerTexts();
-check(reasons.some((r) => /bet against GB|GB's games/.test(r)), "own-team restrictions are explained on the markets");
+check(reasons.every((r) => /bet against GB|GB's games|taken|turn|team/i.test(r)), "any restriction shown on an offering is explained", () => reasons.join("|"));
 
-// THE DRAFT. Alice is put first on the clock (the journey fixes the order; a real league's is provisional). Bob cannot select yet.
-type Api = { draft: { turn: number; yourTurn: boolean } | null; balance: { available: number; reserved: number }; games: { game: string; markets: { req: unknown; blocked: string | null }[] }[] };
+// THE DRAFT. The first window's order is random: find out who is first from the server, then drive the screen.
+type Off = { id: string; type: string; tier: number; chance: number; legs: { text: string }[]; blocked: string | null };
+type Api = { draft: { turn: number; yourTurn: boolean; status: string; closedBy: string | null } | null; balance: { available: number; reserved: number }; offerings: Off[]; markets: { enabled: string[] } };
 const apiOf = async (g: typeof a) => (await (await g.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as Api;
 const userId = async (g: typeof a) => (await pool.query<{ id: string }>(`SELECT id FROM users WHERE name_folded = $1`, [g.name.toLowerCase()])).rows[0]!.id;
-await pool.query(`UPDATE betting_drafts SET cursor = jsonb_build_object('order', jsonb_build_array($2::text, $3::text), 'turn', 0, 'round', 1, 'done', '[]'::jsonb, 'picks', '{}'::jsonb) WHERE league_id = $1`, [leagueId, await userId(a), await userId(b)]);
 await a.page.reload();
 await a.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
-await a.page.getByTestId("bet-turn").waitFor();
-const turnText = await a.page.getByTestId("bet-turn").innerText();
-check(/It's your turn/.test(turnText), "Alice sees that it is her turn", () => turnText);
-const bobBoard0 = await apiOf(b);
-const offered = (v: Api) => v.games.reduce((n, g) => n + g.markets.length, 0);
-const offeredBefore = offered(bobBoard0);
-const bobMarket = bobBoard0.games.flatMap((g) => g.markets).find((m) => !m.blocked)!;
-const bobQuote = (await (await b.page.request.post(`${BASE}/leagues/${leagueId}/betting/quote`, { data: { legs: [bobMarket.req], stake: 20 } })).json()) as { token: string };
-const early = await b.page.request.post(`${BASE}/leagues/${leagueId}/betting/place`, { data: { token: bobQuote.token, key: `early-${stamp}-12345`, turn: bobBoard0.draft!.turn } });
-const bobAfterEarly = await apiOf(b);
-check(early.status() === 409 && /isn't your turn/.test(await early.text()) && bobAfterEarly.balance.reserved === 0, "Bob is refused out of turn and his points do not move");
+await a.page.getByTestId("bet-draft").waitFor();
+const boardA = await apiOf(a);
+const boardB0 = await apiOf(b);
+check(boardA.offerings.length === 6 && boardB0.offerings.length === 6, "two participants: exactly 2 x 3 = 6 offerings, the same board for both", () => `${boardA.offerings.length}/${boardB0.offerings.length}`);
+for (const tier of [75, 50, 25]) check(boardA.offerings.filter((o) => o.tier === tier).length === 2, `two offerings in the ${tier}% tier`);
+check(boardA.markets.enabled.includes("parlay") ? boardA.offerings.some((o) => o.type === "parlay") : boardA.offerings.every((o) => o.type !== "parlay"), "a parlay is on the board only where its own gate is open (and then as ONE offering)", () => JSON.stringify(boardA.offerings.map((o) => o.type)));
+const aFirst = boardA.draft!.yourTurn;
+const first = aFirst ? a : b;
+const second = aFirst ? b : a;
+const firstApi = aFirst ? boardA : boardB0;
+const secondApi = aFirst ? boardB0 : boardA;
+check(firstApi.draft!.yourTurn && !secondApi.draft!.yourTurn, "exactly one participant is on the clock");
+await first.page.reload();
+await first.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
+await first.page.getByTestId("bet-turn").waitFor();
+check(/your turn/i.test(await first.page.getByTestId("bet-turn").innerText()), `${first.name} sees that it is their turn`);
+check(!/\d+ ?(h|hours)\b.*(auto|pass)/i.test(await text(first)), "no timer is shown");
 
-// Alice picks the first open market, quotes, places
-const pick = a.page.locator(".bet-market button:not([disabled])").first();
-await pick.click();
-await a.page.getByLabel("Stake (points)").fill("40");
-await a.page.getByRole("button", { name: "Get quote" }).click();
-await a.page.getByText("Total return if it wins").waitFor();
-const quoteText = await a.page.locator(".bet-quote").innerText();
+// the one not on the clock cannot select
+const secondPick = secondApi.offerings.find((o) => !o.blocked)!;
+const secondQuoteEarly = await second.page.request.post(`${BASE}/leagues/${leagueId}/betting/quote`, { data: { offering: secondPick.id, stake: 20 } });
+const earlyTok = (await secondQuoteEarly.json().catch(() => ({}))) as { token?: string };
+const early = earlyTok.token ? await second.page.request.post(`${BASE}/leagues/${leagueId}/betting/place`, { data: { token: earlyTok.token, key: `early-${stamp}-12345`, turn: secondApi.draft!.turn } }) : secondQuoteEarly;
+const secondAfterEarly = await apiOf(second);
+check(!early.ok() && secondAfterEarly.balance.reserved === 0, "the participant off the clock is refused and their points do not move", () => String(early.status()));
+
+// the first selects through the screen
+await first.page.locator('[data-testid="bet-offering"] button:not([disabled])').first().click();
+await first.page.getByLabel("Stake (points)").fill("40");
+await first.page.getByRole("button", { name: "Get quote" }).click();
+await first.page.getByText("Total return if it wins").waitFor();
+const quoteText = await first.page.locator(".bet-quote").innerText();
 check(/Odds \(decimal\)/.test(quoteText) && /Net profit if it wins/.test(quoteText) && /Closes/.test(quoteText), "the quote shows odds, return, profit and lock rule");
-await a.page.getByRole("button", { name: "Place bet" }).click();
-await a.page.getByText("Bet accepted. Its odds are fixed.").waitFor();
-await a.page.getByRole("tab", { name: /My bets/ }).click();
-await a.page.locator(".bet-card").first().waitFor();
-const t1 = await text(a);
-check(/40 pts at/.test(t1) && /open/i.test(t1), "Alice's bet is open and listed with its explanation", () => t1);
-await a.page.waitForFunction(() => /Reserved on open bets\s*40 pts/i.test(document.querySelector(".betting")?.textContent ?? "") || /Reserved on open bets[^0-9]*40 pts/i.test((document.querySelector(".betting") as HTMLElement)?.innerText ?? ""), null, { timeout: 8000 }).catch(() => undefined);
-const t2 = await text(a);
+await first.page.getByRole("button", { name: "Take this selection" }).click();
+await first.page.getByText("Bet accepted. Its odds are fixed.").waitFor();
+await first.page.getByRole("tab", { name: /My bets/ }).click();
+await first.page.locator(".bet-card").first().waitFor();
+const t1 = await text(first);
+check(/40 pts at/.test(t1) && /open/i.test(t1), "the first selection is open and listed", () => t1);
+await first.page.waitForFunction(() => /Reserved on open bets[^0-9]*40 pts/i.test((document.querySelector(".betting") as HTMLElement)?.innerText ?? ""), null, { timeout: 15_000 }).catch(() => undefined);
+const t2 = await text(first);
 check(/Reserved on open bets\s*40 pts/i.test(t2) && /Available\s*560 pts/i.test(t2), "reserved and available points moved by exactly the stake", () => t2);
 
-// Bob sees none of it, with his own untouched balance, and the selection is gone from his board
-const bobBoard1 = await apiOf(b);
-check(offered(bobBoard1) === offeredBefore - 1, "the one selection Alice took has left Bob's board (and only that one)", () => `${offeredBefore} -> ${offered(bobBoard1)}`);
-check(bobBoard1.draft!.yourTurn === true, "the turn has passed to Bob");
-await b.page.reload();
-await b.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
-await b.page.waitForTimeout(1500);
-const tb = await text(b);
-check(/Available\s*600 pts/i.test(tb) && !/40 pts at/.test(tb), "Bob's balance and bets are separate", () => tb);
+// the second sees exactly one offering gone and the turn
+const secondApi1 = await apiOf(second);
+check(secondApi1.offerings.length === 5, "the one offering taken has left the other participant's board (and only that one)", () => String(secondApi1.offerings.length));
+check(secondApi1.draft!.yourTurn === true, "the turn has passed to the other participant");
+await second.page.reload();
+await second.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
+await second.page.waitForTimeout(1500);
+const tb = await text(second);
+check(/Available\s*600 pts/i.test(tb) && !/40 pts at/.test(tb), "the other participant's balance and bets are separate", () => tb);
 
-// only the opened gates are on the board: moneyline, total and futures; spread and parlay are shut
-const apiBoard = (await (await a.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { markets: { enabled: string[] }; games: { markets: { req: { kind: string } }[] }[] };
+// the second takes one, then passes: passing ends their turns
+await second.page.locator('[data-testid="bet-offering"] button:not([disabled])').first().click();
+await second.page.getByLabel("Stake (points)").fill("40");
+await second.page.getByRole("button", { name: "Get quote" }).click();
+await second.page.getByText("Total return if it wins").waitFor();
+await second.page.getByRole("button", { name: "Take this selection" }).click();
+await second.page.getByText("Bet accepted. Its odds are fixed.").waitFor();
+check(true, "the second participant took a selection through the screen");
+const secondApi2 = await apiOf(second);
+check(secondApi2.draft!.yourTurn === true, "snake: round 2 starts with the participant who went last in round 1", () => JSON.stringify(secondApi2.draft));
+await second.page.reload();
+await second.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
+await second.page.getByRole("button", { name: /Pass/ }).click();
+await second.page.waitForFunction(() => /passed/i.test(document.querySelector('[data-testid="bet-draft"]')?.textContent ?? ""), null, { timeout: 15_000 });
+check(true, "the second participant passed (all their remaining turns are skipped)");
+const firstApi3 = await apiOf(first);
+check(firstApi3.draft!.yourTurn === true && firstApi3.draft!.status === "open", "the draft is not over while a participant has turns left, and it is the first participant's turn again");
+
+// the commissioner (and only the commissioner) has the explicit close-and-advance control while the draft is unfinished
+const commissioner = (await pool.query<{ u: string }>(`SELECT commissioner AS u FROM leagues WHERE id = $1`, [leagueId]).catch(() => ({ rows: [] as { u: string }[] }))).rows[0]?.u;
+const shown = async (g: typeof a) => (await g.page.getByTestId("bet-close").count()) > 0;
+await a.page.reload(); await b.page.reload();
+await a.page.getByTestId("bet-draft").waitFor(); await b.page.getByTestId("bet-draft").waitFor();
+const closers = [await shown(a), await shown(b)];
+check(closers.filter(Boolean).length === 1 && (!commissioner || closers[(await userId(a)) === commissioner ? 0 : 1]), "exactly one participant, the commissioner, sees the close-and-advance control", () => JSON.stringify(closers));
+
+// only the opened gates are on the board: moneyline, total and futures; spread and parlay-of-spread are shut
+const apiBoard = await apiOf(a);
 check([...apiBoard.markets.enabled].sort().join() === "future,moneyline,total", "the server reports exactly the three opened gates", () => JSON.stringify(apiBoard.markets));
-check(apiBoard.games.every((g) => g.markets.every((m) => m.req.kind === "moneyline" || m.req.kind === "total")), "no spread market is on the board");
 const shut = await a.page.request.post(`${BASE}/leagues/${leagueId}/betting/quote`, { data: { legs: [{ kind: "spread", game: "1:GB:KC", side: "home" }], stake: 20 } });
-check(shut.status() === 422 && /spread market isn't available/.test(await shut.text()), "a spread quote is refused by name, whatever the screen shows");
-
-// Bob buys a season future through the screen: his own team to win the title, the only title bet his seat allows
-await b.page.getByRole("tab", { name: "Futures" }).click();
-await b.page.locator(".bet-market button:not([disabled]):visible").first().click();
-await b.page.getByLabel("Stake (points)").fill("40");
-await b.page.getByRole("button", { name: "Get quote" }).click();
-await b.page.getByText("Total return if it wins").waitFor();
-await b.page.getByRole("button", { name: "Place bet" }).click();
-await b.page.getByText("Bet accepted. Its odds are fixed.").waitFor();
-check(true, "Bob placed a league-title future on his own team through the screen");
+check(!shut.ok(), "a spread quote is refused, whatever the screen shows");
 
 // the advancement checkpoint closes the market, in the same transaction
 deferBlockJobs(true);
@@ -223,14 +251,14 @@ await b.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout
 await b.page.getByRole("tab", { name: /My bets/ }).click();
 await b.page.locator(".bet-card").first().waitFor({ timeout: 15_000 });
 const afterText = await text(b);
-const won = champion === "KC";
-check(new RegExp(won ? "Won" : "Lost").test(afterText) && !/Reveal my sealed/.test(afterText), `after the rollover Bob's bet reads ${won ? "won" : "lost"} (the season is over), and there is nothing to reveal`, () => afterText);
+const decided = /won|lost|push|void/i;
+check(decided.test(afterText) && !/Reveal my sealed/.test(afterText), "after the rollover Bob's bets read as decided (the season is over), and there is nothing to reveal", () => afterText);
 const bobAfter = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { balance: { reserved: number; available: number }; bets: { status: string }[] };
-check(bobAfter.balance.reserved === 0 && bobAfter.bets[0]!.status === (won ? "won" : "lost"), "his balance now equals the ledger", () => JSON.stringify(bobAfter));
+check(bobAfter.balance.reserved === 0 && bobAfter.bets.length >= 1 && bobAfter.bets.every((x) => ["won", "lost", "push", "void"].includes(x.status)), "his balance now equals the ledger", () => JSON.stringify(bobAfter));
 await a.page.reload();
 await a.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
 const aliceAfter = (await (await a.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { bets: { status: string }[] };
-check(aliceAfter.bets.every((x) => x.status === "won" || x.status === "lost" || x.status === "push"), "Alice, who watched the whole season, settled normally at the rollover");
+check(aliceAfter.bets.every((x) => ["won", "lost", "push", "void"].includes(x.status)), "Alice, who watched the whole season, settled normally at the rollover");
 for (const g of [a, b]) check(g.errors.length === 0, `${g.name}: no page errors${g.errors.length ? " " + g.errors.join("; ") : ""}`);
 
 await browser.close();

@@ -10,7 +10,7 @@ const on = (): void => {
 
 export function registerBettingRoutes(): void {
   get("/leagues/:id/betting", async (ctx) => (on(), board(ctx.params.id!, requireUser(ctx).id)));
-  post("/leagues/:id/betting/quote", async (ctx) => (on(), quoteBet(ctx.params.id!, requireUser(ctx).id, (ctx.body ?? {}) as { legs?: unknown; stake?: unknown })));
+  post("/leagues/:id/betting/quote", async (ctx) => (on(), quoteBet(ctx.params.id!, requireUser(ctx).id, (ctx.body ?? {}) as { legs?: unknown; offering?: unknown; stake?: unknown })));
   post("/leagues/:id/betting/place", async (ctx) => (on(), placeBet(ctx.params.id!, requireUser(ctx).id, (ctx.body ?? {}) as { token?: unknown; key?: unknown; turn?: unknown })));
   post("/leagues/:id/betting/pass", async (ctx) => (on(), passDraftTurn(ctx.params.id!, requireUser(ctx).id, (ctx.body ?? {}) as { turn?: unknown })));
 }

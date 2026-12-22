@@ -187,9 +187,12 @@ CREATE TABLE IF NOT EXISTS points_accounts (
   reserved    BIGINT NOT NULL CHECK (reserved >= 0),
   -- net points won or lost on settled bets, kept apart from what can be spent
   settled_net BIGINT NOT NULL DEFAULT 0,
+  -- a correction's clawback the wallet could not cover when it was made: kept, and repaid out of later winnings
+  recovery_due BIGINT NOT NULL DEFAULT 0 CHECK (recovery_due >= 0),
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (league_id, user_id)
 );
+ALTER TABLE points_accounts ADD COLUMN IF NOT EXISTS recovery_due BIGINT NOT NULL DEFAULT 0 CHECK (recovery_due >= 0);
 
 CREATE TABLE IF NOT EXISTS points_ledger (
   id              BIGSERIAL PRIMARY KEY,
@@ -285,7 +288,7 @@ CREATE TABLE IF NOT EXISTS betting_game_voids (
   PRIMARY KEY (league_id, season, game_key)
 );
 
--- The betting DRAFT (provisional, awaiting owner approval of order/rounds/absence): one row per market window. It is outside
+-- The betting DRAFT: one row per market window (the fixed board and the turn cursor). It is outside
 -- the league document on purpose, so a selection never invalidates a prepared block and preparation never touches it.
 CREATE TABLE IF NOT EXISTS betting_drafts (
   league_id       TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
@@ -294,10 +297,13 @@ CREATE TABLE IF NOT EXISTS betting_drafts (
   status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'complete')),
   cursor          JSONB NOT NULL,
   version         INTEGER NOT NULL DEFAULT 1,
-  turn_started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  turn_started_at TIMESTAMPTZ NOT NULL DEFAULT now(),  -- informational only: nothing acts on it, there is no turn clock
   completed_at    TIMESTAMPTZ,
   PRIMARY KEY (league_id, window_key)
 );
+-- the fixed board (participants x 3 offerings) and how the draft ended: complete | checkpoint | commissioner
+ALTER TABLE betting_drafts ADD COLUMN IF NOT EXISTS offerings JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE betting_drafts ADD COLUMN IF NOT EXISTS completed_by TEXT;
 
 -- One row per claimed offering. The primary key IS the exclusivity: exactly one selection can ever hold an offering.
 CREATE TABLE IF NOT EXISTS betting_claims (
