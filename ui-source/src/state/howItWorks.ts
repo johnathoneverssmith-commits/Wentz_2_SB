@@ -391,9 +391,16 @@ export const HOW_IT_WORKS: HowTopic[] = [
         ],
       },
       {
+        heading: "The betting draft",
+        body: [
+          "Betting is a draft, not a free-for-all. For each block of games the GMs take turns: on your turn you pick one selection and a stake, or you pass. A selection you take is yours alone: it disappears from the board for everyone else. Taking one side of a game leaves the other side for someone else, and nobody may hold both sides of one market.",
+          "Draft order, rounds and what happens when a GM is away are provisional. The proposal: the order is random for the first block and worst record first after that, reversing each round; three picks each; passing ends your turns; a turn nobody takes within the league's pick timeout is passed for the absent GM (it never places a bet for them). The draft ends when everyone has passed or used their picks. While it is open, the commissioner's checkpoint button waits for it, and a force-advance skips that wait.",
+        ],
+      },
+      {
         heading: "When betting closes",
         body: [
-          "A market is open for the next block of games and closes the moment the league advances past the checkpoint that simulates it. It is a checkpoint, not a clock. A bet is either accepted before that, with its odds fixed, or refused with no points taken.",
+          "The draft for a block closes the moment the league advances past the checkpoint that simulates it. It is a checkpoint, not a clock. A selection is either accepted before that, with its odds fixed, or refused with no points taken, and a refused selection leaves the offering available.",
           "Prices come only from public rosters and the schedule. They never depend on results, and a price you were quoted holds only while nothing it was built from has changed.",
         ],
       },
@@ -407,8 +414,8 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "How bets settle",
         body: [
-          "A bet settles when you have revealed the result, never earlier. A tie on the moneyline, or a result exactly on a spread or total, is returned. In a parlay a returned leg drops out; any lost leg loses the parlay. A canceled game returns the stake.",
-          "If a season ends before you have watched the games a bet depended on, it is not refunded and nothing is posted: the result is settled privately from the real season, sealed, and your points stay set aside until you choose to reveal it on the betting screen.",
+          "Bets settle automatically at the league's own checkpoints, from the games the league has already saved, whether or not anyone has watched them. Nothing waits on you to open a broadcast, so points are never stuck set aside. A tie on the moneyline, or a result exactly on a spread or total, is returned. In a parlay a returned leg drops out; any lost leg loses the parlay. A canceled or never-played game returns the stake.",
+          "What you are shown follows what you have watched. A bet that settled on games you have not watched yet still looks open, its points still look set aside, and a payout is not in your spendable points until you have watched the games. Nobody else's reveals change what you see, and yours change nothing for anyone else.",
         ],
       },
     ],

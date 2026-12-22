@@ -94,22 +94,57 @@ Singles and parlays share `maxOpenExposure` (250). Season futures have their own
 of available (25%), so neither uses the other's room. Both are overridable per server with
 `BETTING_MAX_OPEN_EXPOSURE` / `BETTING_MAX_FUTURES_EXPOSURE` (whole numbers; a bad value is ignored). All provisional.
 
-## Finalization before rollover (no blanket refund)
+## The betting draft (owner-clarified; the details marked PROVISIONAL await approval)
 
-The stage the season rolls over from (`offseasonDepthChart`) is the last moment its games and bracket exist. In that stage,
-before any action runs and under the league row, `sealEndedSeason` finalizes every open bet of the ending season:
+Betting is an exclusive, turn-based draft, not concurrent placement, and it is separate from the fantasy player draft.
 
-1. a bet the owner's own reveals already cover is settled as usual;
-2. every other bet of a seated owner is **sealed**: its authoritative outcome (from the season's saved games and bracket,
-   never from reveal state) is stored on the bet and posted nowhere. The wallet, the ledger, the board, the API and every
-   other participant are unchanged by it; the points stay reserved, and a sealed bet does not count toward this season's
-   exposure limits. It posts only when the owner reveals it (`POST .../betting/reveal`), which is their own reveal of
-   their own bets;
-3. a participant with no seat has no one to keep it from, so their outcome posts directly.
+**Flow.** One draft per market window (the block of games a checkpoint will simulate; the season's futures ride the first
+window's draft). GMs take turns: one selection and a stake, or a pass. Turn, availability, eligibility, quote and balance are
+validated in ONE transaction; a rejection leaves the offering available, the turn where it was, and every balance unchanged.
+An accepted selection is removed from every other GM's board. A selection is judged at the turn number the GM was shown; a stale
+or foreign turn is a 409.
 
-A game never played, or a postseason that produced no champion, settles void (the canceled-game rule). A fault in this step
-is rolled back to a savepoint and logged; the league still advances, and the bets are held as "unresolved" (open, past
-season), never refunded.
+**Offering identity (approved).** `kind|subject|line|side`: moneyline/spread/total = the game, its quoted number and the side;
+futures = the market and the team. A selection claims exactly that one offering, never a larger market. The primary key of
+`betting_claims` is the exclusivity, so even two simultaneous claims leave one row. Decisions taken as recommended:
+- **Opposite sides:** the other side stays open for others; nobody may hold both sides of one market.
+- **Alternative lines:** each line is its own offering (the server quotes one line per market today).
+- **Futures:** each team is its own offering per market (one claim per team per market).
+- **Parlays:** a parlay claims every leg atomically, all or nothing, as one pick.
+
+**Order, rounds, completion, absence (PROVISIONAL, awaiting approval).**
+- Order: seeded random for the first window; after games exist, worst record first; snake (round 2 reverses).
+- Rounds: up to 3 selections each (`DRAFT_ROUNDS`). A pass ends that GM's participation.
+- Completion: nobody left on the clock (all passed or used their picks), or the checkpoint closes the window.
+- Absence: a turn nobody takes within the league's `pickTimeoutHours` is passed for the absent GM. It never places a bet.
+
+**The one new advancement gate (PROPOSED, awaiting approval).** While a window's draft has begun and a GM is on the clock, a GM's
+press of the season checkpoint button (`readyUp`, commissioner stages) is refused, naming who is on the clock. It cannot stall:
+turns expire, the force-advance carries no seat and skips it, and a draft nobody has opened has no gate. A selection, a pass or
+preparation finishing never sets or clears readiness. Everything else in `phases.ts` is unchanged.
+
+**Storage and preparation.** `betting_drafts` and `betting_claims` are outside the league document: a selection never invalidates
+a prepared block, and preparation never reads or closes a draft. The checkpoint closes the draft with the window.
+
+**Lock order.** league row (advance only) -> window row -> draft row -> wallet rows. Placement takes the window FOR SHARE NOWAIT,
+then the draft row, then the wallet; it never takes the league row. `ensureDraft` reads before it inserts so that a window an
+advancement is closing cannot hold a placement up.
+
+## Settlement at the shared checkpoint (replaces owner-reveal settlement)
+
+Bets post inside the advance transaction that leaves a block (`settleAtCheckpoint`, from `db.ts`, under the league row lock, after
+the windows close, in a savepoint): every open bet whose legs are decided in the league's SAVED games and bracket posts to the
+ledger, in ascending user order, idempotently, whoever has watched what. It reads no reveal marker, no prepared result and no
+re-simulation. A game that was never played in a block that was simulated is void (stake returned), not lost. Division futures
+decide when the regular season is complete, title futures from the saved bracket's champion. Before the rollover clears the
+games, `finalizeEndedSeason` forces whatever was never decided to void. No stake is left reserved indefinitely.
+
+**What a GM is shown (privacy; PROVISIONAL, awaiting the owner's decision on reveal rules).** A bet that posted on games its owner
+has not been allowed to see (judged only from that owner's own reveal markers) is hidden: it looks open, its stake counts as
+reserved and at risk, and a payout it would have made is not in the available points shown or spendable, so no balance, receipt,
+limit or refusal can reveal a result. It stops being hidden when the owner's own reveals reach it. Bets of a season the league
+has left are not hidden. The alternative (moving every GM's reveal marker to the block end at the checkpoint) changes reveal
+rules and is not done.
 
 ## Ledger
 
@@ -120,7 +155,7 @@ will not be played is voided with `voidGame`; its legs return at 1.00. The same 
 ## Departure, removal, firing
 
 The wallet belongs to (user, league) and is kept. Open bets stay live and settle by the reveals of every human GM when the
-owner has no seat. A bet is never canceled by a seat change. A bet still open when the season ends is sealed (above), not refunded. `openBetsAgainst` reports open bets that touch a newly taken
+owner has no seat. A bet is never canceled by a seat change. A bet still open when the season ends is posted from the saved season at the rollover (above), not refunded. `openBetsAgainst` reports open bets that touch a newly taken
 team; nothing is hooked to it yet (see limits).
 
 ## Not done / limits

@@ -151,3 +151,21 @@ export async function sweepDraft(leagueId: string, windowKey: string, pickTimeou
     c.release();
   }
 }
+
+/**
+ * THE ONE NEW ADVANCEMENT GATE (proposed; awaiting owner approval). When betting is on and this window's draft has begun and is
+ * not over, a GM's press of the season's checkpoint button is refused, naming who is on the clock. It cannot stall a league:
+ * a turn expires (the pick timeout passes for the absent), the commissioner's force-advance carries no seat and skips it, and a
+ * draft nobody has opened has nobody on the clock. Preparation finishing, a selection, or a pass never sets or clears readiness.
+ */
+export async function bettingDraftBlocks(c: pg.PoolClient, leagueId: string, windowKey: string, pickTimeoutHours: number): Promise<string | null> {
+  // lock order: window row, then draft row (a placement holds the window FOR SHARE and then wants the draft; taking them the other way
+  // round here would be a cycle). The row may not exist yet, in which case no placement can be holding it.
+  await c.query(`SELECT 1 FROM betting_market_locks WHERE league_id = $1 AND lock_key = $2 FOR UPDATE`, [leagueId, windowKey]);
+  const row = await lockDraft(c, leagueId, windowKey, pickTimeoutHours); // applies the absence policy first, so an absent GM never holds the gate
+  if (!row || row.status !== "open") return null;
+  const at = onTheClock(row.cursor);
+  if (!at) return null;
+  const who = await c.query<{ name: string }>(`SELECT name FROM users WHERE id = $1`, [at.user]);
+  return who.rows[0]?.name ?? "a GM";
+}

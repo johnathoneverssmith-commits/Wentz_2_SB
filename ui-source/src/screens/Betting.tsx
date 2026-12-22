@@ -98,7 +98,8 @@ export function Betting() {
     setBusy(true);
     try {
       // the same key on a retry is the same bet: a dropped answer can never place it twice
-      await session.client.bettingPlace(session.leagueId, quote.token, placeKey.current);
+      if (!board?.draft) throw new Error("The betting draft isn't open.");
+      await session.client.bettingPlace(session.leagueId, quote.token, placeKey.current, board.draft.turn);
       setNotice("Bet accepted. Its odds are fixed.");
       setSlip([]);
       await load();
@@ -113,20 +114,23 @@ export function Betting() {
 
   const team = board?.ownTeam ?? session.teamCode;
   const open = board?.bets.filter((b) => b.status === "open") ?? [];
-  const sealed = board?.bets.filter((b) => b.status === "sealed") ?? [];
-  const settled = board?.bets.filter((b) => b.status !== "open" && b.status !== "sealed") ?? [];
-  const reveal = async () => {
+  const settled = board?.bets.filter((b) => b.status !== "open") ?? [];
+  const pass = async () => {
+    if (!board?.draft) return;
     setBusy(true);
     try {
-      const out = await session.client.bettingReveal(session.leagueId);
-      setNotice(out.revealed === 1 ? "1 sealed bet revealed and settled." : `${out.revealed} sealed bets revealed and settled.`);
-      await load();
+      await session.client.bettingPass(session.leagueId, board.draft.turn);
+      setNotice("You passed. You take no more turns in this betting draft.");
+      setSlip([]);
+      setQuote(null);
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Nothing was revealed.");
+      setNotice(e instanceof Error ? e.message : "The pass was not recorded.");
     } finally {
+      await load();
       setBusy(false);
     }
   };
+  const draft = board?.draft ?? null;
 
   return (
     <GdPage code={team} className="betting">
@@ -162,6 +166,32 @@ export function Betting() {
               </ul>
             )}
           </section>
+
+          {draft && (
+            <section className="ui-surface bet-draft" aria-label="Betting draft" data-testid="bet-draft">
+              <h2>Betting draft</h2>
+              {draft.status === "open" && draft.onTheClock ? (
+                <p className="bet-note" data-testid="bet-turn">
+                  {draft.yourTurn ? "It's your turn." : `${draft.onTheClock.name} is on the clock.`} Round {draft.round} of {draft.rounds}. Take a selection and a stake, or pass. A selection you take leaves the board for everyone else.
+                </p>
+              ) : (
+                <p className="bet-note">The betting draft for this block is over. What is left is not available to anyone.</p>
+              )}
+              <ol className="bet-order">
+                {draft.order.map((o) => (
+                  <li key={o.user}>
+                    {o.name}{o.you ? " (you)" : ""}: {o.picks} of {draft.rounds} picks{o.passed ? ", passed" : ""}
+                  </li>
+                ))}
+              </ol>
+              {draft.status === "open" && draft.yourTurn && (
+                <button type="button" className="gd-btn" disabled={busy} onClick={() => void pass()}>
+                  Pass (no more turns this block)
+                </button>
+              )}
+              <p className="bet-note">Draft order, rounds and the absent-GM rule are provisional, awaiting owner approval.</p>
+            </section>
+          )}
 
           <div className="bet-layout">
             <div>
@@ -215,20 +245,8 @@ export function Betting() {
                 {open.map((b) => (
                   <BetCard key={b.id} b={b} />
                 ))}
-                {sealed.length > 0 && (
-                  <>
-                    <h3>Sealed</h3>
-                    <p className="bet-note">These bets depended on games you had not watched when their season ended. Their results are kept from you, and your points stay set aside, until you reveal them.</p>
-                    <button type="button" className="gd-btn" disabled={busy} onClick={() => void reveal()}>
-                      Reveal my sealed bets
-                    </button>
-                    {sealed.map((b) => (
-                      <BetCard key={b.id} b={b} />
-                    ))}
-                  </>
-                )}
                 <h3>Settled</h3>
-                {settled.length === 0 && <p className="bet-note">Nothing has settled yet. A bet settles when you reveal its result.</p>}
+                {settled.length === 0 && <p className="bet-note">Nothing is shown as settled yet. Bets settle at the league's checkpoints, and a result appears here once you have watched the games it depends on.</p>}
                 {settled.map((b) => (
                   <BetCard key={b.id} b={b} />
                 ))}
@@ -282,7 +300,7 @@ export function Betting() {
                       ))}
                     </ul>
                   </details>
-                  <button type="button" className="gd-btn gd-go" disabled={busy} onClick={() => void place()}>
+                  <button type="button" className="gd-btn gd-go" disabled={busy || !draft?.yourTurn} title={draft?.yourTurn ? undefined : "You can place a bet only on your turn."} onClick={() => void place()}>
                     Place bet
                   </button>
                 </div>

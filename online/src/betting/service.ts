@@ -481,7 +481,7 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
       // the same key again is the same bet: answered from the record, debited once
       const prior = await c.query<BetRow>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 AND placement_key = $3`, [leagueId, userId, key]);
       if (prior.rows[0]) {
-        const replayBalance = await balanceOf(c, leagueId, userId);
+        const replayBalance = await shownBalance(c, leagueId, s, userId);
         await c.query("COMMIT");
         return { bet: betView(prior.rows[0], s.season), balance: replayBalance, replay: true };
       }
@@ -492,10 +492,16 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
       // and every balance exactly as they were.
       const draft = await lockDraft(c, leagueId, window.lockKey, pickTimeout);
       assertTurn(draft, userId, body.turn);
-      checkStakeFor(type, terms.stake, bal.available);
-      if (bal.available < terms.stake) throw new Refusal("You don't have enough available points for that.", "insufficient");
+      // what this participant may spend is what they are SHOWN: a payout whose result they have not been allowed to see yet is not
+      // spendable, and a hidden stake still counts as at risk, so neither a refusal nor an acceptance can reveal a result
+      const hid = hiddenEffect(await hiddenSettled(c, leagueId, s, userId));
+      const spendable = bal.available - hid.back;
+      checkStakeFor(type, terms.stake, spendable);
+      if (spendable < terms.stake) throw new Refusal("You don't have enough available points for that.", "insufficient");
       const lim = exposureLimits();
       const open = await exposureOf(c, leagueId, userId, s.season);
+      open.singles += hid.open.singles;
+      open.futures += hid.open.futures;
       if (type === "future") {
         if (open.futures + terms.stake > lim.futures) throw new Refusal(`That would put more than ${lim.futures} points at risk on season futures at once.`, "exposure");
       } else if (open.singles + terms.stake > lim.singles) {
@@ -511,7 +517,7 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
       await claimOfferings(c, leagueId, window.lockKey, userId, id, terms.legs);
       const next = await recordTurn(c, draft, "pick");
       const row = await c.query<BetRow>(`SELECT * FROM bets WHERE id = $1`, [id]);
-      const balance = await balanceOf(c, leagueId, userId);
+      const balance = await shownBalance(c, leagueId, s, userId);
       await c.query("COMMIT");
       return { bet: betView(row.rows[0]!, s.season), balance, replay: false, draft: { turn: next.version, status: next.status } };
     } catch (err) {
@@ -665,7 +671,6 @@ export async function board(leagueId: string, userId: string) {
       games: [] as typeof games,
       futures: null as unknown,
       excludedTeams: [] as { team: string; reason: string }[],
-      sealedCount: 0,
       bets: [] as ReturnType<typeof betView>[],
       settlement: settlementRules,
     };
@@ -680,10 +685,18 @@ export async function board(leagueId: string, userId: string) {
     await wallet.lockAccount(account, W(leagueId, userId));
     const fresh = (await account.query<{ state: LeagueState }>(`SELECT state FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]?.state;
     if (!fresh) throw new ActionError("No such league.", 404);
-    await settleUser(account, leagueId, fresh, userId);
-    const balance = await balanceOf(account, leagueId, userId);
+    // Nothing is settled here: that happened at the checkpoint. What this does is show a participant only what they may see.
+    const hidden = await hiddenSettled(account, leagueId, fresh, userId);
+    const eff = hiddenEffect(hidden);
+    const hiddenIds = new Set(hidden.map((b) => b.id));
+    const raw = await balanceOf(account, leagueId, userId);
+    const balance = { ...raw, available: raw.available - eff.back, reserved: raw.reserved + eff.stake, settledNet: raw.settledNet - eff.net };
     const exposure = await exposureOf(account, leagueId, userId, s.season);
-    const bets = await account.query<BetRow>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 ORDER BY placed_at DESC LIMIT 200`, [leagueId, userId]);
+    exposure.singles += eff.open.singles;
+    exposure.futures += eff.open.futures;
+    const betRows = await account.query<BetRow>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 ORDER BY placed_at DESC LIMIT 200`, [leagueId, userId]);
+    // a hidden result looks exactly like an open bet: same status, no return, no leg results, no settle time
+    const bets = { rows: betRows.rows.map((b) => (hiddenIds.has(b.id) ? { ...b, status: "open", returned: null, leg_results: null, settled_at: null } : b)) };
     await account.query("COMMIT");
     const lim = exposureLimits();
     return {
@@ -714,7 +727,6 @@ export async function board(leagueId: string, userId: string) {
       games,
       futures,
       excludedTeams: [...excluded.entries()].map(([team, reason]) => ({ team, reason: `You ${reason} ${team} this season.` })),
-      sealedCount: bets.rows.filter((b) => b.status === "sealed").length,
       bets: bets.rows.map((b) => betView(b, s.season)),
       settlement: settlementRules,
     };
@@ -772,141 +784,122 @@ async function revealersFor(c: pg.PoolClient, leagueId: string, s: LeagueState, 
 }
 
 /**
- * Settles one participant's open bets of the CURRENT season from what they have revealed, and nothing else. The caller holds
- * the participant's wallet row. A bet from a season the league has since left is never touched here: it was sealed before the
- * rollover (`sealEndedSeason`), or it is held as unresolved, but it is never refunded merely because a year went by.
+ * WHAT A LEG'S SAVED RESULT IS, from the league's own saved games and bracket, never from anyone's reveal state. `null` means the
+ * leg is not decided yet. Used only at a shared checkpoint (the advance that leaves a block), or when finalizing a season.
+ *
+ *  - a game in a block that has been simulated: its score; a game that was never played (canceled, voided, restored) is void;
+ *  - a game in a block that has not been simulated yet: undecided;
+ *  - a division future: decided once every regular-season game has been played (or the postseason has begun);
+ *  - a title future: decided by the saved bracket's champion.
+ * `below`: the first week NOT yet final in this transaction (a block that ran inline in it); `force`: the season is over, so
+ * whatever was never decided is void rather than waiting forever.
  */
-async function settleUser(c: pg.PoolClient, leagueId: string, s: LeagueState, userId: string, as: Revealed | null = null): Promise<number> {
-  const open = await c.query<BetRow & { user_id: string }>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 AND status = 'open' AND season = $3 ORDER BY placed_at`, [leagueId, userId, s.season]);
-  if (!open.rowCount) return 0;
+function finalLegResult(leg: Leg, s: LeagueState, voids: Set<string>, below: number, force: boolean): LegResult | null {
+  if (leg.game) {
+    if (voids.has(gameKey(leg.game.week, leg.game.home, leg.game.away))) return "void";
+    if (leg.game.week >= below) return force ? "void" : null;
+    const g = s.games.find((x) => x.phase === "REG" && x.week === leg.game!.week && x.homeTeam === leg.game!.home && x.awayTeam === leg.game!.away);
+    if (g?.played) return settleGameLeg(leg, { homeScore: g.homeScore, awayScore: g.awayScore });
+    const lastPlayed = s.games.reduce((m, x) => (x.phase === "REG" && x.played ? Math.max(m, x.week) : m), 0);
+    return force || leg.game.week < lastPlayed ? "void" : null;
+  }
+  const regularDone = s.schedule.filter((g) => g.phase === "REG").every((g) => s.games.some((x) => x.phase === "REG" && x.played && x.week === g.week && x.homeTeam === g.homeTeam && x.awayTeam === g.awayTeam));
+  if (leg.kind === "division") {
+    if (!regularDone && !s.bracket && !force) return null;
+    const st = authoritativeStandings({ teams: s.teams, config: s.config, games: s.games });
+    if (!st) return force ? "void" : null;
+    return [...st.AFC.divisionWinners, ...st.NFC.divisionWinners].includes(leg.team!) ? "won" : "lost";
+  }
+  if (s.bracket?.champion) return s.bracket.champion === leg.team ? "won" : "lost";
+  return force ? "void" : null;
+}
+
+/**
+ * SETTLEMENT AT THE SHARED CHECKPOINT. Called by `withLeague` inside the advancement's own transaction, under the league row
+ * lock and after the market windows close, for the advance that LEAVES a block: every open bet of the season whose legs are now
+ * decided in the league's saved truth posts to the ledger, once, whoever has watched what. Nothing here reads a reveal marker, a
+ * prepared result or a re-simulation; it reads the games the league already saved. Each participant's wallet row is taken in
+ * ascending user order. Idempotent: a bet that is no longer open is never touched, so a retried advance settles once.
+ *
+ * What a participant is SHOWN of it is a separate matter (`hiddenSettled`): a result they have not been allowed to see stays
+ * out of their balances, receipts and limits until their own reveals reach it.
+ */
+export async function settleAtCheckpoint(c: pg.PoolClient, leagueId: string, s: LeagueState, started: readonly { kind: string; phase?: string; from?: number }[] = [], opts: { force?: boolean } = {}): Promise<number> {
+  const force = opts.force === true;
+  const below = started.reduce((m, j) => (j.kind === "block" && j.phase === "REG" && j.from != null ? Math.min(m, j.from) : m), Number.POSITIVE_INFINITY);
+  const users = (await c.query<{ user_id: string }>(`SELECT DISTINCT user_id FROM bets WHERE league_id = $1 AND status = 'open' AND season = $2 ORDER BY user_id`, [leagueId, s.season])).rows.map((r) => r.user_id);
+  if (!users.length) return 0;
   const voidRows = await c.query<{ game_key: string }>(`SELECT game_key FROM betting_game_voids WHERE league_id = $1 AND season = $2`, [leagueId, s.season]);
   const voids = new Set(voidRows.rows.map((r) => r.game_key));
-  const rv = as ?? revealedFor(s, (await revealersFor(c, leagueId, s, [userId])).get(userId)!);
   let settled = 0;
-  for (const b of open.rows) {
-    const results = b.legs.map((l) => legResult(l, s, rv, voids));
-    if (!results.includes("lost") && results.some((r) => r === null)) continue;
-    const out = settleFromLegs(Number(b.stake), b.legs, results.map((r) => r ?? "void"));
-    // a leg that is still unknown on a lost parlay is not reported as void: only the known ones are recorded
-    if (await applySettlement(c, leagueId, userId, b.id, Number(b.stake), out.status, out.totalReturn, results.map((r) => r ?? null))) settled++;
+  for (const u of users) {
+    await wallet.lockAccount(c, W(leagueId, u));
+    const open = await c.query<BetRow>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 AND status = 'open' AND season = $3 ORDER BY placed_at FOR UPDATE`, [leagueId, u, s.season]);
+    for (const b of open.rows) {
+      const results = b.legs.map((l) => finalLegResult(l, s, voids, below, force));
+      if (!results.includes("lost") && results.some((r) => r === null)) continue;
+      const out = settleFromLegs(Number(b.stake), b.legs, results.map((r) => r ?? "void"));
+      if (await applySettlement(c, leagueId, u, b.id, Number(b.stake), out.status, out.totalReturn, results)) settled++;
+    }
   }
   return settled;
 }
 
-/** Settles every participant with open bets (or one), each under their own wallet row, in ascending user order. */
-export async function settleOpenBets(c: pg.PoolClient, leagueId: string, s: LeagueState, userId?: string): Promise<number> {
-  const users = userId
-    ? [userId]
-    : (await c.query<{ user_id: string }>(`SELECT DISTINCT user_id FROM bets WHERE league_id = $1 AND status = 'open' AND season = $2 ORDER BY user_id`, [leagueId, s.season])).rows.map((r) => r.user_id);
-  let n = 0;
-  for (const u of users) {
-    await wallet.lockAccount(c, W(leagueId, u));
-    n += await settleUser(c, leagueId, s, u);
-  }
-  return n;
-}
+/** Kept for callers that settle "what is decided now" without a block (tests, tools). */
+export const settleOpenBets = (c: pg.PoolClient, leagueId: string, s: LeagueState): Promise<number> => settleAtCheckpoint(c, leagueId, s);
+
+/** The season is over: settle everything that can be, and void what was never decided. Called before the rollover clears the games. */
+export const finalizeEndedSeason = (c: pg.PoolClient, leagueId: string, s: LeagueState): Promise<number> => settleAtCheckpoint(c, leagueId, s, [], { force: true });
 
 /**
- * THE AUTHORITATIVE RESULT of one leg, from the league's own saved games and bracket, never from anyone's reveal state.
- * Used only to seal a bet once its season is over. A game that was never played (or has no record) settles void: a canceled
- * game returns its stake, which is the rule for any canceled game; it is not a refund of convenience.
+ * PRIVACY. A bet is posted at the checkpoint, but its owner may not have been shown the games it depends on. Those bets are
+ * "hidden": they appear as open, their stake counts as reserved and at risk, and a payout they would have received is not in the
+ * available points they see or may spend. The moment the owner's own reveals cover a bet it stops being hidden. Judged only from
+ * that owner's reveal markers (never anyone else's), and never from a bet of a season the league has left (those results are public).
  */
-function authoritativeLegResult(leg: Leg, s: LeagueState, voids: Set<string>): LegResult {
-  if (leg.game) {
-    if (voids.has(gameKey(leg.game.week, leg.game.home, leg.game.away))) return "void";
-    const g = s.games.find((x) => x.phase === "REG" && x.week === leg.game!.week && x.homeTeam === leg.game!.home && x.awayTeam === leg.game!.away);
-    return g?.played ? settleGameLeg(leg, { homeScore: g.homeScore, awayScore: g.awayScore }) : "void";
-  }
-  if (leg.kind === "division") {
-    const st = authoritativeStandings({ teams: s.teams, config: s.config, games: s.games });
-    if (!st) return "void"; // no complete regular season to read a division winner from
-    return [...st.AFC.divisionWinners, ...st.NFC.divisionWinners].includes(leg.team!) ? "won" : "lost";
-  }
-  // champion
-  const b = s.bracket;
-  if (b?.champion) return b.champion === leg.team ? "won" : "lost";
-  return "void"; // the postseason never produced a champion: nothing to settle against
-}
-
-/**
- * FINALIZATION BEFORE ROLLOVER. Called by `withLeague` under the league row lock, before any action that runs while the
- * season is over but not yet rolled (the stage the rollover leaves from), while the season's games and bracket still exist.
- *
- * For every participant with open bets of the ending season, in ascending user order, each under their own wallet row:
- *   1. a bet the owner's own reveals already cover is settled exactly as it would have been (they have seen what it depends on);
- *   2. every other bet is SEALED: its authoritative outcome is stored on the bet and posted nowhere. Their points stay set aside
- *      and nothing in any response, ledger row or balance distinguishes a sealed winner from a sealed loser. It is posted only
- *      when the owner asks (`revealSealed`), which is their own reveal of their own bets;
- *   3. a participant with no seat any more has no one to keep it from, so their outcome posts directly.
- *
- * It reads results; it never feeds a quote, an acceptance, an AI decision or a market. Idempotent.
- */
-export async function sealEndedSeason(c: pg.PoolClient, leagueId: string, s: LeagueState): Promise<{ settled: number; sealed: number }> {
-  const users = (await c.query<{ user_id: string }>(`SELECT DISTINCT user_id FROM bets WHERE league_id = $1 AND status = 'open' AND season = $2 ORDER BY user_id`, [leagueId, s.season])).rows.map((r) => r.user_id);
-  if (!users.length) return { settled: 0, sealed: 0 };
+async function hiddenSettled(c: pg.PoolClient | typeof pool, leagueId: string, s: LeagueState, userId: string): Promise<BetRow[]> {
+  const rows = await c.query<BetRow>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 AND season = $3 AND status IN ('won','lost','push','void')`, [leagueId, userId, s.season]);
+  if (!rows.rowCount) return [];
   const voidRows = await c.query<{ game_key: string }>(`SELECT game_key FROM betting_game_voids WHERE league_id = $1 AND season = $2`, [leagueId, s.season]);
   const voids = new Set(voidRows.rows.map((r) => r.game_key));
-  const humans = s.gms.filter((g) => g.isHuman).map((g) => g.id);
-  const seats = await c.query<{ user_id: string; gm_id: string }>(`SELECT user_id, gm_id FROM franchises WHERE league_id = $1 AND user_id = ANY($2)`, [leagueId, users]);
-  const seated = new Set(seats.rows.filter((r) => humans.includes(r.gm_id)).map((r) => r.user_id));
-  let settled = 0;
-  let sealed = 0;
-  for (const u of users) {
-    await wallet.lockAccount(c, W(leagueId, u));
-    settled += await settleUser(c, leagueId, s, u);
-    const rest = await c.query<BetRow>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 AND status = 'open' AND season = $3 ORDER BY placed_at FOR UPDATE`, [leagueId, u, s.season]);
-    for (const b of rest.rows) {
-      const results = b.legs.map((l) => authoritativeLegResult(l, s, voids));
-      const out = settleFromLegs(Number(b.stake), b.legs, results);
-      if (!seated.has(u)) {
-        if (await applySettlement(c, leagueId, u, b.id, Number(b.stake), out.status, out.totalReturn, results)) settled++;
-        continue;
-      }
-      const upd = await c.query(
-        `UPDATE bets SET status = 'sealed', sealed_status = $3, sealed_return = $4, sealed_legs = $5, sealed_at = now() WHERE id = $1 AND league_id = $2 AND status = 'open'`,
-        [b.id, leagueId, out.status, out.totalReturn, JSON.stringify(results)],
-      );
-      if (upd.rowCount) sealed++;
-    }
-  }
-  return { settled, sealed };
+  const rv = revealedFor(s, await gmsOf(c, leagueId, s, userId));
+  return rows.rows.filter((b) => {
+    const seen = b.legs.map((l) => legResult(l, s, rv, voids));
+    return !(seen.includes("lost") || seen.every((r) => r !== null));
+  });
 }
 
-/**
- * The owner reveals their own sealed bets (all of them, or one season's): each is posted exactly as if it had settled when
- * its games were watched. Idempotent; nobody else can do this for them, and nothing else posts a sealed bet.
- */
-export async function revealSealed(leagueId: string, userId: string, body: { season?: unknown } = {}) {
-  const season = body.season === undefined ? null : body.season;
-  if (season !== null && (typeof season !== "number" || !Number.isInteger(season))) throw new ActionError("Name a season as a whole number, or none.", 400);
-  const c = await pool.connect();
-  try {
-    await c.query("BEGIN");
-    await c.query(`SET LOCAL lock_timeout = '20s'`);
-    const has = await c.query(`SELECT 1 FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [leagueId, userId]);
-    if (!has.rowCount) throw new ActionError("Betting is for the GMs in this league.", 403);
-    await wallet.lockAccount(c, W(leagueId, userId));
-    const rows = await c.query<BetRow>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 AND status = 'sealed' ${season === null ? "" : "AND season = $3"} ORDER BY placed_at FOR UPDATE`, season === null ? [leagueId, userId] : [leagueId, userId, season]);
-    let revealed = 0;
-    for (const b of rows.rows) {
-      const status = b.sealed_status as "won" | "lost" | "push" | "void";
-      const upd = await c.query(`UPDATE bets SET status = $3, returned = $4, leg_results = $5, settled_at = now() WHERE id = $1 AND league_id = $2 AND status = 'sealed'`, [b.id, leagueId, status, b.sealed_return, JSON.stringify(b.sealed_legs)]);
-      if (!upd.rowCount) continue;
-      if (status === "won" || status === "lost") await wallet.settle(c, W(leagueId, userId), `bet:${b.id}`, Number(b.sealed_return));
-      else await wallet.release(c, W(leagueId, userId), `bet:${b.id}`);
-      revealed++;
-    }
-    const balance = await balanceOf(c, leagueId, userId);
-    const bets = await c.query<BetRow>(`SELECT * FROM bets WHERE league_id = $1 AND user_id = $2 ORDER BY placed_at DESC LIMIT 200`, [leagueId, userId]);
-    const now = (await c.query<{ season: number }>(`SELECT season FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]?.season ?? 0;
-    await c.query("COMMIT");
-    return { revealed, balance, bets: bets.rows.map((b) => betView(b, now)) };
-  } catch (err) {
-    await c.query("ROLLBACK").catch(() => undefined);
-    throw asActionError(err);
-  } finally {
-    c.release();
+/** The GM seats whose reveals judge a user: their own; someone with no human seat is judged by every human GM's. */
+async function gmsOf(c: pg.PoolClient | typeof pool, leagueId: string, s: LeagueState, userId: string): Promise<string[]> {
+  const humans = s.gms.filter((g) => g.isHuman).map((g) => g.id);
+  const r = await c.query<{ gm_id: string }>(`SELECT gm_id FROM franchises WHERE league_id = $1 AND user_id = $2`, [leagueId, userId]);
+  const gm = r.rows[0]?.gm_id;
+  return gm && humans.includes(gm) ? [gm] : humans;
+}
+
+/** The balance a participant is shown: the ledger's, less what only a hidden (not yet revealed) result would have changed. */
+async function shownBalance(c: pg.PoolClient, leagueId: string, s: LeagueState, userId: string) {
+  const raw = await balanceOf(c, leagueId, userId);
+  const eff = hiddenEffect(await hiddenSettled(c, leagueId, s, userId));
+  return { ...raw, available: raw.available - eff.back, reserved: raw.reserved + eff.stake, settledNet: raw.settledNet - eff.net };
+}
+
+/** What hiding those bets takes out of the balance the participant sees. */
+function hiddenEffect(hidden: readonly BetRow[]) {
+  let back = 0;
+  let stake = 0;
+  let net = 0;
+  const open = { singles: 0, futures: 0 };
+  for (const b of hidden) {
+    const st = Number(b.stake);
+    const ret = Number(b.returned ?? 0);
+    back += ret;
+    stake += st;
+    if (b.status === "won" || b.status === "lost") net += ret - st;
+    if (b.type === "future") open.futures += st;
+    else open.singles += st;
   }
+  return { back, stake, net, open };
 }
 
 async function applySettlement(c: pg.PoolClient, leagueId: string, userId: string, betId: string, stake: number, status: "won" | "lost" | "push" | "void", back: number, legResults: (LegResult | null)[]): Promise<boolean> {

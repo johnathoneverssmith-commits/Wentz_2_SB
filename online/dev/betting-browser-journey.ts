@@ -116,6 +116,25 @@ await a.page.getByText(/Week 1/).first().waitFor();
 const reasons = await a.page.locator(".bet-why").allInnerTexts();
 check(reasons.some((r) => /bet against GB|GB's games/.test(r)), "own-team restrictions are explained on the markets");
 
+// THE DRAFT. Alice is put first on the clock (the journey fixes the order; a real league's is provisional). Bob cannot select yet.
+type Api = { draft: { turn: number; yourTurn: boolean } | null; balance: { available: number; reserved: number }; games: { game: string; markets: { req: unknown; blocked: string | null }[] }[] };
+const apiOf = async (g: typeof a) => (await (await g.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as Api;
+const userId = async (g: typeof a) => (await pool.query<{ id: string }>(`SELECT id FROM users WHERE name_folded = $1`, [g.name.toLowerCase()])).rows[0]!.id;
+await pool.query(`UPDATE betting_drafts SET cursor = jsonb_build_object('order', jsonb_build_array($2::text, $3::text), 'turn', 0, 'round', 1, 'done', '[]'::jsonb, 'picks', '{}'::jsonb) WHERE league_id = $1`, [leagueId, await userId(a), await userId(b)]);
+await a.page.reload();
+await a.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
+await a.page.getByTestId("bet-turn").waitFor();
+const turnText = await a.page.getByTestId("bet-turn").innerText();
+check(/It's your turn/.test(turnText), "Alice sees that it is her turn", () => turnText);
+const bobBoard0 = await apiOf(b);
+const offered = (v: Api) => v.games.reduce((n, g) => n + g.markets.length, 0);
+const offeredBefore = offered(bobBoard0);
+const bobMarket = bobBoard0.games.flatMap((g) => g.markets).find((m) => !m.blocked)!;
+const bobQuote = (await (await b.page.request.post(`${BASE}/leagues/${leagueId}/betting/quote`, { data: { legs: [bobMarket.req], stake: 20 } })).json()) as { token: string };
+const early = await b.page.request.post(`${BASE}/leagues/${leagueId}/betting/place`, { data: { token: bobQuote.token, key: `early-${stamp}-12345`, turn: bobBoard0.draft!.turn } });
+const bobAfterEarly = await apiOf(b);
+check(early.status() === 409 && /isn't your turn/.test(await early.text()) && bobAfterEarly.balance.reserved === 0, "Bob is refused out of turn and his points do not move");
+
 // Alice picks the first open market, quotes, places
 const pick = a.page.locator(".bet-market button:not([disabled])").first();
 await pick.click();
@@ -134,7 +153,10 @@ await a.page.waitForFunction(() => /Reserved on open bets\s*40 pts/i.test(docume
 const t2 = await text(a);
 check(/Reserved on open bets\s*40 pts/i.test(t2) && /Available\s*560 pts/i.test(t2), "reserved and available points moved by exactly the stake", () => t2);
 
-// Bob sees none of it, with his own untouched balance
+// Bob sees none of it, with his own untouched balance, and the selection is gone from his board
+const bobBoard1 = await apiOf(b);
+check(offered(bobBoard1) === offeredBefore - 1, "the one selection Alice took has left Bob's board (and only that one)", () => `${offeredBefore} -> ${offered(bobBoard1)}`);
+check(bobBoard1.draft!.yourTurn === true, "the turn has passed to Bob");
 await b.page.reload();
 await b.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
 await b.page.waitForTimeout(1500);
@@ -185,6 +207,13 @@ await withLeague(leagueId, async ({ state }) => {
   state.stage = "offseasonDepthChart";
   return { result: null, state: state as LeagueState, events: [] };
 });
+// the stage change above WAS a shared checkpoint: bets posted to the ledger from the saved season. Bob watched none of it.
+const bobId = await userId(b);
+const bobDb = (await pool.query<{ available: string; reserved: string }>(`SELECT available, reserved FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [leagueId, bobId])).rows[0]!;
+check(Number(bobDb.reserved) === 0, "the checkpoint posted Bob's bet to the ledger: nothing is left reserved");
+const bobHidden = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { balance: { reserved: number; available: number }; bets: { status: string; returned: number | null }[] };
+check(bobHidden.balance.reserved === bobBefore.balance.reserved && bobHidden.balance.available === bobBefore.balance.available, "yet Bob is shown the same balance: nothing leaks before he has watched", () => JSON.stringify(bobHidden.balance));
+check(bobHidden.bets.every((x) => x.status === "open" && x.returned === null), "and his bet still reads as open, with no returned amount");
 const champion = (await pool.query<{ c: string | null }>(`SELECT state->'bracket'->>'champion' AS c FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.c;
 await withLeague(leagueId, async ({ state }) => ({ result: advanceStage(state), state, events: [] })); // the real rollover: finalization runs first
 const season2 = (await pool.query<{ season: number }>(`SELECT season FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.season;
@@ -192,17 +221,12 @@ check(season2 > 0 && !!champion, `the league rolled into season ${season2} (last
 await b.page.reload();
 await b.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
 await b.page.getByRole("tab", { name: /My bets/ }).click();
-await b.page.getByText("Reveal my sealed bets").waitFor({ timeout: 15_000 });
-const sealedText = await text(b);
-check(/Sealed/.test(sealedText) && !/\bWon\b|\bLost\b/.test(sealedText.replace(/Net on settled bets/g, "")), "Bob's bet is shown as sealed, with no result", () => sealedText);
-const bobSealed = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { balance: { reserved: number; available: number }; bets: { status: string; returned: number | null }[] };
-check(bobSealed.balance.reserved === bobBefore.balance.reserved && bobSealed.balance.available === bobBefore.balance.available, "his points did not move: no refund, no payout", () => JSON.stringify(bobSealed.balance));
-check(bobSealed.bets.every((x) => x.status === "sealed" && x.returned === null), "the API shows the bet sealed with no returned amount");
-await b.page.getByRole("button", { name: "Reveal my sealed bets" }).click();
-await b.page.getByText(/1 sealed bet revealed and settled/).waitFor({ timeout: 15_000 });
-const bobAfter = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { balance: { reserved: number; available: number }; bets: { status: string }[] };
+await b.page.locator(".bet-card").first().waitFor({ timeout: 15_000 });
+const afterText = await text(b);
 const won = champion === "KC";
-check(bobAfter.balance.reserved === 0 && bobAfter.bets[0]!.status === (won ? "won" : "lost"), `on his own reveal the bet posts as ${won ? "won" : "lost"} and the reservation clears`, () => JSON.stringify(bobAfter));
+check(new RegExp(won ? "Won" : "Lost").test(afterText) && !/Reveal my sealed/.test(afterText), `after the rollover Bob's bet reads ${won ? "won" : "lost"} (the season is over), and there is nothing to reveal`, () => afterText);
+const bobAfter = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { balance: { reserved: number; available: number }; bets: { status: string }[] };
+check(bobAfter.balance.reserved === 0 && bobAfter.bets[0]!.status === (won ? "won" : "lost"), "his balance now equals the ledger", () => JSON.stringify(bobAfter));
 await a.page.reload();
 await a.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
 const aliceAfter = (await (await a.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { bets: { status: string }[] };

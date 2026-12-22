@@ -31,6 +31,9 @@ import { resolveTransition, STAGE_LABEL } from "@/state/stageMachine.ts";
 import { beginTradeDeadline, runCpuTurns as runDeadlineTurns } from "@/state/tradeDeadline.ts";
 import { currentBlock } from "@/state/revealBlocks.ts";
 import { checkpointToken, inSegmentAdvance, segmentEndsFor } from "@/state/seasonSegments.ts";
+import { bettingEnabled } from "./betting/config.js";
+import { bettingDraftBlocks } from "./betting/draft.js";
+import { windowOf } from "./betting/windows.js";
 import { emptyReveal } from "@/state/reveal.ts";
 
 import { readyEliminated, runOrDefer } from "./blockJobs.js";
@@ -226,6 +229,12 @@ export async function readyUp(
     // The season's own checkpoints (preseason, regular season, playoffs) belong to the commissioner: the GMs agree
     // out loud, and their one press moves the league without waiting on anyone else's check-in.
     const commissionerAdvance = COMMISSIONER_ADVANCE_STAGES.has(state.stage) && !!seat;
+    if (commissionerAdvance && ready && bettingEnabled()) {
+      // the betting draft for the block this press would simulate (see betting/draft.ts for the gate and why it cannot stall)
+      const win = windowOf(state);
+      const onClock = win ? await bettingDraftBlocks(client, leagueId, win.lockKey, league.pickTimeoutHours) : null;
+      if (onClock) throw new ActionError(`The betting draft for this block isn't finished: ${onClock} is on the clock. They can pass or make a selection, their turn runs out on its own, or force the advance.`, 409);
+    }
     if (commissionerAdvance && ready) {
       if (seat!.userId !== league.commissioner) {
         throw new ActionError("Only the commissioner advances the league during the season. Tell them you're ready.", 403);

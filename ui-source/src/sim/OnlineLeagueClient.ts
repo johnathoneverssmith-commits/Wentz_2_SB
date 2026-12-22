@@ -121,7 +121,7 @@ export interface BettingMarket {
 export interface BettingBet {
   id: string;
   type: string;
-  status: "open" | "sealed" | "won" | "lost" | "push" | "void";
+  status: "open" | "won" | "lost" | "push" | "void";
   stake: number;
   odds: number;
   totalReturn: number;
@@ -147,6 +147,18 @@ export interface BettingQuote {
   settlement: string[];
   token: string;
 }
+export interface BettingDraft {
+  status: "open" | "complete";
+  /** the turn number you were shown: send it back with a selection or a pass; a stale one is refused */
+  turn: number;
+  round: number | null;
+  rounds: number;
+  onTheClock: { user: string; name: string } | null;
+  yourTurn: boolean;
+  order: { user: string; name: string; picks: number; passed: boolean; you: boolean }[];
+  turnStartedAt: string;
+}
+
 export interface BettingBoard {
   season: number;
   ownTeam: string;
@@ -157,7 +169,8 @@ export interface BettingBoard {
   /** which kinds of market this server has opened (each has its own gate), and whether betting may be activated here at all */
   markets: { enabled: string[] };
   activation: { ok: boolean; missing: string[] };
-  sealedCount: number;
+  /** the betting draft for the open window: whose turn it is, the order, your picks; null when no window is open */
+  draft: BettingDraft | null;
   games: { game: string; week: number; home: string; away: string; markets: BettingMarket[] }[];
   futures: { division: (BettingMarket & { team: string; division: string })[]; champion: (BettingMarket & { team: string; division: string })[] } | null;
   excludedTeams: { team: string; reason: string }[];
@@ -403,10 +416,9 @@ export class OnlineLeagueClient {
     this.call<BettingQuote>(`/leagues/${leagueId}/betting/quote`, { legs, stake });
   /** `key` makes a retry the same bet: send the same one again after a dropped answer, a new one for a new bet. */
   /** The owner reveals their own sealed bets (a past season's results they had not watched). */
-  bettingReveal = (leagueId: string, season?: number) =>
-    this.call<{ revealed: number; bets: BettingBet[] }>(`/leagues/${leagueId}/betting/reveal`, season === undefined ? {} : { season });
-  bettingPlace = (leagueId: string, token: string, key: string) =>
-    this.call<{ bet: BettingBet; replay: boolean }>(`/leagues/${leagueId}/betting/place`, { token, key });
+  bettingPlace = (leagueId: string, token: string, key: string, turn: number) =>
+    this.call<{ bet: BettingBet; replay: boolean }>(`/leagues/${leagueId}/betting/place`, { token, key, turn });
+  bettingPass = (leagueId: string, turn: number) => this.call<{ draft: { turn: number; status: string } }>(`/leagues/${leagueId}/betting/pass`, { turn });
 
   /** What's waiting on you, across every league you're in. */
   inbox = () => this.call<{ leagues: InboxLeague[] }>("/inbox");

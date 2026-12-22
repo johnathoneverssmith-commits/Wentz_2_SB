@@ -5,7 +5,9 @@ import type { LeagueState } from "@/domain";
 import { closeWindow } from "../src/betting/close.js";
 import { setExclusivityForTest } from "../src/betting/draft.js";
 import { board, passDraftTurn, placeBet, quoteBet } from "../src/betting/service.js";
-import { pool } from "../src/db.js";
+import { pool, readLeague } from "../src/db.js";
+import { readyUp } from "../src/phases.js";
+import { checkpointToken } from "@/state/seasonSegments.ts";
 import { makeFixture, type Fixture } from "./helpers/betting-fixture.js";
 import { prepareDatabase } from "./requireDatabase.js";
 
@@ -285,5 +287,36 @@ describe("the advancement closes the draft with the window", () => {
     await expect(placeBet(f.leagueId, first, { token: q.token, key: f.idem(), turn })).rejects.toThrow();
     expect(await accounts()).toEqual(before.accounts);
     expect(await ledgerRows()).toBe(before.ledger);
+  });
+});
+
+describe("the one proposed advancement gate: an open betting draft holds the checkpoint button, and cannot stall the league", () => {
+  const press = async () => {
+    const st = (await readLeague(f.leagueId))!.state;
+    return readyUp(f.leagueId, f.aGm, true, "preseason", { leagueId: f.leagueId, userId: f.users.a, teamCode: f.aTeam, gmId: f.aGm }, checkpointToken(st)!);
+  };
+  maybe("while a GM is on the clock the press is refused, naming them, and nothing changes; once the draft is over it goes through", async () => {
+    const { first, second, turn } = await seats();
+    const version = async () => (await pool.query(`SELECT version FROM league_state WHERE league_id = $1`, [f.leagueId])).rows[0].version;
+    const v0 = await version();
+    const err = (await press().then(() => null, (e) => e)) as { message: string; status: number } | null;
+    expect(err?.status).toBe(409);
+    expect(err?.message).toMatch(/betting draft .* isn't finished/);
+    expect(await version()).toBe(v0); // nothing was marked, nothing played
+    await passDraftTurn(f.leagueId, first, { turn });
+    await passDraftTurn(f.leagueId, second, { turn: turn + 1 });
+    const out = await press();
+    expect(out.moved).toBe(true);
+    expect((await pool.query(`SELECT status FROM betting_market_locks WHERE league_id = $1 AND lock_key LIKE '%:reg:w1'`, [f.leagueId])).rows[0].status).toBe("closed");
+  });
+
+  maybe("an absent GM cannot hold it: when their turn has run out the press goes through", async () => {
+    await board(f.leagueId, f.users.a); // opens the draft
+    await pool.query(`UPDATE betting_drafts SET turn_started_at = now() - interval '3 days' WHERE league_id = $1`, [f.leagueId]);
+    expect((await press()).moved).toBe(true);
+  });
+
+  maybe("a league nobody has opened the betting board in has no draft and no gate", async () => {
+    expect((await press()).moved).toBe(true);
   });
 });

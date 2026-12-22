@@ -12,7 +12,7 @@ import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs, takeStartedBlocks } from "./blockJobs.js";
 import { closeMarketsForJobs } from "./betting/close.js";
-import { sealEndedSeason } from "./betting/service.js";
+import { finalizeEndedSeason, settleAtCheckpoint } from "./betting/service.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { ScoutingUnavailable, scoutContextFor, withScoutContext } from "./scouting.js";
 import { takeNotes } from "./notes.js";
@@ -486,12 +486,12 @@ async function withLeagueLocked<T>(
     // Scouting: the secret is read (and made, once) here, under the row lock, and stays in scope for everything the
     // action does, including the CPU teams buying their reports as a draft opens (`scouting.ts`).
     // Betting: the stage the season rolls over from is the last moment its games and bracket still exist, so any open bet of
-    // the ending season is finalized now (settled if its owner has watched what it depends on, otherwise sealed), BEFORE the
+    // the ending season is finalized now (posted from the saved games and bracket; what was never decided is void), BEFORE the
     // action runs. Under a savepoint: a fault here is logged and rolled back to, never a reason a league cannot advance.
     if (loaded.state.stage === "offseasonDepthChart") {
       await client.query("SAVEPOINT betting_seal");
       try {
-        await sealEndedSeason(client, leagueId, loaded.state);
+        await finalizeEndedSeason(client, leagueId, loaded.state);
         await client.query("RELEASE SAVEPOINT betting_seal");
       } catch (err) {
         await client.query("ROLLBACK TO SAVEPOINT betting_seal");
@@ -500,6 +500,7 @@ async function withLeagueLocked<T>(
       }
     }
     const scout = await scoutContextFor(client, leagueId, loaded.state, isConnectionError);
+    const stageBefore = loaded.state.stage; // the action may change the state in place, so the stage is read before it runs
     const out = await withScoutContext(scout, () => apply(loaded, client));
     // a stage that opened a block of games queued it rather than playing it
     // on the event loop; play it now, off-thread, before anything is written
@@ -510,6 +511,20 @@ async function withLeagueLocked<T>(
     // (every block that STARTED, whether it was deferred to the worker below or, outside the server, already ran on the spot)
     const startedBlocks = takeStartedBlocks(out.state);
     if (startedBlocks.length > 0) await closeMarketsForJobs(client, leagueId, out.state.season, startedBlocks);
+    // Betting: settlement happens HERE too, at the shared checkpoint, from the games the league already saved (never a reveal, a
+    // prepared result or a re-simulation), under the same row lock and before the next block is simulated. Idempotent. A fault is
+    // rolled back to a savepoint and logged: the league still advances, and the bets stay open to settle at the next checkpoint.
+    if (startedBlocks.length > 0 || out.state.stage !== stageBefore) {
+      await client.query("SAVEPOINT betting_settle");
+      try {
+        await settleAtCheckpoint(client, leagueId, out.state, startedBlocks);
+        await client.query("RELEASE SAVEPOINT betting_settle");
+      } catch (err) {
+        await client.query("ROLLBACK TO SAVEPOINT betting_settle");
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: betting could not settle at this checkpoint (bets stay open until the next one)`, err instanceof Error ? err.message : err);
+      }
+    }
     if (jobs.length > 0) {
       // the row lock and this connection are held, idle in the transaction, for as long as this takes
       trace.jobs = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind));
