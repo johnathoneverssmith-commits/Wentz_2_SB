@@ -293,6 +293,20 @@
     color: var(--gd-mute);
   }
 }
+/* "Clear comparison" goes under the heading when there is no room beside it (a 320px phone) */
+.decision-gd .decision-section-title {
+  flex-wrap: wrap;
+}
+/* Draft and Compare side by side: stacked, the second button nearly doubled every row of the board */
+@media (min-width: 700px) {
+  .decision-gd .draft-avail td:last-child {
+    white-space: nowrap;
+  }
+  .decision-gd .draft-avail .decision-compare-toggle {
+    display: inline-block;
+    margin: 0 0 0 6px;
+  }
+}
 .decision-gd .draft-avail .name > span:first-child {
   font: 800 21px/1.1 var(--gd-display);
   /* no text-transform: a name's innerText must stay its accessible name */

@@ -1,7 +1,7 @@
 import { pruneComparison } from "@/components/decisions/decision-view";
 import { DecisionFrame, DecisionHeading, DecisionSortControl, DecisionComparison, CompareToggle, ConfirmDecision, toggleComparison } from "@/components/decisions/DecisionWorkspace";
 import { DraftContext } from "@/components/decisions/DraftContext";
-import { sortDecisionRows, resolveDecision, type DecisionSort } from "@/components/decisions/decision-view";
+import { sortDecisionRows, resolveDecision, type DecisionRow, type DecisionSort } from "@/components/decisions/decision-view";
 import { unitReport } from "@/state/unitReport";
 import { CommissionerTakeTurn } from "@/components/CommissionerTakeTurn";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -244,7 +244,9 @@ export function DraftRoom() {
   const sortedAvailable = useMemo(() => sortDecisionRows(available.map(p => ({...p, rating:p.ovr})), sort), [available, sort]);
   const market = useListFilter<Available>(sortedAvailable, boardLimit, undefined, memoryScope);
   useScrollMemory(memoryScope, sortedAvailable.length > 0);
-  const publicRows = available.map(p => ({id:p.id,name:p.name,position:p.position,rating:p.ovr,ratingLabel:mode === "rookie" ? "College grade" : "OVR",age:p.age,context:[p.sub,p.scout].filter(Boolean).join(" · ")}));
+  // public figures only (never potential): what a comparison may show
+  const publicRow = (p: Available): DecisionRow => ({id:p.id,name:p.name,position:p.position,rating:p.ovr,ratingLabel:mode === "rookie" ? "College grade" : "OVR",age:p.age,context:[p.sub,p.scout].filter(Boolean).join(" · ")});
+  const publicRows = available.map(publicRow);
   useEffect(()=>setCompared(ids=>pruneComparison(ids,available)),[available]);
   useEffect(() => setConfirming(null), [draft?.currentPickIndex]);
   useEffect(() => { if (!yourPick || !available.some(p => p.id === confirming)) setConfirming(null); }, [yourPick, available, confirming]);
@@ -587,7 +589,7 @@ export function DraftRoom() {
                       Draft
                     </button>
                     )}
-                    {mode === "rookie" && <CompareToggle row={publicRows.find(row=>row.id===p.id)!} selected={compared} onToggle={id=>setCompared(ids=>toggleComparison(ids,id))}/>}
+                    <CompareToggle row={publicRow(p)} selected={compared} onToggle={id=>setCompared(ids=>toggleComparison(ids,id))}/>
                   </td>
                 </tr>
               ))}
@@ -692,7 +694,8 @@ export function DraftRoom() {
       </Footer>
 
       </div><aside className="decision-sidebar" aria-label="Draft context">
-        {mode === "rookie" ? <DecisionComparison rows={publicRows} ids={compared} onClear={()=>setCompared([])}/> : (
+        <DecisionComparison rows={publicRows} ids={compared} onClear={()=>setCompared([])}/>
+        {mode === "fantasy" && (
           <section className="decision-context" aria-label="Scouting dossier">
             <h2>Scouting dossier</h2>
             <p className="decision-muted">Click any player's name — on the board, in Recent Picks or on the League Draft Board — to open a full dossier: every skill against the league's positional average, age, OVR and contract details.</p>

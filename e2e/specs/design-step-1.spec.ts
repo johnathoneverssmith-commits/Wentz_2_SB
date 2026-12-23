@@ -43,3 +43,37 @@ test.describe("game plan: Save stays in reach", () => {
     });
   }
 });
+
+test.describe("franchise draft: comparing two players", () => {
+  test.use({ fixtureName: "fantasy-draft" });
+  for (const size of SIZES) {
+    test(`shows public figures only, and picks nobody, at ${size.width}px`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto("/");
+      await page.getByRole("dialog").filter({ hasText: "on the clock" }).click();
+      const rows = page.locator(".draft-avail tbody tr");
+      const ids = [(await rows.nth(0).getAttribute("data-player-id"))!, (await rows.nth(2).getAttribute("data-player-id"))!];
+      await editSave(page, (doc) => { for (const id of ids) doc.state.players[id].potential = 98765432; });
+      await page.reload();
+      await page.getByRole("dialog").filter({ hasText: "on the clock" }).click();
+      const before = await readSavedState<any>(page);
+      for (const id of ids) await page.locator(`.draft-avail tr[data-player-id="${id}"]`).getByRole("button", { name: /^Compare / }).click();
+      const cards = page.locator(".decision-comparison article");
+      await expect(cards).toHaveCount(2);
+      for (const [i, id] of ids.entries()) {
+        await expect(cards.nth(i)).toContainText(before.players[id].name);
+        await expect(cards.nth(i)).toContainText(String(before.players[id].overall));
+      }
+      await expect(page.locator("main")).not.toContainText("98765432");
+      expect(await noSideways(page), "two players compared still fit the screen").toBe(true);
+      // two at most, and clearing gives the choice back
+      await expect(rows.nth(1).getByRole("button", { name: /^Compare / })).toBeDisabled();
+      await page.getByRole("button", { name: "Clear comparison" }).click();
+      await expect(cards).toHaveCount(0);
+      expect((await readSavedState<any>(page)).draft).toEqual(before.draft);
+      // the dossier is still explained beside it
+      await expect(page.getByRole("heading", { name: "Scouting dossier" })).toBeVisible();
+      expect(await noSideways(page)).toBe(true);
+    });
+  }
+});
