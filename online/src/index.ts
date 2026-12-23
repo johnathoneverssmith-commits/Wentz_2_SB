@@ -405,6 +405,9 @@ get("/leagues/:id", async (ctx) => {
   // than reading the league, ~150-300ms here and far more on a free-tier
   // CPU — and the only thing it protected is read here, first.
   const waiting = waitingOn(loaded.state);
+  // Which checkpoint the league is at, for the same reason: from the full document. The redaction below hides the
+  // bracket's decided matchups (an NFL bracket opens with two byes), and a token read off that is one the server refuses.
+  const checkpoint = checkpointToken(loaded.state);
   const state = loaded.state;
   // clients merge what they receive into their copy: say "running" explicitly or a lifted pause lingers on screen
   state.pause = state.pause ?? null;
@@ -525,8 +528,8 @@ get("/leagues/:id", async (ctx) => {
     version: loaded.version,
     you: franchise?.teamCode.startsWith("unclaimed:") ? null : franchise,
     isCommissioner: commissioner,
-    // which checkpoint the league is at, from the full document: a press names it so a repeat is not a second advance
-    checkpoint: checkpointToken(loaded.state),
+    // a press names it so a repeat is not a second advance
+    checkpoint,
     // so whoever is waiting on the rest of the league can chase them from
     // inside it, rather than going back out to the lobby for the code
     inviteCode: commissioner ? loaded.league.inviteCode : null,
