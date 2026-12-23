@@ -187,3 +187,53 @@ describe("the commissioner's press at the deadline entry settles once, and a rep
     expect((await readLeague(f.leagueId))!.state.stage).toBe("tradeDeadline");
   }, 200_000);
 });
+
+describe("ready-up and the sweep reach the same checkpoint hook as the commissioner's press", () => {
+  let f: Fixture;
+  beforeAll(async () => {
+    f = await makeFixture("tlready", (db) => prepareDatabase(db));
+  }, 120_000);
+  afterAll(async () => {
+    if (f?.reachable) await f.teardown();
+  });
+  it("the last GM's ready-up advances onto the deadline stage and settles the deadline block once; an expired clock moves nothing at a checkpoint", async () => {
+    if (!f.reachable) return;
+    const { readyUp, sweep } = await import("../src/phases.js");
+    const { checkpointToken } = await import("@/state/seasonSegments.ts");
+    const adv = () => withLeague(f.leagueId, async ({ state }) => ({ result: advanceStage(state), state, events: [] }));
+    await adv();
+    const s1 = (await readLeague(f.leagueId))!.state;
+    const g = s1.schedule.find((x) => x.phase === "REG" && x.week === 6 && x.homeTeam !== f.aTeam && x.awayTeam !== f.aTeam)!;
+    const gk = `${g.week}:${g.homeTeam}:${g.awayTeam}`;
+    const over = await f.bet(f.users.a, [{ kind: "total", game: gk, side: "over" }], 20);
+    const under = await f.bet(f.users.a, [{ kind: "total", game: gk, side: "under" }], 20);
+    await adv(); // starts block 2
+    // the placement helper's one-participant draft is complete: ordinary advancement is not held by it
+    await pool.query(`UPDATE betting_drafts SET status = 'complete' WHERE league_id = $1`, [f.leagueId]);
+    const status = async () => (await pool.query<{ status: string }>(`SELECT status FROM bets WHERE id = ANY($1)`, [[over.placed.bet.id, under.placed.bet.id]])).rows.map((r) => r.status);
+    expect(await status()).toEqual(["open", "open"]);
+    const count = async () => Number((await pool.query(`SELECT count(*) AS n FROM points_ledger WHERE league_id=$1`, [f.leagueId])).rows[0].n);
+    // an overdue clock at a season checkpoint does not move the league (there is no clock at a checkpoint) and settles nothing
+    await pool.query(`UPDATE league_state SET phase_ends_at = now() - interval '1 hour' WHERE league_id = $1`, [f.leagueId]);
+    await sweep();
+    expect((await readLeague(f.leagueId))!.state.stage).toBe("regularSeason");
+    expect(await status()).toEqual(["open", "open"]);
+    // ready-up: in the season only the commissioner's press advances; another GM's ready changes nothing
+    const st = (await readLeague(f.leagueId))!.state;
+    const gms = st.gms.filter((x) => x.isHuman && x.teamCode);
+    const seatOf = (gm: (typeof gms)[number]) => ({ leagueId: f.leagueId, userId: gm.teamCode === f.aTeam ? f.users.a : f.users.b, teamCode: gm.teamCode, gmId: gm.id });
+    const token = checkpointToken(st)!;
+    const other = gms.find((x) => x.teamCode === f.bTeam)!;
+    const boss = gms.find((x) => x.teamCode === f.aTeam)!; // the league's creator is its commissioner
+    await readyUp(f.leagueId, other.id, true, "regularSeason", seatOf(other), token).catch(() => undefined);
+    expect(await status()).toEqual(["open", "open"]);
+    const r = await readyUp(f.leagueId, boss.id, true, "regularSeason", seatOf(boss), token);
+    expect((await readLeague(f.leagueId))!.state.stage, JSON.stringify(r)).toBe("tradeDeadline");
+    expect((await status()).every((x) => x !== "open")).toBe(true);
+    const n = await count();
+    // a repeat of the last ready (a lost reply) and a later sweep do not post again
+    await readyUp(f.leagueId, boss.id, true, "regularSeason", seatOf(boss), token).catch(() => undefined);
+    await sweep();
+    expect(await count()).toBe(n);
+  }, 200_000);
+});
