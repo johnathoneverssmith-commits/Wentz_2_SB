@@ -1,3 +1,4 @@
+import { Betting } from "@/screens/Betting";
 import { UpdateAvailable } from "@/components/UpdateAvailable";
 import { openSlots as countOpenSlots } from "@/state/rules";
 import { useEffect, useRef, useState } from "react";
@@ -44,6 +45,7 @@ import { LeagueHistory } from "./screens/LeagueHistory.tsx";
 import { LeagueRosters } from "./screens/LeagueRosters.tsx";
 import { LeagueSetup } from "./screens/LeagueSetup.tsx";
 import { LeagueStatsRankings } from "./screens/LeagueStatsRankings.tsx";
+import { FantasyFootball } from "@/screens/FantasyFootball";
 import { OnlineLobby } from "./screens/OnlineLobby.tsx";
 import { PlayerStatistics } from "./screens/PlayerStatistics.tsx";
 import { PostseasonBracket } from "./screens/PostseasonBracket.tsx";
@@ -486,7 +488,9 @@ function AppInner() {
           <Route path="/end-of-season" element={<EndOfSeasonAnnounce />} />
           <Route path="/season-complete" element={<SeasonComplete />} />
           <Route path="/history" element={<LeagueHistory />} />
+          <Route path="/betting" element={<Betting />} />
           <Route path="/online" element={<OnlineLobby />} />
+          <Route path="/fantasy" element={<FantasyFootball />} />
           {/* dev-only, like its link: a typed-in URL reached it in production */}
           {import.meta.env.DEV && <Route path="/gallery" element={<ScreenGallery />} />}
           {import.meta.env.DEV && <Route path="/visual-lab" element={<VisualLab />} />}

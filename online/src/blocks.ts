@@ -5,6 +5,7 @@ import { planPairOf, replayStaffPair, staffPairOf, staffRecordOf } from "./staff
 import { engineStamp } from "./engineStamp.js";
 import { pruneReplayBook, recordSquad, replayInputsOf, squadOf } from "./replayBook.js";
 import { boxScoreOf, trimStoredBoxScores } from "./boxscore.js";
+import { recordCheckpoint } from "./fantasy/journal.js";
 import { simulateGame } from "../../src/engine/sim.js";
 import { describeWeather, weatherFor } from "../../src/engine/weather.js";
 import { Roster } from "../../src/engine/roster.js";
@@ -284,6 +285,10 @@ export function simulateBlock(
     // from having played it live, or the reveal shows a different season
     healOneWeek(state);
   }
+  // Fantasy's checkpoint journal (fantasy/journal.ts): one entry per block, so a transaction that plays several keeps
+  // every one of them. Reads results and the start-of-block rosters/injury report; changes no simulation input. A no-op
+  // unless fantasy is switched on for this league.
+  if (phase === "REG") recordCheckpoint(state, fromWeek, toWeek);
   return played;
 }
 
