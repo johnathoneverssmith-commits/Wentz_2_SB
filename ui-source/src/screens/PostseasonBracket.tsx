@@ -496,9 +496,7 @@ function RoundReveal() {
   const played = s.bracket?.roundsPlayed ?? rounds.length;
   const nextPlayed = !!next && rounds.indexOf(next) < played;
   const myTeam = s.gms.find((g) => g.id === s.viewerGmId)?.teamCode;
-  const imReady = !!s.readiness[s.viewerGmId];
   const commissionerOnly = onlineSession() !== null && !onlineSession()!.isCommissioner;
-  const waitingOn = s.gms.filter((g) => g.isHuman && g.teamCode && !s.readiness[g.id] && g.id !== s.viewerGmId).map((g) => g.name);
   // still alive: in the round after everything played so far, with no loss on the board
   const alive =
     !!myTeam &&
@@ -548,44 +546,44 @@ function RoundReveal() {
       <div className="readiness">
         <div className="readiness-top">
           <p>{roundLabelFor(s.bracket, next)}</p>
-          <span aria-live="polite">
-            {imReady ? (waitingOn.length ? `Waiting on ${waitingOn.join(", ")}` : "Playing the round…") : "Not played yet"}
-          </span>
+          <span aria-live="polite">{busy ? "Playing the round…" : "Not played yet"}</span>
         </div>
         {alive ? (
           <>
             <p className="readiness-held">
-              Your next game is in the {roundLabelFor(s.bracket, next)}. Set your game plan for this opponent, then check in: the
-              round is played once every GM still alive has.
+              Your next game is in the {roundLabelFor(s.bracket, next)}. Set your game plan for this opponent before the round is
+              played.
             </p>
             <GamePlanStrip />
-            {commissionerOnly ? (
-              <p className="readiness-held" data-testid="commissioner-advances">The commissioner plays the round once everyone has set their plan and said they are ready.</p>
-            ) : (
-            <button
-              className="btn-primary"
-              style={{ width: "100%" }}
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                setError(null);
-                void actions
-                  .readyUp(!imReady)
-                  .then((res) => {
-                    if (!res.ok) setError(res.reason ?? "Couldn't reach the league. Try again.");
-                  })
-                  .finally(() => setBusy(false));
-              }}
-            >
-              {busy ? "…" : imReady ? "Change my plan (un-check in)" : `Ready for the ${roundLabelFor(s.bracket, next)}`}
-            </button>
-            )}
           </>
         ) : (
           <p className="readiness-held">
-            Your season is over. The {roundLabelFor(s.bracket, next)} is played once the GMs still alive have set their plans;
-            you can watch it then.
+            Your season is over. You can watch the {roundLabelFor(s.bracket, next)} once it has been played.
           </p>
+        )}
+        {/* The commissioner plays every round, whether or not their own team is still in it: a button only the GMs still
+            alive could see left the league with no way on once the commissioner's team was out. */}
+        {commissionerOnly ? (
+          <p className="readiness-held" data-testid="commissioner-advances">The commissioner plays the round once everyone has set their plan and said they are ready.</p>
+        ) : (
+          <button
+            className="btn-primary"
+            style={{ width: "100%" }}
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              void actions
+                .readyUp(true)
+                .then((res) => {
+                  if (!res.ok) setError(res.reason ?? "Couldn't reach the league. Try again.");
+                })
+                .finally(() => setBusy(false));
+            }}
+          >
+            {busy ? "Simulating…" : `Play the ${roundLabelFor(s.bracket, next)}`}
+          </button>
         )}
         {errorLine}
       </div>

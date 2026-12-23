@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { LeagueState } from "@/domain";
 
 import type { BlockJob } from "../src/blockJobs.js";
-import { joinRunning, noteCommit, noteOpened, prepareStats, scanForCandidates, setPrepWorkerFactoryForTest, shutdownPreparation, startPreparation, takePrepared, type PrepareConfig } from "../src/prepare.js";
+import { joinRunning, noteCommit, noteOpened, prepareStats, scanForCandidates, setPrepWorkerFactoryForTest, setSmallHostForTest, shutdownPreparation, startPreparation, takePrepared, type PrepareConfig } from "../src/prepare.js";
 import { runBlockJobs, setWorkerFactoryForTest, shutdownSimPool } from "../src/simPool.js";
 
 /**
@@ -99,6 +99,7 @@ afterEach(() => {
   shutdownSimPool();
   setPrepWorkerFactoryForTest(null);
   setWorkerFactoryForTest(null);
+  setSmallHostForTest(null);
   console.log = realLog;
 });
 
@@ -219,6 +220,29 @@ describe("a real press comes first", () => {
     expect(lastPrep().stopped).toBe(true);
     // no commit follows: the press rolled back
     await wait(() => prepareStats().running === A, "A to be prepared again");
+  });
+});
+
+describe("a host with room for one worker", () => {
+  const playBlock = async (league: string) => {
+    const press = runBlockJobs(doc(9), JOBS, { key: league });
+    const sim = simWorkers.at(-1)!;
+    sim.emit("message", { id: sim.sent.at(-1)!.id, state: doc(10) });
+    await press;
+    return sim;
+  };
+  it.each([[true, "one at a time: whichever is idle goes before the other starts"], [false, "with room for both, both stay warm"]])("small=%s: %s", async (small) => {
+    setSmallHostForTest(small);
+    const sim = await playBlock(B);
+    expect(sim.stopped).toBe(false);
+    await prepared(A, 1);
+    expect(sim.stopped, "the press worker, while a block is prepared").toBe(small);
+    const prep = lastPrep();
+    expect(prep.stopped).toBe(false);
+    const next = await playBlock(B);
+    expect(prep.stopped, "the preparation worker, while a block is played").toBe(small);
+    expect(next === sim).toBe(!small);
+    expect(prepareStats().entries, "what was prepared is kept either way").toEqual([A]);
   });
 });
 

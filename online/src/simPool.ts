@@ -221,6 +221,14 @@ function terminate(w: Worker): void {
   }
 }
 
+/**
+ * Lets the worker go if it has nothing to do; the next job starts another (about half a second on one core).
+ * For a host too small to keep this worker's memory and the preparation worker's at once (`prepare.ts`).
+ */
+export function releaseIdleWorker(): void {
+  if (worker && !active && queue.length === 0) terminate(worker);
+}
+
 function getWorker(): Worker | null {
   if (Date.now() < brokenUntil) return null;
   if (worker) return worker;

@@ -15,7 +15,7 @@ import {
   type PreparedDelta,
 } from "./prepareCore.js";
 import type { PrepReply } from "./prepWorker.js";
-import { onForegroundSimulation } from "./simPool.js";
+import { onForegroundSimulation, releaseIdleWorker } from "./simPool.js";
 
 /**
  * Background precomputation of the preseason and regular-season blocks.
@@ -288,12 +288,31 @@ function setForegroundBusy(busy: boolean): void {
   if (!prepareEnabled()) return;
   if (!busy) return pump();
   const run = active;
-  if (!run) return;
+  if (!run) {
+    if (smallHost()) stopWorker();
+    return;
+  }
   if (run.timer) clearTimeout(run.timer);
   endActive();
   stopWorker();
   queue.unshift(run);
   log({ event: "gave-way", league: run.leagueId, ranMs: Date.now() - (run.startedAt ?? run.enqueuedAt) });
+}
+
+/**
+ * Whether this host is too small to keep two simulation workers comfortably. Each holds a league and the engine's tables
+ * between jobs. On a 512 MB instance, a press straight after an edit peaked at 448 MB with both resident and 380 MB with one,
+ * so there the one about to work has the memory and the other, if idle, is let go. (No limit reads as 0 or an absurd number.)
+ */
+const SMALL_HOST_BYTES = 1_000_000_000;
+let smallHostForTest: boolean | null = null;
+export function setSmallHostForTest(on: boolean | null): void {
+  smallHostForTest = on;
+}
+function smallHost(): boolean {
+  if (smallHostForTest !== null) return smallHostForTest;
+  const limit = process.constrainedMemory();
+  return limit > 0 && limit < SMALL_HOST_BYTES;
 }
 
 function stopWorker(): void {
@@ -430,6 +449,7 @@ function pump(): void {
     if (slotOf(run.leagueId).epoch !== run.epoch) continue;
     let w: Worker;
     try {
+      if (smallHost()) releaseIdleWorker();
       w = worker ?? startWorker();
     } catch (err) {
       slotOf(run.leagueId).settledEpoch = run.epoch;

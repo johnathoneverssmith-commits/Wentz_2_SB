@@ -78,7 +78,9 @@ async function startServer(): Promise<number> {
   out = "";
   const t = Date.now();
   proc = spawn("bash", ["-c", `${limit()}exec node_modules/.bin/tsx --tsconfig online/tsconfig.json online/src/index.ts`], {
-    env: { ...process.env, PORT: String(port), SESSION_SECRET: "bench-only", PREPARE_BLOCKS: mode === "off" || mode === "cold" ? "off" : "on", PREPARE_DEBOUNCE_MS: process.env.PREPARE_DEBOUNCE_MS ?? "200" },
+    // NODE_OPTIONS from the shell would come along: a cloud container's --max-old-space-size=8192 lets every heap grow past a
+    // 512 MB limit, where a real host's Node sizes its heap to that limit. BENCH_NODE_OPTIONS sets one on purpose.
+    env: { ...process.env, NODE_OPTIONS: process.env.BENCH_NODE_OPTIONS ?? "", PORT: String(port), SESSION_SECRET: "bench-only", PREPARE_BLOCKS: mode === "off" || mode === "cold" ? "off" : "on", PREPARE_DEBOUNCE_MS: process.env.PREPARE_DEBOUNCE_MS ?? "200" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   proc.stdout!.on("data", (d) => (out += d));
@@ -217,7 +219,8 @@ async function press(p: Point): Promise<Record<string, any>> {
   if (!tx) return { failed: "the press played no block", ms: r.ms };
   const prepared = tx.sim === "prepared";
   if (mode === "hit" && preparable && !prepared) return { failed: `not a hit: ${JSON.stringify(lines("block-prep").at(-1))}`, ms: r.ms };
-  if (mode !== "hit" && prepared) return { failed: "an unexpected hit", ms: r.ms };
+  // (after an edit, a press may wait for the fresh preparation already running: a hit, and what its `ms` should show)
+  if (mode !== "hit" && mode !== "edit" && prepared) return { failed: "an unexpected hit", ms: r.ms };
   const sim = lines("block-sim").slice(seenSim).find((e) => e.ms !== undefined);
   return { ms: r.ms, lock: tx.lockedMs, sim: tx.blockMs, queue: sim?.queueMs ?? 0, light: pct(light, 0.95), lightMax: Math.max(...light), full: Math.max(...full), jobs: tx.jobs.join("+"), rss: memory().rssMb };
 }
