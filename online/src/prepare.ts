@@ -132,6 +132,8 @@ interface Slot {
   epoch: number;
   /** the epoch a run last finished (prepared, skipped or failed) for: no retry loop on the same inputs */
   settledEpoch: number;
+  /** the epoch whose document is being read right now (begin() is waiting on the database); no timer, run or queue entry shows it */
+  reading?: number;
   timer?: NodeJS.Timeout;
 }
 interface Run {
@@ -148,6 +150,8 @@ interface Run {
 
 let config: PrepareConfig = { ...PREPARE_DEFAULTS, enabled: false };
 let deps: PrepareDeps | null = null;
+/** bumped by every start and shutdown: a read begun in one session may not queue work in another */
+let session = 0;
 let sweepTimer: NodeJS.Timeout | undefined;
 const slots = new Map<string, Slot>();
 const entries = new Map<string, Entry>();
@@ -196,6 +200,7 @@ export function prepareStats(): { enabled: boolean; entries: string[]; versions:
 export function startPreparation(next: PrepareDeps, overrides: Partial<PrepareConfig> = {}): PrepareConfig {
   const read = readPrepareConfig(process.env);
   for (const w of read.warnings) console.warn(`block preparation: ${w}`);
+  session++;
   config = { ...read.config, ...overrides };
   deps = next;
   if (!config.enabled) {
@@ -222,6 +227,7 @@ export async function scanForCandidates(): Promise<void> {
 
 /** Stops everything and forgets everything: shutdown, and tests. */
 export function shutdownPreparation(): void {
+  session++;
   clearInterval(sweepTimer);
   sweepTimer = undefined;
   clearTimeout(idleTimer);
@@ -320,29 +326,36 @@ function schedule(leagueId: string, delayMs: number, why: string): void {
 
 async function begin(leagueId: string, epoch: number, why: string): Promise<void> {
   const slot = slotOf(leagueId);
+  const mine = session;
   if (slot.epoch !== epoch || !prepareEnabled()) return;
   if (queue.length >= config.maxQueue) {
     log({ event: "skipped", league: leagueId, reason: "queue-full" });
     return;
   }
+  // Still the same session, the same slot and the same epoch: nothing changed while a read was outstanding.
+  const current = () => session === mine && slots.get(leagueId) === slot && slot.epoch === epoch;
+  slot.reading = epoch;
   try {
     const loaded = await deps!.readLeague(leagueId);
-    if (!loaded) return;
+    if (!loaded || !current()) return;
     // No key row yet means no ordinary advance has run under this league's secret: nothing to match, so nothing to prepare.
     const key = await deps!.readKey(leagueId);
+    if (!current()) return; // an edit, a shutdown or a restart while it was being read: the new inputs have their own run
     if (!key) {
       slot.settledEpoch = epoch;
       log({ event: "skipped", league: leagueId, reason: "no-hidden-key" });
       return;
     }
-    if (slot.epoch !== epoch) return; // changed while it was being read
     if (!PREPARABLE_STAGES.has(loaded.state.stage) || loaded.state.pause) return;
     queue.push({ id: nextId++, leagueId, epoch, key, state: loaded.state, version: loaded.version, enqueuedAt: Date.now() });
     log({ event: "queued", league: leagueId, stage: loaded.state.stage, version: loaded.version, why });
     pump();
   } catch (err) {
+    if (!current()) return;
     slot.settledEpoch = epoch;
     log({ event: "failed", league: leagueId, phase: "read", error: String(err instanceof Error ? err.message : err).slice(0, 160) });
+  } finally {
+    if (slot.reading === epoch) delete slot.reading;
   }
 }
 
@@ -494,7 +507,7 @@ export function noteCommit(leagueId: string, next: LeagueState, loadedVersion: s
       // any change to a simulation input, however small, however it was made: the whole block is unprepared
       invalidate(leagueId, prev ? "inputs-changed" : "checkpoint-entered");
       schedule(leagueId, config.debounceMs, "inputs-changed");
-    } else if (!entries.has(leagueId) && !active && !queue.some((r) => r.leagueId === leagueId) && slot.settledEpoch !== slot.epoch && !slot.timer) {
+    } else if (!entries.has(leagueId) && !active && !queue.some((r) => r.leagueId === leagueId) && slot.settledEpoch !== slot.epoch && !slot.timer && slot.reading !== slot.epoch) {
       schedule(leagueId, config.debounceMs, "no-result");
     }
   } catch (err) {
