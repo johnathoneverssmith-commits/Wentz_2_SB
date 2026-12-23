@@ -209,6 +209,9 @@ function useCheckpoint(): { from: string; to: string } | null {
   const fantasy = useStore((s) => s.config.fantasyDraft);
   if (!isOnline()) return null;
   if (!readiness[viewerGmId]) return null;
+  // In the postseason "ready" is not a commitment: the server marks everyone whose team is out, and the commissioner's one
+  // press plays each round. Holding them here hid that press (and the rounds) from a commissioner whose team was out.
+  if (stage === "playoffs") return null;
   // with seats still empty the setup screen's own "start without them" is the
   // lever, and the checkpoint would hide it
   if (stage === "setup" && countOpenSlots({ gms, stage } as Parameters<typeof countOpenSlots>[0]) > 0) return null;
