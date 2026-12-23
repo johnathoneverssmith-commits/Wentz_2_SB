@@ -97,7 +97,11 @@ export function seasonDelta(o: SeasonOutcome): HotSeatSeason {
   const games = wins + losses + ties;
   const above = w - games / 2;
   // reaching the next round means winning the one before it; the title adds its own bonus
-  const roundsWon = o.madePlayoffs ? ROUND_VALUE[o.furthestRound] : 0;
+  const roundsWon = !o.madePlayoffs
+    ? 0
+    : o.playoffWins != null
+      ? o.playoffWins - (o.wonSuperBowl ? 1 : 0)
+      : ROUND_VALUE[o.furthestRound];
   const delta = above * 4 + (o.madePlayoffs ? 10 : -2) + roundsWon * 5 + (o.wonSuperBowl ? 15 : 0);
   return {
     season: o.season,
