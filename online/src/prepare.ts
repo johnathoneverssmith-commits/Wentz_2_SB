@@ -15,6 +15,7 @@ import {
   type PreparedDelta,
 } from "./prepareCore.js";
 import type { PrepReply } from "./prepWorker.js";
+import { onForegroundSimulation } from "./simPool.js";
 
 /**
  * Background precomputation of the preseason and regular-season blocks.
@@ -43,6 +44,17 @@ import type { PrepReply } from "./prepWorker.js";
  * ISOLATION. One dedicated worker, separate from the foreground pool (`simPool.ts`): cancelling or timing out a
  * speculative run terminates THAT worker and nothing a real press is using. Concurrency 1, a bounded queue (one place per
  * league), a bounded cache (entries and size), a time-to-live, a per-run deadline.
+ *
+ * A REAL PRESS COMES FIRST. A separate worker is not a separate CPU: on a one-CPU host a speculative run beside a real one
+ * halves both. So while the foreground pool has any work (a press or a plan preview) nothing speculative runs: the current
+ * run is stopped and put back at the head of the queue, and starts again when the pool is idle. A press for the league
+ * being prepared is the exception that needs no second simulation: if the run is for the inputs the league still has, the
+ * press waits for it (`joinRunning`) instead of throwing the work away and starting over; any other press for that league
+ * drops its preparation, because the press itself is about to replace the document it was made from.
+ *
+ * WHEN IT STARTS. After a commit that enters a preparable checkpoint or changes an input there; at start-up, for the
+ * leagues already waiting; and when a member opens a league whose result has since expired or been evicted (`noteOpened`):
+ * people come back to a checkpoint hours later, and the press that follows is the one worth preparing for.
  *
  * PRIVACY. Results exist only here and in the transaction that applies them. They are never serialised to a client or a
  * log; log lines carry league id, stage, durations and reasons, never plans, rosters, scores or documents.
@@ -132,6 +144,8 @@ interface Slot {
   epoch: number;
   /** the epoch a run last finished (prepared, skipped or failed) for: no retry loop on the same inputs */
   settledEpoch: number;
+  /** a finished result was dropped for age or space, not because it was wrong: worth making again when somebody is about */
+  lapsed?: boolean;
   /** the epoch whose document is being read right now (begin() is waiting on the database); no timer, run or queue entry shows it */
   reading?: number;
   timer?: NodeJS.Timeout;
@@ -159,6 +173,10 @@ const entrySize = new Map<string, number>();
 const lastDigest = new Map<string, { version: string; digest: string }>();
 const queue: Run[] = [];
 let active: Run | null = null;
+/** the foreground pool has work: nothing speculative starts or keeps running (see the header) */
+let foregroundBusy = false;
+/** presses waiting for the active run to end, however it ends (`joinRunning`) */
+const joiners = new Set<() => void>();
 let worker: Worker | null = null;
 let nextId = 1;
 let makeWorker: () => Worker = () => new Worker(new URL("./prepWorker.ts", import.meta.url));
@@ -203,6 +221,7 @@ export function startPreparation(next: PrepareDeps, overrides: Partial<PrepareCo
   session++;
   config = { ...read.config, ...overrides };
   deps = next;
+  onForegroundSimulation(setForegroundBusy);
   if (!config.enabled) {
     log({ event: "disabled", note: "PREPARE_BLOCKS is off: every advance simulates as it always did" });
     return config;
@@ -211,6 +230,15 @@ export function startPreparation(next: PrepareDeps, overrides: Partial<PrepareCo
   sweepTimer = setInterval(expireOld, 30_000);
   sweepTimer.unref();
   return config;
+}
+
+/** A result dropped for age or space. Nothing was wrong with it, so the league may be prepared again (`noteOpened`, or its next commit). */
+function lapse(leagueId: string): void {
+  dropEntry(leagueId);
+  const slot = slots.get(leagueId);
+  if (!slot) return;
+  slot.lapsed = true;
+  slot.settledEpoch = -1;
 }
 
 /** The leagues already sitting at a preparable checkpoint when the server starts (a restart empties the cache). */
@@ -239,10 +267,33 @@ export function shutdownPreparation(): void {
   lastDigest.clear();
   queue.splice(0);
   if (active?.timer) clearTimeout(active.timer);
-  active = null;
+  endActive();
+  foregroundBusy = false;
   stopWorker();
   config = { ...config, enabled: false };
   deps = null;
+}
+
+/** The active run is over, one way or another: whoever was waiting for it looks at what there is now. */
+function endActive(): void {
+  active = null;
+  // after the caller has finished with the outcome (stored it, or not)
+  if (joiners.size) queueMicrotask(() => [...joiners].forEach((wake) => wake()));
+}
+
+/** The foreground pool went busy or idle: speculative work gives way, then carries on (see the header). */
+function setForegroundBusy(busy: boolean): void {
+  if (foregroundBusy === busy) return;
+  foregroundBusy = busy;
+  if (!prepareEnabled()) return;
+  if (!busy) return pump();
+  const run = active;
+  if (!run) return;
+  if (run.timer) clearTimeout(run.timer);
+  endActive();
+  stopWorker();
+  queue.unshift(run);
+  log({ event: "gave-way", league: run.leagueId, ranMs: Date.now() - (run.startedAt ?? run.enqueuedAt) });
 }
 
 function stopWorker(): void {
@@ -269,7 +320,7 @@ function expireOld(): void {
   const now = Date.now();
   for (const [leagueId, e] of entries) {
     if (now - e.createdAt > config.ttlMs) {
-      dropEntry(leagueId);
+      lapse(leagueId);
       log({ event: "expired", league: leagueId, ageMs: now - e.createdAt });
     }
   }
@@ -284,6 +335,7 @@ export function invalidate(leagueId: string, reason: string): void {
   const slot = slots.get(leagueId);
   if (slot) {
     slot.epoch++;
+    delete slot.lapsed;
     clearTimeout(slot.timer);
     delete slot.timer;
   }
@@ -295,7 +347,7 @@ export function invalidate(leagueId: string, reason: string): void {
     // the worker may be mid-simulation: stop it. It is this module's own worker, so no real press loses anything.
     const run = active;
     if (run.timer) clearTimeout(run.timer);
-    active = null;
+    endActive();
     stopWorker();
     cancelled = true;
     log({ event: "cancelled", league: leagueId, reason, ranMs: Date.now() - (run.startedAt ?? run.enqueuedAt) });
@@ -328,6 +380,8 @@ async function begin(leagueId: string, epoch: number, why: string): Promise<void
   const slot = slotOf(leagueId);
   const mine = session;
   if (slot.epoch !== epoch || !prepareEnabled()) return;
+  // reading and parsing a league is main-thread work too: not while a real press is being played
+  if (foregroundBusy) return schedule(leagueId, config.debounceMs, why);
   if (queue.length >= config.maxQueue) {
     log({ event: "skipped", league: leagueId, reason: "queue-full" });
     return;
@@ -347,6 +401,10 @@ async function begin(leagueId: string, epoch: number, why: string): Promise<void
       return;
     }
     if (!PREPARABLE_STAGES.has(loaded.state.stage) || loaded.state.pause) return;
+    // After a restart nothing here has seen this league commit. Remember what it is being prepared from, or its next
+    // commit (a check-in) would look like a change and throw the result away.
+    if (!lastDigest.has(leagueId)) lastDigest.set(leagueId, { version: loaded.version, digest: inputDigest(loaded.state) });
+    delete slot.lapsed;
     queue.push({ id: nextId++, leagueId, epoch, key, state: loaded.state, version: loaded.version, enqueuedAt: Date.now() });
     log({ event: "queued", league: leagueId, stage: loaded.state.stage, version: loaded.version, why });
     pump();
@@ -364,7 +422,7 @@ const IDLE_STOP_MS = 60_000;
 let idleTimer: NodeJS.Timeout | undefined;
 
 function pump(): void {
-  if (active) return;
+  if (active || foregroundBusy) return;
   clearTimeout(idleTimer);
   idleTimer = undefined;
   while (queue.length > 0) {
@@ -386,7 +444,7 @@ function pump(): void {
       w.postMessage({ id: run.id, state: run.state, key: run.key, codeTag: buildTag() });
     } catch (err) {
       clearTimeout(run.timer);
-      active = null;
+      endActive();
       slotOf(run.leagueId).settledEpoch = run.epoch;
       log({ event: "failed", league: run.leagueId, phase: "post", error: String(err instanceof Error ? err.message : err).slice(0, 160) });
       continue;
@@ -412,7 +470,7 @@ function startWorker(): Worker {
     if (worker !== w) return;
     worker = null;
     const run = active;
-    active = null;
+    endActive();
     if (run) {
       if (run.timer) clearTimeout(run.timer);
       slotOf(run.leagueId).settledEpoch = run.epoch;
@@ -428,7 +486,7 @@ function startWorker(): Worker {
 
 function onTimeout(run: Run): void {
   if (active !== run) return;
-  active = null;
+  endActive();
   stopWorker();
   slotOf(run.leagueId).settledEpoch = run.epoch;
   log({ event: "failed", league: run.leagueId, phase: "timeout", deadlineMs: config.jobTimeoutMs });
@@ -443,7 +501,7 @@ function onReply(w: Worker, msg: PrepReply): void {
     return;
   }
   if (run.timer) clearTimeout(run.timer);
-  active = null;
+  endActive();
   const slot = slotOf(run.leagueId);
   if (slot.epoch !== run.epoch) {
     log({ event: "late-output-discarded", league: run.leagueId, reason: "inputs-changed-during-run" });
@@ -470,7 +528,7 @@ function store(run: Run, msg: Extract<PrepReply, { outcome: "prepared" }>): void
   while (entries.size > config.maxEntries || [...entrySize.values()].reduce((a, b) => a + b, 0) > config.maxChars) {
     const oldest = entries.keys().next().value as string;
     if (oldest === run.leagueId && entries.size === 1) break;
-    dropEntry(oldest);
+    lapse(oldest);
     log({ event: "evicted", league: oldest, reason: "cache-bound" });
   }
   log({
@@ -495,7 +553,8 @@ export function noteCommit(leagueId: string, next: LeagueState, loadedVersion: s
     const eligible = PREPARABLE_STAGES.has(next.stage) && !next.pause;
     if (!eligible) {
       lastDigest.delete(leagueId);
-      if (entries.has(leagueId) || active?.leagueId === leagueId || slots.get(leagueId)?.timer) invalidate(leagueId, "stage-not-preparable");
+      // whatever there is: a result, a run, a timer, a place in the queue, or a read still outstanding
+      if (slots.has(leagueId)) invalidate(leagueId, "stage-not-preparable");
       return;
     }
     const digest = inputDigest(next);
@@ -518,21 +577,71 @@ export function noteCommit(leagueId: string, next: LeagueState, loadedVersion: s
 }
 
 /**
+ * A member has the league open. Prepares it again if its result lapsed (expired or evicted) while nobody was changing
+ * anything: without this a league left at a checkpoint for longer than the time-to-live was never prepared again, and the
+ * press that finally came always simulated. Map lookups and nothing else in every other case.
+ */
+export function noteOpened(leagueId: string): void {
+  const slot = slots.get(leagueId);
+  if (!slot || !prepareEnabled()) return;
+  const held = entries.get(leagueId);
+  if (held && Date.now() - held.createdAt > config.ttlMs) lapse(leagueId); // expired, and the sweep has not come round yet
+  if (!slot.lapsed) return;
+  delete slot.lapsed;
+  schedule(leagueId, 0, "opened-after-lapse");
+}
+
+/**
+ * Inside the advance transaction, before `takePrepared`: if this league is being prepared right now from the inputs it
+ * still has, waits for that run to end (at most `maxMs`, and never past the run's own deadline). It says nothing about the
+ * outcome: `takePrepared` then finds a result whose fingerprint matches, or the press simulates as usual.
+ */
+export async function joinRunning(leagueId: string, jobs: readonly BlockJob[], maxMs: number): Promise<void> {
+  const run = active;
+  if (!prepareEnabled() || !run || run.leagueId !== leagueId || slots.get(leagueId)?.epoch !== run.epoch) return;
+  if (jobs.length === 0 || !jobs.every(isPreparableJob)) return;
+  const started = Date.now();
+  await new Promise<void>((resolve) => {
+    const wake = () => {
+      if (active === run) return;
+      clearTimeout(timer);
+      joiners.delete(wake);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      joiners.delete(wake);
+      resolve();
+    }, Math.max(0, maxMs));
+    joiners.add(wake);
+  });
+  log({ event: "joined", league: leagueId, waitedMs: Date.now() - started, ended: active !== run });
+}
+
+/**
  * Inside the advance transaction: the prepared answer for `state` (the document as the transaction holds it, after the
  * stage transition and before any block was played) and `jobs`, or null for "simulate it". Synchronous, no I/O.
  */
 export function takePrepared(leagueId: string, state: LeagueState, jobs: readonly BlockJob[]): { delta: PreparedDelta; ageMs: number } | null {
   if (!prepareEnabled()) return null;
-  const miss = (reason: string): null => {
-    log({ event: "miss", league: leagueId, reason });
+  // The press is about to simulate and replace this document, so preparing the old one is wasted work on the CPU the press
+  // needs: stop it. If the press fails the league is still here, and is prepared again once the pool is idle.
+  const standDown = (): null => {
+    invalidate(leagueId, "press-simulating");
+    schedule(leagueId, config.debounceMs, "after-a-press");
     return null;
   };
-  if (jobs.length === 0 || !jobs.every(isPreparableJob)) return miss("not-a-preparable-block");
+  const miss = (reason: string): null => {
+    log({ event: "miss", league: leagueId, reason });
+    return standDown();
+  };
+  if (jobs.length === 0 || !jobs.every(isPreparableJob)) {
+    log({ event: "miss", league: leagueId, reason: "not-a-preparable-block" });
+    return null;
+  }
   const entry = entries.get(leagueId);
   if (!entry) return miss(active?.leagueId === leagueId ? "still-running" : "no-result");
   const now = Date.now();
   if (now - entry.createdAt > config.ttlMs) {
-    dropEntry(leagueId);
     log({ event: "expired", league: leagueId, ageMs: now - entry.createdAt });
     return miss("expired");
   }
@@ -545,7 +654,7 @@ export function takePrepared(leagueId: string, state: LeagueState, jobs: readonl
     const now_ = keyHashes(parts);
     const differing = [...new Set([...Object.keys(now_), ...Object.keys(entry.keys)])].filter((k) => now_[k] !== entry.keys[k]);
     log({ event: "miss", league: leagueId, reason: "fingerprint-mismatch", differingKeys: differing });
-    return null;
+    return standDown();
   }
   log({ event: "hit", league: leagueId, jobs: entry.jobs, ageMs: now - entry.createdAt, checkMs: Date.now() - started });
   return { delta: entry.delta, ageMs: now - entry.createdAt };

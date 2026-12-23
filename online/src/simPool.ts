@@ -177,6 +177,24 @@ export function simPoolStats(): { worker: boolean; generation: number; active: b
   };
 }
 
+/**
+ * Told when this pool goes from idle to busy and back, whichever thread does the work. Background preparation
+ * (`prepare.ts`) stands aside in between: a worker of its own does not give it a CPU of its own.
+ */
+let foregroundListener: ((busy: boolean) => void) | null = null;
+let foregroundJobs = 0;
+export function onForegroundSimulation(fn: (busy: boolean) => void): void {
+  foregroundListener = fn;
+}
+async function inForeground<T>(run: () => Promise<T>): Promise<T> {
+  if (++foregroundJobs === 1) foregroundListener?.(true);
+  try {
+    return await run();
+  } finally {
+    if (--foregroundJobs === 0) foregroundListener?.(false);
+  }
+}
+
 function logEvent(event: Record<string, unknown>): void {
   // eslint-disable-next-line no-console
   console.log(`block-sim ${JSON.stringify(event)}`);
@@ -432,6 +450,10 @@ function logBlock(jobs: BlockJob[], mode: "worker" | "in-process" | "in-process-
  */
 export async function runBlockJobs(state: LeagueState, jobs: BlockJob[], opts: RunOptions = {}): Promise<LeagueState> {
   if (jobs.length === 0) return state;
+  return inForeground(() => playBlockJobs(state, jobs, opts));
+}
+
+async function playBlockJobs(state: LeagueState, jobs: BlockJob[], opts: RunOptions): Promise<LeagueState> {
   const started = Date.now();
   const what = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind)).join("+");
   let failure: string | undefined;
@@ -468,6 +490,10 @@ export async function runBlockJobs(state: LeagueState, jobs: BlockJob[], opts: R
 
 /** A game-plan preview (`planPreview.ts`): a few seconds of games, off the request thread. Same deadline as a block. */
 export async function runPreviewJob(input: PreviewInput, opts: RunOptions = {}): Promise<PlanPreview> {
+  return inForeground(() => playPreviewJob(input, opts));
+}
+
+async function playPreviewJob(input: PreviewInput, opts: RunOptions): Promise<PlanPreview> {
   try {
     return (await dispatch<PlanPreview>("preview", { preview: input }, opts)).out;
   } catch (err) {
