@@ -37,6 +37,19 @@ describe("what's at stake on a waiting screen", () => {
     expect(stakeFor(s, "KC")).toMatch(/favorite to win the Super Bowl/);
   });
 
+  it("ranks a roster as every other screen does when rounded overalls tie", () => {
+    const s = league();
+    s.stage = "regularSeason";
+    // 32 teams on the same rounded overall; the exact order puts GB last. By team code it would read 12th.
+    Object.keys(s.teams).sort().forEach((c, i) => { const r = s.teams[c]!.ratings; r.overall = 70; r.overallRank = i + 1; });
+    const gb = s.teams.GB!.ratings; const last = Object.values(s.teams).find((t) => t.ratings.overallRank === 32)!.ratings;
+    [gb.overallRank, last.overallRank] = [32, gb.overallRank];
+    const lines = ["0-0", "1-0", "0-1", "1-1"].map((r) => { setRecord(s, "GB", Number(r[0]), Number(r[2])); return stakeFor(s, "GB"); });
+    const ranked = lines.filter((l) => /-best roster/.test(l));
+    expect(ranked.length).toBeGreaterThan(0);
+    for (const l of ranked) expect(l).toContain("32nd-best roster");
+  });
+
   it("gives every human GM a line, in the offseason too", () => {
     const s = league();
     for (const stage of ["freeAgency", "fantasyDraft", "preseason", "endOfSeasonAnnounce"] as const) {
