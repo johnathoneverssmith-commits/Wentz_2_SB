@@ -22,6 +22,11 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | LIFE-8 | P3 | recommendation | Rollover pays the finished season's hit out of a new extension's guarantee | owner decision |
 | LIFE-9 | P3 | recommendation | Restructuring already-guaranteed salary raises the guarantee owed | owner decision |
 | LIFE-10 | P3 | recommendation | Retirement voids what is left of a deal, restructured money included | owner decision |
+| UX-101 | P1 | defect | Game Plan screen wipes unsaved dials whenever the league is pulled | Lead 2, fixed `a65c4c07`, not integrated |
+| STRAT-101 | P2 | recommendation | A standard-plan team trailing by 2 late kicks the extra point | owner decision |
+| STRAT-102 | P2 | recommendation | End-of-half field goal has no score check: kicks when down 4 or more | owner decision |
+| STRAT-103 | P3 | recommendation | A leading team spikes or uses timeouts in the hurry-up | owner decision |
+| STRAT-104 | P3 | recommendation | Trailing teams sometimes punt in the last minute | owner decision |
 
 ## Entries
 
@@ -67,6 +72,18 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - LIFE-8: an extension signed with $27M guaranteed on a $20M final year has $7M left after the rollover. Applies to CPU re-signings, so changing it moves CPU cut behaviour.
 - LIFE-9: $40M guaranteed on [20, 20, 20, 20] becomes $54.3M owed after a restructure. Pinned by `guaranteeFlow.test.ts`.
 - LIFE-10: documented as existing behaviour in `docs/decisions.md`; restructuring an old star shortly before he retires avoids the deferred bill.
+
+### UX-101 (Lead 2)
+- **Repro**: `e2e/specs/game-planning.spec.ts`, "a refused save...": the dial returned to 0 before the fix, stays at 9 after. Affects GMs who already have a saved plan. Production UI build with controlled HTTP transport, not a live server. Confidence: high (Lead 2).
+- **Files**: `GamePlanScreen.tsx`. The same commit closes a read race in the test helper `e2e/support/idb.ts`.
+
+### STRAT-101 to STRAT-104 (Lead 2, all in `src/engine/sim.ts`)
+Lead 2's measurements at `57f51164`; not on any branch to be integrated. Any engine edit changes results and the engine stamp, so older
+online replays are refused. Bundle whatever is approved into one engine change.
+- **101**: forced state, 4,000 paired runs a cell: win rate kicking vs going for two is 0% vs 25% at 0:00, 5.5% vs 23% at 1:55. Occurs in 33 of 4,800 games. `engine-gameplan-levers.test.ts` pins the kick, so it is recorded policy.
+- **102**: `endHalfFg()`, fourth quarter, 6 seconds or less: 214 of 4,800 games.
+- **103**: `hurryUp()` tests a lead of 8 or less: 946 of 4,800 games; rarely changes the winner.
+- **104**: 77 punts at 1:00 or less while trailing in 3,000 games, 30 by one-score teams; every one of those games was lost.
 
 ## Design proposals (Lead 4)
 
