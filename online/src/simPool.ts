@@ -156,6 +156,8 @@ interface Job {
 }
 const queue: Job[] = [];
 let active: Job | null = null;
+/** Set once, by a server that is stopping (`closeSimPool`). */
+let closed = false;
 
 let makeWorker: () => Worker = () => new Worker(new URL("./simWorker.ts", import.meta.url));
 /** Test-only: a controlled worker (one that accepts a job and never answers, answers late, ...). */
@@ -399,6 +401,7 @@ export interface RunOptions {
 
 function dispatch<T>(what: string, message: Record<string, unknown>, opts: RunOptions = {}): Promise<{ out: T; queueMs: number }> {
   return new Promise((resolve, reject) => {
+    if (closed) return reject(new SimulationBusyError("shutdown", what));
     const now = Date.now();
     const job: Job = {
       id: nextId++,
@@ -418,7 +421,16 @@ function dispatch<T>(what: string, message: Record<string, unknown>, opts: RunOp
   });
 }
 
-/** Rejects everything waiting or running and stops the worker and its timers. For shutdown and tests. */
+/**
+ * For a server that is stopping: ends what is running and refuses whatever comes later. A press can hold its league and
+ * not have handed its games over yet; without the refusal it started a new worker and played the whole block.
+ */
+export function closeSimPool(): void {
+  closed = true;
+  shutdownSimPool();
+}
+
+/** Rejects everything waiting or running and stops the worker and its timers; the next job starts afresh. For tests and tools: a server closes. */
 export function shutdownSimPool(): void {
   for (const job of queue.splice(0)) {
     if (job.queueTimer) clearTimeout(job.queueTimer);
