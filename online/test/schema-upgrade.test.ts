@@ -142,4 +142,36 @@ describe("schema initialisation: league_exits and revoked_sessions", () => {
       expect((await c.query(`SELECT 1 FROM revoked_sessions`)).rowCount).toBe(0);
     });
   });
+
+  maybe("a server starting while a block is played neither fails that press nor holds up everybody's reads, and has its schema afterwards", async () => {
+    const db = await fresh("wz_su_live");
+    await runMigrate(db.url);
+    await seed(db.url);
+    await withClient(db.url, async (press) => {
+      await press.query(`INSERT INTO league_state (league_id, state, stage, week, season) VALUES ('L1', '{}', 'regularSeason', 1, 2026)`);
+      // what a press does: read the league and lock its row, play for seconds, write
+      await press.query("BEGIN");
+      await press.query(`SELECT 1 FROM leagues l JOIN league_state s ON s.league_id = l.id WHERE l.id = 'L1' FOR UPDATE OF s`);
+      let done = false;
+      const starting = runMigrate(db.url).finally(() => (done = true));
+      let slowest = 0;
+      await withClient(db.url, async (reader) => {
+        await reader.query("SET statement_timeout = 2000"); // a reader stuck behind it is the failure, not a hang
+        for (const until = Date.now() + 5_000; Date.now() < until; await new Promise((r) => setTimeout(r, 20))) {
+          const t = Date.now();
+          await reader.query(`SELECT name FROM leagues WHERE id = 'L1'`);
+          slowest = Math.max(slowest, Date.now() - t);
+        }
+      });
+      expect(done, "the schema step was still trying, so the reads above did share the database with it").toBe(false);
+      expect(slowest, "ms the slowest read of a league took").toBeLessThan(1_000);
+      await press.query(`UPDATE league_state SET week = 2 WHERE league_id = 'L1'`);
+      await press.query(`INSERT INTO events (league_id, kind, summary) VALUES ('L1', 'test', 'played')`);
+      await press.query("COMMIT");
+      const r = await starting;
+      expect(r.out).toMatch(/schema applied/);
+      expect(r.code).toBe(0);
+      expect((await press.query(`SELECT week FROM league_state WHERE league_id = 'L1'`)).rows[0].week).toBe(2);
+    });
+  });
 });

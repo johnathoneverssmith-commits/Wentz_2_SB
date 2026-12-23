@@ -71,9 +71,37 @@ pool.on("error", (err) => {
   console.error("database client error (the pool will replace it)", err.message);
 });
 
+/** How long the schema may wait for a lock before it lets go of everything and tries again. Below PostgreSQL's 1 s `deadlock_timeout`. */
+const SCHEMA_LOCK_MS = 250;
+const SCHEMA_TRIES = 120;
+
+/**
+ * Applies schema.sql, in one transaction. A deploy starts the new server while the old one is still playing, and even a
+ * statement with nothing to do (`ADD COLUMN IF NOT EXISTS`) takes a lock no press can share. Waiting for it put every
+ * league's reads in a queue behind this for as long as a block took to play, and deadlocked with that press, so that
+ * PostgreSQL ended one of the two. So it never waits long: it rolls back, leaves the way clear, and comes again.
+ */
 export async function migrate(): Promise<void> {
   const sql = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
-  await pool.query(sql);
+  for (let tries = 1; ; tries++) {
+    const client = await pool.connect();
+    let broken: Error | undefined;
+    try {
+      await client.query("BEGIN");
+      await client.query(`SET LOCAL lock_timeout = '${SCHEMA_LOCK_MS}ms'`);
+      await client.query(sql);
+      await client.query("COMMIT");
+      return;
+    } catch (err) {
+      await client.query("ROLLBACK").catch((e: Error) => (broken = e));
+      const code = (err as { code?: string }).code;
+      // 55P03: the lock was not free in time; 40P01: a deadlock, which this lost
+      if ((code !== "55P03" && code !== "40P01") || tries >= SCHEMA_TRIES) throw err;
+    } finally {
+      client.release(broken);
+    }
+    await new Promise((r) => setTimeout(r, 1_000));
+  }
 }
 
 export interface LeagueRow {
