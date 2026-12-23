@@ -1,0 +1,276 @@
+# Points betting
+
+Online leagues only. **Points only**: nothing here can be bought, sold, redeemed or transferred, and points have no
+cash value. Draft work; **off unless a server sets `BETTING_ENABLED=1`** (`/features` reports it). Every number below
+is **provisional, none is owner-approved**.
+
+## Where things live
+
+| Part | Path |
+|---|---|
+| Shared wallet (accounts + append-only ledger) | `online/src/economy/` (`ledger.ts`, `config.ts`), tables `points_accounts`, `points_ledger` |
+| Betting config (one object) | `online/src/betting/config.ts` (`BETTING_CONFIG`) |
+| Pricing (public inputs only, own RNG) | `online/src/betting/pricing.ts` |
+| Rules: eligibility, parlay, settlement arithmetic (pure) | `online/src/betting/rules.ts` |
+| Which markets are open (stage + schedule only) | `online/src/betting/windows.ts` |
+| Quote / place / board / settle / exclusion interface | `online/src/betting/service.ts`, `routes.ts` |
+| Checkpoint close hook | `online/src/betting/close.ts`, one call in `withLeagueLocked` (`db.ts`) |
+| Screen | `ui-source/src/screens/Betting.tsx`, route `/betting` |
+
+Ownership: the wallet is the economy design's; betting is its first client and the only writer with `ref_kind='bet'`.
+Fantasy earnings call `grant` with their own key; event purchases call `spend` / `refundSpend`.
+
+## Markets
+
+Single-game moneyline, spread, total; parlays of 2-3 single-game legs in **different** games; futures: division winner
+and league champion (NFL-format leagues only), sold only until the season's first block is simulated. A market is open
+for the **next block to be simulated** and closes at the checkpoint that simulates it.
+
+Odds are decimal, integer hundredths. `total return = floor(stake * odds)`, capped (`maxPayout`), and the quote says
+when the cap applies. A bet is quoted with stake, odds, total return, net profit, lock rule and settlement rules.
+
+### Pricing
+
+Inputs: public rosters (position, overall), the schedule, divisions, the league's talent scale. Never: `state.games`,
+injuries, depth charts, plans, seeds, reveal markers, or whether anything was prepared. `PricingInput` has no such
+fields. Team strength is a position-weighted roster score standardised to a 5-point league spread; margin sd 13.2,
+total sd 13.4, mean total 40.9, no home edge (the engine measures none). Futures: 2,000 season simulations with a private
+generator seeded from league + ratings, so the same inputs print the same price (no rerolls) and the live simulation's
+stream is never touched. Hold 4.5% games, 15% futures. **Not calibrated against the engine**; that study is open.
+
+### Correlation
+
+Refused rather than multiplied: two legs on one game, any future in a parlay.
+
+## Own team and purchased events
+
+* Own team: back it to **win** only: its moneyline on its own side, its division, its title. Refused: spread or total on
+  its games, its opponent, a division rival's title, any other team's league title (one champion exists, so that is a bet
+  against it). Every parlay leg is validated.
+* Events: buying an event for or against team T records `betting_team_exclusions` (season-scoped, never deleted) and T
+  becomes ineligible for that participant's new bets, every leg, every future.
+* Reverse order: an accepted unsettled bet whose `affects` set contains an affected team blocks the purchase
+  (`assertNoDependentOpenBets`). The bet is never canceled to make room. Wired into the existing Hooded Figure purchase
+  (`actions.ts`), in the same transaction.
+* `affects`: a game leg: both teams. A division or title future: the backed team's whole division.
+* **Limits.** This does not stop collusion between two participants (A buys against T, B bets on T's opponent), and teams
+  outside a future's division can still move its price. A third participant's events are not seen.
+
+## Locking, privacy and the checkpoint
+
+One order everywhere: **league row** (advancement and league actions only) -> **market window row** -> **wallet row(s)**
+(ascending user id) -> **exclusion rows** (read as committed).
+
+* **Placement never takes the league row.** It reads the committed league (plain read), prices outside any transaction,
+  then in its own short transaction takes each window row `FOR SHARE NOWAIT`, then the wallet `FOR UPDATE`, then reads the
+  committed exclusions and open exposure, then inserts the bet and reserves the stake. A window being closed is refused at
+  once with a 409 and nothing debited; placement never waits through a simulation, and an advancement is delayed only by a
+  placement already holding the window (a few milliseconds).
+* **The advancement closes the window.** `withLeague` calls `closeMarketsForJobs` under the league row, before the
+  simulation and before commit; it UPDATEs `betting_market_locks.status` to `closed` and holds that row to commit. The job
+  list is its only input. A bet is accepted before the checkpoint or refused after it, in every interleaving.
+* **An event purchase takes the buyer's wallet row first** (`assertNoDependentOpenBets`), then checks open bets, then records
+  the exclusion. Bet-first and purchase-first both end with exactly one of them standing.
+* **Preparation (#155).** Betting writes only its own tables, fires no league-commit event, and never reads or changes a
+  prepared entry, its version or the debounce. A prepared-result hit, a miss, a failure or no preparation make no
+  difference to any quote, acceptance, market or settlement. Settlement is posted when the owner's own reveal marker
+  covers the result (`visibleGames`), not when a block is simulated.
+
+## Per-market gates and activation
+
+Every kind of market has its own gate: `moneyline`, `spread`, `total`, `future`, `parlay`. All are off unless named in
+`BETTING_MARKETS` (comma list; `all` opens everything and is what tests use). Opening one never opens another; a parlay
+needs its own gate and each leg's. A gate that closes later never strands a bet already placed.
+
+Betting also refuses to activate (no quote, placement or market; the board says so; `/features` reports `betting: false`;
+no account is opened by looking) unless `prerequisites.ts` finds: private per-league randomness (#152: `hiddenDraws`
+module and this league's stored secret) and the precompute interface (#155: `prepare` module exporting `prepareStats`,
+`noteCommit`, `invalidate`, `takePrepared`). The probe reads the installed code and the database; no environment variable can
+claim a prerequisite. Bets already placed still settle and read.
+
+## Exposure limits
+
+Singles and parlays share `maxOpenExposure` (250). Season futures have their own `maxOpenFuturesExposure` (200) and share
+of available (25%), so neither uses the other's room. Both are overridable per server with
+`BETTING_MAX_OPEN_EXPOSURE` / `BETTING_MAX_FUTURES_EXPOSURE` (whole numbers; a bad value is ignored). All provisional.
+
+## The betting draft (owner-approved; numbers marked PROVISIONAL are not)
+
+Betting is an exclusive, turn-based draft, separate from the fantasy player draft. One draft per market window (the block a
+checkpoint will simulate); the season's futures ride the first window's draft.
+
+**The board is fixed and built once.** With N participants the board holds exactly **N x 3 offerings**, split equally around
+estimated success probabilities of **75%, 50% and 25%** (N per tier). It is built when the draft is created, from public
+pricing inputs only (`betting/offerings.ts`, deterministic: the seed breaks only ties), stored in `betting_drafts.offerings`
+and never rebuilt or reordered. An offering is a single selection, a **predetermined parlay** or (first window only,
+three or more participants, at most one per tier, within 10 points of the tier) a future. A parlay is two legs in different
+games whose combined probability is near the tier. **A parlay is one offering and one selection**: its legs are not separate
+board offerings and never consume other offerings. The builder prefers selections every participant may take under the
+own-team rule, then fresh games.
+
+**Three selections per participant.** On your turn you take one offering with a stake, or **pass**. Passing skips **all** of your
+remaining turns. A selection is judged at the turn number you were shown (a stale turn is a 409). Turn, availability, eligibility,
+quote and balance are validated in ONE transaction; a rejection leaves the offering available, the turn where it was and every
+balance unchanged. A taken offering leaves every other GM's board (`betting_claims` primary key: two simultaneous claims leave
+one row). Own team: win-only (moneyline), and a purchased event excludes the markets it touches, in both orderings.
+
+**Order.** The season's first window: a random order (seeded from league and window). Every later window: **worst betting
+record first** (ascending net points on bets the league may know, see Privacy below; ties keep the seeded order), then a
+**snake** over the three rounds (round 2 reverses, round 3 as round 1).
+
+**No clock.** There is no hours-based auto-pass and no sweep that passes anyone. `betting_drafts.turn_started_at` is
+informational. The draft is complete when everyone has used three selections or passed.
+
+**Advancement.** Ordinary advancement (`readyUp`, the commissioner stage buttons, the sweep) waits for the draft to complete.
+The one way past an unfinished draft is the commissioner's explicit **close betting and advance** (`forceAdvance` with
+`closeBetting`, button `bet-close`, confirmed in the UI): selections already made stand, remaining turns are forfeited, nothing
+is bet for anyone, the draft records `completed_by = 'commissioner'`. A checkpoint that closes the window with a draft still open
+records `'checkpoint'`; a finished draft `'complete'`. A selection racing the close ends one of two ways (taken before it, or
+refused with nothing debited), never in between.
+
+**Lock order.** league row (advance only) -> window row -> draft row -> wallet rows, in every path. Placement takes the window
+`FOR SHARE NOWAIT`, then the draft row, then the wallet, and never the league row. The advance creates the window row if
+missing before it takes the draft row (a deadlock the close race test found). `ensureDraft` reads before it inserts so a window
+an advancement is closing cannot hold a placement up.
+
+**Storage and preparation.** `betting_drafts` and `betting_claims` are outside the league document: a selection never
+invalidates a prepared block, and preparation never reads or closes a draft.
+
+## Settlement at the shared checkpoint (replaces owner-reveal settlement)
+
+Bets post inside the advance transaction that leaves a block (`settleAtCheckpoint`, from `db.ts`, under the league row lock, after
+the windows close, in a savepoint): every open bet whose legs are decided in the league's SAVED games and bracket posts to the
+ledger, in ascending user order, idempotently, whoever has watched what. It reads no reveal marker, no prepared result and no
+re-simulation. A game that was never played in a block that was simulated is void (stake returned), not lost. Division futures
+decide when the regular season is complete, title futures from the saved bracket's champion. Before the rollover clears the
+games, `finalizeEndedSeason` forces whatever was never decided to void. No stake is left reserved indefinitely.
+
+### Disclosure, settlement and spendability: exactly where each happens
+
+All three happen in ONE transaction, the advance that leaves a block (`withLeagueLocked` in `db.ts`, under the league row lock), in this
+order: (1) the advance's own action runs (stage change, block queued); (2) the windows of the block about to be simulated close
+(`closeMarketsForJobs`); (3) `settleAtCheckpoint` settles every open bet whose legs are decided in the games ALREADY SAVED, which
+are the blocks before the one now starting (never a prepared result, never a re-simulation); (4) `discloseBlockResults` moves every
+human GM's regular-season reveal marker to the end of the blocks already left (and every playoff round when the league leaves the
+playoffs), so the block's results are shown to ALL GMs whether or not they watched; (5) only then is the new block simulated. Payouts
+land in `available` in step 3, so they are spendable from the commit. Only leagues that are actually betting (betting on and a draft
+or bet exists) are touched: any other league's reveal markers do not move.
+
+Futures: division futures settle and disclose at the advance to the playoffs; championship futures at the advance out of the
+playoffs. A title future is NOT disclosed merely because the regular season ended (`betDisclosed`, tested). A bet is shown as open
+until its leg rule says disclosed: a game leg when its week is before the window open now; division when the league is in the
+playoffs or later; champion when the league has left the playoffs; void when the game is cancelled (public).
+
+**Window timeline (supported formats; asserted on REAL stage transitions in `betting-timeline.test.ts` for the NFL and humans-only leagues of 4, 6, 8 and 10 teams).**
+The checkpoint that LEAVES a block settles and discloses it, whether or not that checkpoint simulates a block. Every advance
+(commissioner press, sweep, delegated or ready-up) ends in the same `withLeagueLocked` transaction, which runs settlement whenever a block
+starts OR the stage changes; so entering the trade-deadline stage (no block simulated) settles the block that ended at the deadline.
+Settlement itself needs no new stage and no new code path; the shipped timeline is the approved one.
+
+| Format | Window opens / events (in order) |
+|---|---|
+| NFL; humans-only 4 or 10 teams (ends 4, 9, 13, 18) | W1 (weeks 1-4) closes at the advance into the regular season. W2 (5-9) closes at the advance that starts block 2, which also settles block 1 and opens W3 (10-13) with block 1's proceeds spendable. Entering the trade-deadline stage settles and discloses block 2 (W3 stays open: turns taken after it spend block 1 + block 2). W3 closes at the advance that starts block 3 (W4 opens: block 1 + 2 proceeds). The advance that starts block 4 settles block 3 and closes W4 (the accepted gap: block 3 funds next season's W1). The advance to the playoffs settles block 4 and division futures; championship futures settle when the playoffs are complete. |
+| Other humans-only (6, 8, 12 teams: two blocks) | W1 closes at the advance into the regular season, which opens W2. Entering the trade-deadline stage settles and discloses block 1 (W2 stays open: turns after it spend block 1). The advance to the playoffs settles block 2 (next season's W1). |
+
+Disclosure (the reveal markers of every human GM) moves at the same checkpoint, in the same transaction, to the end of the block just left.
+No part of this depends on anyone watching. Where the next window closes at the very advance that settles a block (block 1 into W2, block 3
+into W4) the proceeds wait for the next window that opens: the accepted funds gap.
+
+Earlier text in this document and in one relayed timeline said block 2 could only fund window 4. That was wrong: it settles on entering
+the deadline stage, which does not close W3. `betting-timeline.test.ts` drives the real transitions and pins this.
+
+## Ledger, recovery and the allowance
+
+`reserve` on acceptance, `settle` (payout, or 0 on a loss) or `release` (push, void) once, keyed `bet:<id>`; a repeat changes nothing. The same
+idempotency key is the same bet.
+
+**Corrections** (`correct`) post the full signed difference, once per key; the settled net takes all of it. A debit takes what the wallet holds
+(never a reserved stake); the rest is not dropped: it becomes `recovery_due`, attributed to the corrected reward in `points_recovery_items`
+(`reward_key`, oldest first). A positive correction first cancels the recovery attributed to the SAME reward at 100%; only the remainder is
+spendable. An unrelated positive correction is spendable whole and collects nothing. A non-integer correction is refused. Conservation:
+available + reserved - recovery_due = starting grant + grants + settled net - spends, and the attributed items always sum to `recovery_due`.
+
+**Collection (owner-approved).** Only an ELIGIBLE grant collects: category `block_allowance`, `fantasy_weekly` or `fantasy_placement`;
+50% of it (`ECONOMY_CONFIG.recoveryRate`), rounded down, capped at what is still owed, oldest obligation first. Wager payouts (stake and
+profit), stake releases, event refunds, relief grants and unrelated corrections never repay it. No automatic forgiveness or expiry.
+Fantasy grants and outbox consumption remain OFF: nothing here calls `grant` for them; #157's interface is the caller when it is enabled.
+
+**Seasonal allowance.** `ECONOMY_CONFIG.seasonAllowance` (240, a config value), the same total for every eligible human, split exactly across
+the format's windows: installment i of n = floor(S*i/n) - floor(S*(i-1)/n) (NFL 60/60/60/60; two-window formats 120/120; S=250 gives
+62/63/62/63 and 125/125; S=241 gives 60/60/60/61 and 120/121). One idempotent `block_allowance` grant per participant per installment, keyed
+`allowance:<league>:<season>:i<i>:<user>`, credited as the window opens (when its draft is created), so it can fund that window.
+`BETTING_ALLOWANCE=0` switches it off. Eligibility is the draft's participants at that moment (the seated human GMs); late joiners,
+inactivity, departure and delegation are NOT decided here and are open owner choices.
+
+**Exposure.** A future's stake counts toward BOTH the seasonal futures budget (`maxOpenFuturesExposure`, 200: the CUMULATIVE stake on
+season futures this season, which does not fall at settlement; a voided one is not counted) and the overall outstanding limit
+(`maxOpenExposure`, 250: currently reserved on unsettled bets of every type, which falls on settlement). Both numbers are provisional.
+
+## Departure, removal, firing
+
+The wallet belongs to (user, league) and is kept. Open bets stay live and settle by the reveals of every human GM when the
+owner has no seat. A bet is never canceled by a seat change. A bet still open when the season ends is posted from the saved season at the rollover (above), not refunded. `openBetsAgainst` reports open bets that touch a newly taken
+team; nothing is hooked to it yet (see limits).
+
+## Not done / limits
+
+Not calibrated; the exclusion hook covers only the Hooded Figure purchase (no general event shop exists on master);
+no per-block stake budget (an exposure cap per bucket); no hot-seat team-change hook; no early settlement of futures when
+a team is eliminated mid-season except the title future after the regular season; no humans-only futures; the browser
+journey runs by hand (`online/dev/betting-browser-journey.ts`), not in CI.
+
+## Fantasy rewards: the wallet's reader (OFF)
+
+`online/src/economy/fantasyRewards.ts` is the wallet's side of fantasy's facts outbox (#157: `fantasy_events`, read through
+`readEvents` / `getCursor` / `advanceCursor`). Fantasy states facts only; this module computes Credit entitlements under pinned playtest
+rules and posts them to the one shared wallet. **Nothing is enabled**: `REWARDS_APPROVED` is `false` and `consumeLeague` neither reads
+the outbox nor moves a cursor unless it is flipped and the server sets `FANTASY_REWARDS_ENABLED=1`. Activation needs the owner's approval of
+the reward rules; agreeing the interface changes nothing.
+
+- **Rules (approved for playtesting only):** a human's week win 20 / tie 10 / loss 5, +10 for every holder of the week's top score; season
+  placement 200 120 70 70 40 20 10 10 0 0 by the unique rank, only for an account that was a member at the completion checkpoint
+  (`memberAtCompletion`, frozen by fantasy). AI and ownerless teams never create an entitlement; their share is unissued, not redistributed.
+- **Disclosure, not availability:** `week.finalized` / `season.completed` only record the entitlement as pending. The credit is made when
+  `block.disclosable` arrives (the checkpoint that leaves the block, including the deadline entry and the advance to the playoffs), so a balance
+  never moves before the league has moved past the block. A `*.revised` batch for a block already disclosed applies at once.
+- **Revisions:** every revision is a complete restated fact; the highest wins, an older one is a zero `stale_revision` audit entry, an equal one
+  is a duplicate. The wallet posts `entitlement(latest) - recognised` once under `reward:<league>:<season>:w<week>|final:<user>:r<n>`: the first
+  posting is a grant of an eligible category (50% of it repays unrelated recovery), later differences are signed corrections attributed to the
+  SAME reward (a decrease the player cannot cover becomes attributed recovery; an increase cancels it at 100%).
+- **Atomic and idempotent:** one transaction per event (entitlement rows by logical id, wallets by ascending user id); the cursor advances after the
+  commit, so a crash replays the event as a no-op; a hole in `seq` stops the reader; an incomplete fact is refused with nothing posted.
+- **Tests:** `fantasy-rewards.test.ts` (fixtures built to the documented shape; not producer output). The joint contract test runs the
+  reader through fantasy's real read API on its real output (a full humans-only season with a real audited correction); it needs both branches,
+  so it is kept as `online/dev/joint/fantasy-rewards-joint.test.ts.txt` (a copy of #157's journey test plus the wallet section) and was run in a
+  local, unpushed merge of the two branches. CI on this branch cannot run it until #157 is merged.
+- **Merge note:** `online/schema.sql` and `online/src/db.ts` both change at the same lines in #157 and in this branch; the textual conflicts are
+  keep-both (verified in the local merge).
+
+## A four-team humans-only league
+
+`betting-small-league-board.test.ts` (real pricing, four seated GMs, the real two-games-a-week schedule): the first window (weeks 1-4) fills the
+fixed 3N board with 12 selections, four per tier, no repeat, each of the four GMs able to take at least three. Futures are priced for the 32-team
+league only, and a parlay is only built from selections every participant may take (the own-team rule leaves none on a four-GM board), so this
+board is singles: the tier chances land at 71-80 / 49-51 / 18-27 against the 75 / 50 / 25 targets, reported as the model priced them. The closest
+selections are used; no probability is invented. The first window sells only the first block (weeks 1-4), not up to the deadline.
+
+
+## Joint regression, equal-area placement and the small-format parlay proposal (playtest only; everything stays OFF)
+
+- **Placement by competition size.** `placementTable(F)` in `online/src/economy/fantasyRewards.ts` implements the owner-approved equal-area mapping
+  (formula version `equal-area-v1`): F=10 is the approved ten-place table; for F<10, rank r takes the average of that table over
+  `[10(r-1)/F, 10r/F)`, whole Credits by largest remainder (ties to the better rank), scheduled total 54F. It is exact integer arithmetic, and at
+  every F in 1..10 the remainder step is a no-op. F outside 1..10 is refused. 54F is the *scheduled* total, not a guaranteed human payout: AI-held
+  and non-member ranks are unissued and never redistributed. Examples: F=4 `142/58/14/2`, F=6 `168/80/52/16/8/0`, F=8 `184/100/70/46/18/10/4/0`.
+  Approved for first-playtest modelling and playtesting only; **it does not authorize enabling payouts.**
+- **Pinning.** The reward rule version (`fantasy-playtest-v2`), the formula version and the competition size are written to `reward_entitlements`
+  when the reward is first recognised. A correction is computed under them and posts only the difference; a changed size is refused. Competition
+  size comes from an explicit, immutable `competitionSize` field on the season facts, never from a count of what arrived; a season that is not the
+  complete competition (as many facts as the size, ranks exactly 1..F) is refused whole.
+- **Joint regression.** The executable test is `online/test/fantasy-rewards-joint.test.ts`, on the draft integration branch `integration/betting-fantasy`
+  (this branch + #157), because #156 alone does not contain the fantasy producer. It runs a real 10-, 6- and 4-team humans-only season and feeds the
+  producer's own outbox to the wallet's reader. The old `.txt` artifact is gone.
+- **Small-format parlays (PROPOSED, OFF, not approved).** On a four-team board every game involves a seated GM's own team, so no parlay exists whose
+  every leg every GM may take, and the board is singles only. `BETTING_SMALL_FORMAT_PARLAYS=1` lets the board include the parlay that the most
+  GMs may take (at least one); eligibility is still evaluated for the selecting user at selection and own-team restrictions are unchanged. 3N offerings and N per
+  band are preserved. Needs an owner decision before it is turned on anywhere.

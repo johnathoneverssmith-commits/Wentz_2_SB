@@ -16,6 +16,7 @@ export async function controlledLeague(page:Page,origin:string,initial:any,you:{
    await route.fulfill({status:result.status,headers,json:result.body});return;
   }
   if(path.endsWith('/stream')){await route.fulfill({status:200,headers:{...headers,'content-type':'text/event-stream'},body:': controlled UI stream\n\n'});return;}
+  if(path==='/features'){await route.fulfill({headers,json:{scouting:false,betting:false}});return;}
   if(path.endsWith('/feed')){await route.fulfill({headers,json:{events:[]}});return;}
   // Read-only automatic preview is intentionally unavailable in this UI-only transport.
   // Tests of engine evidence use their own seeded-engine responder, never fabricated odds here.
