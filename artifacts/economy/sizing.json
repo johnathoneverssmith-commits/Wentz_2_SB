@@ -1,0 +1,2589 @@
+{
+ "spec_sha": "a4518e3097718b69b7fd4504808587dd75a8031c",
+ "reference_sha": "885983914760e759eed81b4240fd79ec499517e3",
+ "seed": 20261222,
+ "leagues": 1000,
+ "seasons": 10,
+ "approved": "scope only",
+ "futures_modelled": false,
+ "tables": {
+  "T|F4": [
+   200,
+   120,
+   70,
+   70
+  ],
+  "T|F5": [
+   200,
+   120,
+   70,
+   70,
+   40
+  ],
+  "T|F6": [
+   200,
+   120,
+   70,
+   70,
+   40,
+   20
+  ],
+  "T|F7": [
+   200,
+   120,
+   70,
+   70,
+   40,
+   20,
+   10
+  ],
+  "T|F8": [
+   200,
+   120,
+   70,
+   70,
+   40,
+   20,
+   10,
+   10
+  ],
+  "T|F9": [
+   200,
+   120,
+   70,
+   70,
+   40,
+   20,
+   10,
+   10,
+   0
+  ],
+  "T|F10": [
+   200,
+   120,
+   70,
+   70,
+   40,
+   20,
+   10,
+   10,
+   0,
+   0
+  ],
+  "Q|F4": [
+   200,
+   70,
+   20,
+   10
+  ],
+  "Q|F5": [
+   200,
+   70,
+   40,
+   10,
+   0
+  ],
+  "Q|F6": [
+   200,
+   120,
+   70,
+   20,
+   10,
+   0
+  ],
+  "Q|F7": [
+   200,
+   120,
+   70,
+   40,
+   20,
+   10,
+   0
+  ],
+  "Q|F8": [
+   200,
+   120,
+   70,
+   70,
+   20,
+   10,
+   10,
+   0
+  ],
+  "Q|F9": [
+   200,
+   120,
+   70,
+   70,
+   40,
+   20,
+   10,
+   10,
+   0
+  ],
+  "Q|F10": [
+   200,
+   120,
+   70,
+   70,
+   40,
+   20,
+   10,
+   10,
+   0,
+   0
+  ],
+  "E|F4": [
+   142,
+   58,
+   14,
+   2
+  ],
+  "E|F5": [
+   160,
+   70,
+   30,
+   10,
+   0
+  ],
+  "E|F6": [
+   168,
+   80,
+   52,
+   16,
+   8,
+   0
+  ],
+  "E|F7": [
+   176,
+   90,
+   64,
+   30,
+   12,
+   6,
+   0
+  ],
+  "E|F8": [
+   184,
+   100,
+   70,
+   46,
+   18,
+   10,
+   4,
+   0
+  ],
+  "E|F9": [
+   192,
+   110,
+   70,
+   58,
+   30,
+   14,
+   10,
+   2,
+   0
+  ],
+  "E|F10": [
+   200,
+   120,
+   70,
+   70,
+   40,
+   20,
+   10,
+   10,
+   0,
+   0
+  ]
+ },
+ "mixes": {
+  "1": [
+   "engaged"
+  ],
+  "2": [
+   "engaged",
+   "weak"
+  ],
+  "3": [
+   "engaged",
+   "skilled",
+   "weak"
+  ],
+  "4": [
+   "engaged",
+   "skilled",
+   "weak",
+   "inactive"
+  ],
+  "6": [
+   "casual",
+   "engaged",
+   "skilled",
+   "weak",
+   "hoarder",
+   "inactive"
+  ],
+  "8": [
+   "casual",
+   "casual",
+   "engaged",
+   "engaged",
+   "skilled",
+   "weak",
+   "hoarder",
+   "inactive"
+  ],
+  "10": [
+   "casual",
+   "casual",
+   "casual",
+   "engaged",
+   "engaged",
+   "engaged",
+   "skilled",
+   "weak",
+   "hoarder",
+   "inactive"
+  ]
+ },
+ "PROJECTION": {
+  "T4|T|1h": {
+   "table_total": 460,
+   "issued_place": 115.0,
+   "unissued_place": 345.0,
+   "place_per_human": 115.0,
+   "weekly_per_human": 270.0,
+   "allowance": 240,
+   "total_per_human": 625.0
+  },
+  "T4|T|2h": {
+   "table_total": 460,
+   "issued_place": 230.0,
+   "unissued_place": 230.0,
+   "place_per_human": 115.0,
+   "weekly_per_human": 270.0,
+   "allowance": 240,
+   "total_per_human": 625.0
+  },
+  "T4|T|4h": {
+   "table_total": 460,
+   "issued_place": 460.0,
+   "unissued_place": 0.0,
+   "place_per_human": 115.0,
+   "weekly_per_human": 270.0,
+   "allowance": 240,
+   "total_per_human": 625.0
+  },
+  "T4|Q|1h": {
+   "table_total": 300,
+   "issued_place": 75.0,
+   "unissued_place": 225.0,
+   "place_per_human": 75.0,
+   "weekly_per_human": 270.0,
+   "allowance": 240,
+   "total_per_human": 585.0
+  },
+  "T4|Q|2h": {
+   "table_total": 300,
+   "issued_place": 150.0,
+   "unissued_place": 150.0,
+   "place_per_human": 75.0,
+   "weekly_per_human": 270.0,
+   "allowance": 240,
+   "total_per_human": 585.0
+  },
+  "T4|Q|4h": {
+   "table_total": 300,
+   "issued_place": 300.0,
+   "unissued_place": 0.0,
+   "place_per_human": 75.0,
+   "weekly_per_human": 270.0,
+   "allowance": 240,
+   "total_per_human": 585.0
+  },
+  "T4|E|1h": {
+   "table_total": 216,
+   "issued_place": 54.0,
+   "unissued_place": 162.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 270.0,
+   "allowance": 240,
+   "total_per_human": 564.0
+  },
+  "T4|E|2h": {
+   "table_total": 216,
+   "issued_place": 108.0,
+   "unissued_place": 108.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 270.0,
+   "allowance": 240,
+   "total_per_human": 564.0
+  },
+  "T4|E|4h": {
+   "table_total": 216,
+   "issued_place": 216.0,
+   "unissued_place": 0.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 270.0,
+   "allowance": 240,
+   "total_per_human": 564.0
+  },
+  "T6|T|1h": {
+   "table_total": 520,
+   "issued_place": 86.7,
+   "unissued_place": 433.3,
+   "place_per_human": 86.7,
+   "weekly_per_human": 212.5,
+   "allowance": 240,
+   "total_per_human": 539.2
+  },
+  "T6|T|3h": {
+   "table_total": 520,
+   "issued_place": 260.0,
+   "unissued_place": 260.0,
+   "place_per_human": 86.7,
+   "weekly_per_human": 212.5,
+   "allowance": 240,
+   "total_per_human": 539.2
+  },
+  "T6|T|6h": {
+   "table_total": 520,
+   "issued_place": 520.0,
+   "unissued_place": 0.0,
+   "place_per_human": 86.7,
+   "weekly_per_human": 212.5,
+   "allowance": 240,
+   "total_per_human": 539.2
+  },
+  "T6|Q|1h": {
+   "table_total": 420,
+   "issued_place": 70.0,
+   "unissued_place": 350.0,
+   "place_per_human": 70.0,
+   "weekly_per_human": 212.5,
+   "allowance": 240,
+   "total_per_human": 522.5
+  },
+  "T6|Q|3h": {
+   "table_total": 420,
+   "issued_place": 210.0,
+   "unissued_place": 210.0,
+   "place_per_human": 70.0,
+   "weekly_per_human": 212.5,
+   "allowance": 240,
+   "total_per_human": 522.5
+  },
+  "T6|Q|6h": {
+   "table_total": 420,
+   "issued_place": 420.0,
+   "unissued_place": 0.0,
+   "place_per_human": 70.0,
+   "weekly_per_human": 212.5,
+   "allowance": 240,
+   "total_per_human": 522.5
+  },
+  "T6|E|1h": {
+   "table_total": 324,
+   "issued_place": 54.0,
+   "unissued_place": 270.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 212.5,
+   "allowance": 240,
+   "total_per_human": 506.5
+  },
+  "T6|E|3h": {
+   "table_total": 324,
+   "issued_place": 162.0,
+   "unissued_place": 162.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 212.5,
+   "allowance": 240,
+   "total_per_human": 506.5
+  },
+  "T6|E|6h": {
+   "table_total": 324,
+   "issued_place": 324.0,
+   "unissued_place": 0.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 212.5,
+   "allowance": 240,
+   "total_per_human": 506.5
+  },
+  "T8|T|1h": {
+   "table_total": 540,
+   "issued_place": 67.5,
+   "unissued_place": 472.5,
+   "place_per_human": 67.5,
+   "weekly_per_human": 192.5,
+   "allowance": 240,
+   "total_per_human": 500.0
+  },
+  "T8|T|4h": {
+   "table_total": 540,
+   "issued_place": 270.0,
+   "unissued_place": 270.0,
+   "place_per_human": 67.5,
+   "weekly_per_human": 192.5,
+   "allowance": 240,
+   "total_per_human": 500.0
+  },
+  "T8|T|8h": {
+   "table_total": 540,
+   "issued_place": 540.0,
+   "unissued_place": 0.0,
+   "place_per_human": 67.5,
+   "weekly_per_human": 192.5,
+   "allowance": 240,
+   "total_per_human": 500.0
+  },
+  "T8|Q|1h": {
+   "table_total": 500,
+   "issued_place": 62.5,
+   "unissued_place": 437.5,
+   "place_per_human": 62.5,
+   "weekly_per_human": 192.5,
+   "allowance": 240,
+   "total_per_human": 495.0
+  },
+  "T8|Q|4h": {
+   "table_total": 500,
+   "issued_place": 250.0,
+   "unissued_place": 250.0,
+   "place_per_human": 62.5,
+   "weekly_per_human": 192.5,
+   "allowance": 240,
+   "total_per_human": 495.0
+  },
+  "T8|Q|8h": {
+   "table_total": 500,
+   "issued_place": 500.0,
+   "unissued_place": 0.0,
+   "place_per_human": 62.5,
+   "weekly_per_human": 192.5,
+   "allowance": 240,
+   "total_per_human": 495.0
+  },
+  "T8|E|1h": {
+   "table_total": 432,
+   "issued_place": 54.0,
+   "unissued_place": 378.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 192.5,
+   "allowance": 240,
+   "total_per_human": 486.5
+  },
+  "T8|E|4h": {
+   "table_total": 432,
+   "issued_place": 216.0,
+   "unissued_place": 216.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 192.5,
+   "allowance": 240,
+   "total_per_human": 486.5
+  },
+  "T8|E|8h": {
+   "table_total": 432,
+   "issued_place": 432.0,
+   "unissued_place": 0.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 192.5,
+   "allowance": 240,
+   "total_per_human": 486.5
+  },
+  "T10|T|1h": {
+   "table_total": 540,
+   "issued_place": 54.0,
+   "unissued_place": 486.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 243.0,
+   "allowance": 240,
+   "total_per_human": 537.0
+  },
+  "T10|T|2h": {
+   "table_total": 540,
+   "issued_place": 108.0,
+   "unissued_place": 432.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 243.0,
+   "allowance": 240,
+   "total_per_human": 537.0
+  },
+  "T10|T|10h": {
+   "table_total": 540,
+   "issued_place": 540.0,
+   "unissued_place": 0.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 243.0,
+   "allowance": 240,
+   "total_per_human": 537.0
+  },
+  "T10|Q|1h": {
+   "table_total": 540,
+   "issued_place": 54.0,
+   "unissued_place": 486.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 243.0,
+   "allowance": 240,
+   "total_per_human": 537.0
+  },
+  "T10|Q|2h": {
+   "table_total": 540,
+   "issued_place": 108.0,
+   "unissued_place": 432.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 243.0,
+   "allowance": 240,
+   "total_per_human": 537.0
+  },
+  "T10|Q|10h": {
+   "table_total": 540,
+   "issued_place": 540.0,
+   "unissued_place": 0.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 243.0,
+   "allowance": 240,
+   "total_per_human": 537.0
+  },
+  "T10|E|1h": {
+   "table_total": 540,
+   "issued_place": 54.0,
+   "unissued_place": 486.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 243.0,
+   "allowance": 240,
+   "total_per_human": 537.0
+  },
+  "T10|E|2h": {
+   "table_total": 540,
+   "issued_place": 108.0,
+   "unissued_place": 432.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 243.0,
+   "allowance": 240,
+   "total_per_human": 537.0
+  },
+  "T10|E|10h": {
+   "table_total": 540,
+   "issued_place": 540.0,
+   "unissued_place": 0.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 243.0,
+   "allowance": 240,
+   "total_per_human": 537.0
+  },
+  "T12|T|10h": {
+   "table_total": 540,
+   "issued_place": 540.0,
+   "unissued_place": 0.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 297.0,
+   "allowance": 240,
+   "total_per_human": 591.0
+  },
+  "T12|Q|10h": {
+   "table_total": 540,
+   "issued_place": 540.0,
+   "unissued_place": 0.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 297.0,
+   "allowance": 240,
+   "total_per_human": 591.0
+  },
+  "T12|E|10h": {
+   "table_total": 540,
+   "issued_place": 540.0,
+   "unissued_place": 0.0,
+   "place_per_human": 54.0,
+   "weekly_per_human": 297.0,
+   "allowance": 240,
+   "total_per_human": 591.0
+  }
+ },
+ "ACTUAL": {
+  "T4|T|1h|nobetting": {
+   "weekly": {
+    "mean": 286.69,
+    "se": 0.693
+   },
+   "place": {
+    "mean": 131.391,
+    "se": 0.738
+   },
+   "gross": {
+    "mean": 658.082,
+    "se": 1.392
+   },
+   "issued_place": {
+    "mean": 131.391,
+    "se": 0.738
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 328.61,
+   "engaged_end_p10_p50_p90": [
+    947,
+    1092,
+    1259
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T4|T|1h|betting": {
+   "weekly": {
+    "mean": 286.449,
+    "se": 0.702
+   },
+   "place": {
+    "mean": 131.181,
+    "se": 0.751
+   },
+   "gross": {
+    "mean": 657.651,
+    "se": 1.412
+   },
+   "issued_place": {
+    "mean": 131.181,
+    "se": 0.751
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 328.82,
+   "engaged_end_p10_p50_p90": [
+    726,
+    1025,
+    1298
+   ],
+   "engaged_tickets": {
+    "mean": 3.0,
+    "se": 0.0002
+   }
+  },
+  "T4|T|2h|nobetting": {
+   "weekly": {
+    "mean": 266.832,
+    "se": 0.365
+   },
+   "place": {
+    "mean": 114.262,
+    "se": 0.36
+   },
+   "gross": {
+    "mean": 621.093,
+    "se": 0.697
+   },
+   "issued_place": {
+    "mean": 228.524,
+    "se": 0.719
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 231.48,
+   "engaged_end_p10_p50_p90": [
+    970,
+    1121,
+    1270
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T4|T|2h|betting": {
+   "weekly": {
+    "mean": 267.024,
+    "se": 0.373
+   },
+   "place": {
+    "mean": 114.435,
+    "se": 0.363
+   },
+   "gross": {
+    "mean": 622.098,
+    "se": 0.705
+   },
+   "issued_place": {
+    "mean": 228.87,
+    "se": 0.727
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 231.13,
+   "engaged_end_p10_p50_p90": [
+    762,
+    1048,
+    1328
+   ],
+   "engaged_tickets": {
+    "mean": 3.0,
+    "se": 0.0002
+   }
+  },
+  "T4|T|4h|nobetting": {
+   "weekly": {
+    "mean": 270.012,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 115.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 625.012,
+    "se": 0.002
+   },
+   "issued_place": {
+    "mean": 460.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    925,
+    1057,
+    1224
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T4|T|4h|betting": {
+   "weekly": {
+    "mean": 270.01,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 115.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 625.469,
+    "se": 0.023
+   },
+   "issued_place": {
+    "mean": 460.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    682,
+    959,
+    1247
+   ],
+   "engaged_tickets": {
+    "mean": 3.0,
+    "se": 0.0002
+   }
+  },
+  "T4|Q|1h|nobetting": {
+   "weekly": {
+    "mean": 286.69,
+    "se": 0.693
+   },
+   "place": {
+    "mean": 98.495,
+    "se": 1.061
+   },
+   "gross": {
+    "mean": 625.186,
+    "se": 1.707
+   },
+   "issued_place": {
+    "mean": 98.495,
+    "se": 1.061
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 201.5,
+   "engaged_end_p10_p50_p90": [
+    859,
+    1027,
+    1245
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T4|Q|1h|betting": {
+   "weekly": {
+    "mean": 286.264,
+    "se": 0.703
+   },
+   "place": {
+    "mean": 98.104,
+    "se": 1.07
+   },
+   "gross": {
+    "mean": 624.558,
+    "se": 1.717
+   },
+   "issued_place": {
+    "mean": 98.104,
+    "se": 1.07
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 201.9,
+   "engaged_end_p10_p50_p90": [
+    572,
+    947,
+    1257
+   ],
+   "engaged_tickets": {
+    "mean": 2.996,
+    "se": 0.0006
+   }
+  },
+  "T4|Q|2h|nobetting": {
+   "weekly": {
+    "mean": 266.832,
+    "se": 0.365
+   },
+   "place": {
+    "mean": 74.188,
+    "se": 0.516
+   },
+   "gross": {
+    "mean": 581.034,
+    "se": 0.847
+   },
+   "issued_place": {
+    "mean": 148.375,
+    "se": 1.031
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 151.62,
+   "engaged_end_p10_p50_p90": [
+    888,
+    1065,
+    1261
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T4|Q|2h|betting": {
+   "weekly": {
+    "mean": 266.796,
+    "se": 0.375
+   },
+   "place": {
+    "mean": 73.86,
+    "se": 0.536
+   },
+   "gross": {
+    "mean": 582.396,
+    "se": 0.869
+   },
+   "issued_place": {
+    "mean": 147.72,
+    "se": 1.072
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 152.28,
+   "engaged_end_p10_p50_p90": [
+    600,
+    965,
+    1285
+   ],
+   "engaged_tickets": {
+    "mean": 2.998,
+    "se": 0.0006
+   }
+  },
+  "T4|Q|4h|nobetting": {
+   "weekly": {
+    "mean": 270.012,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 75.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 585.057,
+    "se": 0.008
+   },
+   "issued_place": {
+    "mean": 300.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    830,
+    979,
+    1201
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T4|Q|4h|betting": {
+   "weekly": {
+    "mean": 270.009,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 75.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 586.175,
+    "se": 0.037
+   },
+   "issued_place": {
+    "mean": 300.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    453,
+    879,
+    1214
+   ],
+   "engaged_tickets": {
+    "mean": 2.995,
+    "se": 0.0009
+   }
+  },
+  "T4|E|1h|nobetting": {
+   "weekly": {
+    "mean": 286.69,
+    "se": 0.693
+   },
+   "place": {
+    "mean": 71.116,
+    "se": 0.766
+   },
+   "gross": {
+    "mean": 597.807,
+    "se": 1.422
+   },
+   "issued_place": {
+    "mean": 71.116,
+    "se": 0.766
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 144.88,
+   "engaged_end_p10_p50_p90": [
+    837,
+    989,
+    1161
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T4|E|1h|betting": {
+   "weekly": {
+    "mean": 286.693,
+    "se": 0.686
+   },
+   "place": {
+    "mean": 71.262,
+    "se": 0.761
+   },
+   "gross": {
+    "mean": 598.172,
+    "se": 1.4
+   },
+   "issued_place": {
+    "mean": 71.262,
+    "se": 0.761
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 144.74,
+   "engaged_end_p10_p50_p90": [
+    521,
+    903,
+    1181
+   ],
+   "engaged_tickets": {
+    "mean": 2.996,
+    "se": 0.0008
+   }
+  },
+  "T4|E|2h|nobetting": {
+   "weekly": {
+    "mean": 266.832,
+    "se": 0.365
+   },
+   "place": {
+    "mean": 52.86,
+    "se": 0.374
+   },
+   "gross": {
+    "mean": 559.716,
+    "se": 0.713
+   },
+   "issued_place": {
+    "mean": 105.72,
+    "se": 0.747
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 110.28,
+   "engaged_end_p10_p50_p90": [
+    865,
+    1019,
+    1173
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T4|E|2h|betting": {
+   "weekly": {
+    "mean": 267.006,
+    "se": 0.368
+   },
+   "place": {
+    "mean": 53.011,
+    "se": 0.388
+   },
+   "gross": {
+    "mean": 562.055,
+    "se": 0.723
+   },
+   "issued_place": {
+    "mean": 106.022,
+    "se": 0.776
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 109.98,
+   "engaged_end_p10_p50_p90": [
+    537,
+    898,
+    1214
+   ],
+   "engaged_tickets": {
+    "mean": 2.997,
+    "se": 0.0007
+   }
+  },
+  "T4|E|4h|nobetting": {
+   "weekly": {
+    "mean": 270.012,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 54.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 564.087,
+    "se": 0.011
+   },
+   "issued_place": {
+    "mean": 216.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    809,
+    954,
+    1126
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T4|E|4h|betting": {
+   "weekly": {
+    "mean": 270.008,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 54.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 565.292,
+    "se": 0.039
+   },
+   "issued_place": {
+    "mean": 216.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    417,
+    809,
+    1139
+   ],
+   "engaged_tickets": {
+    "mean": 2.993,
+    "se": 0.001
+   }
+  },
+  "T6|T|1h|nobetting": {
+   "weekly": {
+    "mean": 226.686,
+    "se": 0.562
+   },
+   "place": {
+    "mean": 105.801,
+    "se": 0.845
+   },
+   "gross": {
+    "mean": 572.487,
+    "se": 1.375
+   },
+   "issued_place": {
+    "mean": 105.801,
+    "se": 0.845
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 414.2,
+   "engaged_end_p10_p50_p90": [
+    780,
+    932,
+    1125
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T6|T|1h|betting": {
+   "weekly": {
+    "mean": 226.125,
+    "se": 0.576
+   },
+   "place": {
+    "mean": 105.771,
+    "se": 0.865
+   },
+   "gross": {
+    "mean": 571.896,
+    "se": 1.408
+   },
+   "issued_place": {
+    "mean": 105.771,
+    "se": 0.865
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 414.23,
+   "engaged_end_p10_p50_p90": [
+    563,
+    878,
+    1144
+   ],
+   "engaged_tickets": {
+    "mean": 2.995,
+    "se": 0.0009
+   }
+  },
+  "T6|T|3h|nobetting": {
+   "weekly": {
+    "mean": 218.33,
+    "se": 0.214
+   },
+   "place": {
+    "mean": 95.281,
+    "se": 0.287
+   },
+   "gross": {
+    "mean": 553.611,
+    "se": 0.485
+   },
+   "issued_place": {
+    "mean": 285.843,
+    "se": 0.862
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 234.16,
+   "engaged_end_p10_p50_p90": [
+    762,
+    911,
+    1077
+   ],
+   "engaged_tickets": {
+    "mean": 3.0,
+    "se": 0.0001
+   }
+  },
+  "T6|T|3h|betting": {
+   "weekly": {
+    "mean": 218.483,
+    "se": 0.226
+   },
+   "place": {
+    "mean": 95.249,
+    "se": 0.293
+   },
+   "gross": {
+    "mean": 553.732,
+    "se": 0.502
+   },
+   "issued_place": {
+    "mean": 285.746,
+    "se": 0.88
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 234.25,
+   "engaged_end_p10_p50_p90": [
+    517,
+    831,
+    1098
+   ],
+   "engaged_tickets": {
+    "mean": 2.993,
+    "se": 0.001
+   }
+  },
+  "T6|T|6h|nobetting": {
+   "weekly": {
+    "mean": 212.504,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 86.667,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 539.171,
+    "se": 0.002
+   },
+   "issued_place": {
+    "mean": 520.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    713,
+    887,
+    1079
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T6|T|6h|betting": {
+   "weekly": {
+    "mean": 212.502,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 86.667,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 539.169,
+    "se": 0.002
+   },
+   "issued_place": {
+    "mean": 520.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    475,
+    830,
+    1086
+   ],
+   "engaged_tickets": {
+    "mean": 2.99,
+    "se": 0.0012
+   }
+  },
+  "T6|Q|1h|nobetting": {
+   "weekly": {
+    "mean": 226.686,
+    "se": 0.562
+   },
+   "place": {
+    "mean": 93.087,
+    "se": 1.004
+   },
+   "gross": {
+    "mean": 559.773,
+    "se": 1.532
+   },
+   "issued_place": {
+    "mean": 93.087,
+    "se": 1.004
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 326.91,
+   "engaged_end_p10_p50_p90": [
+    692,
+    902,
+    1117
+   ],
+   "engaged_tickets": {
+    "mean": 3.0,
+    "se": 0.0002
+   }
+  },
+  "T6|Q|1h|betting": {
+   "weekly": {
+    "mean": 226.351,
+    "se": 0.57
+   },
+   "place": {
+    "mean": 93.232,
+    "se": 1.023
+   },
+   "gross": {
+    "mean": 559.582,
+    "se": 1.557
+   },
+   "issued_place": {
+    "mean": 93.232,
+    "se": 1.023
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 326.77,
+   "engaged_end_p10_p50_p90": [
+    463,
+    836,
+    1125
+   ],
+   "engaged_tickets": {
+    "mean": 2.987,
+    "se": 0.0016
+   }
+  },
+  "T6|Q|3h|nobetting": {
+   "weekly": {
+    "mean": 218.33,
+    "se": 0.214
+   },
+   "place": {
+    "mean": 80.633,
+    "se": 0.344
+   },
+   "gross": {
+    "mean": 538.963,
+    "se": 0.54
+   },
+   "issued_place": {
+    "mean": 241.898,
+    "se": 1.032
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 178.1,
+   "engaged_end_p10_p50_p90": [
+    625,
+    873,
+    1064
+   ],
+   "engaged_tickets": {
+    "mean": 2.999,
+    "se": 0.0004
+   }
+  },
+  "T6|Q|3h|betting": {
+   "weekly": {
+    "mean": 218.492,
+    "se": 0.228
+   },
+   "place": {
+    "mean": 80.861,
+    "se": 0.356
+   },
+   "gross": {
+    "mean": 539.352,
+    "se": 0.566
+   },
+   "issued_place": {
+    "mean": 242.582,
+    "se": 1.068
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 177.42,
+   "engaged_end_p10_p50_p90": [
+    388,
+    792,
+    1094
+   ],
+   "engaged_tickets": {
+    "mean": 2.981,
+    "se": 0.0018
+   }
+  },
+  "T6|Q|6h|nobetting": {
+   "weekly": {
+    "mean": 212.504,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 70.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 522.504,
+    "se": 0.002
+   },
+   "issued_place": {
+    "mean": 420.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    530,
+    841,
+    1069
+   ],
+   "engaged_tickets": {
+    "mean": 2.998,
+    "se": 0.0006
+   }
+  },
+  "T6|Q|6h|betting": {
+   "weekly": {
+    "mean": 212.504,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 70.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 522.504,
+    "se": 0.002
+   },
+   "issued_place": {
+    "mean": 420.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    378,
+    756,
+    1061
+   ],
+   "engaged_tickets": {
+    "mean": 2.977,
+    "se": 0.0019
+   }
+  },
+  "T6|E|1h|nobetting": {
+   "weekly": {
+    "mean": 226.686,
+    "se": 0.562
+   },
+   "place": {
+    "mean": 72.834,
+    "se": 0.831
+   },
+   "gross": {
+    "mean": 539.52,
+    "se": 1.358
+   },
+   "issued_place": {
+    "mean": 72.834,
+    "se": 0.831
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 251.17,
+   "engaged_end_p10_p50_p90": [
+    618,
+    857,
+    1067
+   ],
+   "engaged_tickets": {
+    "mean": 2.999,
+    "se": 0.0003
+   }
+  },
+  "T6|E|1h|betting": {
+   "weekly": {
+    "mean": 226.263,
+    "se": 0.57
+   },
+   "place": {
+    "mean": 73.088,
+    "se": 0.841
+   },
+   "gross": {
+    "mean": 539.351,
+    "se": 1.372
+   },
+   "issued_place": {
+    "mean": 73.088,
+    "se": 0.841
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 250.91,
+   "engaged_end_p10_p50_p90": [
+    406,
+    763,
+    1069
+   ],
+   "engaged_tickets": {
+    "mean": 2.978,
+    "se": 0.002
+   }
+  },
+  "T6|E|3h|nobetting": {
+   "weekly": {
+    "mean": 218.33,
+    "se": 0.214
+   },
+   "place": {
+    "mean": 62.943,
+    "se": 0.279
+   },
+   "gross": {
+    "mean": 521.273,
+    "se": 0.474
+   },
+   "issued_place": {
+    "mean": 188.829,
+    "se": 0.838
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 135.17,
+   "engaged_end_p10_p50_p90": [
+    542,
+    827,
+    1016
+   ],
+   "engaged_tickets": {
+    "mean": 2.998,
+    "se": 0.0005
+   }
+  },
+  "T6|E|3h|betting": {
+   "weekly": {
+    "mean": 218.678,
+    "se": 0.227
+   },
+   "place": {
+    "mean": 63.405,
+    "se": 0.286
+   },
+   "gross": {
+    "mean": 522.083,
+    "se": 0.496
+   },
+   "issued_place": {
+    "mean": 190.216,
+    "se": 0.858
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 133.78,
+   "engaged_end_p10_p50_p90": [
+    334,
+    721,
+    1026
+   ],
+   "engaged_tickets": {
+    "mean": 2.971,
+    "se": 0.0023
+   }
+  },
+  "T6|E|6h|nobetting": {
+   "weekly": {
+    "mean": 212.504,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 54.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 506.504,
+    "se": 0.002
+   },
+   "issued_place": {
+    "mean": 324.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    444,
+    801,
+    1014
+   ],
+   "engaged_tickets": {
+    "mean": 2.997,
+    "se": 0.0006
+   }
+  },
+  "T6|E|6h|betting": {
+   "weekly": {
+    "mean": 212.503,
+    "se": 0.002
+   },
+   "place": {
+    "mean": 54.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 506.503,
+    "se": 0.002
+   },
+   "issued_place": {
+    "mean": 324.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    312,
+    680,
+    999
+   ],
+   "engaged_tickets": {
+    "mean": 2.97,
+    "se": 0.0022
+   }
+  },
+  "T8|T|1h|nobetting": {
+   "weekly": {
+    "mean": 203.893,
+    "se": 0.52
+   },
+   "place": {
+    "mean": 86.069,
+    "se": 0.871
+   },
+   "gross": {
+    "mean": 529.962,
+    "se": 1.361
+   },
+   "issued_place": {
+    "mean": 86.069,
+    "se": 0.871
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 453.93,
+   "engaged_end_p10_p50_p90": [
+    549,
+    831,
+    1039
+   ],
+   "engaged_tickets": {
+    "mean": 2.998,
+    "se": 0.0006
+   }
+  },
+  "T8|T|1h|betting": {
+   "weekly": {
+    "mean": 204.63,
+    "se": 0.513
+   },
+   "place": {
+    "mean": 87.377,
+    "se": 0.888
+   },
+   "gross": {
+    "mean": 532.006,
+    "se": 1.372
+   },
+   "issued_place": {
+    "mean": 87.377,
+    "se": 0.888
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 452.62,
+   "engaged_end_p10_p50_p90": [
+    363,
+    750,
+    1053
+   ],
+   "engaged_tickets": {
+    "mean": 2.978,
+    "se": 0.0019
+   }
+  },
+  "T8|T|4h|nobetting": {
+   "weekly": {
+    "mean": 196.161,
+    "se": 0.156
+   },
+   "place": {
+    "mean": 74.385,
+    "se": 0.246
+   },
+   "gross": {
+    "mean": 510.546,
+    "se": 0.387
+   },
+   "issued_place": {
+    "mean": 297.54,
+    "se": 0.983
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 242.46,
+   "engaged_end_p10_p50_p90": [
+    495,
+    816,
+    1026
+   ],
+   "engaged_tickets": {
+    "mean": 2.998,
+    "se": 0.0005
+   }
+  },
+  "T8|T|4h|betting": {
+   "weekly": {
+    "mean": 196.442,
+    "se": 0.158
+   },
+   "place": {
+    "mean": 74.845,
+    "se": 0.242
+   },
+   "gross": {
+    "mean": 511.287,
+    "se": 0.386
+   },
+   "issued_place": {
+    "mean": 299.38,
+    "se": 0.968
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 240.62,
+   "engaged_end_p10_p50_p90": [
+    343,
+    707,
+    999
+   ],
+   "engaged_tickets": {
+    "mean": 2.967,
+    "se": 0.0025
+   }
+  },
+  "T8|T|8h|nobetting": {
+   "weekly": {
+    "mean": 192.501,
+    "se": 0.001
+   },
+   "place": {
+    "mean": 67.5,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 500.001,
+    "se": 0.001
+   },
+   "issued_place": {
+    "mean": 540.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    405,
+    778,
+    991
+   ],
+   "engaged_tickets": {
+    "mean": 2.995,
+    "se": 0.0006
+   }
+  },
+  "T8|T|8h|betting": {
+   "weekly": {
+    "mean": 192.5,
+    "se": 0.001
+   },
+   "place": {
+    "mean": 67.5,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 500.0,
+    "se": 0.001
+   },
+   "issued_place": {
+    "mean": 540.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    288,
+    644,
+    986
+   ],
+   "engaged_tickets": {
+    "mean": 2.957,
+    "se": 0.0019
+   }
+  },
+  "T8|Q|1h|nobetting": {
+   "weekly": {
+    "mean": 203.893,
+    "se": 0.52
+   },
+   "place": {
+    "mean": 82.099,
+    "se": 0.916
+   },
+   "gross": {
+    "mean": 525.992,
+    "se": 1.405
+   },
+   "issued_place": {
+    "mean": 82.099,
+    "se": 0.916
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 417.9,
+   "engaged_end_p10_p50_p90": [
+    495,
+    812,
+    1032
+   ],
+   "engaged_tickets": {
+    "mean": 2.997,
+    "se": 0.0007
+   }
+  },
+  "T8|Q|1h|betting": {
+   "weekly": {
+    "mean": 204.461,
+    "se": 0.517
+   },
+   "place": {
+    "mean": 83.017,
+    "se": 0.936
+   },
+   "gross": {
+    "mean": 527.478,
+    "se": 1.423
+   },
+   "issued_place": {
+    "mean": 83.017,
+    "se": 0.936
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 416.98,
+   "engaged_end_p10_p50_p90": [
+    327,
+    727,
+    1039
+   ],
+   "engaged_tickets": {
+    "mean": 2.972,
+    "se": 0.0022
+   }
+  },
+  "T8|Q|4h|nobetting": {
+   "weekly": {
+    "mean": 196.161,
+    "se": 0.156
+   },
+   "place": {
+    "mean": 69.736,
+    "se": 0.26
+   },
+   "gross": {
+    "mean": 505.897,
+    "se": 0.401
+   },
+   "issued_place": {
+    "mean": 278.942,
+    "se": 1.042
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 221.06,
+   "engaged_end_p10_p50_p90": [
+    440,
+    794,
+    1022
+   ],
+   "engaged_tickets": {
+    "mean": 2.997,
+    "se": 0.0008
+   }
+  },
+  "T8|Q|4h|betting": {
+   "weekly": {
+    "mean": 196.53,
+    "se": 0.157
+   },
+   "place": {
+    "mean": 70.074,
+    "se": 0.259
+   },
+   "gross": {
+    "mean": 506.604,
+    "se": 0.402
+   },
+   "issued_place": {
+    "mean": 280.296,
+    "se": 1.036
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 219.7,
+   "engaged_end_p10_p50_p90": [
+    322,
+    678,
+    1002
+   ],
+   "engaged_tickets": {
+    "mean": 2.961,
+    "se": 0.0026
+   }
+  },
+  "T8|Q|8h|nobetting": {
+   "weekly": {
+    "mean": 192.501,
+    "se": 0.001
+   },
+   "place": {
+    "mean": 62.5,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 495.001,
+    "se": 0.001
+   },
+   "issued_place": {
+    "mean": 500.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    355,
+    754,
+    984
+   ],
+   "engaged_tickets": {
+    "mean": 2.991,
+    "se": 0.0008
+   }
+  },
+  "T8|Q|8h|betting": {
+   "weekly": {
+    "mean": 192.501,
+    "se": 0.001
+   },
+   "place": {
+    "mean": 62.5,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 495.001,
+    "se": 0.001
+   },
+   "issued_place": {
+    "mean": 500.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    284,
+    620,
+    971
+   ],
+   "engaged_tickets": {
+    "mean": 2.948,
+    "se": 0.0021
+   }
+  },
+  "T8|E|1h|nobetting": {
+   "weekly": {
+    "mean": 203.893,
+    "se": 0.52
+   },
+   "place": {
+    "mean": 71.998,
+    "se": 0.841
+   },
+   "gross": {
+    "mean": 515.891,
+    "se": 1.331
+   },
+   "issued_place": {
+    "mean": 71.998,
+    "se": 0.841
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 360.0,
+   "engaged_end_p10_p50_p90": [
+    432,
+    783,
+    1003
+   ],
+   "engaged_tickets": {
+    "mean": 2.996,
+    "se": 0.0008
+   }
+  },
+  "T8|E|1h|betting": {
+   "weekly": {
+    "mean": 204.261,
+    "se": 0.518
+   },
+   "place": {
+    "mean": 72.916,
+    "se": 0.86
+   },
+   "gross": {
+    "mean": 517.177,
+    "se": 1.348
+   },
+   "issued_place": {
+    "mean": 72.916,
+    "se": 0.86
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 359.08,
+   "engaged_end_p10_p50_p90": [
+    309,
+    693,
+    985
+   ],
+   "engaged_tickets": {
+    "mean": 2.965,
+    "se": 0.0025
+   }
+  },
+  "T8|E|4h|nobetting": {
+   "weekly": {
+    "mean": 196.161,
+    "se": 0.156
+   },
+   "place": {
+    "mean": 60.798,
+    "se": 0.239
+   },
+   "gross": {
+    "mean": 496.959,
+    "se": 0.379
+   },
+   "issued_place": {
+    "mean": 243.191,
+    "se": 0.955
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 188.81,
+   "engaged_end_p10_p50_p90": [
+    392,
+    761,
+    987
+   ],
+   "engaged_tickets": {
+    "mean": 2.994,
+    "se": 0.001
+   }
+  },
+  "T8|E|4h|betting": {
+   "weekly": {
+    "mean": 196.406,
+    "se": 0.167
+   },
+   "place": {
+    "mean": 61.066,
+    "se": 0.248
+   },
+   "gross": {
+    "mean": 497.472,
+    "se": 0.401
+   },
+   "issued_place": {
+    "mean": 244.264,
+    "se": 0.99
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 187.74,
+   "engaged_end_p10_p50_p90": [
+    298,
+    649,
+    966
+   ],
+   "engaged_tickets": {
+    "mean": 2.953,
+    "se": 0.0029
+   }
+  },
+  "T8|E|8h|nobetting": {
+   "weekly": {
+    "mean": 192.501,
+    "se": 0.001
+   },
+   "place": {
+    "mean": 54.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 486.501,
+    "se": 0.001
+   },
+   "issued_place": {
+    "mean": 432.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    301,
+    706,
+    951
+   ],
+   "engaged_tickets": {
+    "mean": 2.989,
+    "se": 0.0009
+   }
+  },
+  "T8|E|8h|betting": {
+   "weekly": {
+    "mean": 192.502,
+    "se": 0.001
+   },
+   "place": {
+    "mean": 54.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 486.502,
+    "se": 0.001
+   },
+   "issued_place": {
+    "mean": 432.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    252,
+    563,
+    928
+   ],
+   "engaged_tickets": {
+    "mean": 2.938,
+    "se": 0.0023
+   }
+  },
+  "T10|T|1h|nobetting": {
+   "weekly": {
+    "mean": 257.596,
+    "se": 0.599
+   },
+   "place": {
+    "mean": 76.064,
+    "se": 0.95
+   },
+   "gross": {
+    "mean": 573.659,
+    "se": 1.518
+   },
+   "issued_place": {
+    "mean": 76.064,
+    "se": 0.95
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 463.94,
+   "engaged_end_p10_p50_p90": [
+    780,
+    939,
+    1134
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T10|T|1h|betting": {
+   "weekly": {
+    "mean": 257.303,
+    "se": 0.601
+   },
+   "place": {
+    "mean": 75.713,
+    "se": 0.95
+   },
+   "gross": {
+    "mean": 573.52,
+    "se": 1.508
+   },
+   "issued_place": {
+    "mean": 75.713,
+    "se": 0.95
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 464.29,
+   "engaged_end_p10_p50_p90": [
+    366,
+    794,
+    1126
+   ],
+   "engaged_tickets": {
+    "mean": 2.988,
+    "se": 0.0015
+   }
+  },
+  "T10|T|2h|nobetting": {
+   "weekly": {
+    "mean": 239.643,
+    "se": 0.378
+   },
+   "place": {
+    "mean": 53.151,
+    "se": 0.542
+   },
+   "gross": {
+    "mean": 532.954,
+    "se": 0.889
+   },
+   "issued_place": {
+    "mean": 106.301,
+    "se": 1.084
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 433.7,
+   "engaged_end_p10_p50_p90": [
+    792,
+    949,
+    1126
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T10|T|2h|betting": {
+   "weekly": {
+    "mean": 239.236,
+    "se": 0.383
+   },
+   "place": {
+    "mean": 53.105,
+    "se": 0.541
+   },
+   "gross": {
+    "mean": 534.956,
+    "se": 0.886
+   },
+   "issued_place": {
+    "mean": 106.209,
+    "se": 1.082
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 433.79,
+   "engaged_end_p10_p50_p90": [
+    358,
+    801,
+    1134
+   ],
+   "engaged_tickets": {
+    "mean": 2.99,
+    "se": 0.0012
+   }
+  },
+  "T10|T|10h|nobetting": {
+   "weekly": {
+    "mean": 243.001,
+    "se": 0.001
+   },
+   "place": {
+    "mean": 54.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 537.079,
+    "se": 0.007
+   },
+   "issued_place": {
+    "mean": 540.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    705,
+    884,
+    1080
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T10|T|10h|betting": {
+   "weekly": {
+    "mean": 243.0,
+    "se": 0.001
+   },
+   "place": {
+    "mean": 54.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 537.861,
+    "se": 0.021
+   },
+   "issued_place": {
+    "mean": 540.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    285,
+    699,
+    1069
+   ],
+   "engaged_tickets": {
+    "mean": 2.977,
+    "se": 0.0011
+   }
+  },
+  "T12|T|12h|nobetting": {
+   "weekly": {
+    "mean": 297.004,
+    "se": 0.001
+   },
+   "place": {
+    "mean": 54.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 591.004,
+    "se": 0.001
+   },
+   "issued_place": {
+    "mean": 540.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    861,
+    992,
+    1189
+   ],
+   "engaged_tickets": {
+    "mean": 3,
+    "se": 0.0
+   }
+  },
+  "T12|T|12h|betting": {
+   "weekly": {
+    "mean": 297.002,
+    "se": 0.001
+   },
+   "place": {
+    "mean": 54.0,
+    "se": 0.0
+   },
+   "gross": {
+    "mean": 591.002,
+    "se": 0.001
+   },
+   "issued_place": {
+    "mean": 540.0,
+    "se": 0.0
+   },
+   "over_1000": {
+    "mean": 0.0,
+    "se": 0.0
+   },
+   "unissued_place": 0.0,
+   "engaged_end_p10_p50_p90": [
+    719,
+    955,
+    1202
+   ],
+   "engaged_tickets": {
+    "mean": 2.999,
+    "se": 0.0001
+   }
+  }
+ }
+}

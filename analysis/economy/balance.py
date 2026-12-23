@@ -231,8 +231,9 @@ def season(p, users, rng, season_no, stats, streams=None):
     for u in users:
         u.season_reset()
     live = [u for u in users if u.join <= season_no]
-    fantasy_humans = [] if p.get("fantasy_off") else live[:10]     # an 11th human cannot enrol; small leagues have none
-    teams = fantasy_humans + [None] * (10 - len(fantasy_humans))
+    size = p.get("fantasy_size", 10)     # teams in the fantasy competition; below ten is a PROPOSAL (sizing.py)
+    fantasy_humans = [] if p.get("fantasy_off") else live[:size]    # humans beyond the size cannot enrol
+    teams = fantasy_humans + [None] * (size - len(fantasy_humans))
     S("teams").shuffle(teams)
     own = p.get("own_results")
     if own:

@@ -3,6 +3,10 @@
 Analysis only. **Every option here is a proposal. None is approved, and nothing is implemented.** The owner asked for
 replacement income to be modelled (2026-12-23).
 
+**Later the same day** the owner approved, in scope only, smaller fantasy competitions for these leagues
+(`docs/ECONOMY_SIZING.md`). If that is built, replacement income is needed only where even a smaller competition
+cannot be supported.
+
 4, 6 and 8-team humans-only leagues are too small for a fantasy draft (`docs/ECONOMY_FORMATS.md`). Their managers get the
 240 allowance only, which buys about 1.5 event tickets a season against 3 in a league with fantasy.
 
