@@ -253,3 +253,24 @@ fixed 3N board with 12 selections, four per tier, no repeat, each of the four GM
 league only, and a parlay is only built from selections every participant may take (the own-team rule leaves none on a four-GM board), so this
 board is singles: the tier chances land at 71-80 / 49-51 / 18-27 against the 75 / 50 / 25 targets, reported as the model priced them. The closest
 selections are used; no probability is invented. The first window sells only the first block (weeks 1-4), not up to the deadline.
+
+
+## Joint regression, equal-area placement and the small-format parlay proposal (playtest only; everything stays OFF)
+
+- **Placement by competition size.** `placementTable(F)` in `online/src/economy/fantasyRewards.ts` implements the owner-approved equal-area mapping
+  (formula version `equal-area-v1`): F=10 is the approved ten-place table; for F<10, rank r takes the average of that table over
+  `[10(r-1)/F, 10r/F)`, whole Credits by largest remainder (ties to the better rank), scheduled total 54F. It is exact integer arithmetic, and at
+  every F in 1..10 the remainder step is a no-op. F outside 1..10 is refused. 54F is the *scheduled* total, not a guaranteed human payout: AI-held
+  and non-member ranks are unissued and never redistributed. Examples: F=4 `142/58/14/2`, F=6 `168/80/52/16/8/0`, F=8 `184/100/70/46/18/10/4/0`.
+  Approved for first-playtest modelling and playtesting only; **it does not authorize enabling payouts.**
+- **Pinning.** The reward rule version (`fantasy-playtest-v2`), the formula version and the competition size are written to `reward_entitlements`
+  when the reward is first recognised. A correction is computed under them and posts only the difference; a changed size is refused. Competition
+  size comes from an explicit, immutable `competitionSize` field on the season facts, never from a count of what arrived; a season that is not the
+  complete competition (as many facts as the size, ranks exactly 1..F) is refused whole.
+- **Joint regression.** The executable test is `online/test/fantasy-rewards-joint.test.ts`, on the draft integration branch `integration/betting-fantasy`
+  (this branch + #157), because #156 alone does not contain the fantasy producer. It runs a real 10-, 6- and 4-team humans-only season and feeds the
+  producer's own outbox to the wallet's reader. The old `.txt` artifact is gone.
+- **Small-format parlays (PROPOSED, OFF, not approved).** On a four-team board every game involves a seated GM's own team, so no parlay exists whose
+  every leg every GM may take, and the board is singles only. `BETTING_SMALL_FORMAT_PARLAYS=1` lets the board include the parlay that the most
+  GMs may take (at least one); eligibility is still evaluated for the selecting user at selection and own-team restrictions are unchanged. 3N offerings and N per
+  band are preserved. Needs an owner decision before it is turned on anywhere.
