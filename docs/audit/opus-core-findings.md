@@ -11,7 +11,9 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 
 | ID | Sev | Class | Finding | Status |
 |---|---|---|---|---|
-| REL-001 | P0 | defect | Online NFL playoffs: every advance press is refused as an already-passed checkpoint | Lead 1, fix in progress |
+| REL-001 | P0 | defect | Online NFL playoffs: every advance press is refused as an already-passed checkpoint | fixed `aa8f43e9`, own draft PR `claude/rel-001-playoff-checkpoint` |
+| REL-002 | P2 | defect | A saved press is reported as "nothing was saved" when the follow-up league call is refused | Lead 1, fix written, not pushed |
+| REL-003 | P2 | recommendation | `npm run online:start` does not pass SIGTERM to the server | owner decision (Render start command) |
 | LIFE-1 | P1 | defect | An extension erases the unpaid guarantee | fixed `71fa1788` |
 | LIFE-2 | P1 | defect | Demoting to the practice squad empties a position; staff then sign a star at the minimum | fixed `71fa1788` |
 | LIFE-3 | P2 | defect | Extending a restructured deal without a split loses or invents deferred money | fixed `71fa1788` |
@@ -38,8 +40,13 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - **Repro (Lead 1)**: three humans, NFL format, real server over HTTP. At the playoffs the commissioner's advance answers 409 "The league has already advanced past that checkpoint" on every press.
 - **Cause**: `GET /leagues/:id` (`online/src/index.ts`) replaces `state.bracket` with the redacted `visibleBracket`, then computes `checkpointToken` from the same object. Byes count as decided on the server (`WC:2`) and are hidden in the redacted copy (`WC:0`), so the client's token never matches.
 - **Fix**: compute the token before redaction. Restores approved behaviour (#149); no policy change.
+- **Verified**: Lead 3 reviewed `aa8f43e9` and ran its test on native PostgreSQL 16 (pass). Lead 1 reports the test fails on master and that a stuck three-human season then played all four rounds over HTTP.
 - **Uncertainty**: not yet confirmed in a browser. Only known way out today is the phase-deadline sweep.
 - **Dependency**: separate from issue #132 / PR #137 (nobody alive to press).
+
+### REL-002, REL-003 (Lead 1, not yet reviewed)
+- REL-002: `POST /actions/ready` commits the press, then calls `simulateWeekForLeague`; if that second call is refused the GM is told nothing was saved. Reproduced by Lead 1 with SIGTERM during a press. Fix in that route of `index.ts`.
+- REL-003: npm's shell dies first, so a stop is not graceful. A graceful stop on Lead 1's branch only helps if the owner changes the Render start command to run tsx directly.
 
 ### LIFE-1
 - **Repro**: a declined WR on [30, 30, 30] with $70M guaranteed owes $70M on release. A one-year extension he accepts left guarantee 0 and $13.2M owed.
