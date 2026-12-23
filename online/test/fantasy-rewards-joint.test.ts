@@ -1,0 +1,392 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type { LeagueState, Stage } from "@/domain";
+import { availableCoaches, coachingOnTheClock, vacantRoles } from "@/state/coachingDraft.ts";
+import { onTheClock as faOnTheClock } from "@/state/freeAgencyEvent.ts";
+import { reconciliationIssues } from "@/state/reconciliation.ts";
+import { revealedRounds } from "@/state/reveal.ts";
+import { currentBlock } from "@/state/revealBlocks.ts";
+import { bestAvailable } from "@/state/rules.ts";
+import { pendingFor } from "@/state/tradeDeadline.ts";
+import { bracketRounds } from "@/domain";
+import { checkpointToken, segmentEndsFor } from "@/state/seasonSegments.ts";
+import { seasonShapeFor } from "@/state/leagueFormat.ts";
+
+import { pool, withLeague } from "../src/db.js";
+import {
+  decideCoachingPick, decideDeadlineTurn, decideDraftPick, decideFreeAgencyTurn, decideRelease, decideReveal, decideRevealRound,
+  decideRookieOutcome, decideStep, decideTrainingCamp,
+} from "../src/decide.js";
+import { claimTeam, createOnlineLeague } from "../src/leagues.js";
+import { readyUp } from "../src/phases.js";
+import { blockPlan, enableFantasy, enroll, fantasyView, humanPick, reconcileBlock, settleDraft, startDraft, submitLineup } from "../src/fantasy/store.js";
+import { advanceCursor, currentSeasonFacts, currentWeekFacts, getCursor, leaguesWithUnread, readEvents, type FantasyEvent } from "../src/fantasy/facts.js";
+import { CONSUMER, consumeLeague, setRewardsEnabledForTest, type FantasySource, type RewardEvent } from "../src/economy/fantasyRewards.js";
+import { balanceOf } from "../src/economy/ledger.js";
+import { countsOf, pickIsLegal } from "../src/fantasy/rules.js";
+import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
+
+/**
+ * A complete, supported humans-only league through its REAL paths, on a native PostgreSQL: nine people claim seats in a fresh
+ * online league (so it forms a ten-team league with one CPU team as setup closes), the league's own player draft, coaching draft,
+ * free agency and training camp are played with the same `decide*` actions the screens call, every advance is the real
+ * `readyUp` transaction (block simulation, stage hooks and fantasy's commit hook all inside it), and fantasy is switched on, enrolled,
+ * drafted turn by turn and scored along the way. It stops when the league leaves the regular season (the checkpoint that discloses
+ * the last block). What it does not do: go through HTTP (the browser journey does that, for an NFL-format league).
+ */
+const url = process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL;
+let reachable = false;
+const stamp = Date.now();
+/**
+ * Three supported competitions, each a complete season through the REAL producer: ten fantasy teams (nine people + one CPU team),
+ * six (five people + one CPU team) and four (four people, no CPU team).
+ */
+const FORMATS = [
+  { size: 10, teams: ["GB", "KC", "PIT", "DAL", "SF", "NE", "MIA", "NYJ", "DEN"] },
+  { size: 6, teams: ["GB", "KC", "PIT", "DAL", "SF"] },
+  { size: 4, teams: ["GB", "KC", "PIT", "NE"] },
+];
+/** The approved placement tables, written out here independently of the reader (the economy designer's reference values). */
+const PLACEMENT: Record<number, number[]> = {
+  10: [200, 120, 70, 70, 40, 20, 10, 10, 0, 0],
+  6: [168, 80, 52, 16, 8, 0],
+  4: [142, 58, 14, 2],
+};
+let TEAMS: string[] = [];
+let USERS: string[] = [];
+const ALL_USERS = new Set<string>();
+const USER_OF = new Map<string, string>();
+const madeLeagues: string[] = [];
+
+beforeAll(async () => {
+  if (!url) return requireDatabaseInCi("DATABASE_URL is not set");
+  const attempt = await prepareDatabase(pool);
+  reachable = attempt.reachable;
+  if (!attempt.reachable) return requireDatabaseInCi(`The database could not be reached: ${attempt.failure}`);
+}, 60_000);
+afterAll(async () => {
+  if (reachable) {
+    for (const id of madeLeagues) await pool.query(`DELETE FROM leagues WHERE id = $1`, [id]).catch(() => {});
+    for (const u of ALL_USERS) await pool.query(`DELETE FROM users WHERE id = $1`, [u]).catch(() => {});
+  }
+  await pool.end().catch(() => {});
+});
+
+const humans = (s: LeagueState) => s.gms.filter((g) => g.isHuman);
+const actor = (s: LeagueState, gmId: string) => {
+  const g = s.gms.find((x) => x.id === gmId)!;
+  return { leagueId: "t", gmId: g.id, teamCode: g.teamCode, userId: USER_OF.get(g.id) ?? `u-${g.id}` };
+};
+const actorForTeam = (s: LeagueState, team: string | null | undefined) => {
+  const g = humans(s).find((x) => x.teamCode === team);
+  return g ? actor(s, g.id) : null;
+};
+
+/** Each GM takes whatever this stage asks of them. */
+function act(s: LeagueState): void {
+  const stage = s.stage;
+  switch (stage) {
+    case "fantasyDraft":
+    case "offseasonDraft":
+      for (let i = 0; i < 400 && s.stage === stage; i++) {
+        const d = s.draft;
+        const a = d ? actorForTeam(s, d.pickOrder[d.currentPickIndex]) : null;
+        const pick = a ? bestAvailable(s) : null;
+        if (!a || !pick) break;
+        decideDraftPick(s, a, pick);
+      }
+      break;
+    case "coachingDraft":
+      for (let i = 0; i < 200 && s.stage === stage; i++) {
+        const a = actorForTeam(s, coachingOnTheClock(s));
+        if (!a) break;
+        const open = vacantRoles(s, a.teamCode);
+        const c = availableCoaches(s).find((x) => open.includes(x.role));
+        if (!c) break;
+        decideCoachingPick(s, a, c.id);
+      }
+      break;
+    case "freeAgency":
+    case "midseasonFreeAgency":
+      for (let i = 0; i < 200 && s.stage === stage; i++) {
+        const a = actorForTeam(s, faOnTheClock(s));
+        if (!a) break;
+        decideFreeAgencyTurn(s, a, { pass: true });
+      }
+      break;
+    case "tradeDeadline":
+      for (let i = 0; i < 200 && s.stage === stage; i++) {
+        const g = humans(s).find((h) => pendingFor(s, h.teamCode));
+        if (!g) break;
+        const duty = pendingFor(s, g.teamCode);
+        decideDeadlineTurn(s, actor(s, g.id), { kind: duty === "propose" ? "skip" : "deny" });
+      }
+      break;
+    case "trainingCamp":
+      for (const g of humans(s)) {
+        if (s.trainingCamp?.plans[g.teamCode]?.submitted) continue;
+        decideTrainingCamp(s, actor(s, g.id), { offensiveFocus: "QB", defensiveFocus: "DL", submitted: true });
+      }
+      break;
+    case "preseason":
+    case "regularSeason": {
+      // each GM watches the block the league is in, on their own
+      const last = currentBlock(s)!.lastWeek;
+      for (const g of humans(s)) decideReveal(s, actor(s, g.id), last);
+      break;
+    }
+    case "playoffs":
+      for (const g of humans(s)) {
+        const rounds = s.bracket ? bracketRounds(s.bracket) : [];
+        // watch what has been played so far; the readiness below plays the next round
+        const played = rounds.filter((r) => s.bracket!.matchups.some((m) => m.round === r && m.winner != null));
+        while (revealedRounds(s, g.id).length < played.length) decideRevealRound(s, actor(s, g.id));
+      }
+      break;
+    case "offseasonDraftSummary":
+      for (const g of humans(s)) {
+        decideStep(s, actor(s, g.id), "rookieSignings");
+        for (const r of s.draft?.results ?? []) {
+          if (r.teamCode === g.teamCode && r.selectedId && !s.rookieOutcomes[r.selectedId]) {
+            decideRookieOutcome(s, actor(s, g.id), r.selectedId, false);
+          }
+        }
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+/**
+ * A human whose roster is illegal (over the cap, short at a position) releases players, most expensive first, until it is legal.
+ * A release the rules refuse (it would leave a position short) is skipped in favour of the next most expensive, not given up on.
+ */
+function reconcile(s: LeagueState): void {
+  for (const g of humans(s)) {
+    const candidates = Object.values(s.players)
+      .filter((p) => p.nfl_team === g.teamCode && !p.retired && !p.free_agent && p.contract)
+      .sort((a, b) => (b.contract!.cap_hit_by_year[0] ?? 0) - (a.contract!.cap_hit_by_year[0] ?? 0));
+    for (const p of candidates) {
+      if (reconciliationIssues(s, g.teamCode).length === 0) break;
+      try {
+        decideRelease(s, actor(s, g.id), p.id);
+      } catch {
+        /* refused: try the next */
+      }
+    }
+  }
+}
+
+const readState = async (id: string) => (await pool.query<{ state: LeagueState }>(`SELECT state FROM league_state WHERE league_id = $1`, [id])).rows[0]!.state;
+const BEFORE_PLAYOFFS = new Set(["preseason", "leagueDevelopments", "regularSeason", "tradeDeadline", "tradeDeadlineSummary", "midseasonFreeAgency", "midseasonFreeAgencySummary", "midseasonDepthChart"]);
+
+for (const fmt of FORMATS) it(url ? `JOINT: a ${fmt.size}-team humans-only fantasy season through the real producer and the wallet's reader` : "SKIPPED, no DATABASE_URL", async () => {
+  if (!reachable) return;
+  TEAMS = fmt.teams;
+  const shape = seasonShapeFor("humansOnly", fmt.size);
+  const ends = segmentEndsFor(shape) ?? [shape.deadlineWeek, shape.regularSeasonWeeks];
+  const BLOCKS = ends.map((end, i) => [i === 0 ? 1 : ends[i - 1]! + 1, end] as [number, number]);
+  USERS = TEAMS.map((_, i) => `fhj${fmt.size}_${i}_${stamp}`);
+  for (const u of USERS) ALL_USERS.add(u);
+  for (const u of USERS) await pool.query(`INSERT INTO users (id, name, name_folded, password_hash, password_salt) VALUES ($1, $1, $1, 'x', 'y') ON CONFLICT DO NOTHING`, [u]);
+  const { leagueId } = await createOnlineLeague(USERS[0]!, { name: `Humans-only journey ${stamp}`, humanSlots: TEAMS.length, config: { leagueFormat: "humansOnly" } as never });
+  madeLeagues.push(leagueId);
+  const gmOfUser: string[] = [];
+  for (let i = 0; i < TEAMS.length; i++) {
+    const { gmId } = await claimTeam(leagueId, USERS[i]!, TEAMS[i]!);
+    gmOfUser.push(gmId);
+    USER_OF.set(gmId, USERS[i]!);
+  }
+
+  const mutate = (fn: (s: LeagueState) => void) => withLeague(leagueId, async ({ state }) => { fn(state); return { result: null, state }; }, { actorUserId: USERS[0]! });
+  const seen: Stage[] = [];
+  let refused = false, enabled = false, drafted = false, deadlineChecked = false;
+  let state = await readState(leagueId);
+
+  for (let guard = 0; guard < 700 && BEFORE_PLAYOFFS.has(state.stage) || guard < 700 && !seen.includes("regularSeason" as Stage); guard++) {
+    const stage = state.stage;
+    seen.push(stage);
+    if (stage === "fantasyDraft" && !refused) {
+      refused = true;
+      // before the league has formed and drafted, the eligible pool is not knowable: refused, with the reason
+      await expect(enableFantasy(leagueId, USERS[0]!, true)).rejects.toThrow(/once the league has formed and drafted/);
+    }
+    if (stage === "coachingDraft" && !enabled) {
+      enabled = true;
+      expect(Object.keys(state.teams)).toHaveLength(fmt.size);
+      await enableFantasy(leagueId, USERS[0]!, true);
+      for (const u of USERS) await enroll(leagueId, u);
+    }
+    if (stage === "preseason" && enabled && !drafted) {
+      drafted = true;
+      await startDraft(leagueId, USERS[0]!);
+      for (let i = 0; i < 400; i++) { // the turn-based draft: AI turns settle, each human takes their own turn
+        await settleDraft(leagueId);
+        const v: any = await fantasyView(leagueId, USERS[0]!);
+        if (v.status !== "drafting") break;
+        const idx = USERS.findIndex((u) => `u-${u}` === v.draft.onClock?.teamId);
+        if (idx < 0) break;
+        const mine: any = await fantasyView(leagueId, USERS[idx]!);
+        const picks = mine.draft.picks.filter((p: any) => p.teamId === mine.draft.onClock.teamId);
+        const counts = countsOf(picks.map((p: any) => p.position));
+        const choice = [...mine.draft.available].sort((a: any, b: any) => b.projection - a.projection).find((p: any) => pickIsLegal(counts, picks.length, p.position).ok)!;
+        await humanPick(leagueId, USERS[idx]!, choice.id, v.draft.pickNo);
+      }
+      const done: any = await fantasyView(leagueId, USERS[0]!);
+      expect(done.status).toBe("active");
+      // one human sets block 1's lineup before the advance that locks it; the others leave it to the rule
+      const mine: any = await fantasyView(leagueId, USERS[1]!);
+      await submitLineup(leagueId, USERS[1]!, { blockFirst: mine.nextLock.first, rev: 0, starters: mine.lineup.starters, bench: mine.lineup.bench });
+    }
+
+    await mutate((s) => act(s));
+    state = await readState(leagueId);
+    if (state.stage === stage) {
+      await mutate((s) => reconcile(s));
+      for (let i = 0; i < TEAMS.length; i++) {
+        const s2 = await readState(leagueId);
+        if (s2.stage !== stage) break;
+        const press = () => readyUp(leagueId, gmOfUser[i]!, true, stage, { leagueId, userId: USERS[i]!, teamCode: TEAMS[i]!, gmId: gmOfUser[i]! }, checkpointToken(s2) ?? undefined);
+        try {
+          await press();
+        } catch (e) {
+          if (/roster isn't legal/.test(String(e))) { // a different random league can leave a GM over the cap: clean up once more and retry
+            await mutate((st) => reconcile(st));
+            await press();
+          } else if (!/already moved on|reload to catch up|Only the commissioner advances/.test(String(e))) throw e;
+        }
+      }
+      state = await readState(leagueId);
+    }
+    if (state.stage === "tradeDeadline" && !deadlineChecked) {
+      // entering the deadline stage LEAVES the block that ends at the deadline (weeks 5-9): disclosed now, before weeks 10-13 are simulated
+      deadlineChecked = true;
+      const now = (await readEvents(leagueId, 0, 500)).filter((e) => e.kind === "block.disclosable").map((e) => [e.block!.first, e.block!.last]);
+      expect(now).toEqual(BLOCKS.filter((b) => b[1] <= shape.deadlineWeek));
+      expect(Math.max(...(await currentWeekFacts(leagueId)).map((w) => w.week))).toBe(shape.deadlineWeek);
+    }
+    if (!BEFORE_PLAYOFFS.has(state.stage) && seen.includes("regularSeason" as Stage)) break;
+    if (seen.length > 8 && seen.slice(-8).every((x) => x === stage) && state.stage === stage) throw new Error(`stuck at ${stage}; saw ${seen.slice(-12).join(" -> ")}`);
+  }
+
+  // ---- what happened -------------------------------------------------------------------------------------------------
+  expect(["playoffs", "playoffsSummary"].includes(state.stage) || !BEFORE_PLAYOFFS.has(state.stage), `ended at ${state.stage}; saw ${seen.slice(-12).join(" -> ")}`).toBe(true);
+  for (const st of ["fantasyDraft", "coachingDraft", "trainingCamp", "preseason", "regularSeason"] as Stage[]) expect(seen, `never played ${st}`).toContain(st);
+  expect(refused && enabled && drafted && deadlineChecked).toBe(true);
+  expect(Object.keys(state.teams)).toHaveLength(fmt.size);
+  const plan = blockPlan(state);
+  expect(plan).toEqual({ ends, weeks: shape.regularSeasonWeeks });
+
+  const frow = (await pool.query(`SELECT status, note, season, hook_version, completed_at FROM fantasy_leagues WHERE league_id = $1`, [leagueId])).rows[0];
+  const nflV = (await pool.query(`SELECT version::text AS v FROM league_state WHERE league_id = $1`, [leagueId])).rows[0].v;
+  expect(frow, `fantasy row ${JSON.stringify(frow)}; NFL season ${state.season} version ${nflV}; saw ${seen.slice(-14).join(" -> ")}`).toMatchObject({ status: "active" });
+  const weeks = await currentWeekFacts(leagueId);
+  expect([...new Set(weeks.map((w) => w.week))].sort((a, b) => a - b)).toEqual(Array.from({ length: shape.regularSeasonWeeks }, (_, i) => i + 1));
+  expect(weeks).toHaveLength(fmt.size * shape.regularSeasonWeeks); // every scheduled week, every team, once
+  const events = await readEvents(leagueId, 0, 500);
+  expect(events.filter((e) => e.kind === "week.finalized")).toHaveLength(shape.regularSeasonWeeks);
+  expect(events.filter((e) => e.kind === "block.disclosable").map((e) => [e.block!.first, e.block!.last])).toEqual(BLOCKS);
+  expect(events.filter((e) => e.kind === "season.completed")).toHaveLength(1);
+  expect((await currentSeasonFacts(leagueId)).map((f) => f.rank).sort((a, b) => a - b)).toEqual(Array.from({ length: fmt.size }, (_, i) => i + 1));
+  const blocks = (await pool.query(`SELECT first_week, last_week, stats_ok, exit_version FROM fantasy_blocks WHERE league_id = $1 ORDER BY first_week`, [leagueId])).rows;
+  expect(blocks.map((b: any) => [b.first_week, b.last_week, b.stats_ok, b.exit_version !== null])).toEqual(BLOCKS.map(([a, b]) => [a, b, true, true]));
+  // the draft was turn-based: each person took 12 picks, the AI manager (when there is one) took its own
+  const picks = (await pool.query<{ source: string; n: number }>(`SELECT source, count(*)::int AS n FROM fantasy_picks WHERE league_id = $1 GROUP BY source`, [leagueId])).rows;
+  const bySource = Object.fromEntries(picks.map((p) => [p.source, p.n]));
+  expect(bySource.ai ?? 0).toBe(fmt.size > TEAMS.length ? 12 : 0);
+  expect(Object.values(bySource).reduce((a, b) => a + b, 0)).toBe(12 * fmt.size);
+  // provenance: the person who submitted is recorded as such, the rest as the rule
+  const prov = weeks.filter((w) => w.week <= BLOCKS[0]![1] && w.owner.kind === "user").map((w) => [w.owner.kind === "user" ? w.owner.userId : "", w.lineup.provenance]);
+  expect(prov.find(([u]) => u === USERS[1])![1]).toBe("human_submitted");
+  expect(prov.filter(([u]) => u !== USERS[1]).every(([, p]) => p === "automatic_fallback")).toBe(true);
+  // =======================================================================================================================
+  // JOINT CONTRACT: the wallet's ACTUAL reader (economy/fantasyRewards.ts) on THIS producer's real output, through fantasy's real read API.
+  // =======================================================================================================================
+  // compile-time contract: fantasy's real read functions are exactly what the reader asks for
+  const real: FantasySource = { readEvents, getCursor, advanceCursor, leaguesWithUnread };
+  const humansUsers = new Set(USERS);
+  const bal = async (u: string) => {
+    const c = await pool.connect();
+    try { return (await balanceOf(c, { leagueId, userId: u })).available; } catch { return null; } finally { c.release(); }
+  };
+  const ledgerRows = async () => Number((await pool.query(`SELECT count(*) AS n FROM points_ledger WHERE league_id = $1`, [leagueId])).rows[0].n);
+  const upTo = (maxSeq: number): FantasySource => ({ ...real, readEvents: async (l, after, lim) => (await real.readEvents(l, after, lim)).filter((e) => e.seq <= maxSeq) });
+  const all = (await readEvents(leagueId, 0, 500)) as FantasyEvent[];
+  const firstDisc = all.find((e) => e.kind === "block.disclosable")!;
+
+  // 0. rewards are OFF: the reader neither reads nor posts
+  expect(await consumeLeague(pool, real, leagueId)).toMatchObject({ skipped: "disabled" });
+  expect(await getCursor(CONSUMER, leagueId)).toBe(0);
+  expect(await ledgerRows()).toBe(0);
+  setRewardsEnabledForTest(true);
+
+  // an independent expectation (not the reader's own functions): week W 20 / T 10 / L 5, +10 for the top score; placement table for members
+  const PLACE = PLACEMENT[fmt.size]!;
+  const earned = async (maxWeek: number, withSeason: boolean) => {
+    const out = new Map<string, number>();
+    for (const w of await currentWeekFacts(leagueId)) {
+      if (w.week > maxWeek || w.owner.kind !== "user") continue;
+      out.set(w.owner.userId, (out.get(w.owner.userId) ?? 0) + (w.result === "W" ? 20 : w.result === "T" ? 10 : 5) + (w.highScore ? 10 : 0));
+    }
+    if (withSeason) for (const f of await currentSeasonFacts(leagueId)) if (f.owner.kind === "user" && f.memberAtCompletion === true) out.set(f.owner.userId, (out.get(f.owner.userId) ?? 0) + (PLACE[f.rank - 1] ?? 0));
+    return out;
+  };
+  const START = 600;
+
+  // 1. REVEAL PRIVACY: every week is final and READ, none disclosed yet: no balance, no account, no ledger row
+  const before = await consumeLeague(pool, upTo(firstDisc.seq - 1), leagueId);
+  expect(before.events).toBeGreaterThan(0);
+  expect(before.postings).toBe(0);
+  expect(await ledgerRows()).toBe(0);
+  for (const u of USERS) expect(await bal(u)).toBeNull();
+
+  // 2. the first disclosure credits block 1 (weeks 1-4) only
+  const afterOne = await consumeLeague(pool, upTo(firstDisc.seq), leagueId);
+  expect(afterOne.postings).toBeGreaterThan(0);
+  const w14 = await earned(BLOCKS[0]![1], false);
+  for (const u of USERS) expect(await bal(u), `after block 1: ${u}`).toBe(START + (w14.get(u) ?? 0));
+
+  // 3. a REAL correction (an audited repair of block 1) BEFORE the rest is read: damage one fact, repair it, so a complete restated
+  //    batch (week.revised + season.revised) sits in the outbox with the later events
+  //    (facts are immutable, so the trigger is skipped for this setup transaction only, as fantasy's own test does)
+  const victim = (await currentWeekFacts(leagueId)).find((w) => w.week === 1 && w.owner.kind === "user")!;
+  const tc = await pool.connect();
+  try {
+    await tc.query("BEGIN");
+    await tc.query("SET LOCAL session_replication_role = replica");
+    await tc.query(`UPDATE fantasy_week_facts SET hundredths = hundredths + 100000, result = 'W', high_score = true WHERE league_id = $1 AND week = 1 AND team_id = $2 AND revision = 1`, [leagueId, victim.teamId]);
+    await tc.query("COMMIT");
+  } finally { tc.release(); }
+  const stats = (await pool.query(`SELECT player_id, stats FROM fantasy_week_stats WHERE league_id = $1 AND week = 1 AND (stats->>'recYds')::int > 0 LIMIT 1`, [leagueId])).rows[0];
+  await pool.query(`UPDATE fantasy_week_stats SET stats = jsonb_set(stats, '{recYds}', '9999') WHERE league_id = $1 AND week = 1 AND player_id = $2`, [leagueId, stats.player_id]);
+  const repaired = await reconcileBlock(leagueId, USERS[0]!, 1, "joint contract: restore after a bad write", "joint-1");
+  expect(repaired.changed).toBeGreaterThan(0);
+
+  // 4. the rest, in order, through the real cursor: the correction arrives AFTER the wallet recognised revision 1
+  const rest = await consumeLeague(pool, real, leagueId);
+  expect(rest.cursor).toBe((await readEvents(leagueId, 0, 500)).at(-1)!.seq);
+  const final = await earned(shape.regularSeasonWeeks, true);
+  for (const u of USERS) expect(await bal(u), `final: ${u}`).toBe(START + (final.get(u) ?? 0));
+  // the AI manager has no account and nothing was issued for it
+  const owners = new Set((await pool.query(`SELECT DISTINCT user_id FROM points_ledger WHERE league_id = $1`, [leagueId])).rows.map((r) => r.user_id as string));
+  expect([...owners].every((u) => humansUsers.has(u))).toBe(true);
+  expect(owners.size).toBe(USERS.length);
+  // the competition size is an explicit, pinned fact: every real season fact carries it, and the reward pinned it with the formula
+  for (const f of await currentSeasonFacts(leagueId)) expect(f.competitionSize).toBe(fmt.size);
+  const pins = (await pool.query(`SELECT DISTINCT rule_version, formula_version, competition_size FROM reward_entitlements WHERE league_id = $1 AND kind = 'fantasy_placement'`, [leagueId])).rows;
+  expect(pins).toEqual([{ rule_version: "fantasy-playtest-v2", formula_version: "equal-area-v1", competition_size: fmt.size }]);
+
+  // 5. duplicate delivery and a restart: forget the cursor, read everything again: nothing moves
+  const n = await ledgerRows();
+  await pool.query(`DELETE FROM fantasy_event_cursors WHERE consumer = $1 AND league_id = $2`, [CONSUMER, leagueId]);
+  const replay = await consumeLeague(pool, real, leagueId);
+  expect(replay.postings).toBe(0);
+  expect(await ledgerRows()).toBe(n);
+  for (const u of USERS) expect(await bal(u)).toBe(START + (final.get(u) ?? 0));
+  setRewardsEnabledForTest(null);
+  void ({} as RewardEvent);
+
+  // the NFL document carries nothing of fantasy
+  expect(Object.keys(state).filter((k) => /^fantasy(Football|Journal|Capture)/.test(k))).toEqual([]);
+}, 1_800_000);

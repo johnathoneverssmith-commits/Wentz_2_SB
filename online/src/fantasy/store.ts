@@ -1191,7 +1191,7 @@ async function seasonFactsNow(c: Pick<pg.PoolClient, "query">, leagueId: string,
     const tid = sc.slotToTeam.get(s.slot)!;
     return {
       key: seasonKey(leagueId, f.season, tid, revision), kind: "fantasy-final" as const, leagueId, season: f.season, teamId: tid, owner: ownerOf(sc.byTeam.get(tid)!),
-      rank: i + 1, wins: s.wins, losses: s.losses, ties: s.ties, pointsHundredths: s.pointsFor, decidedBy: s.decidedBy,
+      rank: i + 1, competitionSize: standings.length, wins: s.wins, losses: s.losses, ties: s.ties, pointsHundredths: s.pointsFor, decidedBy: s.decidedBy,
       memberAtCompletion: frozen.members.get(tid) ?? null, completionCheckpoint: frozen.checkpoint, revision, supersedes: revision > 1 ? revision - 1 : null, batchId, finalisedAt, visibleAt: { phase: "REG" as const, week: plan.weeks },
     };
   });
@@ -1200,9 +1200,9 @@ async function seasonFactsNow(c: Pick<pg.PoolClient, "query">, leagueId: string,
 async function insertSeasonFacts(c: Pick<pg.PoolClient, "query">, facts: readonly SeasonFact[]): Promise<void> {
   for (const f of facts) {
     await c.query(
-      `INSERT INTO fantasy_season_facts (league_id, season, team_id, revision, supersedes, batch_id, owner_kind, owner_user_id, rank, wins, losses, ties, points_hundredths, finalised_at, decided_by, member_at_completion, completion_checkpoint)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT DO NOTHING`,
-      [f.leagueId, f.season, f.teamId, f.revision, f.supersedes, f.batchId, f.owner.kind, f.owner.kind === "user" ? f.owner.userId : null, f.rank, f.wins, f.losses, f.ties, f.pointsHundredths, f.finalisedAt, f.decidedBy, f.memberAtCompletion, f.completionCheckpoint],
+      `INSERT INTO fantasy_season_facts (league_id, season, team_id, revision, supersedes, batch_id, owner_kind, owner_user_id, rank, wins, losses, ties, points_hundredths, finalised_at, decided_by, member_at_completion, completion_checkpoint, competition_size)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT DO NOTHING`,
+      [f.leagueId, f.season, f.teamId, f.revision, f.supersedes, f.batchId, f.owner.kind, f.owner.kind === "user" ? f.owner.userId : null, f.rank, f.wins, f.losses, f.ties, f.pointsHundredths, f.finalisedAt, f.decidedBy, f.memberAtCompletion, f.completionCheckpoint, f.competitionSize],
     );
   }
 }

@@ -60,6 +60,8 @@ export interface SeasonFact {
   teamId: string;
   owner: FactOwner;
   rank: number;
+  /** the number of fantasy teams in this competition, fixed when the season completed and carried unchanged by every revision */
+  competitionSize: number;
   wins: number;
   losses: number;
   ties: number;
@@ -168,7 +170,7 @@ export interface WeekFactRow {
 }
 export interface SeasonFactRow {
   league_id: string; season: number; team_id: string; revision: number; supersedes: number | null; batch_id: string;
-  owner_kind: "user" | "ai" | "none"; owner_user_id: string | null; rank: number; wins: number; losses: number; ties: number; points_hundredths: number; decided_by: SeasonFact["decidedBy"]; member_at_completion: boolean | null; completion_checkpoint: string; finalised_at: Date;
+  owner_kind: "user" | "ai" | "none"; owner_user_id: string | null; rank: number; competition_size: number | null; wins: number; losses: number; ties: number; points_hundredths: number; decided_by: SeasonFact["decidedBy"]; member_at_completion: boolean | null; completion_checkpoint: string; finalised_at: Date;
 }
 const ownerFromRow = (kind: "user" | "ai" | "none", userId: string | null): FactOwner => (kind === "user" && userId ? { kind: "user", userId } : kind === "ai" ? { kind: "ai" } : { kind: "none" });
 
@@ -184,7 +186,7 @@ export function weekFactFromRow(r: WeekFactRow, plan: { weeks: number }): WeekFa
 export function seasonFactFromRow(r: SeasonFactRow, lastWeek: number): SeasonFact {
   return {
     key: seasonKey(r.league_id, r.season, r.team_id, r.revision), kind: "fantasy-final", leagueId: r.league_id, season: r.season, teamId: r.team_id,
-    owner: ownerFromRow(r.owner_kind, r.owner_user_id), rank: r.rank, wins: r.wins, losses: r.losses, ties: r.ties, pointsHundredths: r.points_hundredths, decidedBy: r.decided_by, memberAtCompletion: r.member_at_completion, completionCheckpoint: r.completion_checkpoint,
+    owner: ownerFromRow(r.owner_kind, r.owner_user_id), rank: r.rank, competitionSize: r.competition_size ?? 0, wins: r.wins, losses: r.losses, ties: r.ties, pointsHundredths: r.points_hundredths, decidedBy: r.decided_by, memberAtCompletion: r.member_at_completion, completionCheckpoint: r.completion_checkpoint,
     revision: r.revision, supersedes: r.supersedes, batchId: r.batch_id, finalisedAt: r.finalised_at.toISOString(), visibleAt: { phase: "REG", week: lastWeek },
   };
 }
