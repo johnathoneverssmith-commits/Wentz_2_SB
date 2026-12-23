@@ -317,6 +317,7 @@ CREATE TABLE IF NOT EXISTS reward_entitlements (
   rule_version   TEXT NOT NULL,
   formula_version TEXT,
   competition_size INTEGER,
+  competition_format TEXT,
   last_revision  INTEGER NOT NULL,
   pending_amount BIGINT NOT NULL CHECK (pending_amount >= 0),
   recognised     BIGINT NOT NULL DEFAULT 0 CHECK (recognised >= 0),

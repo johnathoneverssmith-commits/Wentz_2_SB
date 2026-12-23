@@ -102,7 +102,7 @@ export interface RewardSeasonFact {
   owner: RewardOwner;
   rank: number;
   /** the number of teams in the fantasy competition: an explicit, immutable fact field (never inferred from how many facts were delivered) */
-  competitionSize: number;
+  competition: { size: number; humanTeams?: number; aiTeams?: number; formatVersion: string };
   memberAtCompletion: boolean | null;
   revision: number;
 }
@@ -140,12 +140,12 @@ export function weekEntitlement(f: RewardWeekFact, version: RuleVersion = CURREN
  * What a human is owed for the season placement under a rule version and the PINNED competition size. 0 for an AI, an ownerless team,
  * a non-member at completion, or a rank with no award. Overall ranking: AI teams take part in the ranking and their awards are unissued.
  */
-export function seasonEntitlement(f: RewardSeasonFact, version: RuleVersion = CURRENT_RULE_VERSION, size: number = f.competitionSize): number {
+export function seasonEntitlement(f: RewardSeasonFact, version: RuleVersion = CURRENT_RULE_VERSION, size: number = f.competition.size): number {
   if (f.owner.kind !== "user" || f.memberAtCompletion !== true) return 0;
   return RULE_VERSIONS[version].placement(size)[f.rank - 1] ?? 0;
 }
 export const entitlementOf = (f: RewardFact, version: RuleVersion = CURRENT_RULE_VERSION, size?: number): number =>
-  f.kind === "fantasy-week" ? weekEntitlement(f, version) : seasonEntitlement(f, version, size ?? f.competitionSize);
+  f.kind === "fantasy-week" ? weekEntitlement(f, version) : seasonEntitlement(f, version, size ?? f.competition.size);
 export const logicalIdOf = (f: RewardFact): string =>
   f.kind === "fantasy-week" ? `${f.leagueId}:${f.season}:w${f.week}:${(f.owner as { userId: string }).userId}` : `${f.leagueId}:${f.season}:final:${(f.owner as { userId: string }).userId}`;
 export const applicationKey = (logicalId: string, revision: number): string => `reward:${logicalId}:r${revision}`;
@@ -162,8 +162,10 @@ function assertComplete(f: RewardFact, ev: RewardEvent): void {
     if (!Number.isInteger(f.week) || !["W", "L", "T"].includes(f.result) || typeof f.highScore !== "boolean") bad("week result missing");
   } else if (f.kind === "fantasy-final") {
     if (!Number.isInteger(f.rank) || f.rank < 1) bad("rank missing");
-    if (!Number.isInteger(f.competitionSize) || f.competitionSize < 1 || f.competitionSize > 10) bad("competitionSize missing or outside 1 to 10");
-    if (f.rank > f.competitionSize) bad("rank beyond the competition");
+    const comp = f.competition as RewardSeasonFact["competition"] | undefined;
+    if (!comp || !Number.isInteger(comp.size) || comp.size < 1 || comp.size > 10) bad("competition.size missing or outside 1 to 10");
+    else if (typeof comp.formatVersion !== "string" || !comp.formatVersion) bad("competition.formatVersion missing");
+    else if (f.rank > comp.size) bad("rank beyond the competition");
     if (f.owner.kind === "user" && typeof f.memberAtCompletion !== "boolean") bad("memberAtCompletion missing on a human season fact");
   } else bad("unknown kind");
 }
@@ -177,6 +179,7 @@ interface Entitlement {
   rule_version: string;
   formula_version: string | null;
   competition_size: number | null;
+  competition_format: string | null;
   last_revision: number;
   pending_amount: string;
   recognised: string;
@@ -194,9 +197,10 @@ export async function applyEvent(c: pg.PoolClient, ev: RewardEvent): Promise<num
   // a season restated in one event is the WHOLE competition: as many facts as the explicit size, ranks exactly 1..F, one size throughout
   const seasonFacts = ev.facts.filter((f): f is RewardSeasonFact => f.kind === "fantasy-final");
   if (seasonFacts.length) {
-    const size = seasonFacts[0]!.competitionSize;
+    const size = seasonFacts[0]!.competition.size;
+    const format = seasonFacts[0]!.competition.formatVersion;
     const ranks = seasonFacts.map((f) => f.rank).sort((a, b) => a - b);
-    if (seasonFacts.some((f) => f.competitionSize !== size) || seasonFacts.length !== size || ranks.some((r, i) => r !== i + 1)) {
+    if (seasonFacts.some((f) => f.competition.size !== size || f.competition.formatVersion !== format) || seasonFacts.length !== size || ranks.some((r, i) => r !== i + 1)) {
       throw new RewardRefusal(`fantasy event ${ev.leagueId}#${ev.seq}: the season facts are not the complete competition (size ${size}, ${seasonFacts.length} facts)`);
     }
   }
@@ -206,14 +210,14 @@ export async function applyEvent(c: pg.PoolClient, ev: RewardEvent): Promise<num
     const logical = logicalIdOf(f);
     const kind = f.kind === "fantasy-week" ? "fantasy_weekly" : "fantasy_placement";
     await c.query(
-      `INSERT INTO reward_entitlements (league_id, logical_id, user_id, kind, season, week, rule_version, formula_version, competition_size, last_revision, pending_amount)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,0) ON CONFLICT (league_id, logical_id) DO NOTHING`,
-      [ev.leagueId, logical, f.owner.userId, kind, f.season, f.kind === "fantasy-week" ? f.week : null, CURRENT_RULE_VERSION, f.kind === "fantasy-final" ? PLACEMENT_FORMULA : null, f.kind === "fantasy-final" ? f.competitionSize : null],
+      `INSERT INTO reward_entitlements (league_id, logical_id, user_id, kind, season, week, rule_version, formula_version, competition_size, competition_format, last_revision, pending_amount)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0,0) ON CONFLICT (league_id, logical_id) DO NOTHING`,
+      [ev.leagueId, logical, f.owner.userId, kind, f.season, f.kind === "fantasy-week" ? f.week : null, CURRENT_RULE_VERSION, f.kind === "fantasy-final" ? PLACEMENT_FORMULA : null, f.kind === "fantasy-final" ? f.competition.size : null, f.kind === "fantasy-final" ? f.competition.formatVersion : null],
     );
     const row = (await c.query<Entitlement>(`SELECT * FROM reward_entitlements WHERE league_id = $1 AND logical_id = $2 FOR UPDATE`, [ev.leagueId, logical])).rows[0]!;
     // the rule version and the competition size were pinned when this reward was FIRST recognised; a correction is computed under them
-    if (f.kind === "fantasy-final" && row.competition_size !== null && row.competition_size !== f.competitionSize) {
-      throw new RewardRefusal(`fantasy event ${ev.leagueId}#${ev.seq}: competition size changed from ${row.competition_size} to ${f.competitionSize} after it was pinned`);
+    if (f.kind === "fantasy-final" && row.competition_size !== null && (row.competition_size !== f.competition.size || row.competition_format !== f.competition.formatVersion)) {
+      throw new RewardRefusal(`fantasy event ${ev.leagueId}#${ev.seq}: competition size changed from ${row.competition_size} to ${f.competition.size} (format ${f.competition.formatVersion}) after it was pinned`);
     }
     const amount = entitlementOf(f, row.rule_version as RuleVersion, row.competition_size ?? undefined);
     if (f.revision < row.last_revision) {
@@ -252,7 +256,7 @@ export async function applyEvent(c: pg.PoolClient, ev: RewardEvent): Promise<num
       }
       const ref: [string, string] = ["reward", r.logical_id];
       if (!r.posted && delta > 0) await grant(c, w, { amount: delta, key, kind: r.kind, ref });
-      else await correct(c, w, { delta, key, rewardKey: r.logical_id, ref, meta: { rule: r.rule_version, formula: r.formula_version, competitionSize: r.competition_size, revision: r.last_revision } });
+      else await correct(c, w, { delta, key, rewardKey: r.logical_id, ref, meta: { rule: r.rule_version, formula: r.formula_version, competitionSize: r.competition_size, competitionFormat: r.competition_format, revision: r.last_revision } });
       outcome = "posted";
       posted++;
     }
