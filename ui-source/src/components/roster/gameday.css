@@ -271,7 +271,7 @@
   display: grid;
   place-items: center;
   border-right: 2px solid var(--gd-rule);
-  color: #8a98a6;
+  color: var(--gd-mute);
   font: 900 44px/1 var(--gd-display);
 }
 .gd-strip.selected .gd-slot {
