@@ -10,6 +10,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { PlayerStatsModal } from "@/components/PlayerStatsModal";
 import { ContractFacts, RosterFinance, StaffCost } from "@/components/roster/RosterFinance";
+import { lockedUntil } from "@/components/rosterLock";
 import { CapField } from "@/components/roster/CapField";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
@@ -448,7 +449,7 @@ export function RosterCapManagement() {
           onClick={() => setConfirming(p.id)}
           // the server won't release anyone mid-block either (`refuseDuringBlock`)
           disabled={depthLocked || !checkRelease(s, code, p.id).ok}
-          title={depthLocked ? "Releases open again at the next break." : checkRelease(s, code, p.id).reason}
+          title={depthLocked ? `Releases are locked until ${lockedUntil(s)}.` : checkRelease(s, code, p.id).reason}
         >
           Release
         </button>
@@ -660,8 +661,9 @@ export function RosterCapManagement() {
         </div>
         {depthLocked && (
           <div className="notice gd-notice" role="status">
-            The depth chart and releases are locked while this stretch of games plays out — they
-            were played with today&rsquo;s roster. Both open again at the next break.
+            <strong>Lineup moves and releases are locked until {lockedUntil(s)}.</strong> The league has
+            already played this stretch of games with the roster you have now; you are only watching
+            the results. You can still extend and restructure contracts.
           </div>
         )}
         {inversions.map((inv) => (
