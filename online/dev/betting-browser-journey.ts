@@ -230,6 +230,8 @@ check(/settles/i.test(fundsNote) && /no need to watch|never the window|next wind
 
 // ---- NO-WATCH SETTLEMENT. The checkpoint that leaves weeks 1-4 settles that block's bets and discloses the block to EVERY GM.
 // Nobody has watched anything: the decided bets are shown, and their payouts are spendable.
+// (so a stake can only be paid for by proceeds that have arrived, each wallet is held at 11 points just before the checkpoint)
+await pool.query(`UPDATE points_accounts SET available = 11 WHERE league_id = $1`, [leagueId]);
 deferBlockJobs(true);
 await withLeague(leagueId, async ({ state }) => {
   state.stage = "tradeDeadline";
@@ -259,6 +261,40 @@ const bobScreen = await text(b);
 check(/Net on settled bets/i.test(bobScreen), "Bob's screen shows his settled net without his having watched");
 const winAfter = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { window: { weeks: [number, number] } | null; draft: { status: string } | null };
 check(winAfter.window?.weeks[0] === 10, "the window now open is weeks 10-13: bets on weeks 1-4 could not fund the window that closed at that checkpoint", () => JSON.stringify(winAfter.window));
+
+// ---- STAKING THE PROCEEDS in the window that is open now (weeks 10-13), through the screen.
+// Window 3 has a draft of its own: whoever is on the clock and has nothing to stake passes; the one with proceeds selects.
+{
+  const apis = { a: await apiOf(a), b: await apiOf(b) };
+  const richG = apis.a.balance.available >= apis.b.balance.available ? a : b;
+  const poorG = richG === a ? b : a;
+  const richApi = richG === a ? apis.a : apis.b;
+  if (richApi.balance.available < 40) {
+    console.log(`(no winning bet in this run: nothing to stake from settled proceeds; the PostgreSQL timeline test covers this case deterministically)`);
+  } else {
+    const poorApi = poorG === a ? apis.a : apis.b;
+    check(richApi.balance.available > 11, "proceeds arrived: the wallet is above the 11 points it was held at", () => String(richApi.balance.available));
+    if (poorApi.draft?.yourTurn) {
+      await poorG.page.reload();
+      await poorG.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
+      await poorG.page.getByRole("button", { name: /Pass/ }).click();
+      await poorG.page.waitForFunction(() => /passed/i.test(document.querySelector('[data-testid="bet-draft"]')?.textContent ?? ""), null, { timeout: 15_000 });
+    }
+    const richNow = await apiOf(richG);
+    check(richNow.draft?.yourTurn === true, "the participant with proceeds is on the clock in the later window", () => JSON.stringify(richNow.draft));
+    await richG.page.reload();
+    await richG.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });
+    await richG.page.getByTestId("bet-turn").waitFor();
+    await richG.page.locator('[data-testid="bet-offering"] button:not([disabled])').first().click();
+    await richG.page.getByLabel("Stake (points)").fill("10");
+    await richG.page.getByRole("button", { name: "Get quote" }).click();
+    await richG.page.getByText("Total return if it wins").waitFor();
+    await richG.page.getByRole("button", { name: "Take this selection" }).click();
+    await richG.page.getByText("Bet accepted. Its odds are fixed.").waitFor();
+    const after = await apiOf(richG);
+    check(after.balance.reserved >= 10 && after.balance.available === richApi.balance.available - 10, "the settled proceeds were staked in the later window: 10 points moved from available to reserved", () => JSON.stringify([richApi.balance, after.balance]));
+  }
+}
 
 // ---- the season ends. Alice watched all of it; Bob watched none. The rollover seals Bob's future instead of refunding it ----
 const bobBefore = (await (await b.page.request.get(`${BASE}/leagues/${leagueId}/betting`)).json()) as { balance: { reserved: number; available: number } };

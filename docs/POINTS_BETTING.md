@@ -218,3 +218,38 @@ Not calibrated; the exclusion hook covers only the Hooded Figure purchase (no ge
 no per-block stake budget (an exposure cap per bucket); no hot-seat team-change hook; no early settlement of futures when
 a team is eliminated mid-season except the title future after the regular season; no humans-only futures; the browser
 journey runs by hand (`online/dev/betting-browser-journey.ts`), not in CI.
+
+## Fantasy rewards: the wallet's reader (OFF)
+
+`online/src/economy/fantasyRewards.ts` is the wallet's side of fantasy's facts outbox (#157: `fantasy_events`, read through
+`readEvents` / `getCursor` / `advanceCursor`). Fantasy states facts only; this module computes Credit entitlements under pinned playtest
+rules and posts them to the one shared wallet. **Nothing is enabled**: `REWARDS_APPROVED` is `false` and `consumeLeague` neither reads
+the outbox nor moves a cursor unless it is flipped and the server sets `FANTASY_REWARDS_ENABLED=1`. Activation needs the owner's approval of
+the reward rules; agreeing the interface changes nothing.
+
+- **Rules (approved for playtesting only):** a human's week win 20 / tie 10 / loss 5, +10 for every holder of the week's top score; season
+  placement 200 120 70 70 40 20 10 10 0 0 by the unique rank, only for an account that was a member at the completion checkpoint
+  (`memberAtCompletion`, frozen by fantasy). AI and ownerless teams never create an entitlement; their share is unissued, not redistributed.
+- **Disclosure, not availability:** `week.finalized` / `season.completed` only record the entitlement as pending. The credit is made when
+  `block.disclosable` arrives (the checkpoint that leaves the block, including the deadline entry and the advance to the playoffs), so a balance
+  never moves before the league has moved past the block. A `*.revised` batch for a block already disclosed applies at once.
+- **Revisions:** every revision is a complete restated fact; the highest wins, an older one is a zero `stale_revision` audit entry, an equal one
+  is a duplicate. The wallet posts `entitlement(latest) - recognised` once under `reward:<league>:<season>:w<week>|final:<user>:r<n>`: the first
+  posting is a grant of an eligible category (50% of it repays unrelated recovery), later differences are signed corrections attributed to the
+  SAME reward (a decrease the player cannot cover becomes attributed recovery; an increase cancels it at 100%).
+- **Atomic and idempotent:** one transaction per event (entitlement rows by logical id, wallets by ascending user id); the cursor advances after the
+  commit, so a crash replays the event as a no-op; a hole in `seq` stops the reader; an incomplete fact is refused with nothing posted.
+- **Tests:** `fantasy-rewards.test.ts` (fixtures built to the documented shape; not producer output). The joint contract test runs the
+  reader through fantasy's real read API on its real output (a full humans-only season with a real audited correction); it needs both branches,
+  so it is kept as `online/dev/joint/fantasy-rewards-joint.test.ts.txt` (a copy of #157's journey test plus the wallet section) and was run in a
+  local, unpushed merge of the two branches. CI on this branch cannot run it until #157 is merged.
+- **Merge note:** `online/schema.sql` and `online/src/db.ts` both change at the same lines in #157 and in this branch; the textual conflicts are
+  keep-both (verified in the local merge).
+
+## A four-team humans-only league
+
+`betting-small-league-board.test.ts` (real pricing, four seated GMs, the real two-games-a-week schedule): the first window (weeks 1-4) fills the
+fixed 3N board with 12 selections, four per tier, no repeat, each of the four GMs able to take at least three. Futures are priced for the 32-team
+league only, and a parlay is only built from selections every participant may take (the own-team rule leaves none on a four-GM board), so this
+board is singles: the tier chances land at 71-80 / 49-51 / 18-27 against the 75 / 50 / 25 targets, reported as the model priced them. The closest
+selections are used; no probability is invented. The first window sells only the first block (weeks 1-4), not up to the deadline.
