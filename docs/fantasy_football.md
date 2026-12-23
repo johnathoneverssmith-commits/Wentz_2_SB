@@ -137,8 +137,22 @@ no longer support it), and used for the draft length and snake order, the schedu
 AI fill, standings and facts. Fewer than four teams' worth (under 60 eligible players) is refused in plain words. Tested: complete seasons for 4, 6, 8, 10 and 12 NFL teams (4, 6, 8, 10 and 10
 fantasy teams), each repeated four times for the small three with no stuck draft (12 of 12), plus pure tests of the sizing rule.
 A schedule of four or six teams repeats opponents sooner (three or five distinct rounds), which is inherent to a smaller league. 
-When a draft nevertheless cannot complete (`DraftStuckError`), fantasy closes with a note instead of failing its commit hook on every recovery. This branch is defensive and
-has **no test of its own**: the margin keeps it unreachable in the formats here.
+**A draft that cannot finish.** `advanceDraft` closes it, whichever path drove it (the start, a pick, a settle, or the commit hook that finishes it by rule): fantasy closes with a note
+naming the pick and how many were made (`... could not be completed (no legal pick for X at pick N) after N of 120 picks ...`). Every pick already made stays as it was (nothing is rolled
+back), `team_count` is not rewritten, nothing is locked, scored or published, the NFL advance that triggered it lands and the hook's version is the live one (no recovery loop), and the screen reads
+it as `closed` with the note. Nothing later redoes it: restoring the missing players and advancing again leaves the same closed league with the same picks. Likewise a league that can no longer
+support its stored size when the draft starts is **closed** ("can now support only 6 fantasy teams, fewer than the 10 it was set up for"), never shrunk, with no AI fillers or picks.
+Both are tested (`fantasy-checkpoints.test.ts`, "a draft that cannot finish..."). The checkpoint journal row of a block that played before the league closed is kept as captured.
+
+**When the competition is frozen.** *Size* is fixed at enablement (`fantasy_leagues.team_count`, before anyone enrolls) and never changes afterwards: a later check can only close fantasy.
+*Human/AI counts* are not a snapshot of enablement: enrollment is open until the draft starts (first come, first served, up to the size), a person may enroll and withdraw, and the counts on the
+season facts are those of the final fantasy teams (humans enrolled when the draft started, AI fillers for the rest), written with the facts at the completing checkpoint. Tested: size at enable equals
+size at completion; a person who enrolled and withdrew before the draft does not count; the facts' `competition` equals the final teams on every revision.
+
+**Schema.** `fantasy-schema-upgrade.test.ts` (throwaway databases, the real `migrate()` in a child process): a fresh database; a database built from master `57f5116` (no fantasy tables;
+`fixtures/schema-master-57f5116.sql`) upgraded in place with its rows intact and a second run changing nothing; and a database from the earlier fantasy head `54e908a`
+(`fixtures/schema-fantasy-54e908a.sql`) upgraded with its fantasy rows intact, the existing league defaulting to a ten-team competition, its old season fact keeping a null competition
+(never invented), the outbox now accepting `block.disclosable` and still refusing an unknown kind, immutability surviving, and a second run changing nothing.
 
 ### The 8-team CI failure, as actually diagnosed
 

@@ -637,3 +637,79 @@ describe("the checkpoint journal is private and optional", () => {
 
 
 });
+
+// ------------------------------------------------------------------------------------------------
+describe("a draft that cannot finish, and a competition that can no longer be the size it was set up as", () => {
+  const rows = async (q: string, leagueId: string) => (await pool.query(q, [leagueId])).rows;
+
+  maybe("a draft that runs out of legal picks is closed with its reason: picks kept, no rollback, the NFL advance lands, and nothing later re-drives it", async () => {
+    const f = await makeLeague("stuck", 2);
+    await setStage(f.leagueId, "preseason");
+    await enableFantasy(f.leagueId, f.users[0]!, true);
+    for (const u of f.users) await enroll(f.leagueId, u);
+    expect((await startDraft(f.leagueId, f.users[0]!)).started).toBe(true);
+    const picksBefore = await rows(`SELECT pick_no, team_id, player_id, source FROM fantasy_picks WHERE league_id = $1 ORDER BY pick_no`, f.leagueId);
+    // sabotage the pool the draft reads (its own copy): no receivers or tight ends left, so the rosters that still need them cannot be filled
+    const removedRows = (await pool.query(`DELETE FROM fantasy_players WHERE league_id = $1 AND position IN ('WR','TE') AND player_id NOT IN (SELECT player_id FROM fantasy_picks WHERE league_id = $1) RETURNING *`, [f.leagueId])).rows;
+    expect(removedRows.length).toBeGreaterThan(0);
+    const v0 = Number(await versionOf(f.leagueId));
+    await playBlocksInOneTransaction(f, [[1, 4]]); // the NFL advance whose hook finishes the draft by rule, and gets stuck
+
+    const league = (await rows(`SELECT status, note, team_count, hook_version FROM fantasy_leagues WHERE league_id = $1`, f.leagueId))[0];
+    expect(league.status).toBe("closed");
+    expect(league.note).toMatch(/could not be completed \(no legal pick for .* at pick \d+\) after \d+ of 120 picks/);
+    expect(league.team_count).toBe(10); // closed, never shrunk
+    const picksAfter = await rows(`SELECT pick_no, team_id, player_id, source FROM fantasy_picks WHERE league_id = $1 ORDER BY pick_no`, f.leagueId);
+    expect(picksAfter.length).toBeGreaterThanOrEqual(picksBefore.length);
+    expect(picksAfter.length).toBeLessThan(120);
+    expect(picksAfter.slice(0, picksBefore.length)).toEqual(picksBefore); // the picks that were made are exactly as they were
+    // the NFL side advanced regardless, and the hook is not left failing: its version is the live one
+    const s1 = await readState(f.leagueId);
+    expect([...new Set(s1.games.filter((g) => g.phase === "REG" && g.played).map((g) => g.week))].sort()).toEqual([1, 2, 3, 4]);
+    expect(Number(await versionOf(f.leagueId))).toBeGreaterThan(v0);
+    expect(league.hook_version).toBe(await versionOf(f.leagueId));
+    for (const t of ["fantasy_blocks", "fantasy_lineups", "fantasy_week_facts", "fantasy_season_facts", "fantasy_events"]) {
+      expect((await rows(`SELECT 1 FROM ${t} WHERE league_id = $1`, f.leagueId)).length, t).toBe(0); // nothing was locked, scored or published
+    }
+    // the checkpoint journal is written with the NFL commit, before any hook: block 1's inputs were kept as they were at that checkpoint
+    const journalBefore = await rows(`SELECT block_first, entry FROM fantasy_journal WHERE league_id = $1 ORDER BY block_first`, f.leagueId);
+    expect(journalBefore.map((r: any) => r.block_first)).toEqual([1]);
+    // the screen reads it without throwing
+    const view: any = await fantasyView(f.leagueId, f.users[0]!);
+    expect(view.status).toBe("closed");
+    expect(view.note).toBe(league.note);
+
+    // RECOVERY USES NO LATER INPUT: the missing players come back, then advance again and settle the draft: it stays closed with the same picks
+    for (const r of removedRows) { // the missing players come back: a later input that must NOT be used to redo or complete the closed draft
+      await pool.query(`INSERT INTO fantasy_players (league_id, player_id, name, position, age, team, overall, career_ppg) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [r.league_id, r.player_id, r.name, r.position, r.age, r.team, r.overall, r.career_ppg]);
+    }
+    await playBlocksInOneTransaction(f, [[5, 9]]);
+    await settleDraft(f.leagueId);
+    const again = (await rows(`SELECT status, note FROM fantasy_leagues WHERE league_id = $1`, f.leagueId))[0];
+    expect(again).toEqual({ status: "closed", note: league.note });
+    expect(await rows(`SELECT pick_no, team_id, player_id, source FROM fantasy_picks WHERE league_id = $1 ORDER BY pick_no`, f.leagueId)).toEqual(picksAfter);
+    expect((await rows(`SELECT 1 FROM fantasy_blocks WHERE league_id = $1`, f.leagueId)).length).toBe(0);
+    // block 1's journal row is exactly what was captured at its own checkpoint (a later block adds its own row; it never rewrites an earlier one)
+    expect((await rows(`SELECT block_first, entry FROM fantasy_journal WHERE league_id = $1 AND block_first = 1`, f.leagueId))).toEqual(journalBefore);
+  });
+
+  maybe("a league that can no longer support its competition size closes at the draft instead of shrinking it", async () => {
+    const f = await makeLeague("shrink", 2);
+    await setStage(f.leagueId, "preseason");
+    await enableFantasy(f.leagueId, f.users[0]!, true);
+    for (const u of f.users) await enroll(f.leagueId, u);
+    expect((await rows(`SELECT team_count FROM fantasy_leagues WHERE league_id = $1`, f.leagueId))[0].team_count).toBe(10);
+    // before the draft starts, the NFL teams lose their players (all but six teams' worth): the pool can now support only six fantasy teams
+    const s = await readState(f.leagueId);
+    const keep = new Set(Object.keys(s.teams).slice(0, 6));
+    for (const p of Object.values(s.players)) if (p.nfl_team && !keep.has(p.nfl_team)) { p.nfl_team = "FA"; p.free_agent = true; }
+    await pool.query(`UPDATE league_state SET state = $2, version = version + 1 WHERE league_id = $1`, [f.leagueId, JSON.stringify(s)]);
+    await playBlocksInOneTransaction(f, [[1, 4]]);
+    const league = (await rows(`SELECT status, note, team_count FROM fantasy_leagues WHERE league_id = $1`, f.leagueId))[0];
+    expect(league.status).toBe("closed");
+    expect(league.note).toMatch(/can now support only 6 fantasy teams, fewer than the 10 it was set up for/);
+    expect(league.team_count).toBe(10); // the stored size is never rewritten
+    expect((await rows(`SELECT 1 FROM fantasy_teams WHERE league_id = $1 AND kind = 'ai'`, f.leagueId)).length).toBe(0); // no AI fillers, no draft, no picks
+    expect((await rows(`SELECT 1 FROM fantasy_picks WHERE league_id = $1`, f.leagueId)).length).toBe(0);
+  });
+});

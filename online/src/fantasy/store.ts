@@ -372,8 +372,14 @@ export function buildPool(state: LeagueState): PublicPlayer[] {
   return kept;
 }
 
-/** The seeded draft reached a pick no remaining player can fill legally (a pool too thin at the positions the last teams need). */
-export class DraftStuckError extends Error {}
+/** Closes a draft that cannot be completed. The picks made so far are kept as they are. */
+async function closeStuckDraft(d: DraftCtx, why: string): Promise<void> {
+  const note = `The fantasy draft could not be completed (${why}) after ${d.f.pick_no} of ${totalPicks(d.f.team_count)} picks, so there is no fantasy competition this season. The picks made are kept.`;
+  await d.c.query(`UPDATE fantasy_leagues SET status = 'closed', note = $2, pick_deadline = NULL WHERE league_id = $1`, [d.leagueId, note]);
+  d.f.status = "closed";
+  d.f.note = note;
+  d.f.pick_deadline = null;
+}
 
 /**
  * A pool needs this much room beyond the picks themselves. Measured: at 1.07x (8 teams drafting from 128 players) the AI draft ran
@@ -489,7 +495,13 @@ async function advanceDraft(d: DraftCtx, members: Set<string>, opts: { now: Date
       team.autopilot = true;
     } else break;
     const pick = chooseFor(d, team);
-    if (!pick) throw new DraftStuckError(`no legal pick for ${team.team_id} at ${d.f.pick_no}`);
+    if (!pick) {
+      // No remaining player can fill this roster legally (a pool too thin at the positions the last teams need). A draft that cannot finish
+      // would fail every action and every recovery that touches it, for good, so it is CLOSED with the reason, here, whoever called us.
+      // Every pick already made stays (fantasy_picks is untouched) and nothing is rolled back; nothing later is used to redo the draft.
+      await closeStuckDraft(d, `no legal pick for ${team.team_id} at pick ${d.f.pick_no + 1}`);
+      break;
+    }
     await applyPick(d, team.team_id, pick.id, source, opts.pickHours);
     made++;
   }
@@ -792,18 +804,10 @@ export async function processCheckpoints(c: pg.PoolClient, leagueId: string, sta
   if (f.status !== "closed" && f.season === state.season && regSeasonStarted(state)) {
     const hours = (await c.query<{ pick_timeout_hours: number }>(`SELECT pick_timeout_hours FROM leagues WHERE id = $1`, [leagueId])).rows[0]?.pick_timeout_hours ?? 12;
     // the completion rule: the regular season has been advanced into, so the draft is over now
-    try {
-      if (f.status === "enrollment") await beginDraft(c, leagueId, f, state, hours);
-      if (f.status === "drafting") {
-        const d = await loadDraft(c, leagueId, f);
-        await advanceDraft(d, await currentMemberIds(c, leagueId), { now: new Date(), force: true, pickHours: hours });
-      }
-    } catch (err) {
-      if (!(err instanceof DraftStuckError)) throw err;
-      // a draft that cannot finish would fail this hook, and every recovery of it, for good: close fantasy with the reason instead. The NFL side is untouched.
-      const note = `The fantasy draft could not be completed (${err.message}), so there is no fantasy competition this season.`;
-      await c.query(`UPDATE fantasy_leagues SET status = 'closed', note = $2 WHERE league_id = $1`, [leagueId, note]);
-      f.status = "closed";
+    if (f.status === "enrollment") await beginDraft(c, leagueId, f, state, hours);
+    if (f.status === "drafting") {
+      const d = await loadDraft(c, leagueId, f);
+      await advanceDraft(d, await currentMemberIds(c, leagueId), { now: new Date(), force: true, pickHours: hours });
     }
     if (f.status === "active") {
       const plan = f.plan ?? blockPlan(state);

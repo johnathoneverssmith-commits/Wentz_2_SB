@@ -6,7 +6,7 @@ import { humansOnlySchedule, seasonShape } from "@/state/leagueFormat.ts";
 import { pool, withLeague } from "../src/db.js";
 import { runBlockJob } from "../src/blockJobs.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
-import { blockPlan, enableFantasy, enroll } from "../src/fantasy/store.js";
+import { blockPlan, enableFantasy, enroll, withdraw } from "../src/fantasy/store.js";
 import { currentSeasonFacts, currentWeekFacts, readEvents } from "../src/fantasy/facts.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
@@ -130,10 +130,17 @@ describe("a complete season, finalized week by week, in every format that can ho
   for (const key of (process.env.FORMAT_KEYS ?? "4,6,8,10,12").split(",")) {
     maybe(`${key === "nfl" ? "NFL format" : `${key}-team humans-only`}: every scheduled week captured once, locks align, completion only after the last week`, async () => {
       const fx = await makeLeague(`full${key}`, key === "nfl" ? "nfl" : Number(key));
+      const ft = FANTASY_TEAMS_OF[key]!; // fantasy teams in this format
       await enableFantasy(fx.leagueId, fx.users[0]!, true);
+      // THE COMPETITION SIZE is fixed here, at enablement, before anyone has enrolled...
+      const sizeAtEnable = (await pool.query(`SELECT team_count FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rows[0].team_count;
+      expect(sizeAtEnable).toBe(ft);
+      expect((await pool.query(`SELECT count(*)::int AS n FROM fantasy_teams WHERE league_id = $1`, [fx.leagueId])).rows[0].n).toBe(0);
+      // ...while the HUMAN/AI split is whatever final enrollment is: one person enrolls and leaves again, then both enroll for good
+      await enroll(fx.leagueId, fx.users[1]!);
+      await withdraw(fx.leagueId, fx.users[1]!);
       for (const u of fx.users) await enroll(fx.leagueId, u);
       const state = await readState(fx.leagueId);
-      const ft = FANTASY_TEAMS_OF[key]!; // fantasy teams in this format
       const plan = blockPlan(state);
       expect(plan).toEqual(EXPECTED[key]);
       const blocks = plan.ends.map((end, i) => [i === 0 ? 1 : plan.ends[i - 1]! + 1, end] as [number, number]);
@@ -215,6 +222,7 @@ describe("a complete season, finalized week by week, in every format that can ho
       expect(season.map((f) => f.rank).sort((a, b) => a - b)).toEqual(Array.from({ length: ft }, (_, i) => i + 1));
       expect(season.every((f) => f.visibleAt.week === plan.weeks)).toBe(true);
       // every season fact states the competition it belongs to: its size, the human/AI split (two people here) and the rule version
+      expect((await pool.query(`SELECT team_count FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rows[0].team_count).toBe(sizeAtEnable); // never changed after enablement
       expect(season.every((f) => f.competition.size === ft && f.competition.humanTeams === 2 && f.competition.aiTeams === ft - 2 && f.competition.formatVersion === "fantasy-comp-1")).toBe(true);
       expect(Math.max(...season.map((f) => f.rank))).toBe(ft); // ranks are exactly 1..size
       expect(season.reduce((n, f) => n + f.wins + f.losses + f.ties, 0)).toBe(plan.weeks * ft); // every team played every scheduled week
