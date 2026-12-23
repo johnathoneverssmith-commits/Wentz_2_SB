@@ -17,6 +17,7 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | REL-004 | P1 | defect | Without a full reference pool the engine drops every sack and completion adjustment, so ratings matter much less | not fixed, owner decision; **production not known** |
 | REL-005 | P0 | defect | Online playoffs stall once the commissioner's team is out: their screen has no button to play the round. #161 does not fix it | Lead 1, UI fix in progress |
 | REL-006 | P3 | hypothesis for production, deadlock demonstrated locally | A press made while a starting server applies `schema.sql` can deadlock and answer 500; nothing is saved | open, Lead 1 |
+| REL-007 | P2 | defect (reported) | After a failed league download the client does not retry, so a GM stays on the old week until someone moves again | Lead 1, fix in progress |
 | LIFE-1 | P1 | defect | An extension erases the unpaid guarantee | fixed `71fa1788` |
 | LIFE-2 | P1 | defect | Demoting to the practice squad empties a position; staff then sign a star at the minimum | fixed `71fa1788` |
 | LIFE-3 | P2 | defect | Extending a restructured deal without a split loses or invents deferred money | fixed `71fa1788` |
@@ -70,7 +71,7 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - **Repro (Lead 1)**: `57f51164` plus REL-001, three real browser contexts, conference round, commissioner eliminated, another human still alive. No one can play the round.
 - **Cause**: only the commissioner may advance the season (`readyUp`, `phases.ts`), but `RoundReveal` (`PostseasonBracket.tsx`) offers the button only to a GM still alive, and `useCheckpoint` (`App.tsx`) holds an eliminated commissioner on the waiting page. The server accepts the press.
 - **Ways out today (Lead 1)**: the "move the league on without them" override, or the phase deadline. With every human out, the override is hidden too.
-- **Fix**: UI only, those two places (Lead 1, Lead 2 told). Not yet reviewed.
+- **Fix**: UI only, those two places. Lead 1 reports it done and a whole postseason played in three browsers; not pushed or reviewed yet.
 - **PR #137**: Lead 1 recommends not merging it. It conflicts with master and plays rounds nobody pressed for, against the later commissioner rule. Closing it is the owner's call.
 
 ### REL-006 (Lead 3)
@@ -78,6 +79,13 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - **Why it happened in the test**: Lead 3's shell exported `DATABASE_URL` while running `test/verify-selector.test.ts` beside the online suite; that test starts a nested vitest whose global setup applies the schema. Confirmed in the PostgreSQL log. Not a code regression: the same test passes alone on the integration tree and on the hotfix head. CI runs the two suites one after the other.
 - **Why it may matter**: `index.ts` listens first and then runs `migrate()` on every start, so a deploy that overlaps with the old instance runs the same statement beside live presses. Not reproduced with two servers.
 - **Possible fix**: retry a press once on `40P01`, or skip the DDL when the schema is already current. Low priority; no data is lost.
+
+### REL-007 (Lead 1)
+- **Repro (Lead 1)**: browser; a change notice arrives, the download that follows fails, and the screen is still behind 72 s later. `watch()` in `ui-source/src/state/online.ts`. (Lead 1's message called it REL-006; that ID was taken.)
+
+### Withdrawn: "the server is killed at 512 MB when it prepares games"
+Lead 1 withdrew this. Cloud containers export `NODE_OPTIONS=--max-old-space-size=8192`, which the benchmark passed to the server. Without it every 512 MB run completed,
+peaking at 332-448 MB (master) and 351-380 MB (Lead 1's branch). Clear `NODE_OPTIONS` before any memory measurement here.
 
 ### LIFE-1
 - **Repro**: a declined WR on [30, 30, 30] with $70M guaranteed owes $70M on release. A one-year extension he accepts left guarantee 0 and $13.2M owed.
