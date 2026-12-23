@@ -307,6 +307,79 @@
     margin: 0 0 0 6px;
   }
 }
+/* Phone: one compact row a player instead of a card, so four or more fit where two did. The name, then position, rating
+   and age on one line; the buttons beside them and still 44px. A long name wraps. */
+@media (max-width: 699px) {
+  .decision-gd .draft-avail tbody {
+    gap: 0;
+  }
+  .decision-gd .draft-avail tbody tr {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 3px 6px;
+    padding: 7px 2px;
+    border: 0 !important;
+    border-bottom: 2px solid var(--gd-soft) !important;
+    border-radius: 0;
+  }
+  .decision-gd table.draft-avail tbody td,
+  .decision-gd table.draft-avail tbody td.name {
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .decision-gd table.draft-avail tbody td.name {
+    white-space: normal;
+  }
+  .decision-gd .draft-avail tbody td.name {
+    grid-column: 1 / 4;
+  }
+  .decision-gd .draft-avail tbody td:last-child {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+    gap: 5px;
+  }
+  .decision-gd .draft-avail td:last-child button {
+    padding-inline: 8px !important;
+  }
+  /* a prospect carries his measurements and a scouting note: they get the full width, the buttons go under them */
+  .decision-gd table.draft-avail--prospects tbody td.name {
+    position: relative;
+    grid-column: 1 / -1;
+    padding-right: 52px;
+  }
+  /* the target star keeps its size in the corner instead of taking a line of its own */
+  .decision-gd .draft-avail--prospects td.name > button[aria-pressed] {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  .decision-gd .draft-avail--prospects tbody td:last-child {
+    grid-row: 2;
+  }
+  .decision-gd .draft-avail .povr {
+    min-width: 34px;
+    padding-inline: 4px;
+    font-size: 19px;
+  }
+  /* the row is no longer a table to a screen reader, so the labels stay for it; on screen only the age needs one */
+  .decision-gd .draft-avail td[data-label]::before {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .decision-gd .draft-avail td[data-label="Age"]::before {
+    position: static;
+    display: inline;
+    clip-path: none;
+    margin-right: 4px;
+    font-size: inherit;
+  }
+}
 .decision-gd .draft-avail .name > span:first-child {
   font: 800 21px/1.1 var(--gd-display);
   /* no text-transform: a name's innerText must stay its accessible name */

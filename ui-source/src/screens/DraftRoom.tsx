@@ -500,7 +500,7 @@ export function DraftRoom() {
           </div>
         )}
         <div className="scroll-list" style={{ overflowX: "auto" }}>
-          <table className="stbl draft-avail" aria-label="Available draft players">
+          <table className={"stbl draft-avail" + (mode === "rookie" ? " draft-avail--prospects" : "")} aria-label="Available draft players">
             <thead>
               <tr>
                 <th>Player</th>

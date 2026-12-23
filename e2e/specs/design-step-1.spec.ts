@@ -113,6 +113,33 @@ test.describe("franchise draft: comparing two players", () => {
       expect(await noSideways(page)).toBe(true);
     });
   }
+
+  for (const width of [390, 320]) {
+    test(`the board's rows are compact at ${width}px, nothing overlaps, and the buttons keep their size`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/");
+      await page.getByRole("dialog").filter({ hasText: "on the clock" }).click();
+      // a long name wraps rather than being cut
+      const first = (await page.locator(".draft-avail tbody tr").first().getAttribute("data-player-id"))!;
+      await editSave(page, (doc) => { doc.state.players[first].name = "Christopher Featherstonehaugh-Montgomery III"; });
+      await page.reload();
+      await page.getByRole("dialog").filter({ hasText: "on the clock" }).click();
+      const m = await page.locator(".draft-avail tbody tr").evaluateAll((trs) => trs.map((tr) => {
+        const r = (e: Element) => e.getBoundingClientRect();
+        const range = (e: Element) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
+        const buttons = Array.from(tr.querySelectorAll("td:last-child button")).map(r);
+        const left = Math.min(...buttons.map((b) => b.left));
+        const text = Array.from(tr.querySelectorAll("td:not(:last-child)")).map(range);
+        return { h: r(tr).height, small: Math.min(...buttons.map((b) => Math.min(b.height, b.width))), overlap: Math.max(...text.map((t) => t.right)) - left, name: tr.querySelector("td.name")!.textContent };
+      }));
+      expect(m[0]!.name).toContain("Featherstonehaugh-Montgomery III");
+      expect(Math.max(...m.map((x) => x.overlap)), "text and buttons keep apart").toBeLessThanOrEqual(0);
+      expect(Math.min(...m.map((x) => x.small))).toBeGreaterThanOrEqual(44);
+      const heights = m.map((x) => x.h).sort((a, b) => a - b);
+      expect(heights[Math.floor(heights.length / 2)]!, "a usual row is under half the 222px card it was").toBeLessThan(width === 320 ? 111 : 100);
+      expect(await noSideways(page)).toBe(true);
+    });
+  }
 });
 
 test.describe("Game Day: nothing is given away before your final", () => {
