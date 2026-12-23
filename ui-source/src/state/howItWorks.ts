@@ -506,6 +506,31 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {heading:"Another season",body:["After the playoffs, review awards, history, job security and retirements. Scout the new rookie class, draft and sign your selections, use annual free agency and training camp, then prepare the next preseason.","Keep using Continue and readiness inside this franchise. New solo dynasty creates a different league; it is not the way to begin the next season. Starting one keeps the dynasty you are leaving as a recovery copy in this browser (Restore previous dynasty brings it back; it covers one dynasty and clearing site data removes it), so download a backup for anything you want to keep for good. Reconnect to an online league instead of playing its disconnected copy."]},
     ],
   },
+  {
+    id: "fantasyFootball",
+    title: "Fantasy football (prototype)",
+    summary: "An optional ten-team side game scored from the NFL games your league plays. It never changes them.",
+    sections: [
+      {
+        heading: "Who plays",
+        body: [
+          "Online leagues only, off unless the commissioner switches it on before the regular season. Up to ten fantasy teams: every enrolled account (one team each) plus named AI managers for the remaining slots. Every NFL team supplies 16 eligible players and a fantasy team needs 12, so a league with ten or more NFL teams plays with ten fantasy teams, and a humans-only league of 8, 6 or 4 teams plays with 8, 6 or 4 (never fewer than four): the roster, lineup and scoring rules are the same. A league cannot enroll more people than it has fantasy teams; the extra person is told the league is full rather than being left out silently. Enrollment closes, and the seeded draft order is fixed, the moment the commissioner starts the draft. Your fantasy team belongs to your account: it does not move if you change NFL teams or are fired, and if you leave the league it keeps playing on autopilot and is yours again if you return. This is separate from the league's own player draft that hands out NFL rosters. In a humans-only league it can be switched on once the league has formed and drafted its players.",
+        ],
+      },
+      {
+        heading: "Draft, roster and lineup",
+        body: [
+          "A 12-player snake draft (QB, 2 RB, 2 WR, TE and a RB/WR/TE flex start; 5 bench), run as its own activity after NFL rosters are set. Each NFL player is on one fantasy roster. If it is unfinished when the regular season is advanced into, the server finishes it by autopick. You set one lineup per simulation block (for example weeks 1\u20134); it applies to every week of that block and locks when the block's games are committed, the same moment as the NFL advance. For a bye, or a starter officially out at that lock, your first eligible bench player (your priority order) steps in; nobody is ever swapped because of how they played or because of an injury that happens during the block. With no eligible substitute the slot scores 0.",
+        ],
+      },
+      {
+        heading: "Scoring and standings",
+        body: [
+          "Half-PPR on regular-season games: 1 point per 25 passing yards, 4 per passing TD, \u22122 per interception, 1 per 10 rushing or receiving yards, 6 per rushing or receiving TD, 0.5 per catch, fractions kept. Fumbles lost and individual two-point conversions are not scored: the game does not store them per player, and nothing is estimated. Weekly head-to-head; ranked by win percentage, then points scored, then head-to-head when two teams are level, then draft slot. A week's scores appear only after you have revealed that NFL week, and a week is final once its block is committed. Two players of one NFL team who share a name cannot be told apart in a box score, so neither is draftable and, if it happens after the draft, neither scores that block and the owner's lineup treats him as unavailable at the lock: nothing is guessed. If a stored statistic is ever found to differ from what the committed block produced, only the commissioner can have it re-derived, and every such change is recorded with its reason and raises that block's revision. Credit rewards for fantasy are not enabled.",
+        ],
+      },
+    ],
+  },
 ];
 
 /** Which topics each screen shows, by route. */
@@ -546,6 +571,7 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/season-complete": ["awards", "gmFiring"],
   "/league-stats": ["gameSim", "playoffOdds"],
   "/player-stats": ["awards"],
+  "/fantasy": ["fantasyFootball"],
 };
 
 export function topicsFor(route: string): HowTopic[] {

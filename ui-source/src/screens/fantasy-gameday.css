@@ -1,0 +1,19 @@
+/* Fantasy football prototype: screen-only rules. Tokens come from the gameday system; no colours are hard-coded. */
+.fb-page .fb-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0.5rem; }
+.fb-page .fb-panel { padding: 1rem 1.25rem; }
+.fb-page .fb-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.75rem 0; }
+.fb-page .fb-note { color: var(--gd-mute); font-size: 0.9rem; }
+.fb-page .fb-error { color: var(--gd-team); font-weight: 600; }
+.fb-page .fb-ok { font-weight: 600; }
+.fb-page .fb-status { min-height: 1.5rem; }
+.fb-page .fb-table { width: 100%; margin: 0.75rem 0; }
+.fb-page .fb-sub { display: block; color: var(--gd-mute); }
+.fb-page .fb-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
+.fb-page .fb-scores { list-style: none; padding: 0; }
+.fb-page .fb-scores li { padding: 0.25rem 0; border-bottom: 1px solid var(--gd-rule); }
+.fb-page .fb-scores .fb-mine { font-weight: 700; }
+.fb-page .fb-bench { padding-left: 1.25rem; }
+.fb-page .fb-bench li { margin: 0.25rem 0; }
+.fb-page .fb-rules dt { font-weight: 700; margin-top: 0.75rem; }
+.fb-page .fb-rules dd { margin: 0.125rem 0 0; }
+.fb-page .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

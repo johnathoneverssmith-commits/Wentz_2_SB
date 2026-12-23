@@ -118,6 +118,7 @@ import { registerBettingRoutes } from "./betting/routes.js";
 import { bettingEnabled } from "./betting/config.js";
 import { checkActivation } from "./betting/prerequisites.js";
 import { isPushService, vapidKeys } from "./push.js";
+import "./fantasy/routes.js"; // optional fantasy football (prototype); a no-op for a league that has not switched it on
 
 const serverStartedAt = new Date().toISOString();
 

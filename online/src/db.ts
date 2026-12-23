@@ -14,6 +14,7 @@ import { takeBlockJobs, takeStartedBlocks } from "./blockJobs.js";
 import { closeMarketsForJobs } from "./betting/close.js";
 import { bettingEnabled } from "./betting/config.js";
 import { discloseBlockResults, finalizeEndedSeason, settleAtCheckpoint } from "./betting/service.js";
+import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
 import { applyDelta, invalidate as invalidatePrepared, noteCommit, takePrepared } from "./prepare.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
@@ -114,6 +115,21 @@ export interface Applied {
  */
 type CommitListener = (leagueId: string, version: string) => void;
 const commitListeners = new Set<CommitListener>();
+
+/**
+ * Work that must commit atomically WITH a league write but is not part of it: the fantasy-football
+ * prototype snapshots the block's committed statistics here (`fantasy/store.ts`). It runs inside a
+ * SAVEPOINT, after the league row is written and before COMMIT, with the row lock still held; if it
+ * throws, only its own writes are undone and the NFL transaction commits unchanged. It receives the
+ * state to READ; it must not mutate it, and a league row it does not own is never touched.
+ */
+export type TransactionHook = (client: pg.PoolClient, ctx: { leagueId: string; state: LeagueState; version: string }) => Promise<void>;
+const transactionHooks = new Set<TransactionHook>();
+
+export function onLeagueTransaction(fn: TransactionHook): () => void {
+  transactionHooks.add(fn);
+  return () => transactionHooks.delete(fn);
+}
 
 export function onLeagueCommit(fn: CommitListener): () => void {
   commitListeners.add(fn);
@@ -595,6 +611,9 @@ async function withLeagueLocked<T>(
         trace.blockMs = Date.now() - simStarted;
       }
     }
+    // fantasy's per-block capture rides the state out of the worker (blocks.ts); it is taken off here, before the document is
+    // serialised, so it is never stored, fingerprinted or sent to a client (fantasy/journal.ts)
+    const fantasyCapture = takeFantasyCapture(out.state);
     if (out.unchanged) {
       await client.query("ROLLBACK");
       trace.outcome = "unchanged";
@@ -624,6 +643,8 @@ async function withLeagueLocked<T>(
     );
     const newVersion = updated.rows[0]?.version;
     if (!newVersion) throw new ActionError("Another change landed first — try again.", 409);
+    // written by THIS transaction, not in the hook's savepoint: the journal must land with the games whatever the hook does
+    if (fantasyCapture) await persistFantasyJournal(client, leagueId, fantasyCapture);
 
     // A fired GM who took a new team (`hotSeat.ts`) changed seats inside the
     // document; the seat table follows it, so every later action finds them
@@ -645,6 +666,19 @@ async function withLeagueLocked<T>(
          VALUES ($1, $2, $3, $4, $5, $6)`,
         [leagueId, opts.actorUserId ?? null, e.teamCode ?? null, e.kind, e.summary, e.detail ?? null],
       );
+    }
+
+    for (const hook of transactionHooks) {
+      await client.query("SAVEPOINT league_hook");
+      try {
+        await hook(client, { leagueId, state: next, version: newVersion });
+        await client.query("RELEASE SAVEPOINT league_hook");
+      } catch (err) {
+        if (isConnectionError(err) || guard.lost()) throw err;
+        await client.query("ROLLBACK TO SAVEPOINT league_hook");
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: a post-write hook failed and was skipped (the league change still commits)`, err instanceof Error ? err.message : err);
+      }
     }
 
     // The budget is checked again here, the last moment before COMMIT is sent: statements that were delayed by the

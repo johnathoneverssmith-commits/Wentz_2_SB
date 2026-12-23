@@ -362,3 +362,252 @@ CREATE TABLE IF NOT EXISTS betting_claims (
   PRIMARY KEY (league_id, window_key, offering_key)
 );
 CREATE INDEX IF NOT EXISTS betting_claims_user_idx ON betting_claims (league_id, window_key, user_id, market_key);
+
+-- Fantasy football prototype (online/src/fantasy/*, docs/fantasy_football.md).
+-- Entirely additive and separate from `league_state`: a fantasy write never bumps a league version, so it cannot
+-- invalidate a prepared block or wake every open tab. Per-league serialisation is `fantasy_leagues FOR UPDATE`
+-- (taken after a `league_state FOR SHARE`, which is what orders a lineup against NFL advancement).
+CREATE TABLE IF NOT EXISTS fantasy_leagues (
+  league_id        TEXT PRIMARY KEY REFERENCES leagues(id) ON DELETE CASCADE,
+  season           INTEGER NOT NULL,
+  status           TEXT NOT NULL CHECK (status IN ('enrollment','drafting','active','closed')),
+  draft_seed       BIGINT,                         -- private: never sent to a client
+  draft_completion TEXT,                           -- 'draft' (finished by the teams) | 'rule' (finished by the regular-season rule)
+  pick_no          INTEGER NOT NULL DEFAULT 0,     -- the draft's turn token: the next overall pick, 0-based
+  pick_deadline    TIMESTAMPTZ,
+  plan             JSONB,                          -- {"ends":[4,9,13,18],"weeks":18}: the lineup blocks
+  note             TEXT,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_teams (
+  league_id    TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  team_id      TEXT NOT NULL,
+  kind         TEXT NOT NULL CHECK (kind IN ('human','ai')),
+  user_id      TEXT REFERENCES users(id) ON DELETE SET NULL,   -- ownership follows the ACCOUNT, never an NFL seat
+  manager_key  TEXT,
+  name         TEXT NOT NULL,
+  slot         INTEGER CHECK (slot BETWEEN 0 AND 9),           -- draft position and schedule slot, set when the draft starts
+  autopilot    BOOLEAN NOT NULL DEFAULT FALSE,
+  autopilot_note TEXT,
+  enrolled_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, team_id),
+  UNIQUE (league_id, user_id),
+  UNIQUE (league_id, slot)
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_players (
+  league_id   TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  player_id   TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  position    TEXT NOT NULL,
+  age         INTEGER NOT NULL,
+  team        TEXT NOT NULL,
+  overall     INTEGER NOT NULL,
+  career_ppg  DOUBLE PRECISION,
+  PRIMARY KEY (league_id, player_id)
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_picks (
+  league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  pick_no    INTEGER NOT NULL,
+  team_id    TEXT NOT NULL,
+  player_id  TEXT NOT NULL,
+  source     TEXT NOT NULL CHECK (source IN ('human','ai','autopick','rule')),
+  at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, pick_no),
+  UNIQUE (league_id, player_id),                    -- one NFL player, one fantasy roster
+  FOREIGN KEY (league_id, team_id) REFERENCES fantasy_teams(league_id, team_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_blocks (
+  league_id   TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  first_week  INTEGER NOT NULL,
+  last_week   INTEGER NOT NULL,
+  snapshot    JSONB NOT NULL,                       -- LockSnapshot: teams, byes, officially-out at the lock point
+  stats_ok    BOOLEAN NOT NULL,
+  locked_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, first_week)
+);
+-- the NFL checkpoint that LEFT this block (the advance that starts the next one, or leaves the regular season): its disclosure point
+-- how many fantasy teams this league's competition has: 10, or fewer where the league's NFL teams hold too few eligible players for ten
+ALTER TABLE fantasy_leagues ADD COLUMN IF NOT EXISTS team_count INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE fantasy_blocks ADD COLUMN IF NOT EXISTS exit_version TEXT;
+ALTER TABLE fantasy_blocks ADD COLUMN IF NOT EXISTS exited_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS fantasy_week_stats (
+  league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  week       INTEGER NOT NULL,
+  player_id  TEXT NOT NULL,
+  stats      JSONB NOT NULL,                        -- supported categories only (scoring.ts)
+  PRIMARY KEY (league_id, week, player_id)
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_lineups (
+  league_id   TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  team_id     TEXT NOT NULL,
+  block_first INTEGER NOT NULL,
+  starters    JSONB NOT NULL,
+  bench       JSONB NOT NULL,
+  rev         INTEGER NOT NULL DEFAULT 1,           -- the lineup's own token: a submit names the rev it saw
+  source      TEXT NOT NULL CHECK (source IN ('human','ai','autopilot','carry')),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, team_id, block_first),
+  FOREIGN KEY (league_id, team_id) REFERENCES fantasy_teams(league_id, team_id) ON DELETE CASCADE
+);
+
+-- Fantasy: recovery, finality, corrections and provenance (additive; every statement is idempotent).
+--  hook_version   the NFL league version the fantasy commit hook last finished for. When it differs from league_state.version
+--                 the hook failed (its SAVEPOINT was rolled back) or has not run, and the next fantasy call catches up from the
+--                 NFL document's own checkpoint journal.
+--  revision       bumped by an audited correction; part of any reward idempotency key.
+ALTER TABLE fantasy_leagues ADD COLUMN IF NOT EXISTS hook_version TEXT;
+ALTER TABLE fantasy_leagues ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE fantasy_blocks  ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE fantasy_blocks  ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'journal';   -- 'journal' | 'ledger' (legacy, last block only)
+ALTER TABLE fantasy_blocks  ADD COLUMN IF NOT EXISTS nfl_version TEXT;                         -- the NFL commit that locked it
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS set_by TEXT;                              -- user id, or 'system'
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ;
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS lock_version TEXT;
+
+CREATE TABLE IF NOT EXISTS fantasy_corrections (
+  id          BIGSERIAL PRIMARY KEY,
+  league_id   TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  block_first INTEGER NOT NULL,
+  week        INTEGER NOT NULL,
+  player_id   TEXT NOT NULL,
+  old_stats   JSONB,
+  new_stats   JSONB,
+  revision    INTEGER NOT NULL,                     -- the block revision this correction produced
+  reason      TEXT NOT NULL,
+  actor       TEXT NOT NULL,                        -- user id of the commissioner
+  at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS fantasy_corrections_league ON fantasy_corrections (league_id, block_first);
+
+-- Fantasy: integration facts for a reward consumer (this is a READ interface; nothing here is a wallet, balance or amount).
+-- Facts are immutable once written (UPDATE is refused by trigger); a correction writes revision n+1 that supersedes n.
+-- The outbox is append-only, with a gapless per-league `seq` assigned under the fantasy row lock, so a consumer keeps one
+-- cursor per league and can never skip an event that committed late.
+ALTER TABLE fantasy_teams   ADD COLUMN IF NOT EXISTS autopilot_by TEXT;
+ALTER TABLE fantasy_teams   ADD COLUMN IF NOT EXISTS autopilot_at TIMESTAMPTZ;
+ALTER TABLE fantasy_leagues ADD COLUMN IF NOT EXISTS season_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS provenance TEXT;     -- human_submitted | human_delegated | automatic_fallback
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS actor TEXT;          -- the user id, or 'system'
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS provenance_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS fantasy_week_facts (
+  league_id     TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  season        INTEGER NOT NULL,
+  week          INTEGER NOT NULL,
+  team_id       TEXT NOT NULL,
+  revision      INTEGER NOT NULL,
+  supersedes    INTEGER,
+  batch_id      TEXT NOT NULL,
+  owner_kind    TEXT NOT NULL CHECK (owner_kind IN ('user','ai','none')),
+  owner_user_id TEXT,
+  hundredths    INTEGER NOT NULL,
+  opponent_team_id TEXT NOT NULL,
+  result        TEXT NOT NULL CHECK (result IN ('W','L','T')),
+  high_score    BOOLEAN NOT NULL,
+  lineup_provenance TEXT NOT NULL,
+  lineup_actor  TEXT NOT NULL,
+  lineup_at     TIMESTAMPTZ,
+  finalised_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, season, week, team_id, revision),
+  CHECK ((owner_kind = 'user') = (owner_user_id IS NOT NULL))     -- an AI team can never carry a user id
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_season_facts (
+  league_id     TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  season        INTEGER NOT NULL,
+  team_id       TEXT NOT NULL,
+  revision      INTEGER NOT NULL,
+  supersedes    INTEGER,
+  batch_id      TEXT NOT NULL,
+  owner_kind    TEXT NOT NULL CHECK (owner_kind IN ('user','ai','none')),
+  owner_user_id TEXT,
+  rank          INTEGER NOT NULL,
+  wins          INTEGER NOT NULL,
+  losses        INTEGER NOT NULL,
+  ties          INTEGER NOT NULL,
+  points_hundredths INTEGER NOT NULL,
+  finalised_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, season, team_id, revision),
+  CHECK ((owner_kind = 'user') = (owner_user_id IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS fantasy_events (
+  league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  seq        INTEGER NOT NULL,                          -- gapless per league, assigned under the fantasy row lock
+  event_id   TEXT NOT NULL UNIQUE,
+  kind       TEXT NOT NULL CHECK (kind IN ('week.finalized','week.revised','season.completed','season.revised','block.disclosable')),
+  batch_id   TEXT NOT NULL UNIQUE,
+  dedupe_key TEXT NOT NULL,
+  season     INTEGER NOT NULL,
+  week       INTEGER,
+  payload    JSONB NOT NULL,                            -- complete facts for every affected team; never an amount
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, seq),
+  UNIQUE (league_id, dedupe_key)
+);
+
+-- the kind list grew (block.disclosable): widen the constraint on a database created before it, once
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'fantasy_events'::regclass AND contype = 'c' AND conname = 'fantasy_events_kind_check' AND pg_get_constraintdef(oid) NOT LIKE '%block.disclosable%') THEN
+    ALTER TABLE fantasy_events DROP CONSTRAINT fantasy_events_kind_check;
+    ALTER TABLE fantasy_events ADD CONSTRAINT fantasy_events_kind_check CHECK (kind IN ('week.finalized','week.revised','season.completed','season.revised','block.disclosable'));
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS fantasy_event_cursors (
+  consumer   TEXT NOT NULL,
+  league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  last_seq   INTEGER NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (consumer, league_id)
+);
+
+-- a repair request is idempotent: the same (league, request id) returns the first answer and writes nothing
+CREATE TABLE IF NOT EXISTS fantasy_repairs (
+  league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  request_id TEXT NOT NULL,
+  repair_id  TEXT NOT NULL,
+  result     JSONB NOT NULL,
+  at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, request_id)
+);
+ALTER TABLE fantasy_corrections ADD COLUMN IF NOT EXISTS repair_id TEXT;
+
+-- immutability: a fact, an event and a locked lineup are never edited (a league's deletion still cascades)
+CREATE OR REPLACE FUNCTION fantasy_refuse_update() RETURNS trigger AS $$
+BEGIN RAISE EXCEPTION 'fantasy: % rows are append-only', TG_TABLE_NAME; END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS fantasy_week_facts_immutable ON fantasy_week_facts;
+CREATE TRIGGER fantasy_week_facts_immutable BEFORE UPDATE ON fantasy_week_facts FOR EACH ROW EXECUTE FUNCTION fantasy_refuse_update();
+DROP TRIGGER IF EXISTS fantasy_season_facts_immutable ON fantasy_season_facts;
+CREATE TRIGGER fantasy_season_facts_immutable BEFORE UPDATE ON fantasy_season_facts FOR EACH ROW EXECUTE FUNCTION fantasy_refuse_update();
+DROP TRIGGER IF EXISTS fantasy_events_immutable ON fantasy_events;
+CREATE TRIGGER fantasy_events_immutable BEFORE UPDATE ON fantasy_events FOR EACH ROW EXECUTE FUNCTION fantasy_refuse_update();
+CREATE OR REPLACE FUNCTION fantasy_refuse_locked_lineup_update() RETURNS trigger AS $$
+BEGIN IF OLD.locked_at IS NOT NULL THEN RAISE EXCEPTION 'fantasy: a locked lineup is immutable'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS fantasy_lineups_locked ON fantasy_lineups;
+CREATE TRIGGER fantasy_lineups_locked BEFORE UPDATE ON fantasy_lineups FOR EACH ROW EXECUTE FUNCTION fantasy_refuse_locked_lineup_update();
+
+-- Fantasy's per-block checkpoint journal (what a regular-season block produced and who was where at its start). Fantasy-owned:
+-- it lives here, not in the NFL league document, so nothing fantasy does can change a simulation input or unprepare a block.
+-- Written by the same transaction that commits the block's games (online/src/db.ts), read by the commit hook and by recovery.
+CREATE TABLE IF NOT EXISTS fantasy_journal (
+  league_id   TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
+  season      INTEGER NOT NULL,
+  block_first INTEGER NOT NULL,
+  entry       JSONB NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, season, block_first)
+);
+
+-- facts: how many share the week's top score; what decided each rank; membership frozen at the season-completing checkpoint
+ALTER TABLE fantasy_week_facts   ADD COLUMN IF NOT EXISTS high_score_holders INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS decided_by TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS member_at_completion BOOLEAN;
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS competition_size INTEGER;
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS completion_checkpoint TEXT NOT NULL DEFAULT '';
