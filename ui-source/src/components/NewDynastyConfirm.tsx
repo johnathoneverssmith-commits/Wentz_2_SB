@@ -56,7 +56,7 @@ export function NewDynastyConfirm({ onCancel, onStart }: { onCancel: () => void;
         <div className="modal-head">
           <h2 id="new-dynasty-title" className="modal-title">Start a brand-new solo dynasty?</h2>
         </div>
-        <div id="new-dynasty-body" style={{ display: "grid", gap: 10, fontSize: 13.5, lineHeight: 1.45 }}>
+        <div id="new-dynasty-body" className="modal-body" style={{ display: "grid", gap: 10, fontSize: 13.5, lineHeight: 1.45 }}>
           {keep ? (
             <p style={{ margin: 0 }}>
               This replaces your current dynasty{team ? <> — <strong>{teamFullName(team)}</strong></> : null}, {seasons} season{seasons === 1 ? "" : "s"} played,
