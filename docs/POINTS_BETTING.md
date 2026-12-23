@@ -161,20 +161,23 @@ playoffs. A title future is NOT disclosed merely because the regular season ende
 until its leg rule says disclosed: a game leg when its week is before the window open now; division when the league is in the
 playoffs or later; champion when the league has left the playoffs; void when the game is cancelled (public).
 
-**Window timeline (supported formats; asserted in `betting-windows.test.ts` from `fundsTimeline`).** Bets on block k are sold in window
-k and settle at the advance that LEAVES block k, which is the advance that STARTS block k+1 and so closes window k+1. Proceeds can
-therefore first fund window k+2.
+**Window timeline (supported formats; asserted on REAL stage transitions in `betting-timeline.test.ts` for the NFL and humans-only leagues of 4, 6, 8 and 10 teams).**
+The checkpoint that LEAVES a block settles and discloses it, whether or not that checkpoint simulates a block. Every advance
+(commissioner press, sweep, delegated or ready-up) ends in the same `withLeagueLocked` transaction, which runs settlement whenever a block
+starts OR the stage changes; so entering the trade-deadline stage (no block simulated) settles the block that ended at the deadline.
+Settlement itself needs no new stage and no new code path; the shipped timeline is the approved one.
 
-| Format | Windows | Block 1 proceeds | Block 2 | Block 3 | Block 4 |
-|---|---|---|---|---|---|
-| NFL; humans-only with 4 or 10 teams (18 weeks, deadline 9) | 4 (weeks 1-4, 5-9, 10-13, 14-18) | window 3 | window 4 | next season's window 1 | next season's window 1 |
-| any other humans-only shape (6, 8, 12 teams...) | 2 (weeks 1-deadline, deadline+1-end) | next season's window 1 | next season's window 1 | | |
+| Format | Window opens / events (in order) |
+|---|---|
+| NFL; humans-only 4 or 10 teams (ends 4, 9, 13, 18) | W1 (weeks 1-4) closes at the advance into the regular season. W2 (5-9) closes at the advance that starts block 2, which also settles block 1 and opens W3 (10-13) with block 1's proceeds spendable. Entering the trade-deadline stage settles and discloses block 2 (W3 stays open: turns taken after it spend block 1 + block 2). W3 closes at the advance that starts block 3 (W4 opens: block 1 + 2 proceeds). The advance that starts block 4 settles block 3 and closes W4 (the accepted gap: block 3 funds next season's W1). The advance to the playoffs settles block 4 and division futures; championship futures settle when the playoffs are complete. |
+| Other humans-only (6, 8, 12 teams: two blocks) | W1 closes at the advance into the regular season, which opens W2. Entering the trade-deadline stage settles and discloses block 1 (W2 stays open: turns after it spend block 1). The advance to the playoffs settles block 2 (next season's W1). |
 
-Correction to the relayed timeline: block 2's proceeds can fund window 4, not window 3. Block 2 settles at the advance that leaves the
-trade-deadline stage, which is the advance that closes window 3 (settlement runs before the block being started is simulated, so
-the advance into the deadline stage settles block 1, not block 2). Window 3 can use block 1 only; window 4 can use blocks 1 and 2.
-The screen explains this for each pending bet (`funds.pending`). Removing the gap would need a new stage or changed advancement
-(an owner choice; not done).
+Disclosure (the reveal markers of every human GM) moves at the same checkpoint, in the same transaction, to the end of the block just left.
+No part of this depends on anyone watching. Where the next window closes at the very advance that settles a block (block 1 into W2, block 3
+into W4) the proceeds wait for the next window that opens: the accepted funds gap.
+
+Earlier text in this document and in one relayed timeline said block 2 could only fund window 4. That was wrong: it settles on entering
+the deadline stage, which does not close W3. `betting-timeline.test.ts` drives the real transitions and pins this.
 
 ## Ledger, recovery and the allowance
 

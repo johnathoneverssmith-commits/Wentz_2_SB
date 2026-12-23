@@ -32,7 +32,9 @@ export function windowOf(s: LeagueState): Window | null {
   const seg = s.seasonSegments;
   const mk = (first: number, last: number, futures: boolean, closesAt: string): Window | null =>
     first > last ? null : { lockKey: lockKeyFor(s.season, first), firstWeek: first, lastWeek: last, futures, closesAt };
-  if (PRE_SEASON.has(s.stage)) return mk(1, seg ? seg.ends[0]! : shape.deadlineWeek, true, "Advance to Regular Season");
+  // the first window sells the FIRST block only: in a segmented format that is weeks 1 to the first block end (the segment plan is not
+  // written into the document until the regular season starts, so it is read from the format, not from `seasonSegments`)
+  if (PRE_SEASON.has(s.stage)) return mk(1, segmentEndsFor(shape)?.[0] ?? seg?.ends[0] ?? shape.deadlineWeek, true, "Advance to Regular Season");
   if (s.stage === "regularSeason" || DEADLINE.has(s.stage)) {
     if (seg) {
       const next = seg.index + 1;
@@ -79,10 +81,12 @@ export interface BlockFunds {
 }
 
 /**
- * THE FUNDS TIMELINE (one source for the screen, the docs and the tests). Bets on block k are sold in window k and settle at the
- * checkpoint that LEAVES block k, which is the one that starts block k+1; that same advance closes window k+1, so proceeds can never
- * fund it. The first window they can fund is k+2; for the last two blocks there is none left this season (next season's first window).
- * Settlement runs before the block being started is simulated, from the games already saved.
+ * THE FUNDS TIMELINE (one source for the screen, the docs and the tests; asserted on real stage transitions in betting-timeline.test.ts).
+ * Bets on block k are sold in window k and settle at the checkpoint that LEAVES block k, whether or not that checkpoint simulates a
+ * block: the one that starts block k+1, or, for the block that ends at the trade deadline, the entry into the trade-deadline stage.
+ * Settlement runs before the block being started is simulated, from the games already saved. The window open right after that
+ * checkpoint is the first that can use the proceeds. The accepted funds gap is where the next window closes at that same advance
+ * (block 1 cannot fund window 2; block 3 cannot fund window 4), so those proceeds wait for the next window that opens.
  */
 export function fundsTimeline(s: LeagueState): BlockFunds[] {
   const shape = seasonShape(s);
@@ -91,11 +95,19 @@ export function fundsTimeline(s: LeagueState): BlockFunds[] {
     const first = (ends[i - 1] ?? 0) + 1;
     const next = ends[i + 1];
     const k = i + 1;
+    const atDeadline = last === shape.deadlineWeek;
+    // the window open once that checkpoint has happened: the deadline entry leaves the open window in place (turns after it use the proceeds)
+    const usable = next === undefined ? null : atDeadline ? (k + 1 <= ends.length ? k + 1 : null) : k + 2 <= ends.length ? k + 2 : null;
     return {
       block: k,
       weeks: [first, last] as [number, number],
-      settlesWhen: next === undefined ? "when the league leaves the regular season (the advance to the playoffs)" : `when the league leaves Weeks ${first}\u2013${last} (the checkpoint that starts Weeks ${last + 1}\u2013${next})`,
-      usableFromWindow: k + 2 <= ends.length ? k + 2 : null,
+      settlesWhen:
+        next === undefined
+          ? "when the league leaves the regular season (the advance to the playoffs)"
+          : atDeadline
+            ? `when the league enters the trade-deadline stage (the checkpoint that leaves Weeks ${first}\u2013${last}; no new block is simulated)`
+            : `when the league leaves Weeks ${first}\u2013${last} (the checkpoint that starts Weeks ${last + 1}\u2013${next})`,
+      usableFromWindow: usable,
     };
   });
 }

@@ -37,7 +37,7 @@
     "betting-locking.test.ts",
     "betting-prepare-compat.test.ts",
     "betting-draft.test.ts",
-    "economy-ledger.test.ts",
+    "betting-timeline.test.ts", "betting-small-league-board.test.ts", "fantasy-rewards.test.ts", "economy-ledger.test.ts",
     "advance-failure.test.ts",
     "prepare-db.test.ts",
     "prepare-http.test.ts",

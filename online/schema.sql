@@ -303,6 +303,35 @@ CREATE TABLE IF NOT EXISTS points_recovery_items (
   FOREIGN KEY (league_id, user_id) REFERENCES points_accounts (league_id, user_id) ON DELETE CASCADE
 );
 
+-- Fantasy reward entitlements (wallet side). The reader recognises a reward only after the fantasy block that holds it has been DISCLOSED
+-- (a block.disclosable event); `pending_amount` is the entitlement of the highest revision seen, `recognised` is what the wallet has posted.
+-- Nothing here is ever sent to a client. The reader is OFF unless rewards are approved and enabled (fantasyRewards.ts).
+CREATE TABLE IF NOT EXISTS reward_entitlements (
+  league_id      TEXT NOT NULL,
+  logical_id     TEXT NOT NULL,
+  user_id        TEXT NOT NULL,
+  kind           TEXT NOT NULL CHECK (kind IN ('fantasy_weekly', 'fantasy_placement')),
+  season         INTEGER NOT NULL,
+  week           INTEGER,
+  rule_version   TEXT NOT NULL,
+  last_revision  INTEGER NOT NULL,
+  pending_amount BIGINT NOT NULL CHECK (pending_amount >= 0),
+  recognised     BIGINT NOT NULL DEFAULT 0 CHECK (recognised >= 0),
+  posted         BOOLEAN NOT NULL DEFAULT FALSE,
+  disclosed      BOOLEAN NOT NULL DEFAULT FALSE,
+  PRIMARY KEY (league_id, logical_id)
+);
+-- One row per reward key `reward:<logical id>:r<revision>` ever applied or refused: the idempotency record (a stale revision is a zero entry).
+CREATE TABLE IF NOT EXISTS reward_applications (
+  league_id  TEXT NOT NULL,
+  key        TEXT NOT NULL,
+  logical_id TEXT NOT NULL,
+  revision   INTEGER NOT NULL,
+  outcome    TEXT NOT NULL CHECK (outcome IN ('posted', 'unchanged', 'stale_revision')),
+  delta      BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (league_id, key)
+);
+
 CREATE TABLE IF NOT EXISTS betting_drafts (
   league_id       TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
   window_key      TEXT NOT NULL,

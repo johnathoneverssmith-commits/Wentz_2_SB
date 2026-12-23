@@ -46,18 +46,19 @@ describe("the seasonal allowance is exact across windows", () => {
   });
 });
 
-describe("the funds timeline: proceeds can never fund the window closing at the advance that settles them", () => {
-  it("NFL: block k settles when block k+1 starts; its proceeds first fund window k+2", () => {
+describe("the funds timeline: the checkpoint leaving a block settles it, with or without a new block", () => {
+  it("NFL: block 1 settles when block 2 starts and funds window 3; block 2 settles on entering the deadline stage and funds window 3's later turns", () => {
     const t = fundsTimeline(nfl());
     expect(t.map((b) => b.weeks)).toEqual([[1, 4], [5, 9], [10, 13], [14, 18]]);
-    expect(t.map((b) => b.usableFromWindow)).toEqual([3, 4, null, null]);
-    // window 2 cannot use block 1; window 3 can use block 1 but NOT block 2 (block 2 settles at the advance that closes window 3); window 4 can use blocks 1 and 2, not 3
+    expect(t.map((b) => b.usableFromWindow)).toEqual([3, 3, null, null]);
     expect(t[0]!.settlesWhen).toMatch(/Weeks 5/);
+    expect(t[1]!.settlesWhen).toMatch(/trade-deadline stage/);
     expect(t[3]!.settlesWhen).toMatch(/playoffs/);
   });
-  it("two-window formats: block 1 proceeds fund nothing this season (the next season's first window)", () => {
+  it("two-window formats: block 1 settles on entering the deadline stage and funds window 2; block 2 funds the next season", () => {
     const t = fundsTimeline(league("humansOnly", 8));
-    expect(t.map((b) => b.usableFromWindow)).toEqual([null, null]);
+    expect(t.map((b) => b.usableFromWindow)).toEqual([2, null]);
+    expect(t[0]!.settlesWhen).toMatch(/trade-deadline stage/);
   });
 });
 

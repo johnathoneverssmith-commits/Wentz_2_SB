@@ -170,7 +170,7 @@ export function Betting() {
                     {board.funds.pending.map((p, i) => (
                       <li key={i}>
                         {pts(p.stake)} is waiting on a bet that settles {p.settlesWhen}. Settlement releases it to you right then, with no need to watch anything.{" "}
-                        {p.usableFromWindow === null ? "You can stake it from the next window that opens after that." : `It can fund window ${p.usableFromWindow} or later, never the window that closes at that same checkpoint.`}
+                        {p.usableFromWindow === null ? "A window that closes at that same checkpoint cannot use it; stake it from the next window that opens after that." : `It can be staked in window ${p.usableFromWindow}, from that checkpoint on, and in any later window.`}
                       </li>
                     ))}
                   </ul>
