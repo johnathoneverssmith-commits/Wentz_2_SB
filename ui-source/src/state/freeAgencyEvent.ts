@@ -256,6 +256,9 @@ export function resolveRound(s: LeagueState): void {
     });
   }
 
+  // the signings are on the books now, not when the market closes: the board shows `cap.used` as the room left to bid
+  for (const [code, team] of Object.entries(s.teams)) team.cap.used = capUsedOf(s, code);
+
   e.actedThisRound = [];
   e.turnIndex = 0;
 
