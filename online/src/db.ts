@@ -10,7 +10,11 @@ import pg from "pg";
 import type { LeagueState } from "@/domain";
 import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
-import { takeBlockJobs } from "./blockJobs.js";
+import { takeBlockJobs, takeStartedBlocks } from "./blockJobs.js";
+import { closeMarketsForJobs } from "./betting/close.js";
+import { bettingEnabled } from "./betting/config.js";
+import { discloseBlockResults, finalizeEndedSeason, settleAtCheckpoint } from "./betting/service.js";
+import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
 import { applyDelta, invalidate as invalidatePrepared, noteCommit, takePrepared } from "./prepare.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
@@ -111,6 +115,21 @@ export interface Applied {
  */
 type CommitListener = (leagueId: string, version: string) => void;
 const commitListeners = new Set<CommitListener>();
+
+/**
+ * Work that must commit atomically WITH a league write but is not part of it: the fantasy-football
+ * prototype snapshots the block's committed statistics here (`fantasy/store.ts`). It runs inside a
+ * SAVEPOINT, after the league row is written and before COMMIT, with the row lock still held; if it
+ * throws, only its own writes are undone and the NFL transaction commits unchanged. It receives the
+ * state to READ; it must not mutate it, and a league row it does not own is never touched.
+ */
+export type TransactionHook = (client: pg.PoolClient, ctx: { leagueId: string; state: LeagueState; version: string }) => Promise<void>;
+const transactionHooks = new Set<TransactionHook>();
+
+export function onLeagueTransaction(fn: TransactionHook): () => void {
+  transactionHooks.add(fn);
+  return () => transactionHooks.delete(fn);
+}
 
 export function onLeagueCommit(fn: CommitListener): () => void {
   commitListeners.add(fn);
@@ -510,7 +529,22 @@ async function withLeagueLocked<T>(
     }
     // Scouting: the secret is read (and made, once) here, under the row lock, and stays in scope for everything the
     // action does, including the CPU teams buying their reports as a draft opens (`scouting.ts`).
+    // Betting: the stage the season rolls over from is the last moment its games and bracket still exist, so any open bet of
+    // the ending season is finalized now (posted from the saved games and bracket; what was never decided is void), BEFORE the
+    // action runs. Under a savepoint: a fault here is logged and rolled back to, never a reason a league cannot advance.
+    if (loaded.state.stage === "offseasonDepthChart") {
+      await client.query("SAVEPOINT betting_seal");
+      try {
+        await finalizeEndedSeason(client, leagueId, loaded.state);
+        await client.query("RELEASE SAVEPOINT betting_seal");
+      } catch (err) {
+        await client.query("ROLLBACK TO SAVEPOINT betting_seal");
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: betting could not finalize the ending season (its bets are held, not refunded)`, err instanceof Error ? err.message : err);
+      }
+    }
     const scout = await scoutContextFor(client, leagueId, loaded.state, isConnectionError);
+    const stageBefore = loaded.state.stage; // the action may change the state in place, so the stage is read before it runs
     // Hidden draws (a prospect's true rating, a rookie's ceiling, which event lands where) come off the league's secret,
     // never off the seed every member receives (`hiddenDraws.ts`). Read, and made once, under the same row lock.
     const hiddenKey = hiddenKeyFrom(await ensureScoutSalt(client, leagueId));
@@ -519,6 +553,35 @@ async function withLeagueLocked<T>(
     // on the event loop; play it now, off-thread, before anything is written
     const jobs = takeBlockJobs(out.state);
     const notes = takeNotes(out.state);
+    // Betting: the markets for the block about to be simulated close HERE, in this transaction, under this row lock, before
+    // the simulation runs and before anything commits (online/src/betting/close.ts). It looks at nothing but the job list.
+    // (every block that STARTED, whether it was deferred to the worker below or, outside the server, already ran on the spot)
+    const startedBlocks = takeStartedBlocks(out.state);
+    if (startedBlocks.length > 0) await closeMarketsForJobs(client, leagueId, out.state.season, startedBlocks);
+    // Betting: settlement happens HERE too, at the shared checkpoint, from the games the league already saved (never a reveal, a
+    // prepared result or a re-simulation), under the same row lock and before the next block is simulated. Idempotent. A fault is
+    // rolled back to a savepoint and logged: the league still advances, and the bets stay open to settle at the next checkpoint.
+    if (startedBlocks.length > 0 || out.state.stage !== stageBefore) {
+      await client.query("SAVEPOINT betting_settle");
+      try {
+        await settleAtCheckpoint(client, leagueId, out.state, startedBlocks);
+        await client.query("RELEASE SAVEPOINT betting_settle");
+      } catch (err) {
+        await client.query("ROLLBACK TO SAVEPOINT betting_settle");
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: betting could not settle at this checkpoint (bets stay open until the next one)`, err instanceof Error ? err.message : err);
+      }
+      // The same checkpoint discloses the block it leaves to every GM (watching is optional). Pure and in-memory: it moves reveal markers
+      // forward on the state this transaction writes.
+      try {
+        // only a league that is actually betting (betting on for the server, and a draft or a bet exists): every other league's reveals are untouched
+        const betting = bettingEnabled() && ((await client.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 UNION ALL SELECT 1 FROM bets WHERE league_id = $1 LIMIT 1`, [leagueId])).rowCount ?? 0) > 0;
+        if (betting) discloseBlockResults(out.state, startedBlocks, stageBefore);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: the block's results could not be disclosed at this checkpoint`, err instanceof Error ? err.message : err);
+      }
+    }
     if (jobs.length > 0) {
       // the row lock and this connection are held, idle in the transaction, for as long as this takes
       trace.jobs = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind));
@@ -548,6 +611,9 @@ async function withLeagueLocked<T>(
         trace.blockMs = Date.now() - simStarted;
       }
     }
+    // fantasy's per-block capture rides the state out of the worker (blocks.ts); it is taken off here, before the document is
+    // serialised, so it is never stored, fingerprinted or sent to a client (fantasy/journal.ts)
+    const fantasyCapture = takeFantasyCapture(out.state);
     if (out.unchanged) {
       await client.query("ROLLBACK");
       trace.outcome = "unchanged";
@@ -577,6 +643,8 @@ async function withLeagueLocked<T>(
     );
     const newVersion = updated.rows[0]?.version;
     if (!newVersion) throw new ActionError("Another change landed first — try again.", 409);
+    // written by THIS transaction, not in the hook's savepoint: the journal must land with the games whatever the hook does
+    if (fantasyCapture) await persistFantasyJournal(client, leagueId, fantasyCapture);
 
     // A fired GM who took a new team (`hotSeat.ts`) changed seats inside the
     // document; the seat table follows it, so every later action finds them
@@ -598,6 +666,19 @@ async function withLeagueLocked<T>(
          VALUES ($1, $2, $3, $4, $5, $6)`,
         [leagueId, opts.actorUserId ?? null, e.teamCode ?? null, e.kind, e.summary, e.detail ?? null],
       );
+    }
+
+    for (const hook of transactionHooks) {
+      await client.query("SAVEPOINT league_hook");
+      try {
+        await hook(client, { leagueId, state: next, version: newVersion });
+        await client.query("RELEASE SAVEPOINT league_hook");
+      } catch (err) {
+        if (isConnectionError(err) || guard.lost()) throw err;
+        await client.query("ROLLBACK TO SAVEPOINT league_hook");
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: a post-write hook failed and was skipped (the league change still commits)`, err instanceof Error ? err.message : err);
+      }
     }
 
     // The budget is checked again here, the last moment before COMMIT is sent: statements that were delayed by the
