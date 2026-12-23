@@ -46,4 +46,18 @@ describe("two GMs fired with one job open", () => {
     takeNewJob(s, "gmKC", "LAR");
     expect(awaitingNewJob(s)[0]!.options).toEqual(["LAR", "GB"]);
   });
+
+  it("offers the same teams every time, and never a team a person holds", () => {
+    const run = () => {
+      const s = league();
+      takeNewJob(s, "gmKC", "LAR");
+      ensureHotSeat(s); // a reload mid-stage
+      expect(takeNewJob(s, "gmKC", "LAR").ok).toBe(false); // a retried request changes nothing
+      const { options } = awaitingNewJob(s)[0]!;
+      for (const c of options) expect(s.teams[c]!.controlledBy.kind).toBe("ai");
+      expect(takeNewJob(s, "gmPIT", "LAR").ok).toBe(false);
+      return options;
+    };
+    expect(run()).toEqual(run());
+  });
 });

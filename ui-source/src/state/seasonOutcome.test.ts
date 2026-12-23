@@ -56,3 +56,27 @@ describe("a humans-only season's outcome", () => {
     expect(bucketB(seasonOutcomeFor(s, "PIT", "PIT"))).toBe(0);
   });
 });
+
+describe("outcomes the single bracket does not touch", () => {
+  const base = { season: 2030, gmId: "g", teamCode: "GB", madePlayoffs: true, seed: 1, eliminationMargin: 3, pointDifferential: 0, rivalsEliminated: [] as string[], regularSeasonRecord: { wins: 9, losses: 8, ties: 0 } };
+
+  it("reads a stored outcome without playoffWins exactly as before", () => {
+    // 9-8 is +2, the playoffs +10, and +5 for each round got past
+    expect(["WC", "DIV", "CONF", "SB"].map((r) => seasonDelta({ ...base, wonSuperBowl: false, furthestRound: r as "WC" }).delta)).toEqual([12, 17, 22, 27]);
+    expect(bucketB({ ...base, wonSuperBowl: false, furthestRound: "SB" })).toBe(1 + 3);
+    expect(bucketB({ ...base, wonSuperBowl: true, furthestRound: "SB" })).toBe(1 + 4 + 2);
+  });
+
+  it("still credits an NFL top seed with the round its bye skipped", () => {
+    const s = { season: 2030, teams: { GB: { wins: 14, losses: 3, ties: 0, pointsFor: 1, pointsAgainst: 0 } }, gms: [] } as unknown as LeagueState;
+    s.bracket = {
+      seeds: { AFC: [], NFC: ["GB", "DAL"] }, champion: null,
+      // a bye is stored as a wild-card game already won, with nobody on the other side
+      matchups: [{ round: "WC", highSeed: { code: "GB" }, lowSeed: null, winner: "GB" }, { round: "DIV", highSeed: { code: "GB" }, lowSeed: { code: "DAL" }, homeScore: 10, awayScore: 20, winner: "DAL" }],
+    } as unknown as BracketState;
+    const o = seasonOutcomeFor(s, "g", "GB");
+    expect(o).toMatchObject({ madePlayoffs: true, seed: 1, furthestRound: "DIV" });
+    expect(o).not.toHaveProperty("playoffWins");
+    expect(seasonDelta(o).roundsWon).toBe(1);
+  });
+});
