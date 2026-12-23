@@ -11,6 +11,7 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 
 | ID | Sev | Class | Finding | Status |
 |---|---|---|---|---|
+| REL-001 | P0 | defect | Online NFL playoffs: every advance press is refused as an already-passed checkpoint | Lead 1, fix in progress |
 | LIFE-1 | P1 | defect | An extension erases the unpaid guarantee | fixed `71fa1788` |
 | LIFE-2 | P1 | defect | Demoting to the practice squad empties a position; staff then sign a star at the minimum | fixed `71fa1788` |
 | LIFE-3 | P2 | defect | Extending a restructured deal without a split loses or invents deferred money | fixed `71fa1788` |
@@ -26,6 +27,14 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 
 All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on the fix. Tests:
 `ui-source/src/state/extensionObligations.test.ts`, `online/test/practice-squad-lock.test.ts`. Confidence: high.
+
+### REL-001 (Lead 1; reported by message, mechanism confirmed in the source by Lead 3)
+- **Build**: `57f51164`, which Lead 1 states is production.
+- **Repro (Lead 1)**: three humans, NFL format, real server over HTTP. At the playoffs the commissioner's advance answers 409 "The league has already advanced past that checkpoint" on every press.
+- **Cause**: `GET /leagues/:id` (`online/src/index.ts`) replaces `state.bracket` with the redacted `visibleBracket`, then computes `checkpointToken` from the same object. Byes count as decided on the server (`WC:2`) and are hidden in the redacted copy (`WC:0`), so the client's token never matches.
+- **Fix**: compute the token before redaction. Restores approved behaviour (#149); no policy change.
+- **Uncertainty**: not yet confirmed in a browser. Only known way out today is the phase-deadline sweep.
+- **Dependency**: separate from issue #132 / PR #137 (nobody alive to press).
 
 ### LIFE-1
 - **Repro**: a declined WR on [30, 30, 30] with $70M guaranteed owes $70M on release. A one-year extension he accepts left guarantee 0 and $13.2M owed.
