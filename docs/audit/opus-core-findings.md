@@ -18,6 +18,9 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | REL-005 | P0 | defect | Online playoffs stall once the commissioner's team is out: their screen has no button to play the round | fixed `4ff762be` on #161, with REL-001 |
 | REL-006 | P3 | hypothesis for production, deadlock demonstrated locally | A press made while a starting server applies `schema.sql` can deadlock and answer 500; nothing is saved | open, Lead 1 |
 | REL-007 | P2 | defect (reported) | After a failed league download the client does not retry, so a GM stays on the old week until someone moves again | Lead 1, fix `1abbca38`, under review |
+| REL-008 | P2 | defect | Background preparation competes with real presses; an expired result is never made again | Lead 1, fix `b362c293`, under review |
+| REL-009 | P2 | defect | A restart cuts off presses in progress without an answer | Lead 1, fix `b362c293`, under review; needs REL-003 to take effect |
+| REL-010 | P3 | defect | A frozen server keeps a league locked; an invalid `DB_POOL_MAX` is accepted | Lead 1, fix `b362c293`, under review |
 | LIFE-1 | P1 | defect | An extension erases the unpaid guarantee | fixed `71fa1788` |
 | LIFE-2 | P1 | defect | Demoting to the practice squad empties a position; staff then sign a star at the minimum | fixed `71fa1788` |
 | LIFE-3 | P2 | defect | Extending a restructured deal without a split loses or invents deferred money | fixed `71fa1788` |
@@ -30,6 +33,7 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | LIFE-13 | P2 | defect | A franchise tag placed in the offseason is accepted, shown, then ignored; the player leaves | fixed `fbea3386` |
 | LIFE-14 | P2 | defect (reported) | Humans-only leagues record every team, champions included, as missing the playoffs, which hurts job security | Lead 2, fix written, not pushed or reviewed |
 | LIFE-15 | P2 | defect (reported) | Two GMs fired in one year with one open team: the second has no offer and cannot check in | Lead 2, fix written, not pushed or reviewed |
+| LIFE-16 | P1 | defect | A fired GM takes a reopened seat's team: the save breaks a database key and rolls back every time, so the league cannot leave the review | fixed `14448b99` |
 | LIFE-8 | P3 | recommendation | Rollover pays the finished season's hit out of a new extension's guarantee | owner decision |
 | LIFE-9 | P3 | recommendation | Restructuring already-guaranteed salary raises the guarantee owed | owner decision |
 | LIFE-10 | P3 | recommendation | Retirement voids what is left of a deal, restructured money included | owner decision |
@@ -119,6 +123,9 @@ peaking at 332-448 MB (master) and 351-380 MB (Lead 1's branch). Clear `NODE_OPT
 - **LIFE-12**: `resolveRound()` (`freeAgencyEvent.ts`) did not recompute `cap.used` until the market closed. CPU bids use a fresh sum and were unaffected. Test `freeAgencyCapBook.test.ts`.
 - **LIFE-13**: a tag is matched by season number, and the number turns only at the next preseason. `applySeasonAging()` (`seed.ts`) now carries a standing tag to the new season. A used tag cannot repeat: `expireContracts` replaces the contract. Test `offseasonTag.test.ts`.
 - The dollar figures are the soak's; Lead 3 reviewed the code and ran the tests on the merged branch.
+
+### LIFE-16 (soak, native PostgreSQL)
+- A reopened seat (`vacateSeat`) keeps its row in `franchises`, so its team is not free. `reopenedSeats()` now keeps such teams off the job list, out of `takeNewJob`, and out of the autopilot's placement; even the commissioner's advance failed before. Online only. `howItWorks.ts` updated. LIFE-15's fix must keep excluding these teams.
 
 ### LIFE-8, LIFE-9, LIFE-10 (owner decisions, not changed)
 - LIFE-8: an extension signed with $27M guaranteed on a $20M final year has $7M left after the rollover. Applies to CPU re-signings, so changing it moves CPU cut behaviour.

@@ -90,7 +90,7 @@ import { ActionError, pool, withLeague, type Applied, type LoadedLeague } from "
 import { noteEvent } from "./notes.js";
 import { assertSeatHeld, type Seat } from "./seat.js";
 import { endHoldouts } from "@/state/contracts.ts";
-import { ensureHotSeat, placeUnemployed } from "@/state/hotSeat.ts";
+import { ensureHotSeat, placeUnemployed, reopenedSeats } from "@/state/hotSeat.ts";
 import { syncAiGms } from "@/state/aiGms.ts";
 
 /**
@@ -572,9 +572,9 @@ export function onStageEntered(state: LeagueState, from?: string): void {
 
   // job security after the season (`hotSeat.ts`): made as the stage opens;
   // a fired GM who never chose takes the worst job on offer as it closes
-  if (state.stage === "offseasonHotSeat") ensureHotSeat(state);
+  if (state.stage === "offseasonHotSeat") ensureHotSeat(state, reopenedSeats(state));
   if (from === "offseasonHotSeat") {
-    for (const m of placeUnemployed(state)) {
+    for (const m of placeUnemployed(state, reopenedSeats(state))) {
       noteEvent(state, {
         teamCode: m.to,
         kind: "hotseat.placed",

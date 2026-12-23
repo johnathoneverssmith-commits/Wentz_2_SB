@@ -32,6 +32,8 @@
     "game-plan-route-privacy.test.ts",
     "hooded-figure-availability.test.ts",
     "hot-seat.test.ts",
+    "hot-seat-open-seat.test.ts",
+    "lifecycle-soak-db.test.ts",
     "advance-failure.test.ts",
     "playoff-checkpoint-http.test.ts",
     "db-resilience.test.ts",
