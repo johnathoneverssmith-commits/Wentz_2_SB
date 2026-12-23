@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
 import { careerArc } from "@/state/careerArc";
 import { displaySeason, STAGE_LABEL } from "@/state/stageMachine";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { PlayerStatsModal } from "@/components/PlayerStatsModal";
 import { ContractFacts, RosterFinance, StaffCost } from "@/components/roster/RosterFinance";
@@ -92,6 +92,7 @@ const ovrTier = (overall: number): string => (overall >= 85 ? "elite" : overall 
 
 export function RosterCapManagement() {
   const nav = useNavigate();
+  const loc = useLocation();
   const s = useStore();
   const actions = useLeagueActions();
   const [params, setParams] = useSearchParams();
@@ -119,6 +120,17 @@ export function RosterCapManagement() {
   useEffect(() => {
     if (inspecting && !s.players[inspecting]) profile.close();
   }, [inspecting, s.players]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the player whose card a phone was scrolled down to (see `choosePlayer`), kept in the history entry
+  const cardOpen = (loc.state as { rosterCard?: string } | null)?.rosterCard ?? null;
+  const lastCard = useRef(cardOpen);
+  useEffect(() => {
+    const was = lastCard.current;
+    lastCard.current = cardOpen;
+    // back from the card: focus returns to his row, where the GM left the list
+    if (was && !cardOpen) {
+      document.querySelector<HTMLElement>(`button[data-player-id="${CSS.escape(was)}"]`)?.focus({ preventScroll: true });
+    }
+  }, [cardOpen]);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [restructuring, setRestructuring] = useState<string | null>(null);
   const [extending, setExtending] = useState<Player | null>(null);
@@ -250,7 +262,11 @@ export function RosterCapManagement() {
   const choosePlayer = (p: Player): void => {
     setSelectedId(p.id);
     setConfirming(null);
-    if (window.matchMedia("(max-width: 1050px)").matches) requestAnimationFrame(() => {
+    if (!window.matchMedia("(max-width: 1050px)").matches) return;
+    // stacked, the card is a long way below the list, so opening it is a step Back can undo (the browser puts the
+    // scroll back itself); picking another player from here swaps the step rather than adding one
+    nav(loc, { replace: cardOpen !== null, state: { ...(loc.state as object | null), rosterCard: p.id } });
+    requestAnimationFrame(() => {
       dossierRef.current?.focus({ preventScroll: true });
       dossierRef.current?.scrollIntoView({ behavior: getMotionLevel() === "off" ? "auto" : "smooth", block: "start" });
     });
@@ -472,6 +488,11 @@ export function RosterCapManagement() {
     const starting = slot > 0 && slot <= (starters[p.position] ?? 0);
     return (
       <aside ref={dossierRef} tabIndex={-1} data-player-id={p.id} data-compact={compact} className="player-dossier gd-card" aria-label="Selected player">
+        {cardOpen === p.id && (
+          <button type="button" className="gd-btn gd-small gd-card-back" onClick={() => nav(-1)}>
+            Back to the list
+          </button>
+        )}
         <div className="gd-card-head">
           <div>
             <h3>{p.name}</h3>
