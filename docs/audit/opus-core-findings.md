@@ -27,6 +27,8 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | LIFE-11 | P1 | defect | Staff cap cuts release players whose release opens no room: 32 players and $106M of dead money for $0.3M | fixed `ed84244d` |
 | LIFE-12 | P2 | defect | From the second free-agency round a GM is shown cap room already spent (up to $74M out) | fixed `d929f7a6` |
 | LIFE-13 | P2 | defect | A franchise tag placed in the offseason is accepted, shown, then ignored; the player leaves | fixed `fbea3386` |
+| LIFE-14 | P2 | defect (reported) | Humans-only leagues record every team, champions included, as missing the playoffs, which hurts job security | Lead 2, fix written, not pushed or reviewed |
+| LIFE-15 | P2 | defect (reported) | Two GMs fired in one year with one open team: the second has no offer and cannot check in | Lead 2, fix written, not pushed or reviewed |
 | LIFE-8 | P3 | recommendation | Rollover pays the finished season's hit out of a new extension's guarantee | owner decision |
 | LIFE-9 | P3 | recommendation | Restructuring already-guaranteed salary raises the guarantee owed | owner decision |
 | LIFE-10 | P3 | recommendation | Retirement voids what is left of a deal, restructured money included | owner decision |
