@@ -22,6 +22,9 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | LIFE-5 | P2 | defect | Server accepts practice-squad moves while a block is being revealed | fixed `71fa1788` |
 | LIFE-6 | P3 | defect | A deal extended on the practice squad is missing from commitments and erased by promotion (API only) | fixed `71fa1788` |
 | LIFE-7 | P3 | defect | Inbox cap warning ignores dead money, so it disagrees with the check-in gate | fixed `71fa1788` |
+| LIFE-11 | P1 | defect | Staff cap cuts release players whose release opens no room: 32 players and $106M of dead money for $0.3M | fixed `ed84244d` |
+| LIFE-12 | P2 | defect | From the second free-agency round a GM is shown cap room already spent (up to $74M out) | fixed `d929f7a6` |
+| LIFE-13 | P2 | defect | A franchise tag placed in the offseason is accepted, shown, then ignored; the player leaves | fixed `fbea3386` |
 | LIFE-8 | P3 | recommendation | Rollover pays the finished season's hit out of a new extension's guarantee | owner decision |
 | LIFE-9 | P3 | recommendation | Restructuring already-guaranteed salary raises the guarantee owed | owner decision |
 | LIFE-10 | P3 | recommendation | Retirement voids what is left of a deal, restructured money included | owner decision |
@@ -85,6 +88,12 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 
 ### LIFE-6, LIFE-7
 - LIFE-6 has no button in the app; the API accepted it. LIFE-7: `inbox.ts` `itemsFor`.
+
+### LIFE-11 to LIFE-13 (found by the multi-season soak on `57f51164`; fixes reviewed by Lead 3)
+- **LIFE-11**: `nextReconcileCut()` (`reconciliation.ts`) took the dearest hit without asking what a release costs, for CPU teams and for "Let my staff fix the roster". It now ranks by room opened, the rule `trimToLegalRoster` already has, and stops when no cut helps, so a team with only guaranteed deals stays over the cap with its roster intact. Test `staffCapCuts.test.ts`. This changes which players CPU teams cut.
+- **LIFE-12**: `resolveRound()` (`freeAgencyEvent.ts`) did not recompute `cap.used` until the market closed. CPU bids use a fresh sum and were unaffected. Test `freeAgencyCapBook.test.ts`.
+- **LIFE-13**: a tag is matched by season number, and the number turns only at the next preseason. `applySeasonAging()` (`seed.ts`) now carries a standing tag to the new season. A used tag cannot repeat: `expireContracts` replaces the contract. Test `offseasonTag.test.ts`.
+- The dollar figures are the soak's; Lead 3 reviewed the code and ran the tests on the merged branch.
 
 ### LIFE-8, LIFE-9, LIFE-10 (owner decisions, not changed)
 - LIFE-8: an extension signed with $27M guaranteed on a $20M final year has $7M left after the rollover. Applies to CPU re-signings, so changing it moves CPU cut behaviour.
