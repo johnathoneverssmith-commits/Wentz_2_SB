@@ -320,8 +320,9 @@ describe("what a press commits when preparation cannot help", () => {
       await touch();
       await until(() => prepLog.some((e) => e.event === "failed"), 30_000, `the ${name} failure`);
       expect(hasEntry(f.leagueId)).toBe(false);
-      await settle(1200);
-      expect(prepLog.filter((e) => e.event === "queued"), `${name}: no retry loop: ${JSON.stringify(prepLog.map((e) => e.event))}`).toHaveLength(1);
+      // That a failed run is not repeated for the same inputs is asserted deterministically, without a clock, in
+      // prepare-epochs.test.ts (including the outstanding-read cases that used to make a count of `queued` events here flaky).
+      expect(prepLog.filter((e) => e.event === "failed" && e.league === f.leagueId).length, `${name}: a failure was logged`).toBeGreaterThanOrEqual(1);
       expect((await now()).version).not.toBe(v); // only the touch committed: the failed run changed nothing
       expect((await now()).state.games).toHaveLength(0);
       await ordinaryAfter(() => undefined);
