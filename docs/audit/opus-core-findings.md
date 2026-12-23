@@ -14,6 +14,7 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | REL-001 | P0 | defect | Online NFL playoffs: every advance press is refused as an already-passed checkpoint | fixed `aa8f43e9`, own draft PR `claude/rel-001-playoff-checkpoint` |
 | REL-002 | P2 | defect | A saved press is reported as "nothing was saved" when the follow-up league call is refused | Lead 1, fix written, not pushed |
 | REL-003 | P2 | recommendation | `npm run online:start` does not pass SIGTERM to the server | owner decision (Render start command) |
+| REL-004 | P1 | defect | Without a full reference pool the engine drops every sack and completion adjustment, so ratings matter much less | not fixed, owner decision; **production not known** |
 | LIFE-1 | P1 | defect | An extension erases the unpaid guarantee | fixed `71fa1788` |
 | LIFE-2 | P1 | defect | Demoting to the practice squad empties a position; staff then sign a star at the minimum | fixed `71fa1788` |
 | LIFE-3 | P2 | defect | Extending a restructured deal without a split loses or invents deferred money | fixed `71fa1788` |
@@ -47,6 +48,16 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 ### REL-002, REL-003 (Lead 1, not yet reviewed)
 - REL-002: `POST /actions/ready` commits the press, then calls `simulateWeekForLeague`; if that second call is refused the GM is told nothing was saved. Reproduced by Lead 1 with SIGTERM during a press. Fix in that route of `index.ts`.
 - REL-003: npm's shell dies first, so a stop is not graceful. A graceful stop on Lead 1's branch only helps if the owner changes the Render start command to run tsx directly.
+
+### REL-004 (Lead 1; mechanism confirmed by Lead 3)
+- **Build**: `57f51164`. Workstreams: engine (Lead 2) and hosting (Lead 1); the fix needs the owner's approval.
+- **Cause**: with neither `data/players.local.json` nor `NFL_POOL_PATH`, the engine centres itself on `data/players_sample.json` (8 players, no linebackers, linemen or edge rushers). `blitzReference()` (`synergy.ts`) then averages empty groups (0/0), `blitzEffect` is NaN, and `finiteShift()` (`loaders.ts`) drops the whole SACK (M04) and COMPLETE (M09) adjustment: talent, synergy, home field and coaching.
+- **Verified by Lead 3**: same matchup, fixture pool gives finite blitz values; the default sample gives NaN for linebackers, rush and protection, and for both effects. `sim.ts` multiplies by the blitz bias, and 0 x NaN is still NaN, so no staff avoids it.
+- **Measured by Lead 1, not repeated**: Amplified, 411 games each. Better roster wins 54.7% on the sample, 65.0% on `test/fixtures/pool.json`; margin SD 12.9 and 17.0; points per team 22.3 on both. 15,594 of 15,594 M04/M09 shifts dropped.
+- **Production**: unknown. Nothing in the repo sets a pool for the server, and `docs/decisions.md` says the same. Lead 3's read-only Render request was refused (401). Check: look in the API service's log for `engine: non-finite M04 shift on SACK; ignoring it`, printed once per process, and in its environment for `NFL_POOL_PATH`.
+- **Tests**: the root suite sets `NFL_POOL_PATH` to the fixture; the online suite does not, so `passing-volume`'s baseline was measured with the defect.
+- **Options**: (a) set `NFL_POOL_PATH` on Render to a committed full pool; (b) have the online server call `setReferencePool` with a committed pool; (c) also guard `blitzReference()` against an empty group. (c) alone still centres on 8 players. Each changes balance, refuses older stored replays, and needs the online baseline re-measured. Not between games of a season in progress.
+- **Uncertainty**: STRAT-101..104 and the soak must state which pool they ran on.
 
 ### LIFE-1
 - **Repro**: a declined WR on [30, 30, 30] with $70M guaranteed owes $70M on release. A one-year extension he accepts left guarantee 0 and $13.2M owed.
