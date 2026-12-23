@@ -15,6 +15,7 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | REL-002 | P2 | defect | A saved press is reported as "nothing was saved" when the follow-up league call is refused | Lead 1, fix written, not pushed |
 | REL-003 | P2 | recommendation | `npm run online:start` does not pass SIGTERM to the server | owner decision (Render start command) |
 | REL-004 | P1 | defect | Without a full reference pool the engine drops every sack and completion adjustment, so ratings matter much less | not fixed, owner decision; **production not known** |
+| REL-005 | P3 | hypothesis for production, deadlock demonstrated locally | A press made while a starting server applies `schema.sql` can deadlock and answer 500; nothing is saved | open, Lead 1 |
 | LIFE-1 | P1 | defect | An extension erases the unpaid guarantee | fixed `71fa1788` |
 | LIFE-2 | P1 | defect | Demoting to the practice squad empties a position; staff then sign a star at the minimum | fixed `71fa1788` |
 | LIFE-3 | P2 | defect | Extending a restructured deal without a split loses or invents deferred money | fixed `71fa1788` |
@@ -61,6 +62,12 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - **Tests**: the root suite sets `NFL_POOL_PATH` to the fixture; the online suite does not, so `passing-volume`'s baseline was measured with the defect.
 - **Options**: (a) set `NFL_POOL_PATH` on Render to a committed full pool; (b) have the online server call `setReferencePool` with a committed pool; (c) also guard `blitzReference()` against an empty group. (c) alone still centres on 8 players. Each changes balance, refuses older stored replays, and needs the online baseline re-measured. Not between games of a season in progress.
 - **Uncertainty**: STRAT-101..104 and the soak must state which pool they ran on.
+
+### REL-005 (Lead 3)
+- **Seen**: native PostgreSQL 16, provisional integration tree, 20:13:07 UTC. A playoff press (`UPDATE league_state`) and `schema.sql` (`ALTER TABLE leagues`, exclusive lock) deadlocked (`40P01`). The press rolled back whole and answered "Something went wrong on our side".
+- **Why it happened in the test**: Lead 3's shell exported `DATABASE_URL` while running `test/verify-selector.test.ts` beside the online suite; that test starts a nested vitest whose global setup applies the schema. Confirmed in the PostgreSQL log. Not a code regression: the same test passes alone on the integration tree and on the hotfix head. CI runs the two suites one after the other.
+- **Why it may matter**: `index.ts` listens first and then runs `migrate()` on every start, so a deploy that overlaps with the old instance runs the same statement beside live presses. Not reproduced with two servers.
+- **Possible fix**: retry a press once on `40P01`, or skip the DDL when the schema is already current. Low priority; no data is lost.
 
 ### LIFE-1
 - **Repro**: a declined WR on [30, 30, 30] with $70M guaranteed owes $70M on release. A one-year extension he accepts left guarantee 0 and $13.2M owed.
