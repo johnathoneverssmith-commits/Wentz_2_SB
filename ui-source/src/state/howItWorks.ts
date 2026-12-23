@@ -196,7 +196,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Rookies",
         body: [
-          "A rookie who starts ahead of a better veteran grows faster at camp; one a veteran keeps on the bench grows more slowly. The Game Plan's rookies dial decides how willing the lineup is to start a rookie (never giving up more than four points at a position).",
+          "The Game Plan's rookies dial decides how willing the lineup is to start a rookie (never giving up more than four points at a position), and it is what ties playing time to growth. Turned toward rookies, one who starts ahead of a better veteran grows faster at camp and one who won the job anyway a little faster; turned toward veterans, a rookie who loses a job he had earned grows more slowly. On the standard setting playing time changes nothing: every rookie grows at his own rate.",
         ],
       },
     ],
@@ -343,9 +343,9 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Production, not volume",
         body: [
-          "Players need at least eight games. Offensive players score on yards and touchdowns (a passing yard counts for less than a rushing or receiving yard, touchdowns count for a lot, interceptions count against). The MVP is the best offensive season on a winning team, with a quarterback's season counting for more and each team win adding to it.",
+          "Players need at least eight games. Offensive players score on yards and touchdowns (a passing yard counts for less than a rushing or receiving yard, touchdowns count for a lot, interceptions count against). The MVP is the best offensive season, with a quarterback's season counting for more and each team win adding to it, so he nearly always comes from a winning team.",
           "Defensive players score on splash plays: a sack, an interception or a forced fumble is worth far more than a tackle, and passes defended count too.",
-          "Offensive and Defensive Player of the Year use the same scores without the team-wins term, and the rookie awards the same scores among first-year players. Coach of the Year goes to the biggest turnaround among winning teams. Every human GM sees the awards on the way into the season screen.",
+          "Offensive and Defensive Player of the Year use the same scores without the team-wins and quarterback terms, and the MVP cannot also be Offensive Player of the Year; the rookie awards use the same scores among first-year players. Coach of the Year goes to the biggest turnaround among winning teams. Every human GM sees the awards on the way into the season screen.",
         ],
       },
     ],
@@ -373,7 +373,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "A projection",
         body: [
-          "Games played count at the record so far. Games left are projected from how strong the roster is against the league (a stronger roster is a better bet to win what's left) with the base being the share of the league that makes it, 14 of 32.",
+          "Games played count at the record so far. Games left are projected from how strong the roster is against the league (a stronger roster is a better bet to win what's left) with the base being the share of the league that makes it: 14 of 32, or half in a league of just the GMs' teams.",
           "Odds are held between 2% and 98% until the field is set. Once the bracket exists, in it is 100% and out is 0%.",
         ],
       },
@@ -387,7 +387,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "The score",
         body: [
-          "A GM's score starts at 60 and is read off the last five seasons with the current team: +4 per win above .500 (−4 per win below), +10 for making the playoffs (−2 for missing them), +5 per playoff round won and +15 for the title.",
+          "A GM's score starts at 60 and is read off the last five seasons with the current team: +4 per win above .500 (−4 per win below), +10 for making the playoffs (−2 for missing them), +5 for each round the team gets past before the final and +15 for the title.",
           `Secure is 55 or more, warm 40 to 54, hot seat 20 to 39, and below ${FIRE_BELOW} is fired. A playoff drought costs more from the third winless January on, and nobody is fired before their third season with a team.`,
           "A fired GM takes over one of the league's worst teams. CPU GMs are judged on the same kind of score, hired from a pool, and replaced with someone who plays a different style.",
         ],
