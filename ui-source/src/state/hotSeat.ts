@@ -162,9 +162,10 @@ export function jobSecurity(s: LeagueState, gmId: string): Omit<HotSeatEntry, "o
 
 /**
  * The jobs a fired GM can take: the league's worst teams by last season's
- * record that no person is running, worst first.
+ * record that no person is running, worst first. `kept` teams are never
+ * offered (online: a seat its commissioner reopened, waiting for a person).
  */
-export function openJobs(s: LeagueState, exceptTeam: string): string[] {
+export function openJobs(s: LeagueState, exceptTeam: string, kept: readonly string[] = []): string[] {
   const season = s.season;
   const rows = s.teamSeasons?.filter((r) => r.season === season) ?? [];
   const rec = (code: string) => {
@@ -175,7 +176,7 @@ export function openJobs(s: LeagueState, exceptTeam: string): string[] {
     return { pct: g ? w / g : 0.5, diff: r ? r.pointsFor - r.pointsAgainst : 0 };
   };
   return Object.keys(s.teams)
-    .filter((c) => c !== exceptTeam && s.teams[c]!.controlledBy.kind === "ai")
+    .filter((c) => c !== exceptTeam && !kept.includes(c) && s.teams[c]!.controlledBy.kind === "ai")
     .sort((a, b) => rec(a).pct - rec(b).pct || rec(a).diff - rec(b).diff || a.localeCompare(b))
     .slice(0, OPTION_COUNT);
 }
@@ -219,7 +220,7 @@ export interface JobResult {
  * leaves it. Only the league document changes here; a server that tracks
  * seats elsewhere (`online/src/leagues.ts`) keeps its own record in step.
  */
-export function takeNewJob(s: LeagueState, gmId: string, teamCode: string): JobResult {
+export function takeNewJob(s: LeagueState, gmId: string, teamCode: string, kept: readonly string[] = []): JobResult {
   const entry = s.hotSeat?.season === s.season ? s.hotSeat.entries.find((e) => e.gmId === gmId) : undefined;
   if (!entry || entry.level !== "fired") return { ok: false, reason: "You haven't been fired." };
   if (entry.chosen) return { ok: false, reason: "You've already taken a new job." };
@@ -239,8 +240,8 @@ export function takeNewJob(s: LeagueState, gmId: string, teamCode: string): JobR
   // left on their list gets what is open now, the team just vacated included,
   // or they could never check in
   for (const e of awaitingNewJob(s)) {
-    if (e.options.some((c) => s.teams[c]?.controlledBy.kind === "ai")) continue;
-    e.options = openJobs(s, e.teamCode);
+    if (e.options.some((c) => !kept.includes(c) && s.teams[c]?.controlledBy.kind === "ai")) continue;
+    e.options = openJobs(s, e.teamCode, kept);
   }
   return { ok: true, teamCode, left };
 }

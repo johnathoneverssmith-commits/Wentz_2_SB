@@ -60,4 +60,12 @@ describe("two GMs fired with one job open", () => {
     };
     expect(run()).toEqual(run());
   });
+
+  it("never re-offers a reopened seat, only the other open team", () => {
+    const s = league();
+    // GB's seat was reopened: the CPU minds it, but it is waiting for a person
+    s.teams.GB!.controlledBy = { kind: "ai" };
+    expect(takeNewJob(s, "gmKC", "LAR", ["GB"]).ok).toBe(true);
+    expect(awaitingNewJob(s)).toMatchObject([{ gmId: "gmPIT", options: ["KC"] }]);
+  });
 });
