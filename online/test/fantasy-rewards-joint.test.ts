@@ -22,7 +22,7 @@ import { readyUp } from "../src/phases.js";
 import { blockPlan, enableFantasy, enroll, fantasyView, humanPick, reconcileBlock, settleDraft, startDraft, submitLineup } from "../src/fantasy/store.js";
 import { advanceCursor, currentSeasonFacts, currentWeekFacts, getCursor, leaguesWithUnread, readEvents, type FantasyEvent } from "../src/fantasy/facts.js";
 import { CONSUMER, consumeLeague, setRewardsEnabledForTest, type FantasySource, type RewardEvent } from "../src/economy/fantasyRewards.js";
-import { balanceOf } from "../src/economy/ledger.js";
+import { balanceOf, correct, ensureAccount } from "../src/economy/ledger.js";
 import { countsOf, pickIsLegal } from "../src/fantasy/rules.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
@@ -42,13 +42,17 @@ const stamp = Date.now();
  * six (five people + one CPU team) and four (four people, no CPU team).
  */
 const FORMATS = [
-  { size: 10, teams: ["GB", "KC", "PIT", "DAL", "SF", "NE", "MIA", "NYJ", "DEN"] },
-  { size: 6, teams: ["GB", "KC", "PIT", "DAL", "SF"] },
-  { size: 4, teams: ["GB", "KC", "PIT", "NE"] },
+  // `size` is the number of FANTASY teams; `nflTeams` is the number of teams in the NFL league underneath (a humans-only league: people + CPU
+  // teams padded to an even count of at least four). Fantasy sizing is 4/6/8/10 fantasy teams from 4/6/8/10 NFL teams (12+ NFL teams give 10).
+  { size: 10, nflTeams: 10, teams: ["GB", "KC", "PIT", "DAL", "SF", "NE", "MIA", "NYJ", "DEN"] },
+  { size: 8, nflTeams: 8, teams: ["GB", "KC", "PIT", "DAL", "SF", "NE", "MIA"] },
+  { size: 6, nflTeams: 6, teams: ["GB", "KC", "PIT", "DAL", "SF"] },
+  { size: 4, nflTeams: 4, teams: ["GB", "KC", "PIT", "NE"] },
 ];
 /** The approved placement tables, written out here independently of the reader (the economy designer's reference values). */
 const PLACEMENT: Record<number, number[]> = {
   10: [200, 120, 70, 70, 40, 20, 10, 10, 0, 0],
+  8: [184, 100, 70, 46, 18, 10, 4, 0],
   6: [168, 80, 52, 16, 8, 0],
   4: [142, 58, 14, 2],
 };
@@ -183,6 +187,7 @@ const BEFORE_PLAYOFFS = new Set(["preseason", "leagueDevelopments", "regularSeas
 
 for (const fmt of FORMATS) it(url ? `JOINT: a ${fmt.size}-team humans-only fantasy season through the real producer and the wallet's reader` : "SKIPPED, no DATABASE_URL", async () => {
   if (!reachable) return;
+  setRewardsEnabledForTest(null); // a failed earlier format must not leave rewards on
   TEAMS = fmt.teams;
   const shape = seasonShapeFor("humansOnly", fmt.size);
   const ends = segmentEndsFor(shape) ?? [shape.deadlineWeek, shape.regularSeasonWeeks];
@@ -214,7 +219,7 @@ for (const fmt of FORMATS) it(url ? `JOINT: a ${fmt.size}-team humans-only fanta
     }
     if (stage === "coachingDraft" && !enabled) {
       enabled = true;
-      expect(Object.keys(state.teams)).toHaveLength(fmt.size);
+      expect(Object.keys(state.teams)).toHaveLength(fmt.nflTeams); // the NFL league underneath
       await enableFantasy(leagueId, USERS[0]!, true);
       for (const u of USERS) await enroll(leagueId, u);
     }
@@ -274,7 +279,7 @@ for (const fmt of FORMATS) it(url ? `JOINT: a ${fmt.size}-team humans-only fanta
   expect(["playoffs", "playoffsSummary"].includes(state.stage) || !BEFORE_PLAYOFFS.has(state.stage), `ended at ${state.stage}; saw ${seen.slice(-12).join(" -> ")}`).toBe(true);
   for (const st of ["fantasyDraft", "coachingDraft", "trainingCamp", "preseason", "regularSeason"] as Stage[]) expect(seen, `never played ${st}`).toContain(st);
   expect(refused && enabled && drafted && deadlineChecked).toBe(true);
-  expect(Object.keys(state.teams)).toHaveLength(fmt.size);
+  expect(Object.keys(state.teams)).toHaveLength(fmt.nflTeams); // the NFL league underneath
   const plan = blockPlan(state);
   expect(plan).toEqual({ ends, weeks: shape.regularSeasonWeeks });
 
@@ -384,6 +389,142 @@ for (const fmt of FORMATS) it(url ? `JOINT: a ${fmt.size}-team humans-only fanta
   expect(replay.postings).toBe(0);
   expect(await ledgerRows()).toBe(n);
   for (const u of USERS) expect(await bal(u)).toBe(START + (final.get(u) ?? 0));
+
+  // =======================================================================================================================
+  // REPLAY OF CAPTURED REAL EVENTS: the producer's own outbox for this season, delivered badly, to FRESH wallets
+  // =======================================================================================================================
+  // Production safeguards stay on (the reader's sequence check and per-event transaction); only the DELIVERY is wrong. Each scenario runs in its own real league so
+  // its wallet starts empty, with one unrelated debt seeded on the first person so recovery collection is exercised too.
+  {
+    const captured = (await readEvents(leagueId, 0, 500)) as FantasyEvent[];
+    expect(captured.map((e) => e.seq)).toEqual(captured.map((_, i) => i + 1)); // the real outbox is gapless and ordered
+    const firstDisc = captured.find((e) => e.kind === "block.disclosable")!;
+    const firstRevised = captured.find((e) => e.kind === "week.revised" || e.kind === "season.revised")!;
+    expect(firstRevised.seq).toBeGreaterThan(firstDisc.seq);
+    // COMPLETE correction batch: every season.revised restates the whole competition, at one size
+    for (const e of captured.filter((x) => x.kind === "season.revised")) {
+      const fs = e.facts.filter((f) => f.kind === "fantasy-final");
+      expect(fs).toHaveLength(fmt.size);
+      expect(new Set(fs.map((f) => (f as { rank: number }).rank)).size).toBe(fmt.size);
+      expect(new Set(fs.map((f) => JSON.stringify((f as { competition: unknown }).competition))).size).toBe(1);
+    }
+    const mainBalances = new Map<string, number>();
+    for (const u of USERS) mainBalances.set(u, (await bal(u))!);
+
+    const ledgerCount = async (L2: string) => Number((await pool.query(`SELECT count(*) AS n FROM points_ledger WHERE league_id = $1`, [L2])).rows[0].n);
+    const mkLeague = async () => {
+      const { leagueId: L2 } = await createOnlineLeague(USERS[0]!, { name: `Joint replay ${fmt.size} ${Math.random()}`, humanSlots: 2 } as never);
+      madeLeagues.push(L2);
+      const events = JSON.parse(JSON.stringify(captured).split(leagueId).join(L2)) as RewardEvent[];
+      // an unrelated debt of 70 on the first person (nothing to cover it), recorded the way a correction would
+      const c = await pool.connect();
+      try {
+        await c.query("BEGIN");
+        await ensureAccount(c, { leagueId: L2, userId: USERS[0]! });
+        await c.query(`UPDATE points_accounts SET available = 0 WHERE league_id = $1 AND user_id = $2`, [L2, USERS[0]!]);
+        await correct(c, { leagueId: L2, userId: USERS[0]! }, { delta: -70, key: "seed-debt", rewardKey: "other-reward" });
+        await c.query("COMMIT");
+      } finally { c.release(); }
+      return { L2, events, seedOnly: await ledgerCount(L2) }; // the seeded account's rows are all there is before any reward
+    };
+    /** a delivery layer over the real events: order and content are the test's, the cursor is a store that outlives a "restart" */
+    const deliver = (events: RewardEvent[], store: { c: number }, opts: { crashAt?: { seq: number; once: boolean } } = {}): FantasySource => ({
+      leaguesWithUnread: async () => [],
+      getCursor: async () => store.c,
+      readEvents: async (_l, after, limit) => events.filter((e) => e.seq > after).slice(0, limit),
+      advanceCursor: async (_c, _l, seq) => {
+        if (opts.crashAt && opts.crashAt.once && opts.crashAt.seq === seq) { opts.crashAt.once = false; throw new Error("simulated crash between commit and cursor advance"); }
+        store.c = Math.max(store.c, seq);
+        return store.c;
+      },
+    });
+    const snap = async (L2: string) => {
+      const q = async (sql: string) => (await pool.query(sql, [L2])).rows;
+      const raw = {
+        accounts: await q(`SELECT user_id, available::int, reserved::int, recovery_due::int FROM points_accounts WHERE league_id = $1 ORDER BY user_id`),
+        ledger: await q(`SELECT user_id, count(*)::int AS n, sum(available_delta)::int AS av, sum(reserved_delta)::int AS rs FROM points_ledger WHERE league_id = $1 GROUP BY user_id ORDER BY user_id`),
+        entitlements: await q(`SELECT logical_id, kind, rule_version, formula_version, competition_size, competition_format, last_revision, posted::int, recognised::int FROM reward_entitlements WHERE league_id = $1 ORDER BY logical_id`),
+        applications: await q(`SELECT key, outcome FROM reward_applications WHERE league_id = $1 ORDER BY key`),
+        recovery: await q(`SELECT user_id, reward_key, owed::int FROM points_recovery_items WHERE league_id = $1 ORDER BY user_id, reward_key`),
+      };
+      return JSON.parse(JSON.stringify(raw).split(L2).join("LEAGUE")) as typeof raw; // keys embed the league id: compare the two wallets as if they were one league
+    };
+    const accountOf = async (L2: string, u: string) => { const c = await pool.connect(); try { return await balanceOf(c, { leagueId: L2, userId: u }); } catch { return null; } finally { c.release(); } };
+
+    // ---- S1: reversed delivery, a duplicated head, a missing disclosure, a missing correction, then everything -----------------------------
+    const s1 = await mkLeague();
+    const st1 = { c: 0 };
+    await expect(consumeLeague(pool, deliver([...s1.events].reverse(), st1), s1.L2)).rejects.toThrow(/hole/); // reversed: nothing is applied
+    expect(st1.c).toBe(0);
+    expect(await ledgerCount(s1.L2)).toBe(s1.seedOnly);
+    await expect(consumeLeague(pool, deliver([s1.events[0]!, ...s1.events], st1), s1.L2)).rejects.toThrow(/hole/); // a duplicated head: the copy is refused after the original is applied
+    expect(st1.c).toBe(1);
+    // the block's disclosure has not arrived: every later event is refused at the hole, so nothing can be rewarded early
+    const withoutDisc = s1.events.filter((e) => e.seq !== firstDisc.seq);
+    await expect(consumeLeague(pool, deliver(withoutDisc, st1), s1.L2)).rejects.toThrow(/hole after/);
+    expect(st1.c).toBe(firstDisc.seq - 1);
+    expect(await ledgerCount(s1.L2)).toBe(s1.seedOnly); // every week was FINAL and read; none was disclosed, so no grant exists
+    for (const u of USERS.slice(1)) expect(await accountOf(s1.L2, u)).toBeNull();
+    // the disclosure arrives but the correction is missing: it credits block 1 and later blocks up to the hole, never the correction
+    const withoutFix = s1.events.filter((e) => e.seq !== firstRevised.seq);
+    await expect(consumeLeague(pool, deliver(withoutFix, st1), s1.L2)).rejects.toThrow(/hole after/);
+    expect(st1.c).toBe(firstRevised.seq - 1);
+    const beforeFix = await snap(s1.L2);
+    expect(beforeFix.ledger.length).toBeGreaterThan(0);
+    // and now everything: it converges to exactly what in-order delivery of the same events gave the real league
+    await consumeLeague(pool, deliver(s1.events, st1), s1.L2);
+    expect(st1.c).toBe(captured.at(-1)!.seq);
+    const done1 = await snap(s1.L2);
+
+    // ---- S2: a crash between commit and cursor advance at the disclosure (duplicate delivery of an applied event) ----------------------
+    const s2 = await mkLeague();
+    const st2 = { c: 0 };
+    const crash = { seq: firstDisc.seq, once: true };
+    await expect(consumeLeague(pool, deliver(s2.events, st2, { crashAt: crash }), s2.L2)).rejects.toThrow(/simulated crash/);
+    expect(st2.c).toBe(firstDisc.seq - 1); // applied and committed, but the cursor did not move
+    const afterCrash = await ledgerCount(s2.L2);
+    expect(afterCrash).toBeGreaterThan(s2.seedOnly);
+    await consumeLeague(pool, deliver(s2.events, st2), s2.L2); // the restart re-delivers that event
+    const done2 = await snap(s2.L2);
+    expect(done2.ledger.map((r) => r.n).reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(afterCrash);
+    expect(done2).toEqual(done1); // the re-delivery posted nothing twice: same ledger, entitlements, applications and recovery as the other path
+
+    // ---- S3: restart with the cursor lost, after convergence: nothing moves --------------------------------------------------------------
+    st2.c = 0;
+    const replayed = await consumeLeague(pool, deliver(s2.events, st2), s2.L2);
+    expect(replayed.postings).toBe(0);
+    const again = await snap(s2.L2);
+    // wallet, entitlements, recovery and the postings/no-change application records are identical; the only thing a replay may add is a zero-valued stale_revision AUDIT row
+    const posting = (a: { key: string; outcome: string }[]) => a.filter((r) => r.outcome !== "stale_revision");
+    expect({ ...again, applications: posting(again.applications) }).toEqual({ ...done1, applications: posting(done1.applications) });
+    expect(again.applications.length).toBeGreaterThanOrEqual(done1.applications.length);
+
+    // ---- what they converged to ----------------------------------------------------------------------------------------------------
+    for (const [i, u] of USERS.entries()) {
+      const b = (await accountOf(s1.L2, u))!;
+      if (i > 0) expect(b.available + b.reserved - b.recoveryDue, `${u} matches the real league`).toBe(mainBalances.get(u));
+    }
+    // the person with the seeded debt: conservation. available - due == earned - 70 (the account started empty, the debt never grew), and half of
+    // the first grants went to the debt until it was repaid
+    const owed = (await accountOf(s1.L2, USERS[0]!))!;
+    expect(owed.available - owed.recoveryDue).toBe((final.get(USERS[0]!) ?? 0) - 70);
+    expect(owed.recoveryDue).toBeLessThan(70);
+    // per-account conservation on the ledger for everyone else: the sum of the postings is the balance
+    for (const row of done1.ledger.filter((r) => r.user_id !== USERS[0]!)) {
+      const a = done1.accounts.find((x) => x.user_id === row.user_id)!;
+      expect(a.available, `ledger sum ${row.user_id}`).toBe(row.av);
+    }
+    // AI exclusion and privacy: only the people have ledger rows; nobody else has an account
+    expect(done1.accounts.every((a) => humansUsers.has(a.user_id as string))).toBe(true);
+    // every entitlement is pinned to the competition: rule, formula, SIZE and format version
+    const pinned = new Set(done1.entitlements.filter((e) => e.kind === "fantasy_placement").map((e) => `${e.rule_version}|${e.formula_version}|${e.competition_size}|${e.competition_format}`));
+    expect([...pinned]).toEqual([`fantasy-playtest-v2|equal-area-v1|${fmt.size}|fantasy-comp-1`]);
+    expect(done1.entitlements.filter((e) => e.kind === "fantasy_weekly").every((e) => e.competition_size === null)).toBe(true);
+    // the size-dependent reward the people actually got is the table for THIS competition (written out independently above)
+    const placed = (await currentSeasonFacts(leagueId)).filter((f) => f.owner.kind === "user" && f.memberAtCompletion === true);
+    const pay = (await pool.query(`SELECT user_id, pending_amount::int AS amt FROM reward_entitlements WHERE league_id = $1 AND kind = 'fantasy_placement'`, [s1.L2])).rows;
+    for (const f of placed) expect(pay.find((r) => r.user_id === (f.owner as { userId: string }).userId)!.amt, `rank ${f.rank} of ${fmt.size}`).toBe(PLACEMENT[fmt.size]![f.rank - 1]);
+  }
   setRewardsEnabledForTest(null);
   void ({} as RewardEvent);
 
