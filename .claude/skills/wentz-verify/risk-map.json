@@ -33,6 +33,7 @@
     "hooded-figure-availability.test.ts",
     "hot-seat.test.ts",
     "advance-failure.test.ts",
+    "playoff-checkpoint-http.test.ts",
     "prepare-db.test.ts",
     "prepare-http.test.ts",
     "sim-timeout-db.test.ts",
