@@ -309,7 +309,17 @@ async function ensureWindowDraft(leagueId: string, s: LeagueState, win: Window):
         });
       const cands = singleCandidates(input, win, new Set([...gates].filter((k) => k === "moneyline" || k === "spread" || k === "total")));
       if (futuresOn) cands.push(...futureCandidates(input));
-      return buildOfferings(cands, n, `${leagueId}|${win.lockKey}`, { parlays: gates.has("parlay"), futures: futuresOn, takeableByAll });
+      const smallFormat = process.env.BETTING_SMALL_FORMAT_PARLAYS === "1"; // a PROPOSED exception: off unless the server turns it on; not approved policy
+      const takers = (cs: readonly { leg: unknown }[]): number =>
+        teams.filter((t) => cs.every((c) => {
+          try {
+            assertLegAllowed(c.leg as Leg, { ownTeam: t, excluded: new Map(), teams: input.teams });
+            return true;
+          } catch {
+            return false;
+          }
+        })).length;
+      return buildOfferings(cands, n, `${leagueId}|${win.lockKey}`, { parlays: gates.has("parlay"), futures: futuresOn, takeableByAll, ...(smallFormat ? { smallFormatParlays: { takers } } : {}) });
     },
     // a season's first window is random; every later one goes worst disclosed record first
     records: async (users) => (win.futures ? null : publicRecords(pool, leagueId, s, users)),

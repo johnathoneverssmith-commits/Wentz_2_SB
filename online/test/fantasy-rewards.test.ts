@@ -6,7 +6,9 @@ import { balanceOf } from "../src/economy/ledger.js";
 import {
   CONSUMER,
   REWARDS_APPROVED,
-  REWARD_RULES,
+  PLACEMENT_FORMULA,
+  TEN_PLACE,
+  placementTable,
   applyEvent,
   consumeLeague,
   entitlementOf,
@@ -36,9 +38,16 @@ const user = (id: string): RewardOwner => ({ kind: "user", userId: id });
 const wk = (week: number, team: string, owner: RewardOwner, result: "W" | "L" | "T", highScore: boolean, revision = 1): RewardWeekFact => ({
   kind: "fantasy-week", key: `fantasy:${LEAGUE}:2026:w${week}:${team}:r${revision}`, leagueId: LEAGUE, season: 2026, week, teamId: team, owner, result, highScore, revision,
 });
-const fin = (team: string, owner: RewardOwner, rank: number, member: boolean | null, revision = 1): RewardSeasonFact => ({
-  kind: "fantasy-final", key: `fantasy:${LEAGUE}:2026:final:${team}:r${revision}`, leagueId: LEAGUE, season: 2026, teamId: team, owner, rank, memberAtCompletion: member, revision,
+const fin = (team: string, owner: RewardOwner, rank: number, member: boolean | null, revision = 1, size = 10): RewardSeasonFact => ({
+  kind: "fantasy-final", key: `fantasy:${LEAGUE}:2026:final:${team}:r${revision}`, leagueId: LEAGUE, season: 2026, teamId: team, owner, rank, competitionSize: size, memberAtCompletion: member, revision,
 });
+/** A COMPLETE competition of `size` teams at one revision: the named ranks are the given teams, every other rank is an AI manager. */
+const comp = (size: number, named: Record<number, [string, RewardOwner, boolean | null]>, revision = 1): RewardSeasonFact[] =>
+  Array.from({ length: size }, (_, i) => {
+    const r = i + 1;
+    const [team, owner, member] = named[r] ?? [`ai${r}`, { kind: "ai" } as RewardOwner, null];
+    return fin(team, owner, r, member, revision, size);
+  });
 const ev = (kind: RewardEvent["kind"], facts: RewardFact[], extra: Partial<RewardEvent> = {}): RewardEvent => ({
   leagueId: LEAGUE, seq: ++seq, eventId: `evt-${seq}`, kind, batchId: `b-${seq}`, season: 2026, week: null, facts, ...extra,
 });
@@ -121,9 +130,30 @@ describe("pinned reward rules (pure)", () => {
   });
   it("placement: 200 120 70 70 40 20 10 10 0 0 by the unique rank, only for a member at completion; an AI's place is unissued", () => {
     const got = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((r) => entitlementOf(fin("t", user("x"), r, true)));
-    expect(got).toEqual([...REWARD_RULES.placement]);
+    expect(got).toEqual([...TEN_PLACE]);
     expect(entitlementOf(fin("t", user("x"), 1, false))).toBe(0); // not a member at the completion checkpoint
     expect(entitlementOf(fin("t", { kind: "ai" }, 1, null))).toBe(0);
+  });
+  it("equal-area mapping: the approved ten-place table is unchanged and every smaller competition matches the shared examples", () => {
+    // the economy designer's reference table (docs/points_economy_model.py map_equal_area), one row per competition size
+    const SHARED: Record<number, number[]> = {
+      1: [54], 2: [100, 8], 3: [124, 34, 4], 4: [142, 58, 14, 2], 5: [160, 70, 30, 10, 0], 6: [168, 80, 52, 16, 8, 0], 7: [176, 90, 64, 30, 12, 6, 0],
+      8: [184, 100, 70, 46, 18, 10, 4, 0], 9: [192, 110, 70, 58, 30, 14, 10, 2, 0], 10: [200, 120, 70, 70, 40, 20, 10, 10, 0, 0],
+    };
+    for (const [F, want] of Object.entries(SHARED)) {
+      const got = placementTable(Number(F));
+      expect(got, `F=${F}`).toEqual(want);
+      expect(got.reduce((a, b) => a + b, 0), `F=${F} total`).toBe(54 * Number(F)); // the scheduled total, not a guaranteed human payout
+      expect(got.every((v, i) => Number.isInteger(v) && v >= 0 && (i === 0 || v <= got[i - 1]!))).toBe(true); // whole, non-negative, non-increasing
+    }
+    expect(placementTable(10)).toEqual([...TEN_PLACE]);
+    for (const bad of [0, 11, 3.5, -1, NaN]) expect(() => placementTable(bad)).toThrow(/outside the approved/);
+    expect(PLACEMENT_FORMULA).toBe("equal-area-v1");
+    // a four-team competition: rank 1 of 4 is 142, an AI-held or non-member rank pays nothing
+    expect(entitlementOf(fin("t", user("x"), 1, true, 1, 4))).toBe(142);
+    expect(entitlementOf(fin("t", user("x"), 4, true, 1, 4))).toBe(2);
+    expect(entitlementOf(fin("t", user("x"), 1, false, 1, 4))).toBe(0);
+    expect(entitlementOf(fin("t", { kind: "ai" }, 1, null, 1, 4))).toBe(0);
   });
   it("is off: the approval switch is false and the reader does nothing unless it is flipped", async () => {
     setRewardsEnabledForTest(null);
@@ -214,7 +244,7 @@ describe("the reader against the wallet", () => {
   });
 
   maybe("season placement: members are paid at disclosure; AI places are unissued; a non-member at completion gets nothing", async () => {
-    const final = [fin("ta", user(U.a), 2, true), fin("tb", user(U.b), 3, true), fin("tc", user(U.c), 4, false), fin("tai", { kind: "ai" }, 1, null)];
+    const final = comp(10, { 2: ["ta", user(U.a), true], 3: ["tb", user(U.b), true], 4: ["tc", user(U.c), false], 1: ["tai", { kind: "ai" }, null] });
     const events = [ev("season.completed", final), disclose(final, 14, 18)];
     await consumeLeague(pool, memorySource(events), LEAGUE);
     expect((await bal(U.a))!.available).toBe(START + 120);
@@ -222,9 +252,44 @@ describe("the reader against the wallet", () => {
     expect(await bal(U.c)).toBeNull(); // 4th, but not a member at completion: no award, no account opened
   });
 
+  maybe("a four-team competition pays the equal-area table (142/58/14/2); the size and rule are pinned and a correction is only the difference", async () => {
+    const r1 = comp(4, { 2: ["ta", user(U.a), true], 3: ["tb", user(U.b), true], 1: ["tai", { kind: "ai" }, null] }, 1); // AI 1st: 142 unissued
+    const events: RewardEvent[] = [ev("season.completed", r1), disclose(r1, 14, 18)];
+    const src = memorySource(events);
+    await consumeLeague(pool, src, LEAGUE);
+    expect((await bal(U.a))!.available).toBe(START + 58);
+    expect((await bal(U.b))!.available).toBe(START + 14);
+    const pinned = (await pool.query(`SELECT rule_version, formula_version, competition_size FROM reward_entitlements WHERE league_id=$1 AND user_id=$2`, [LEAGUE, U.a])).rows[0];
+    expect(pinned).toMatchObject({ rule_version: "fantasy-playtest-v2", formula_version: "equal-area-v1", competition_size: 4 });
+    // a correction restates the whole competition: U.a moves 2nd -> 1st (142), the AI 2nd, U.b stays 3rd: only +84 posts for U.a, nothing for U.b
+    const r2 = comp(4, { 1: ["ta", user(U.a), true], 3: ["tb", user(U.b), true], 2: ["tai", { kind: "ai" }, null] }, 2);
+    events.push(ev("season.revised", r2));
+    await consumeLeague(pool, src, LEAGUE);
+    expect((await bal(U.a))!.available).toBe(START + 142);
+    expect((await bal(U.b))!.available).toBe(START + 14);
+    expect(await ledgerN(U.b)).toBe(2); // the start and the one award: unchanged by the correction
+  });
+
+  maybe("a season that is not the complete, consistent competition is refused whole (size is an explicit fact, never counted from what arrived)", async () => {
+    const partial = comp(10, { 1: ["ta", user(U.a), true] }).slice(0, 4); // 4 of 10 delivered
+    await expect(consumeLeague(pool, memorySource([disclose(partial, 14, 18)]), LEAGUE)).rejects.toThrow(/not the complete competition/);
+    seq = 0;
+    const noSize = { ...comp(4, { 1: ["ta", user(U.a), true] })[0]!, competitionSize: undefined } as unknown as RewardFact;
+    await expect(consumeLeague(pool, memorySource([disclose([noSize], 14, 18)]), LEAGUE)).rejects.toThrow(/incomplete fact/);
+    seq = 0;
+    const dupRank = comp(4, { 1: ["ta", user(U.a), true] }); dupRank[3] = { ...dupRank[3]!, rank: 1 };
+    await expect(consumeLeague(pool, memorySource([disclose(dupRank, 14, 18)]), LEAGUE)).rejects.toThrow(/not the complete competition/);
+    expect(await bal(U.a)).toBeNull();
+    seq = 0;
+    // the size is immutable once pinned
+    const ok = comp(4, { 1: ["ta", user(U.a), true] }, 1);
+    const resized = comp(6, { 1: ["ta", user(U.a), true] }, 2);
+    await expect(consumeLeague(pool, memorySource([disclose(ok, 14, 18), ev("season.revised", resized)]), LEAGUE)).rejects.toThrow(/competition size changed/);
+  });
+
   maybe("a reward corrected down after spending becomes attributed recovery, and the SAME reward corrected back cancels it at 100% (E1)", async () => {
-    const rev = (rank: number, revision: number) => ev("season.revised", [fin("ta", user(U.a), rank, true, revision)]);
-    const events: RewardEvent[] = [disclose([fin("ta", user(U.a), 1, true, 1)], 14, 18)];
+    const rev = (rank: number, revision: number) => ev("season.revised", comp(10, { [rank]: ["ta", user(U.a), true] }, revision));
+    const events: RewardEvent[] = [disclose(comp(10, { 1: ["ta", user(U.a), true] }, 1), 14, 18)];
     const src = memorySource(events);
     await consumeLeague(pool, src, LEAGUE); // +200
     expect((await bal(U.a))!.available).toBe(START + 200);

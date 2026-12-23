@@ -121,7 +121,15 @@ export function buildOfferings(
   candidates: readonly Candidate[],
   participants: number,
   seed: string,
-  opts: { parlays: boolean; futures: boolean; /** can EVERY participant take this selection (own-team rules)? Preferred, so no one is left with a board they cannot use. */ takeableByAll?: (c: Candidate) => boolean } = { parlays: true, futures: true },
+  opts: { parlays: boolean; futures: boolean; /** can EVERY participant take this selection (own-team rules)? Preferred, so no one is left with a board they cannot use. */ takeableByAll?: (c: Candidate) => boolean;
+    /**
+     * PROPOSED SMALL-FORMAT EXCEPTION (NOT APPROVED; off unless a server sets it): when no parlay exists whose legs EVERY participant may take
+     * (the own-team rule makes that impossible on a board where every game involves a seated GM), accept the pair that the MOST participants
+     * may take, at least one. `takers` counts the participants who may take every leg of the pair. Nothing about who may take what is weakened:
+     * eligibility is still checked for the selecting user at selection.
+     */
+    smallFormatParlays?: { takers: (cs: readonly Candidate[]) => number };
+  } = { parlays: true, futures: true },
 ): Offering[] {
   const n = Math.max(0, Math.floor(participants));
   if (n === 0) return [];
@@ -155,12 +163,31 @@ export function buildOfferings(
             if (!best || gap < best.gap - 1e-9 || (Math.abs(gap - best.gap) <= 1e-9 && tie(`${a.key}+${b.key}`) < tie(`${best.a.key}+${best.b.key}`))) best = { a, b, gap };
           }
         }
-        if (!best) break;
-        for (const c of [best.a, best.b]) {
+        let note = best;
+        if (!note && opts.smallFormatParlays) {
+          const takers = opts.smallFormatParlays.takers;
+          const loose = closest(singles.filter((c) => !usedKeys.has(c.key) && !(c.game && usedGames.has(c.game)) && c.p > target && c.p < 0.97), (c) => c.key);
+          let fb: { a: Candidate; b: Candidate; gap: number; t: number } | null = null;
+          for (let i = 0; i < loose.length; i++) {
+            for (let j = i + 1; j < loose.length; j++) {
+              const a = loose[i]!;
+              const b = loose[j]!;
+              if (!pairable(a, b)) continue;
+              const t = takers([a, b]);
+              if (t < 1) continue;
+              const gap = Math.abs(a.p * b.p - target);
+              if (!fb || t > fb.t || (t === fb.t && gap < fb.gap - 1e-9)) fb = { a, b, gap, t };
+            }
+          }
+          if (fb) note = fb;
+        }
+        if (!note) break;
+        const best2 = note;
+        for (const c of [best2.a, best2.b]) {
           usedKeys.add(c.key);
           if (c.game) usedGames.add(c.game);
         }
-        mine.push({ id: idOf(), tier, type: "parlay", reqs: [best.a.req, best.b.req], p: best.a.p * best.b.p });
+        mine.push({ id: idOf(), tier, type: "parlay", reqs: [best2.a.req, best2.b.req], p: best2.a.p * best2.b.p });
       }
     }
 

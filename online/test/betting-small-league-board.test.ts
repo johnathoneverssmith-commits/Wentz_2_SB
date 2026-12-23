@@ -90,4 +90,35 @@ describe("a four-team humans-only league's first-window board", () => {
     expect(b.offerings).toHaveLength(12);
     expect(s.schedule.filter((g) => g.phase === "REG" && g.week <= 4)).toHaveLength(8);
   }, 120_000);
+
+  it("why there is no parlay, and the PROPOSED (unapproved, off by default) small-format exception", async () => {
+    if (!reachable) return;
+    if (MARKETS === undefined) delete process.env.BETTING_MARKETS;
+    else process.env.BETTING_MARKETS = MARKETS;
+    await pool.query(`DELETE FROM betting_drafts WHERE league_id = $1`, [leagueId]);
+    // default: no parlay, because a parlay is only built from legs EVERY seated GM may take, and on a four-team board every game involves two GMs' teams
+    expect((await board(leagueId, users[0]!)).offerings.some((o) => o.type === "parlay")).toBe(false);
+    process.env.BETTING_SMALL_FORMAT_PARLAYS = "1";
+    if (MARKETS === undefined) delete process.env.BETTING_MARKETS;
+    else process.env.BETTING_MARKETS = MARKETS; // (the previous test narrowed the markets to moneyline)
+    try {
+      await pool.query(`DELETE FROM betting_drafts WHERE league_id = $1`, [leagueId]);
+      const b = await board(leagueId, users[0]!);
+      expect(b.offerings).toHaveLength(12); // still exactly 3N
+      for (const t of TIERS) expect(b.offerings.filter((o) => o.tier === t)).toHaveLength(4); // and N per band
+      const parlays = b.offerings.filter((o) => o.type === "parlay");
+      expect(parlays.length).toBeGreaterThan(0);
+      // eligibility is still evaluated for the selecting user: each parlay is takeable by somebody and refused (with a reason) for the others
+      const per = await Promise.all(users.map((u) => board(leagueId, u)));
+      for (const p of parlays) {
+        const takers = per.filter((bd) => bd.offerings.find((o) => o.id === p.id)!.blocked === null).length;
+        expect(takers, `parlay ${p.id}`).toBeGreaterThanOrEqual(1);
+        expect(takers).toBeLessThan(4);
+      }
+      writeFileSync("/var/tmp/board4-parlay.txt", JSON.stringify(b.offerings.map((o) => [o.tier, o.type, o.chance, o.legs.map((l) => l.text)])));
+    } finally {
+      delete process.env.BETTING_SMALL_FORMAT_PARLAYS;
+      await pool.query(`DELETE FROM betting_drafts WHERE league_id = $1`, [leagueId]);
+    }
+  }, 120_000);
 });

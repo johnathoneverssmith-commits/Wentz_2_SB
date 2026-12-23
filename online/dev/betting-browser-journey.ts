@@ -28,6 +28,7 @@ import { deferBlockJobs, runOrDefer } from "../src/blockJobs.js";
 import { simulateBlock, simulatePlayoffBlock } from "../src/blocks.js";
 import { pool, withLeague } from "../src/db.js";
 import { advanceStage } from "../src/phases.js";
+import { settleGameLeg } from "../src/betting/rules.js";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:8790";
 if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE) || !/@(127\.0\.0\.1|localhost)[:/]/.test(process.env.DATABASE_URL ?? "")) {
@@ -232,6 +233,26 @@ check(/settles/i.test(fundsNote) && /no need to watch|never the window|next wind
 // Nobody has watched anything: the decided bets are shown, and their payouts are spendable.
 // (so a stake can only be paid for by proceeds that have arrived, each wallet is held at 11 points just before the checkpoint)
 await pool.query(`UPDATE points_accounts SET available = 11 WHERE league_id = $1`, [leagueId]);
+// DETERMINISTIC FIXTURE: the second GM's open bet on weeks 1-4 is made a WINNER by fixing the saved score of its game(s) (settlement reads the
+// league's saved games, so this is exactly the state a real winning game leaves). It does not depend on how the simulated games fell.
+const bobUserId = await userId(b);
+const bobBets = (await pool.query<{ legs: { kind: string; side?: string; line?: number; game?: { week: number; home: string; away: string } }[] }>(`SELECT legs FROM bets WHERE league_id = $1 AND user_id = $2 AND status = 'open'`, [leagueId, bobUserId])).rows;
+check(bobBets.length >= 1, "the second GM has an open bet to settle", () => String(bobBets.length));
+await withLeague(leagueId, async ({ state }) => {
+  for (const bet of bobBets) {
+    for (const leg of bet.legs) {
+      if (!leg.game) continue;
+      const g = state.games.find((x) => x.phase === "REG" && x.week === leg.game!.week && x.homeTeam === leg.game!.home && x.awayTeam === leg.game!.away);
+      if (!g) continue;
+      let found = false;
+      for (let h = 0; h <= 70 && !found; h++) for (let aw = 0; aw <= 70 && !found; aw++) {
+        if (settleGameLeg(leg as never, { homeScore: h, awayScore: aw }) === "won") { g.homeScore = h; g.awayScore = aw; found = true; }
+      }
+      check(found, "a winning score exists for the bet's leg");
+    }
+  }
+  return { result: null, state: state as LeagueState, events: [] };
+});
 deferBlockJobs(true);
 await withLeague(leagueId, async ({ state }) => {
   state.stage = "tradeDeadline";
@@ -266,14 +287,12 @@ check(winAfter.window?.weeks[0] === 10, "the window now open is weeks 10-13: bet
 // Window 3 has a draft of its own: whoever is on the clock and has nothing to stake passes; the one with proceeds selects.
 {
   const apis = { a: await apiOf(a), b: await apiOf(b) };
-  const richG = apis.a.balance.available >= apis.b.balance.available ? a : b;
-  const poorG = richG === a ? b : a;
-  const richApi = richG === a ? apis.a : apis.b;
-  if (richApi.balance.available < 40) {
-    console.log(`(no winning bet in this run: nothing to stake from settled proceeds; the PostgreSQL timeline test covers this case deterministically)`);
-  } else {
-    const poorApi = poorG === a ? apis.a : apis.b;
-    check(richApi.balance.available > 11, "proceeds arrived: the wallet is above the 11 points it was held at", () => String(richApi.balance.available));
+  const richG = b; // the second GM, whose bet was made a winner above
+  const poorG = a;
+  const richApi = apis.b;
+  {
+    const poorApi = apis.a;
+    check(richApi.balance.available >= 40, "the winner's proceeds arrived: the wallet (held at 11 before the checkpoint) is now enough to stake", () => String(richApi.balance.available));
     if (poorApi.draft?.yourTurn) {
       await poorG.page.reload();
       await poorG.page.getByRole("heading", { name: "Betting" }).first().waitFor({ timeout: 60_000 });

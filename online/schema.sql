@@ -313,7 +313,10 @@ CREATE TABLE IF NOT EXISTS reward_entitlements (
   kind           TEXT NOT NULL CHECK (kind IN ('fantasy_weekly', 'fantasy_placement')),
   season         INTEGER NOT NULL,
   week           INTEGER,
+  -- pinned when the reward is FIRST recognised; every later revision is computed under them
   rule_version   TEXT NOT NULL,
+  formula_version TEXT,
+  competition_size INTEGER,
   last_revision  INTEGER NOT NULL,
   pending_amount BIGINT NOT NULL CHECK (pending_amount >= 0),
   recognised     BIGINT NOT NULL DEFAULT 0 CHECK (recognised >= 0),
