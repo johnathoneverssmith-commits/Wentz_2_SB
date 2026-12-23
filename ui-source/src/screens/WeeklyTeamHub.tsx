@@ -17,7 +17,7 @@ import { ExpiringContracts } from "@/components/ExpiringContracts";
 import { FanReactions } from "@/components/fans/FanReactions";
 import { CommandCenterGamePlan } from "@/components/gamePlanning/CommandCenterGamePlan";
 import { MatchupBoard, type SubMetric } from "@/components/MatchupBoard";
-import { WaitingStakes } from "@/components/WaitingStakes";
+import { WaitingStakes, WaitingTip } from "@/components/WaitingStakes";
 import { productionRanks } from "@/state/productionRanks";
 import { BETTER, MODELED, type StatKey, teamProduction } from "@/state/teamProduction";
 import { LeagueRoster } from "@/components/LeagueRoster";
@@ -278,6 +278,9 @@ export function WeeklyTeamHub() {
         ]}
       />
 
+      {/* Why this week matters, above the thing to do next; it used to be under the matchup numbers and in the overview. */}
+      {weekly && <WaitingStakes />}
+
       <div className="hub-command" aria-label="Next gameplay action">
       <span id="hub-next" />
       {phase && s.pendingGameDay && (
@@ -352,7 +355,7 @@ export function WeeklyTeamHub() {
           <LeagueWire />
         </div>
         {weekly ? (
-          <WaitingStakes />
+          <WaitingTip />
         ) : (
           <>
             <p className="subhead" style={{ marginTop: 0 }}>
@@ -450,12 +453,7 @@ export function WeeklyTeamHub() {
         ) : (
           <div className="emptystate">{phase ? "Bye week — no matchup." : "No game this week — the league is in the offseason."}</div>
         )}
-        {/* the week's stakes sit below the numbers and above the advance button */}
-        {weekly && (
-          <div style={{ marginTop: 24 }}>
-            <WaitingStakes />
-          </div>
-        )}
+        {weekly && <WaitingTip />}
       </Panel>
 
       <Panel id="division" open={tab === "division"}>
