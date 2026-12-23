@@ -31,9 +31,13 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | LIFE-11 | P1 | defect | Staff cap cuts release players whose release opens no room: 32 players and $106M of dead money for $0.3M | fixed `ed84244d` |
 | LIFE-12 | P2 | defect | From the second free-agency round a GM is shown cap room already spent (up to $74M out) | fixed `d929f7a6` |
 | LIFE-13 | P2 | defect | A franchise tag placed in the offseason is accepted, shown, then ignored; the player leaves | fixed `fbea3386` |
-| LIFE-14 | P2 | defect (reported) | Humans-only leagues record every team, champions included, as missing the playoffs, which hurts job security | Lead 2, fix written, not pushed or reviewed |
-| LIFE-15 | P2 | defect (reported) | Two GMs fired in one year with one open team: the second has no offer and cannot check in | Lead 2, fix written, not pushed or reviewed |
+| LIFE-14 | P2 | defect | Humans-only leagues record every team, champions included, as missing the playoffs, which hurts job security | Lead 2, fix `0d738fb8` on #163, under review |
+| LIFE-15 | P2 | defect | Two GMs fired in one year with one open team: the second has no offer and cannot check in | Lead 2, fix `d6231265`, `df6ea294` on #163, under review |
 | LIFE-16 | P1 | defect | A fired GM takes a reopened seat's team: the save breaks a database key and rolls back every time, so the league cannot leave the review | fixed `14448b99` |
+| LIFE-17 | P2 | recommendation | A GM can have no legal way under the cap at the free-agency summaries, so they cannot check in; only the commissioner's force moves on | owner decision |
+| LIFE-18 | P3 | defect | The same shaped extension sent twice charges its paper bonus again ($25.0M to $28.8M a year) | open |
+| LIFE-19 | P3 | recommendation | At rollover CPU teams cut, re-sign and cut the same player in one step, wasting about $4-14M a team-year | owner decision |
+| LIFE-20 | P3 | hypothesis | The once-a-year restructure limit follows the season number, so two may fit in one league year | from code only |
 | LIFE-8 | P3 | recommendation | Rollover pays the finished season's hit out of a new extension's guarantee | owner decision |
 | LIFE-9 | P3 | recommendation | Restructuring already-guaranteed salary raises the guarantee owed | owner decision |
 | LIFE-10 | P3 | recommendation | Retirement voids what is left of a deal, restructured money included | owner decision |
@@ -69,7 +73,7 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - **Production**: unknown. Nothing in the repo sets a pool for the server, and `docs/decisions.md` says the same. Lead 3's read-only Render request was refused (401). Check: look in the API service's log for `engine: non-finite M04 shift on SACK; ignoring it`, printed once per process, and in its environment for `NFL_POOL_PATH`.
 - **Tests**: the root suite sets `NFL_POOL_PATH` to the fixture; the online suite does not, so `passing-volume`'s baseline was measured with the defect.
 - **Options**: (a) set `NFL_POOL_PATH` on Render to a committed full pool; (b) have the online server call `setReferencePool` with a committed pool; (c) also guard `blitzReference()` against an empty group. (c) alone still centres on 8 players. Each changes balance, refuses older stored replays, and needs the online baseline re-measured. Not between games of a season in progress.
-- **Pools used**: STRAT-101..104 ran on `pool-2026.json` (Lead 2), so they stand. Lead 1's timings ran on the sample. The soak's pool is not stated yet.
+- **Pools used**: STRAT-101..104 ran on `pool-2026.json` (Lead 2), so they stand. Lead 1's timings ran on the sample. The soak ran on the sample, except one league.
 
 ### REL-005 (Lead 1; widens issue #132)
 - **Repro (Lead 1)**: `57f51164` plus REL-001, three real browser contexts, conference round, commissioner eliminated, another human still alive. No one can play the round.
@@ -126,6 +130,31 @@ peaking at 332-448 MB (master) and 351-380 MB (Lead 1's branch). Clear `NODE_OPT
 
 ### LIFE-16 (soak, native PostgreSQL)
 - A reopened seat (`vacateSeat`) keeps its row in `franchises`, so its team is not free. `reopenedSeats()` now keeps such teams off the job list, out of `takeNewJob`, and out of the autopilot's placement; even the commissioner's advance failed before. Online only. `howItWorks.ts` updated. LIFE-15's fix must keep excluding these teams.
+
+### Multi-season soak (subagent E)
+Real server engine in process, real `decide.ts` and `phases.ts`, books recomputed independently after every step. Baseline `57f51164`; fixed `fbea3386`/`14448b99`.
+Seasons played are one fewer than listed (the first is only the opening offseason). 8-player sample pool unless stated: valid for books, not for balance.
+
+| League | Seed | Setup | Seasons | Baseline | Fixed |
+|---|---|---|---|---|---|
+| nfl3-casual | 7101 | NFL, casual, 3 humans | 7 | stuck 2028 | 0 violations |
+| nfl3-expert | 7202 | NFL, expert, 3 humans (1 passive) | 6 | finished | 0 |
+| nfl2-standard | 7303 | NFL, standard, 2 humans | 6 | stuck 2029 | 0 |
+| nfl1-master | 7404 | NFL, master, 1 human | 6 | finished | 0 |
+| nfl3-passive | 7505 | NFL, master, 3 passive humans | 6 | finished | 0 |
+| humans3-expert | 7606 | humans only, expert | 9 | stuck 2028 | 0 |
+| humans3-standard | 7707 | humans only, standard | 7 | stuck 2027 | 0 (also on the full fixture pool) |
+
+Baseline leagues were run for 5 seasons; the "Seasons" column is the fixed run.
+
+PostgreSQL 16, every request sent twice, a failure injected at each rollover: humans-only 4 seasons passed (498 repeats, 4 injected failures); humans-only 3 seasons passed through 5 SIGKILLs.
+NFL 3 seasons played to the end but **its test failed**, on 28 repeated extensions (LIFE-18) only; the harness now counts those as a known exception and that run was not repeated.
+Not reproduced: uncharged release or demotion, dead money twice, repeated aging, development, retirement or awards. No free-cut route found.
+Not covered: worker thread, HTTP, browsers, two humans pressing together, NFL beyond 3 seasons on PostgreSQL, kill-and-resume in the NFL format.
+
+- **LIFE-17**: dead money outweighs releases, new signings are locked, one restructure a year, no trades. After a force the team plays over the cap, up to $62.9M. The script releases heavily: read "reachable", not a rate.
+- **LIFE-18**: `contractMove` accepts `expectedVersion` but does not enforce it. The client does not resend blindly after a dropped connection, so exposure is low.
+- **LIFE-16 policy to confirm**: a reopened seat's team stays reserved for the person who claims it.
 
 ### LIFE-8, LIFE-9, LIFE-10 (owner decisions, not changed)
 - LIFE-8: an extension signed with $27M guaranteed on a $20M final year has $7M left after the rollover. Applies to CPU re-signings, so changing it moves CPU cut behaviour.
