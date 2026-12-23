@@ -44,7 +44,7 @@ import { isStructure } from "@/state/contractStructure.ts";
 import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 import { exerciseFifthYearOption, extendContract, franchiseTag, restructureContract } from "@/state/contracts.ts";
 import { cleanPlan, type GamePlan } from "@/state/gamePlan.ts";
-import { takeNewJob } from "@/state/hotSeat.ts";
+import { reopenedSeats, takeNewJob } from "@/state/hotSeat.ts";
 import { practiceSquadTeam, promoteFromPracticeSquad } from "@/state/practiceSquad.ts";
 import {
   applyOffer,
@@ -995,7 +995,7 @@ export function decideGamePlan(state: LeagueState, actor: Actor, plan: unknown):
 
 /** A fired GM takes a new team (`hotSeat.ts`). */
 export function decideChooseJob(state: LeagueState, actor: Actor, teamCode: string): Decision {
-  const out = takeNewJob(state, actor.gmId, teamCode);
+  const out = takeNewJob(state, actor.gmId, teamCode, reopenedSeats(state));
   if (!out.ok) throw new ActionError(out.reason ?? "You can't take that job.");
   recomputeTeamRatings(state);
   const name = state.gms.find((g) => g.id === actor.gmId)?.name ?? "A GM";

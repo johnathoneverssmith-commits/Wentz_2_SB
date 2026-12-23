@@ -157,10 +157,19 @@ export function jobSecurity(s: LeagueState, gmId: string): Omit<HotSeatEntry, "o
 }
 
 /**
- * The jobs a fired GM can take: the league's worst teams by last season's
- * record that no person is running, worst first.
+ * The teams of an online league's reopened seats (`vacateSeat`). The CPU runs them, but each is kept for the person who
+ * claims that seat, and its row in the seat table is still there: a second GM on it could not be saved. Online only: a
+ * solo league seeds GM slots without a person that are plain CPU teams.
  */
-export function openJobs(s: LeagueState, exceptTeam: string): string[] {
+export function reopenedSeats(s: LeagueState): string[] {
+  return s.gms.filter((g) => !g.isHuman && g.teamCode).map((g) => g.teamCode);
+}
+
+/**
+ * The jobs a fired GM can take: the league's worst teams by last season's
+ * record that no person is running and no reopened seat holds (`kept`), worst first.
+ */
+export function openJobs(s: LeagueState, exceptTeam: string, kept: readonly string[] = []): string[] {
   const season = s.season;
   const rows = s.teamSeasons?.filter((r) => r.season === season) ?? [];
   const rec = (code: string) => {
@@ -171,7 +180,7 @@ export function openJobs(s: LeagueState, exceptTeam: string): string[] {
     return { pct: g ? w / g : 0.5, diff: r ? r.pointsFor - r.pointsAgainst : 0 };
   };
   return Object.keys(s.teams)
-    .filter((c) => c !== exceptTeam && s.teams[c]!.controlledBy.kind === "ai")
+    .filter((c) => c !== exceptTeam && !kept.includes(c) && s.teams[c]!.controlledBy.kind === "ai")
     .sort((a, b) => rec(a).pct - rec(b).pct || rec(a).diff - rec(b).diff || a.localeCompare(b))
     .slice(0, OPTION_COUNT);
 }
@@ -181,13 +190,13 @@ export function openJobs(s: LeagueState, exceptTeam: string): string[] {
  * once per season and then left alone, so a reload mid-stage keeps its
  * options and choices.
  */
-export function ensureHotSeat(s: LeagueState): HotSeatState {
+export function ensureHotSeat(s: LeagueState, kept: readonly string[] = []): HotSeatState {
   if (s.hotSeat && s.hotSeat.season === s.season) return s.hotSeat;
   const entries: HotSeatEntry[] = [];
   for (const gm of s.gms) {
     const j = jobSecurity(s, gm.id);
     if (!j) continue;
-    const options = j.level === "fired" ? openJobs(s, j.teamCode) : [];
+    const options = j.level === "fired" ? openJobs(s, j.teamCode, kept) : [];
     // nowhere to go (a league of people and nothing else): nobody can be fired
     entries.push(options.length === 0 && j.level === "fired" ? { ...j, level: "hot", options } : { ...j, options });
   }
@@ -215,11 +224,11 @@ export interface JobResult {
  * leaves it. Only the league document changes here; a server that tracks
  * seats elsewhere (`online/src/leagues.ts`) keeps its own record in step.
  */
-export function takeNewJob(s: LeagueState, gmId: string, teamCode: string): JobResult {
+export function takeNewJob(s: LeagueState, gmId: string, teamCode: string, kept: readonly string[] = []): JobResult {
   const entry = s.hotSeat?.season === s.season ? s.hotSeat.entries.find((e) => e.gmId === gmId) : undefined;
   if (!entry || entry.level !== "fired") return { ok: false, reason: "You haven't been fired." };
   if (entry.chosen) return { ok: false, reason: "You've already taken a new job." };
-  if (!entry.options.includes(teamCode)) return { ok: false, reason: "That team isn't hiring." };
+  if (!entry.options.includes(teamCode) || kept.includes(teamCode)) return { ok: false, reason: "That team isn't hiring." };
   const team = s.teams[teamCode];
   if (!team || team.controlledBy.kind !== "ai") return { ok: false, reason: "Someone else just took that team." };
   const gm = s.gms.find((g) => g.id === gmId);
@@ -239,19 +248,19 @@ export function takeNewJob(s: LeagueState, gmId: string, teamCode: string): JobR
  * clock ran out): the worst team of those still open, as the autopilot
  * would take the pick.
  */
-export function defaultJob(s: LeagueState, gmId: string): string | null {
+export function defaultJob(s: LeagueState, gmId: string, kept: readonly string[] = []): string | null {
   const entry = s.hotSeat?.season === s.season ? s.hotSeat.entries.find((e) => e.gmId === gmId) : undefined;
   if (!entry || entry.level !== "fired" || entry.chosen) return null;
-  return entry.options.find((c) => s.teams[c]?.controlledBy.kind === "ai") ?? null;
+  return entry.options.find((c) => !kept.includes(c) && s.teams[c]?.controlledBy.kind === "ai") ?? null;
 }
 
 /** Everyone fired and still unplaced takes their default job (called as the stage closes). */
-export function placeUnemployed(s: LeagueState): { gmId: string; from: string; to: string }[] {
+export function placeUnemployed(s: LeagueState, kept: readonly string[] = []): { gmId: string; from: string; to: string }[] {
   const placed: { gmId: string; from: string; to: string }[] = [];
   for (const e of awaitingNewJob(s)) {
-    const to = defaultJob(s, e.gmId);
+    const to = defaultJob(s, e.gmId, kept);
     if (!to) continue;
-    const r = takeNewJob(s, e.gmId, to);
+    const r = takeNewJob(s, e.gmId, to, kept);
     if (r.ok) placed.push({ gmId: e.gmId, from: r.left!, to });
   }
   return placed;
