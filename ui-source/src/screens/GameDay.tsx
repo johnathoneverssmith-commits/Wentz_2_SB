@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { AnimatedNumber } from "@/motion/AnimatedNumber";
@@ -20,6 +21,9 @@ import "@/design/gameday.css";
 import "@/design/gameday-blocks.css";
 import "./game-days-gameday.css";
 
+/** The viewer's games whose final they have reached this visit, so leaving the screen and coming back hides nothing again. */
+const finalsReached = new Set<string>();
+
 /**
  * Post-simulation Game Day screen. Deliberately a light canvas for now — the
  * detailed live/gameflow presentation will be designed against the real engine.
@@ -34,6 +38,18 @@ export function GameDay() {
   const mockDynasty = useStore((s) => engineOf(s) === "mock");
   const pgd = s.pendingGameDay;
   const code = viewerTeamCode(s);
+
+  // While your own game is still being replayed, your injury report and the other scores wait for its end. Nothing waits
+  // when there is no replay on this screen (a bye, an older save, online), and Continue never does.
+  const replay = pgd && s.games.find((g) => pgd.gameIds.includes(g.id) && (g.homeTeam === code || g.awayTeam === code) && g.broadcast);
+  const replayKey = replay ? `${s.seed}:${s.season}:${replay.id}` : null;
+  const [, seen] = useState(0);
+  const reachFinal = useCallback(() => {
+    if (!replayKey || finalsReached.has(replayKey)) return;
+    finalsReached.add(replayKey);
+    seen((n) => n + 1);
+  }, [replayKey]);
+  const waiting = replayKey !== null && !finalsReached.has(replayKey);
 
   if (!pgd) {
     return (
@@ -77,6 +93,12 @@ export function GameDay() {
   }
   const playedThisRound = roundResults.some(isMine);
 
+  // the box score holds the final: opening it is reaching it
+  const openMyBoxScore = () => {
+    reachFinal();
+    nav(`/box/${viewerGame!.id}`);
+  };
+
   const hadBye =
     isPlayoff &&
     !!code &&
@@ -89,8 +111,13 @@ export function GameDay() {
       <div className="gdy-board">
         {viewerGame?.broadcast && (
           <div className="gdy-cast">
-            <Gamecast game={viewerGame} {...(hasBoxScore(viewerGame) ? { onBoxScore: () => nav(`/box/${viewerGame.id}`) } : {})} />
+            <Gamecast game={viewerGame} onFinal={reachFinal} {...(hasBoxScore(viewerGame) ? { onBoxScore: openMyBoxScore } : {})} />
           </div>
+        )}
+        {waiting && (
+          <p className="gdy-note" data-testid="gdy-waiting">
+            Your injury report and the other scores appear here once your game reaches its final.
+          </p>
         )}
 
         {viewerGame && !viewerGame.broadcast && (
@@ -109,7 +136,7 @@ export function GameDay() {
         {/* The one thing a GM needs off a game day besides the score: who they
             lost. It's in the box score too, but nobody opens a box score to
             find out their left tackle is gone for six weeks. */}
-        {myInjuries.length > 0 && (
+        {!waiting && myInjuries.length > 0 && (
           <section className="gdy-section">
             <p className="subhead">Your injury report</p>
             {myInjuries.map((e, i) => (
@@ -125,7 +152,7 @@ export function GameDay() {
           </section>
         )}
 
-        {roundResults.length > 0 && (
+        {!waiting && roundResults.length > 0 && (
           <section className="gdy-section">
             <p className="subhead">This round</p>
             <div className="scroll-list short">
@@ -159,7 +186,7 @@ export function GameDay() {
           </section>
         )}
 
-        {!isPlayoff && (
+        {!waiting && !isPlayoff && (
           <section className="gdy-section">
             <p className="subhead">Around the league</p>
             <div className="scroll-list short">
@@ -222,7 +249,7 @@ export function GameDay() {
 
       <Footer>
         {hasBoxScore(viewerGame) && (
-          <button type="button" className="btnlink" onClick={() => nav(`/box/${viewerGame!.id}`)}>
+          <button type="button" className="btnlink" onClick={openMyBoxScore}>
             Full box score
           </button>
         )}

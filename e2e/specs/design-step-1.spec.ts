@@ -114,3 +114,68 @@ test.describe("franchise draft: comparing two players", () => {
     });
   }
 });
+
+test.describe("Game Day: nothing is given away before your final", () => {
+  test.use({ fixtureName: "season-week-1" });
+
+  /** Plays week 1, then gives the viewer's game a real recorded replay with an injury, as a game played on the engine has. */
+  async function gameDayWithReplay(page: Page): Promise<void> {
+    await page.goto("/#/hub");
+    await page.getByRole("button", { name: "Ready for Game Day" }).click();
+    await expect(page).toHaveURL(/#\/game-day$/);
+    // no replay to watch: everything is shown at once, as before
+    await expect(page.getByText("Around the league")).toBeVisible();
+    await expect(page.getByTestId("gdy-waiting")).toHaveCount(0);
+    const state = await readSavedState<any>(page);
+    const me = state.gms.find((g: any) => g.id === state.viewerGmId).teamCode as string;
+    const game = state.games.find((g: any) => state.pendingGameDay.gameIds.includes(g.id) && (g.homeTeam === me || g.awayTeam === me));
+    const { broadcastGame } = await import("../../src/engine/broadcast.ts");
+    const { Roster } = await import("../../src/engine/roster.ts");
+    const pool = (await import("../../ui-source/src/data/pool-2026.json", { with: { type: "json" } })).default as unknown as Array<{ nfl_team: string }>;
+    const eng = (c: string) => (c === "LAR" ? "LA" : c);
+    const squad = (c: string) => new Roster(eng(c), pool.filter((p) => p.nfl_team === c) as never);
+    const bc = JSON.parse(JSON.stringify(broadcastGame(20260101, eng(game.homeTeam), eng(game.awayTeam), { homeRoster: squad(game.homeTeam), awayRoster: squad(game.awayTeam) })));
+    await editSave(page, (doc) => {
+      const g = doc.state.games.find((x: any) => x.id === game.id);
+      g.broadcast = bc;
+      [g.homeScore, g.awayScore] = bc.finalScore;
+      g.injuries = [{ playerId: "p-test", player: "Injured Testman", team: me, position: "WR", bodyPart: "Knee", projectedWeeks: [3, 5], quarter: 2 }];
+    });
+    await page.reload();
+    await expect(page.locator(".gc")).toBeVisible();
+  }
+  const expectHeld = async (page: Page) => {
+    await expect(page.getByTestId("gdy-waiting")).toBeVisible();
+    await expect(page.getByText("Around the league")).toHaveCount(0);
+    await expect(page.locator(".gdy-row")).toHaveCount(0);
+    await expect(page.getByText("Your injury report", { exact: true })).toHaveCount(0);
+  };
+  const expectShown = async (page: Page) => {
+    await expect(page.getByTestId("gdy-waiting")).toHaveCount(0);
+    await expect(page.getByText("Around the league")).toBeVisible();
+    await expect(page.locator(".gdy-row").first()).toBeVisible();
+    await expect(page.getByText("Your injury report", { exact: true })).toBeVisible();
+    await expect(page.getByText("Injured Testman")).toBeVisible();
+  };
+
+  test("your injuries and the other scores wait for it, then stay", async ({ page }) => {
+    test.setTimeout(90_000);
+    await gameDayWithReplay(page);
+    await expectHeld(page);
+    await page.getByRole("button", { name: "Skip to final" }).click();
+    await expectShown(page);
+    // going away and coming back starts the replay again, but hides nothing already seen
+    await page.getByRole("button", { name: "Team hub", exact: true }).click();
+    await page.getByRole("button", { name: "View Game Day results" }).click();
+    await expectShown(page);
+  });
+
+  test("watching is never required: Continue works from the opening kickoff", async ({ page }) => {
+    test.setTimeout(90_000);
+    await gameDayWithReplay(page);
+    await expectHeld(page);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page).toHaveURL(/#\/hub$/);
+    expect((await readSavedState<any>(page)).week).toBe(2);
+  });
+});
