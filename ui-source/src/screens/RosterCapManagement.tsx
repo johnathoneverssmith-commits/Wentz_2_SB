@@ -297,7 +297,7 @@ export function RosterCapManagement() {
   // is off, so a phone — which has no hover title — can read why.
   const greyReasons = (p: Player): string[] => {
     const out: string[] = [];
-    const lock = "the depth chart is locked while games are being revealed; it opens again at the next break";
+    const lock = `the depth chart is locked until ${lockedUntil(s)}`;
     const r = previewRestructure(p, s.season, minSalaryM(s));
     if (!r.ok) out.push(`Restructure: ${r.reason}`);
     if (p.contract?.years_remaining === 1) {

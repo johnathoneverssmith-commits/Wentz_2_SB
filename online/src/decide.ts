@@ -97,6 +97,7 @@ import {
   revealedRounds,
   revealedWeek,
 } from "@/state/reveal.ts";
+import { seasonShape } from "@/state/leagueFormat.ts";
 import { currentBlock } from "@/state/revealBlocks.ts";
 import { resolveTransition } from "@/state/stageMachine.ts";
 import {
@@ -888,10 +889,17 @@ export function decideDraftPick(state: LeagueState, actor: Actor, selectedId: st
  * change a lineup that games already played against, and every result from
  * that week onward would stop matching the roster it was produced from.
  */
+/** When the lock below ends: at the trade deadline, then at the playoffs (the screens' own words: `rosterLock.ts`). */
+function lockEnds(state: LeagueState): string {
+  const { deadlineWeek } = seasonShape(state);
+  const block = currentBlock(state);
+  return block?.phase === "REG" && block.firstWeek > deadlineWeek ? "the playoffs" : `the trade deadline, after Week ${deadlineWeek}`;
+}
+
 function refuseDuringBlock(state: LeagueState, what: string): void {
   if (state.stage === "preseason" || state.stage === "regularSeason") {
     throw new ActionError(
-      `${what} is locked — these weeks are already played. You'll get it back at the next break.`,
+      `${what} is locked — these weeks are already played. It opens again at ${lockEnds(state)}.`,
     );
   }
 }

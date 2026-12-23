@@ -16,7 +16,7 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | REL-003 | P2 | recommendation | `npm run online:start` does not pass SIGTERM to the server | owner decision (Render start command) |
 | REL-004 | P1 | defect | Without a full reference pool the engine drops every sack and completion adjustment, so ratings matter much less | not fixed, owner decision; **production not known** |
 | REL-005 | P0 | defect | Online playoffs stall once the commissioner's team is out: their screen has no button to play the round | fixed `4ff762be` on #161, with REL-001 |
-| REL-006 | P3 | hypothesis for production, deadlock demonstrated locally | A press made while a starting server applies `schema.sql` can deadlock and answer 500; nothing is saved | open, Lead 1 |
+| REL-006 | P2 | defect | A server starting up applies the schema beside live presses: a press can fail with 500 (rolled back) and reads freeze for up to 4.9 s | Lead 1, fix `4d3fd6da`; needs the owner's approval (changes how the schema is applied) |
 | REL-007 | P2 | defect (reported) | After a failed league download the client does not retry, so a GM stays on the old week until someone moves again | Lead 1, fix `1abbca38`, under review |
 | REL-008 | P2 | defect | Background preparation competes with real presses; an expired result is never made again | Lead 1, fix `b362c293`, under review |
 | REL-009 | P2 | defect | A restart cuts off presses in progress without an answer | Lead 1, fix `b362c293`, under review; needs REL-003 to take effect |
@@ -41,7 +41,9 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | LIFE-8 | P3 | recommendation | Rollover pays the finished season's hit out of a new extension's guarantee | owner decision |
 | LIFE-9 | P3 | recommendation | Restructuring already-guaranteed salary raises the guarantee owed | owner decision |
 | LIFE-10 | P3 | recommendation | Retirement voids what is left of a deal, restructured money included | owner decision |
-| UX-101 | P1 | defect | Game Plan screen wipes unsaved dials whenever the league is pulled | Lead 2, fixed `a65c4c07`, not integrated |
+| UX-101 | P1 | defect | Game Plan screen wipes unsaved dials whenever the league is pulled | fixed `a65c4c07` on #163, reviewed |
+| UX-102..114 | see file | mixed | Presentation and accessibility findings | Lead 2, `lead2-presentation.md`, on #163 |
+| PLAY-101..113 | see file | mixed | Gameplay findings (PLAY-101 = LIFE-14, PLAY-103 = LIFE-15). PLAY-102, 105, 107, 108, 109, 113 await the owner | Lead 2, `lead2-gameplay.md`, on #163 |
 | STRAT-101 | P2 | recommendation | A standard-plan team trailing by 2 late kicks the extra point | owner decision |
 | STRAT-102 | P2 | recommendation | End-of-half field goal has no score check: kicks when down 4 or more | owner decision |
 | STRAT-103 | P3 | recommendation | A leading team spikes or uses timeouts in the hurry-up | owner decision |
@@ -58,7 +60,7 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - **Cause**: `GET /leagues/:id` (`online/src/index.ts`) replaces `state.bracket` with the redacted `visibleBracket`, then computes `checkpointToken` from the same object. Byes count as decided on the server (`WC:2`) and are hidden in the redacted copy (`WC:0`), so the client's token never matches.
 - **Fix**: compute the token before redaction. Restores approved behaviour (#149); no policy change.
 - **Verified**: Lead 3 reviewed `aa8f43e9` and ran its test on native PostgreSQL 16 (pass). Lead 1 reports the test fails on master and that a stuck three-human season then played all four rounds over HTTP.
-- **Uncertainty**: not yet confirmed in a browser. Only known way out today is the phase-deadline sweep.
+- **Browser**: Lead 1 played a whole postseason at exactly `4ff762be` in three browsers, commissioner out from the start: passed. Every human out at the Super Bowl passed on `1abbca38` (same UI files). Only way out on master is the phase-deadline sweep.
 - **Dependency**: separate from issue #132 / PR #137 (nobody alive to press).
 
 ### REL-002, REL-003 (Lead 1, not yet reviewed)
@@ -86,6 +88,7 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - **Seen**: native PostgreSQL 16, provisional integration tree, 20:13:07 UTC. A playoff press (`UPDATE league_state`) and `schema.sql` (`ALTER TABLE leagues`, exclusive lock) deadlocked (`40P01`). The press rolled back whole and answered "Something went wrong on our side".
 - **Why it happened in the test**: Lead 3's shell exported `DATABASE_URL` while running `test/verify-selector.test.ts` beside the online suite; that test starts a nested vitest whose global setup applies the schema. Confirmed in the PostgreSQL log. Not a code regression: the same test passes alone on the integration tree and on the hotfix head. CI runs the two suites one after the other.
 - **Why it may matter**: `index.ts` listens first and then runs `migrate()` on every start, so a deploy that overlaps with the old instance runs the same statement beside live presses. Not reproduced with two servers.
+- **Production risk measured by Lead 1** (local, NFL weeks 5-9, schema applied at 8 offsets during a press): 500 in 4 of 8, the schema step was the victim in 2 of 8. With `4d3fd6da` (`migrate()` waits 250 ms for a lock, rolls back, retries) 8 of 8 of each succeed. Lead 1 suggests P1; kept at P2 because nothing is lost and a repeat of the press works.
 - **Possible fix**: retry a press once on `40P01`, or skip the DDL when the schema is already current. Low priority; no data is lost.
 
 ### REL-007 (Lead 1)
@@ -151,6 +154,8 @@ PostgreSQL 16, every request sent twice, a failure injected at each rollover: hu
 NFL 3 seasons played to the end but **its test failed**, on 28 repeated extensions (LIFE-18) only; the harness now counts those as a known exception and that run was not repeated.
 Not reproduced: uncharged release or demotion, dead money twice, repeated aging, development, retirement or awards. No free-cut route found.
 Not covered: worker thread, HTTP, browsers, two humans pressing together, NFL beyond 3 seasons on PostgreSQL, kill-and-resume in the NFL format.
+
+**Rerun on the combined tree** (local `a1265470`: master + #160 + #161 + Lead 1 `1abbca38` + Lead 2 candidate `10b24962`), all seven leagues on the full fixture pool (1,987 players): every season finished, 0 violations, no dropped engine adjustments logged. In memory; not CI.
 
 - **LIFE-17**: dead money outweighs releases, new signings are locked, one restructure a year, no trades. After a force the team plays over the cap, up to $62.9M. The script releases heavily: read "reachable", not a rate.
 - **LIFE-18**: `contractMove` accepts `expectedVersion` but does not enforce it. The client does not resend blindly after a dropped connection, so exposure is low.
