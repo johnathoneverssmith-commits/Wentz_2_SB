@@ -107,7 +107,7 @@ export function TradeAcceptConfirm({
         <div className="modal-head">
           <h2 id="tac-title" className="modal-title">Accept this trade?</h2>
         </div>
-        <div id="tac-body" className="tac-body">
+        <div id="tac-body" className="modal-body tac-body">
           <div className="tac-grid">
             {side("You send", send)}
             {side("You get", get)}
@@ -120,7 +120,7 @@ export function TradeAcceptConfirm({
           {warning && <p className="tac-warning form-error">{warning}</p>}
           <p className="tac-final">Once accepted it can&rsquo;t be undone.</p>
         </div>
-        <div className="tac-actions">
+        <div className="modal-foot tac-actions">
           <button type="button" className="btnlink" onClick={onCancel}>
             Keep negotiating
           </button>
