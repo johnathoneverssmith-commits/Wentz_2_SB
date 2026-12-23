@@ -362,13 +362,22 @@ describe("AI managers see only public information", () => {
   it("FANTASY_TEAMS is ten", () => expect(FANTASY_TEAMS).toBe(10));
 });
 
-describe("pool shortfall", () => {
+describe("competition size from the eligible pool", () => {
   const mk = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, position: (["QB", "RB", "WR", "TE"] as const)[i % 4] })) as never;
-  it("needs 150 eligible players (120 picks plus room), by the measured 16 per team", async () => {
-    const { poolShortfall } = await import("../src/fantasy/store.js");
-    expect(poolShortfall(mk(128))).toMatch(/at least 150/); // 8 teams: the draft ran out of legal picks at 110-118
-    expect(poolShortfall(mk(96))).not.toBeNull();
-    expect(poolShortfall(mk(160))).toBeNull(); // 10 teams
-    expect(poolShortfall(mk(192))).toBeNull(); // 12 teams
+  it("is the largest even team count the pool supports, 4 to 10, at 16 eligible players per NFL team", async () => {
+    const { sizeCompetition } = await import("../src/fantasy/store.js");
+    expect(sizeCompetition(mk(64))).toEqual({ teams: 4 }); // 4 NFL teams
+    expect(sizeCompetition(mk(96))).toEqual({ teams: 6 });
+    expect(sizeCompetition(mk(128))).toEqual({ teams: 8 });
+    expect(sizeCompetition(mk(160))).toEqual({ teams: 10 });
+    expect(sizeCompetition(mk(244))).toEqual({ teams: 10 }); // the 32-team league: capped at ten
+    expect(sizeCompetition(mk(59))).toMatchObject({ refusal: expect.stringMatching(/not available in a league this small/) });
+  });
+  it("never lets the picks exceed 80% of the pool (the measured draft margin)", async () => {
+    const { sizeCompetition } = await import("../src/fantasy/store.js");
+    for (let n = 60; n <= 260; n++) {
+      const r = sizeCompetition(mk(n));
+      if ("teams" in r) expect(r.teams * 12).toBeLessThanOrEqual(n * 0.8 + 1e-9);
+    }
   });
 });

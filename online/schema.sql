@@ -241,6 +241,8 @@ CREATE TABLE IF NOT EXISTS fantasy_blocks (
   PRIMARY KEY (league_id, first_week)
 );
 -- the NFL checkpoint that LEFT this block (the advance that starts the next one, or leaves the regular season): its disclosure point
+-- how many fantasy teams this league's competition has: 10, or fewer where the league's NFL teams hold too few eligible players for ten
+ALTER TABLE fantasy_leagues ADD COLUMN IF NOT EXISTS team_count INTEGER NOT NULL DEFAULT 10;
 ALTER TABLE fantasy_blocks ADD COLUMN IF NOT EXISTS exit_version TEXT;
 ALTER TABLE fantasy_blocks ADD COLUMN IF NOT EXISTS exited_at TIMESTAMPTZ;
 

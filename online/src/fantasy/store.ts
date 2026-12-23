@@ -38,7 +38,8 @@ import {
   MAX_HUMANS,
   MIN_AT,
   ROSTER_SIZE,
-  TOTAL_PICKS,
+  MIN_FANTASY_TEAMS,
+  totalPicks,
   countsOf,
   pickIsLegal,
   rosterNeeds,
@@ -72,7 +73,7 @@ const DRAFT_STAGES = new Set(["trainingCamp", "trainingCampResults", "hoodedFigu
 const POOL_CAPS: Record<FantasyPos, number> = { QB: 36, RB: 72, WR: 96, TE: 40 };
 
 export const RULES_TEXT = {
-  teams: `Ten fantasy teams: every enrolled participant (up to ${MAX_HUMANS}, one team per account) plus named AI managers filling the rest.`,
+  teams: `Up to ${MAX_HUMANS} fantasy teams: every enrolled participant (one team per account) plus named AI managers filling the rest. A league with fewer NFL teams has fewer fantasy teams (4, 6 or 8), because each NFL team supplies 16 eligible players and each fantasy team needs 12.`,
   limit: `A league can hold at most ${MAX_HUMANS} human fantasy teams. Enrollment is first come, first served; the ${MAX_HUMANS + 1}th person is told so, never silently left out.`,
   roster: `12 players: QB, 2 RB, 2 WR, TE and a FLEX (RB/WR/TE) start; 5 sit on the bench. No kickers or defenses. Each NFL player is on one fantasy roster.`,
   scoring: `Half-PPR. 1 pt / 25 pass yds, 4 per pass TD, -2 per INT; 1 pt / 10 rush or receiving yds, 6 per TD; 0.5 per catch. Fractions are kept. Regular-season games only.`,
@@ -100,6 +101,7 @@ interface FantasyRow {
   note: string | null;
   hook_version: string | null;
   completed_at: Date | null;
+  team_count: number;
 }
 
 interface TeamRow {
@@ -271,13 +273,13 @@ export async function enableFantasy(leagueId: string, userId: string, on: boolea
     if (isHumansOnly(live) && HUMANS_ONLY_UNFORMED.has(info.stage)) {
       throw new ActionError("In a humans-only league fantasy football can be switched on once the league has formed and drafted its players (after the player draft), because the number of NFL teams, and so of eligible players, is not known before then.", 409);
     }
-    const short = poolShortfall(buildPool(live));
-    if (short) throw new ActionError(short, 409);
+    const size = sizeCompetition(buildPool(live));
+    if ("refusal" in size) throw new ActionError(size.refusal, 409);
     if (f) await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]); // last season's, finished
     // hook_version = the live NFL version: nothing has been played that fantasy would have to catch up on
     await c.query(
-      `INSERT INTO fantasy_leagues (league_id, season, status, hook_version) SELECT $1, $2, 'enrollment', s.version::text FROM league_state s WHERE s.league_id = $1`,
-      [leagueId, info.season],
+      `INSERT INTO fantasy_leagues (league_id, season, status, hook_version, team_count) SELECT $1, $2, 'enrollment', s.version::text, $3 FROM league_state s WHERE s.league_id = $1`,
+      [leagueId, info.season, size.teams],
     );
     return { ok: true } as const;
   }, "none");
@@ -295,9 +297,9 @@ export async function enroll(leagueId: string, userId: string): Promise<{ ok: tr
       throw new ActionError("Enrollment closed when the fantasy draft started. Participation is frozen for the season.", 409);
     }
     const n = await c.query<{ n: string }>(`SELECT count(*) AS n FROM fantasy_teams WHERE league_id = $1 AND kind = 'human'`, [leagueId]);
-    if (Number(n.rows[0]!.n) >= MAX_HUMANS) {
+    if (Number(n.rows[0]!.n) >= f.team_count) {
       throw new ActionError(
-        `This competition already has ${MAX_HUMANS} human fantasy teams, the most it can hold (it is a ${FANTASY_TEAMS}-team league). You were not enrolled.`,
+        `This competition already has ${f.team_count} human fantasy teams, the most it can hold (it is a ${f.team_count}-team league). You were not enrolled.`,
         409,
       );
     }
@@ -373,21 +375,26 @@ export function buildPool(state: LeagueState): PublicPlayer[] {
 /** The seeded draft reached a pick no remaining player can fill legally (a pool too thin at the positions the last teams need). */
 export class DraftStuckError extends Error {}
 
-/** A pool needs this much room beyond the picks themselves: at 1.07x (8 teams, 128 players) the AI draft ran out of legal picks at pick 110-118 in 5 of 6 runs; at 1.33x (10 teams, 160) it never did. */
+/**
+ * A pool needs this much room beyond the picks themselves. Measured: at 1.07x (8 teams drafting from 128 players) the AI draft ran
+ * out of legal picks at pick 110-118 in 5 of 6 runs; at 1.33x (10 teams from 160) it never did. The rule keeps at least 1.25x.
+ */
 export const POOL_MARGIN = 1.25;
 
 /**
- * Whether a league's NFL teams hold enough fantasy-eligible players for a ten-team draft of ROSTER_SIZE each: TOTAL_PICKS
- * distinct players, and at each position enough for every team's required starters. A small humans-only league (4 or 6
- * teams) cannot: it is refused up front, in plain words, rather than left with a draft that cannot finish.
+ * How many fantasy teams a league's NFL teams can support: the largest EVEN number (a head-to-head schedule needs pairs), at most
+ * FANTASY_TEAMS, whose twelve-player rosters leave the pool its margin and at every position enough for each team's starters.
+ * Every NFL team supplies 16 eligible players, so a league of 4, 6, 8 or 10+ NFL teams supports 4, 6, 8 or 10 fantasy teams.
+ * Fewer than MIN_FANTASY_TEAMS is a refusal, in plain words.
  */
-export function poolShortfall(pool: readonly PublicPlayer[]): string | null {
+export function sizeCompetition(pool: readonly PublicPlayer[]): { teams: number } | { refusal: string } {
   const by: Record<string, number> = {};
   for (const p of pool) by[p.position] = (by[p.position] ?? 0) + 1;
-  const lacking = FANTASY_POSITIONS.filter((pos) => (by[pos] ?? 0) < MIN_AT[pos] * FANTASY_TEAMS);
-  const needed = Math.ceil(TOTAL_PICKS * POOL_MARGIN);
-  if (pool.length >= needed && lacking.length === 0) return null;
-  return `This league's NFL teams hold only ${pool.length} fantasy-eligible players, and a ${FANTASY_TEAMS}-team fantasy draft needs at least ${needed} (${TOTAL_PICKS} picks plus room for every team to fill its positions). Fantasy football is not available in a league this small.`;
+  let teams = Math.min(FANTASY_TEAMS, Math.floor(pool.length / (ROSTER_SIZE * POOL_MARGIN)));
+  teams -= teams % 2;
+  while (teams >= MIN_FANTASY_TEAMS && FANTASY_POSITIONS.some((pos) => (by[pos] ?? 0) < MIN_AT[pos] * teams)) teams -= 2;
+  if (teams >= MIN_FANTASY_TEAMS) return { teams };
+  return { refusal: `This league's NFL teams hold only ${pool.length} fantasy-eligible players. Fantasy football needs at least ${Math.ceil(MIN_FANTASY_TEAMS * ROSTER_SIZE * POOL_MARGIN)} to run even a ${MIN_FANTASY_TEAMS}-team competition, so it is not available in a league this small.` };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -431,8 +438,8 @@ async function loadDraft(c: pg.PoolClient, leagueId: string, f: FantasyRow): Pro
 async function applyPick(d: DraftCtx, teamId: string, playerId: string, source: "human" | "ai" | "autopick" | "rule", pickHours: number): Promise<void> {
   const f = d.f;
   if (f.status !== "drafting") throw new ActionError("The fantasy draft is not running.", 409);
-  if (f.pick_no >= TOTAL_PICKS) throw new ActionError("The fantasy draft is complete.", 409);
-  const onClock = d.bySlot.get(snakeSlot(f.pick_no).slot);
+  if (f.pick_no >= totalPicks(f.team_count)) throw new ActionError("The fantasy draft is complete.", 409);
+  const onClock = d.bySlot.get(snakeSlot(f.pick_no, f.team_count).slot);
   if (!onClock || onClock.team_id !== teamId) throw new ActionError("It is not that team's turn to pick.", 409);
   const player = d.pool.get(playerId);
   if (!player) throw new ActionError("That player is not in this draft's pool.", 404);
@@ -445,7 +452,7 @@ async function applyPick(d: DraftCtx, teamId: string, playerId: string, source: 
   r.ids.push(playerId);
   r.counts[player.position]++;
   f.pick_no++;
-  const done = f.pick_no >= TOTAL_PICKS;
+  const done = f.pick_no >= totalPicks(f.team_count);
   if (done) f.status = "active";
   f.pick_deadline = done ? null : new Date(Date.now() + pickHours * 3600_000);
   await d.c.query(`UPDATE fantasy_leagues SET pick_no = $2, status = $3, pick_deadline = $4 WHERE league_id = $1`, [d.leagueId, f.pick_no, f.status, f.pick_deadline]);
@@ -466,8 +473,8 @@ function chooseFor(d: DraftCtx, team: TeamRow): PublicPlayer | null {
  */
 async function advanceDraft(d: DraftCtx, members: Set<string>, opts: { now: Date; force: boolean; pickHours: number }): Promise<number> {
   let made = 0;
-  while (d.f.status === "drafting" && d.f.pick_no < TOTAL_PICKS) {
-    const team = d.bySlot.get(snakeSlot(d.f.pick_no).slot);
+  while (d.f.status === "drafting" && d.f.pick_no < totalPicks(d.f.team_count)) {
+    const team = d.bySlot.get(snakeSlot(d.f.pick_no, d.f.team_count).slot);
     if (!team) throw new Error("draft slot has no team");
     const humanControls = team.kind === "human" && !team.autopilot && !!team.user_id && members.has(team.user_id);
     let source: "ai" | "autopick" | "rule";
@@ -501,17 +508,19 @@ async function beginDraft(c: pg.PoolClient, leagueId: string, f: FantasyRow, sta
     f.status = "closed";
     return "no-humans";
   }
-  const short = poolShortfall(buildPool(state));
+  // the size was fixed at enablement from the same pool; if the league can no longer support it, close with the reason rather than draft badly
+  const size = sizeCompetition(buildPool(state));
+  const short = "refusal" in size ? size.refusal : size.teams < f.team_count ? `This league's NFL teams can now support only ${size.teams} fantasy teams, fewer than the ${f.team_count} it was set up for, so there is no fantasy competition this season.` : null;
   if (short) {
     await c.query(`UPDATE fantasy_leagues SET status = 'closed', note = $2 WHERE league_id = $1`, [leagueId, short]);
     f.status = "closed";
     return "no-pool";
   }
-  for (let i = 0; i < FANTASY_TEAMS - humans.length; i++) {
+  for (let i = 0; i < f.team_count - humans.length; i++) {
     const m = AI_MANAGERS[i]!;
     await c.query(`INSERT INTO fantasy_teams (league_id, team_id, kind, manager_key, name) VALUES ($1, $2, 'ai', $3, $4)`, [leagueId, `ai-${i + 1}`, m.key, m.name]);
   }
-  const ids = [...humans.map((h) => h.team_id), ...Array.from({ length: FANTASY_TEAMS - humans.length }, (_, i) => `ai-${i + 1}`)];
+  const ids = [...humans.map((h) => h.team_id), ...Array.from({ length: f.team_count - humans.length }, (_, i) => `ai-${i + 1}`)];
   // the order is drawn ONCE, here, from a private seed that is stored and never sent; a retry reads it back
   const seed = randomInt(1, 2 ** 31 - 1);
   const order = seededShuffle(ids, seed);
@@ -931,7 +940,7 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
     status: f.status,
     note: f.note,
     isCommissioner: lg.rows[0]?.commissioner === userId,
-    capacity: { humans, max: MAX_HUMANS, aiFilled: f.status === "enrollment" ? Math.max(0, FANTASY_TEAMS - humans) : teams.filter((t) => t.kind === "ai").length, total: FANTASY_TEAMS },
+    capacity: { humans, max: f.team_count, aiFilled: f.status === "enrollment" ? Math.max(0, f.team_count - humans) : teams.filter((t) => t.kind === "ai").length, total: f.team_count },
     canStartDraft: f.status === "enrollment" && DRAFT_STAGES.has(lrow.stage) && humans > 0,
     draftCompletion: f.draft_completion,
     you: me && { teamId: me.team_id, autopilot: me.autopilot, note: me.autopilot_note },
@@ -944,8 +953,8 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
     })),
   };
   if (f.status === "enrollment") {
-    view.canEnroll = !me && humans < MAX_HUMANS;
-    view.full = !me && humans >= MAX_HUMANS;
+    view.canEnroll = !me && humans < f.team_count;
+    view.full = !me && humans >= f.team_count;
     return view;
   }
   if (f.status === "closed") return view;
@@ -956,13 +965,14 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
   const picks = (await pool.query<{ pick_no: number; team_id: string; player_id: string; source: string }>(`SELECT pick_no, team_id, player_id, source FROM fantasy_picks WHERE league_id = $1 ORDER BY pick_no`, [leagueId])).rows;
   const taken = new Set(picks.map((p) => p.player_id));
   const bySlot = new Map(teams.map((t) => [t.slot, t]));
-  const onClockTeam = f.pick_no < TOTAL_PICKS ? bySlot.get(snakeSlot(f.pick_no).slot) : undefined;
+  const total = totalPicks(f.team_count);
+  const onClockTeam = f.pick_no < total ? bySlot.get(snakeSlot(f.pick_no, f.team_count).slot) : undefined;
   const myPicks = me ? picks.filter((p) => p.team_id === me.team_id).map((p) => poolById.get(p.player_id)!) : [];
   const myCounts = countsOf(myPicks.map((p) => p.position));
   view.draft = {
     pickNo: f.pick_no,
-    total: TOTAL_PICKS,
-    round: Math.min(ROSTER_SIZE, snakeSlot(Math.min(f.pick_no, TOTAL_PICKS - 1)).round),
+    total,
+    round: Math.min(ROSTER_SIZE, snakeSlot(Math.min(f.pick_no, total - 1), f.team_count).round),
     onClock: onClockTeam ? { teamId: onClockTeam.team_id, name: onClockTeam.name } : null,
     deadline: f.pick_deadline,
     yourTurn: !!(me && onClockTeam && onClockTeam.team_id === me.team_id && f.status === "drafting"),
@@ -1015,7 +1025,7 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
   for (const r of statRows) (stats.get(r.week) ?? stats.set(r.week, new Map()).get(r.week)!).set(r.player_id, r.stats);
   const positionOf = new Map(poolRows.map((p) => [p.player_id, p.position]));
   const blocks: BlockInput[] = blockRows.map((b) => ({ first: b.first_week, last: b.last_week, snapshot: b.snapshot, statsOk: b.stats_ok }));
-  const schedule = buildSchedule(plan.weeks);
+  const schedule = buildSchedule(plan.weeks, f.team_count);
   const { results, weekResults } = scoreSeason({ schedule, teamIdOfSlot: slotToTeam, lineups, blocks, stats, positionOf }, revealed);
   const standings = computeStandings(teams.filter((t) => t.slot !== null).map((t) => t.slot!), weekResults);
   const nameOfSlot = new Map(teams.map((t) => [t.slot, t.name]));
@@ -1072,7 +1082,7 @@ async function loadScoring(c: Pick<pg.PoolClient, "query">, leagueId: string, pl
   return {
     teams, slotToTeam, byTeam: new Map(teams.map((t) => [t.team_id, t])), plan, lineupMeta,
     inputs: {
-      schedule: buildSchedule(plan.weeks), teamIdOfSlot: slotToTeam,
+      schedule: buildSchedule(plan.weeks, teams.length), teamIdOfSlot: slotToTeam,
       lineups: new Map(lineupRows.map((l) => [lineupKey(l.team_id, l.block_first), { starters: l.starters, bench: l.bench }])),
       blocks: blockRows.map((b) => ({ first: b.first_week, last: b.last_week, snapshot: b.snapshot, statsOk: b.stats_ok })),
       stats, positionOf: new Map(poolRows.map((p) => [p.player_id, p.position])),

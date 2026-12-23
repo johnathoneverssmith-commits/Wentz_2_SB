@@ -118,33 +118,27 @@ Plan and length come from `seasonShape` / `blockPlan`, never assumed. Verified b
 | format | regular-season weeks | block ends | fantasy |
 |---|---|---|---|
 | NFL | 18 | 4, 9, 13, 18 | full season tested in fantasy-checkpoints.test.ts |
-| humans-only, 4 teams | 18 | 4, 9, 13, 18 | **refused**: 64 eligible players |
-| humans-only, 6 teams | 15 | 7, 15 | **refused**: 96 eligible players |
-| humans-only, 8 teams | 14 | 7, 14 | **refused**: 128 eligible players, under the 150 required |
+| humans-only, 4 teams | 18 | 4, 9, 13, 18 | **4 fantasy teams**; full season tested |
+| humans-only, 6 teams | 15 | 7, 15 | **6 fantasy teams**; full season tested |
+| humans-only, 8 teams | 14 | 7, 14 | **8 fantasy teams**; full season tested |
 | humans-only, 10 teams | 18 | 4, 9, 13, 18 | full season tested, and a complete real-path journey (below) |
-| humans-only, 12 teams | 22 | 11, 22 | full season tested (the non-18-week complete season) |
+| humans-only, 12 teams | 22 | 11, 22 | 10 fantasy teams (the cap); full season tested (a non-18-week season) |
 
-### Why 4-, 6- and 8-team leagues cannot hold the ten-team competition (a product decision, not a bug)
+### Small leagues: fewer fantasy teams (decided by the owner)
 
-Traced through the real humans-only flow (nine configurations, humans 2 to 10, `fantasyDraft` through the first regular-season advance): every NFL team
-contributes exactly **16 fantasy-eligible players** (3 QB, 4 RB, 6 WR, 3 TE; the rest of a 53-man roster is other positions). A humans-only league has 4, 6, 8,
-10 or more teams, so the eligible pool is **64, 96, 128, 160** or more (measured: 64/96/128/160 for 4/6/8/10 teams). The approved competition is ten fantasy teams of
-twelve players, each player on at most one roster: **120 picks**, and each team needs QB1 RB2 WR2 TE1 + FLEX, with caps (QB 3, RB 6, WR 6, TE 3).
-- 4 teams (64) and 6 teams (96) are below 120: the draft physically cannot fill.
-- 8 teams (128) clears 120 by 8, but the draft cannot finish: in 5 of 6 local runs the AI picked into a corner (`no legal pick for ai-4`; the three runs whose log I captured stopped at picks 110, 111 and 118) because the last teams need positions only the few leftover players do not have. A real league has the same shortage.
-- 10 teams (160) never failed. The rule enforced is therefore `pool >= 150` (120 x 1.25), an **empirical margin, not a proof**.
+Traced through the real humans-only flow: every NFL team contributes exactly **16 fantasy-eligible players** (3 QB, 4 RB, 6 WR, 3 TE), so a humans-only league of 4, 6, 8 or 10 teams holds
+64, 96, 128 or 160. The approved ten-team competition needs 120 picks and, measured, a pool at least 1.25x the picks: at 1.07x (8 teams drafting 10 teams' worth from 128) the AI draft
+got stuck at picks 110-118 in 5 of 6 runs; at 1.33x it never did. Of the options (keep refusing; fewer teams; smaller rosters; shared players; wider eligibility; a generated pool)
+the owner chose **fewer teams**. Roster size (12), lineup (QB, 2 RB, 2 WR, TE, FLEX + 5 bench), scoring, one player per roster and eligibility are unchanged.
 
-**Options** (none applied; approved lineup sizes, team counts and eligibility are unchanged, so these need a decision):
-1. *Keep refusing* (current). Simple and safe. A 4/6/8-team league never gets fantasy. Cost: those leagues, the smallest and likely the most casual, are excluded.
-2. *Fewer fantasy teams in small leagues* (e.g. 4 or 6 teams of 12 from 64/96 players). Fits the pool, but changes the approved ten-team structure, schedule balance and the 10-human limit.
-3. *Smaller rosters in small leagues* (fewer than 12 per team). Changes the approved 12-player rosters and lineup/bench sizes.
-4. *Let teams share players* in small leagues. Breaks the approved one-player-per-roster rule and the draft.
-5. *Widen eligibility* (K, DEF, more depth players or other positions). Changes the approved player eligibility, and the stat coverage is not there for K/DEF.
-6. *Draft from last season's or a generated pool* in small leagues. Breaks independence from the league's NFL rosters.
-Recommendation (not a decision): keep 1 until the owner chooses between 2 and 3 for small leagues.
-
+`sizeCompetition(pool)` picks the largest **even** number of fantasy teams, at most 10, with `teams x 12 <= pool / 1.25` and enough at each position for every team's starters: 4, 6, 8 or
+10 teams for 64, 96, 128 or 160+ players. It is stored at enablement as `fantasy_leagues.team_count` (default 10), re-checked when the draft starts (closing with a note if the league can
+no longer support it), and used for the draft length and snake order, the schedule (n/2 matchups a week), the enrollment cap (a league cannot enroll more people than it has fantasy teams),
+AI fill, standings and facts. Fewer than four teams' worth (under 60 eligible players) is refused in plain words. Tested: complete seasons for 4, 6, 8, 10 and 12 NFL teams (4, 6, 8, 10 and 10
+fantasy teams), each repeated four times for the small three with no stuck draft (12 of 12), plus pure tests of the sizing rule.
+A schedule of four or six teams repeats opponents sooner (three or five distinct rounds), which is inherent to a smaller league. 
 When a draft nevertheless cannot complete (`DraftStuckError`), fantasy closes with a note instead of failing its commit hook on every recovery. This branch is defensive and
-has **no test of its own**: the 150 rule keeps it unreachable in the formats here.
+has **no test of its own**: the margin keeps it unreachable in the formats here.
 
 ### The 8-team CI failure, as actually diagnosed
 
@@ -152,7 +146,7 @@ The first CI run of `4fef073` failed `fantasy-formats.test.ts` (8-team full seas
 and unproven. Reproduced locally in 5 of 6 runs (the three with captured logs are quoted): fantasy's row stayed `enrollment` with no note and `hook_version` 4 behind NFL version 5, and the
 server logged `a post-write hook failed and was skipped ... no legal pick for ai-4 at 111` (110, 118, 111 in different runs). So the guard that stopped it was the AI draft's own
 "no legal pick" error inside the commit hook (rolled back by the savepoint, retried by recovery, failing again), **not** the eligible-count guard (128 >= 120 passed it) and
-**not** contention. The NFL commit was unaffected. Fixes: the 150 rule, the stuck-draft closure, and a failure message in the test that names status, note, version and pool size.
+**not** contention. The NFL commit was unaffected. Fixes: a pool margin (now expressed as the competition size), the stuck-draft closure, and a failure message in the test that names status, note, version and pool size.
 
 ### The local `prepare-http.test.ts` failures (evidence, not a verdict)
 

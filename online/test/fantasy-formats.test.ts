@@ -114,23 +114,26 @@ describe("fantasy across league formats: plans come from the authoritative seaso
   }
 });
 
-describe("fantasy refuses a league too small to hold a ten-team draft", () => {
-  for (const n of [4, 6, 8]) {
-    maybe(`${n} teams: enablement is refused in plain words, and nothing is created`, async () => {
-      const fx = await makeLeague(`small${n}`, n);
-      await expect(enableFantasy(fx.leagueId, fx.users[0]!, true)).rejects.toThrow(/not available in a league this small/);
-      expect((await pool.query(`SELECT 1 FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rowCount).toBe(0);
+const FANTASY_TEAMS_OF: Record<string, number> = { nfl: 10, "4": 4, "6": 6, "8": 8, "10": 10, "12": 10 };
+
+describe("fantasy sizes its competition from the league's eligible players (16 per NFL team, 12 per fantasy team)", () => {
+  for (const n of [4, 6, 8, 10]) {
+    maybe(`${n} NFL teams: enablement stores a ${n}-team fantasy competition`, async () => {
+      const fx = await makeLeague(`size${n}`, n);
+      await enableFantasy(fx.leagueId, fx.users[0]!, true);
+      expect((await pool.query(`SELECT team_count FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rows[0].team_count).toBe(n);
     }, 120_000);
   }
 });
 
 describe("a complete season, finalized week by week, in every format that can hold fantasy", () => {
-  for (const key of (process.env.FORMAT_KEYS ?? "10,12").split(",")) {
+  for (const key of (process.env.FORMAT_KEYS ?? "4,6,8,10,12").split(",")) {
     maybe(`${key === "nfl" ? "NFL format" : `${key}-team humans-only`}: every scheduled week captured once, locks align, completion only after the last week`, async () => {
       const fx = await makeLeague(`full${key}`, key === "nfl" ? "nfl" : Number(key));
       await enableFantasy(fx.leagueId, fx.users[0]!, true);
       for (const u of fx.users) await enroll(fx.leagueId, u);
       const state = await readState(fx.leagueId);
+      const ft = FANTASY_TEAMS_OF[key]!; // fantasy teams in this format
       const plan = blockPlan(state);
       expect(plan).toEqual(EXPECTED[key]);
       const blocks = plan.ends.map((end, i) => [i === 0 ? 1 : plan.ends[i - 1]! + 1, end] as [number, number]);
@@ -149,7 +152,7 @@ describe("a complete season, finalized week by week, in every format that can ho
         expect(row, `fantasy row after block ${from}-${to}: ${JSON.stringify({ ...row, nflVersion, storedPool: eligible })}`).toMatchObject({ status: "active" });
         const weeks = await currentWeekFacts(fx.leagueId);
         expect([...new Set(weeks.map((w) => w.week))].sort((a, b) => a - b)).toEqual(Array.from({ length: lastEnd }, (_, i) => i + 1)); // exactly the weeks played so far
-        expect(weeks).toHaveLength(lastEnd * 10); // ten teams a week, each once
+        expect(weeks).toHaveLength(lastEnd * ft); // every fantasy team once a week
         expect((await readEvents(fx.leagueId)).filter((e) => e.kind === "week.finalized")).toHaveLength(lastEnd);
         // THE TIMELINE. Simulating a block locks it and finalizes its weeks, but does NOT disclose it: block k is disclosable only when
         // the advance that starts block k+1 commits (the same advance that finalizes block k+1's weeks), never in its own advance.
@@ -159,7 +162,7 @@ describe("a complete season, finalized week by week, in every format that can ho
         if (k > 0) {
           const e = disclosed[k - 1]!;
           expect(e.facts.every((x: any) => x.week >= blocks[k - 1]![0] && x.week <= blocks[k - 1]![1])).toBe(true);
-          expect(e.facts).toHaveLength((blocks[k - 1]![1] - blocks[k - 1]![0] + 1) * 10);
+          expect(e.facts).toHaveLength((blocks[k - 1]![1] - blocks[k - 1]![0] + 1) * ft);
           if (blocks[k - 1]![1] === seasonShape(state).deadlineWeek) expect(Number(e.exitVersion)).toBeLessThan(Number(nflVersion)); // left by entering the deadline stage, earlier
           else expect(e.exitVersion).toBe(nflVersion); // the checkpoint that left the block is the one that started this one
         }
@@ -192,8 +195,8 @@ describe("a complete season, finalized week by week, in every format that can ho
       const all = (await readEvents(fx.leagueId, 0, 500)).filter((e) => e.kind === "block.disclosable");
       expect(all.map((e) => [e.block!.first, e.block!.last])).toEqual(blocks);
       const lastEvent = all[all.length - 1]!;
-      expect(lastEvent.facts.filter((x: any) => x.kind === "fantasy-final")).toHaveLength(10);
-      expect(lastEvent.facts.filter((x: any) => x.kind === "fantasy-week")).toHaveLength((blocks[blocks.length - 1]![1] - blocks[blocks.length - 1]![0] + 1) * 10);
+      expect(lastEvent.facts.filter((x: any) => x.kind === "fantasy-final")).toHaveLength(ft);
+      expect(lastEvent.facts.filter((x: any) => x.kind === "fantasy-week")).toHaveLength((blocks[blocks.length - 1]![1] - blocks[blocks.length - 1]![0] + 1) * ft);
       expect((await pool.query(`SELECT count(*)::int AS n FROM fantasy_blocks WHERE league_id = $1 AND exit_version IS NOT NULL`, [fx.leagueId])).rows[0].n).toBe(blocks.length);
 
       // block locks align with the plan; each block was locked with its own statistics
@@ -201,17 +204,17 @@ describe("a complete season, finalized week by week, in every format that can ho
       expect(locked.map((b: any) => [b.first_week, b.last_week, b.stats_ok])).toEqual(blocks.map(([a, b]) => [a, b, true]));
       const statWeeks = (await pool.query<{ week: number }>(`SELECT DISTINCT week FROM fantasy_week_stats WHERE league_id = $1 ORDER BY week`, [fx.leagueId])).rows.map((r) => r.week);
       expect(statWeeks).toEqual(Array.from({ length: plan.weeks }, (_, i) => i + 1));
-      expect((await pool.query(`SELECT count(*)::int AS n FROM fantasy_week_facts WHERE league_id = $1`, [fx.leagueId])).rows[0].n).toBe(plan.weeks * 10); // no week twice, none missing
-      expect((await pool.query(`SELECT count(*)::int AS n FROM fantasy_lineups WHERE league_id = $1 AND locked_at IS NOT NULL`, [fx.leagueId])).rows[0].n).toBe(blocks.length * 10);
+      expect((await pool.query(`SELECT count(*)::int AS n FROM fantasy_week_facts WHERE league_id = $1`, [fx.leagueId])).rows[0].n).toBe(plan.weeks * ft); // no week twice, none missing
+      expect((await pool.query(`SELECT count(*)::int AS n FROM fantasy_lineups WHERE league_id = $1 AND locked_at IS NOT NULL`, [fx.leagueId])).rows[0].n).toBe(blocks.length * ft);
 
       // one season.completed, with ten unique ranks and the frozen membership
       const events = await readEvents(fx.leagueId);
       expect(events.filter((e) => e.kind === "season.completed")).toHaveLength(1);
       expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
       const season = await currentSeasonFacts(fx.leagueId);
-      expect(season.map((f) => f.rank).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      expect(season.map((f) => f.rank).sort((a, b) => a - b)).toEqual(Array.from({ length: ft }, (_, i) => i + 1));
       expect(season.every((f) => f.visibleAt.week === plan.weeks)).toBe(true);
-      expect(season.reduce((n, f) => n + f.wins + f.losses + f.ties, 0)).toBe(plan.weeks * 10); // every team played every scheduled week
+      expect(season.reduce((n, f) => n + f.wins + f.losses + f.ties, 0)).toBe(plan.weeks * ft); // every team played every scheduled week
       expect(season.filter((f) => f.owner.kind === "user").every((f) => f.memberAtCompletion === true)).toBe(true);
     }, 900_000);
   }

@@ -101,7 +101,7 @@ export function FantasyFootball() {
         compact
         title="Prototype · optional"
         heading="Fantasy Football"
-        sub={`${view?.season ?? s.season} season · ten teams · half-PPR · regular-season games only`}
+        sub={`${view?.season ?? s.season} season · ${view?.capacity?.total ?? 10} teams · half-PPR · regular-season games only`}
       />
       <Ticker
         stats={[
@@ -148,7 +148,7 @@ function Overview({ view, busy, act, leagueId }: { view: FantasyView; busy: bool
     return (
       <div>
         <h2>Fantasy football is off in this league</h2>
-        <p>It is an optional extra: a ten-team competition scored from the NFL games this league plays. It never affects the NFL league itself.</p>
+        <p>It is an optional extra: a competition of up to ten fantasy teams (fewer in a league with fewer NFL teams) scored from the NFL games this league plays. It never affects the NFL league itself.</p>
         {view.isCommissioner ? (
           <>
             <p>Only the commissioner can switch it on, and only before the regular season starts.</p>

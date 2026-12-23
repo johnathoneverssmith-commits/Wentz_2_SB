@@ -101,7 +101,11 @@ export function snakeSlot(overallPick: number, teams = FANTASY_TEAMS): { round: 
   return { round: round + 1, slot: round % 2 === 0 ? i : teams - 1 - i };
 }
 
-export const TOTAL_PICKS = FANTASY_TEAMS * ROSTER_SIZE; // 120
+export const TOTAL_PICKS = FANTASY_TEAMS * ROSTER_SIZE; // 120, for the full ten-team competition
+/** The picks of a draft with `teams` fantasy teams. */
+export const totalPicks = (teams: number): number => teams * ROSTER_SIZE;
+/** The fewest fantasy teams a competition can have: 4 (a four-team humans-only league). */
+export const MIN_FANTASY_TEAMS = 4;
 
 // ---------------------------------------------------------------------------------------------
 // seeded randomness (for draft order and for AI preference noise)
