@@ -94,8 +94,11 @@ online replays are refused. Bundle whatever is approved into one engine change.
 
 ## Design proposals (Lead 4)
 
-Recommendations, not defects, and not part of the integration branch. Basis: `57f51164`, one seeded league (seed 4242, BAL, week 17) at 1440 and
-390 px. Benefits are Lead 4's judgement, not tested with players; Lead 3 has not verified the measurements. **Every entry needs owner approval.** Cost is relative.
+Recommendations, not defects. Kept separable from the audit fixes at integration. Basis: `57f51164`, one seeded league (seed 4242, BAL, week 17) at 1440 and
+390 px. Benefits are Lead 4's judgement, not tested with players; Lead 3 has not verified the measurements. Cost is relative.
+
+**Approval** (given by the owner in Lead 4's session, 23 December): build only DESIGN-01 (moving existing blocks), DESIGN-03 (persistent Save),
+DESIGN-04, DESIGN-05 (phone rows) and DESIGN-06, by Lead 2. Everything else still needs approval, and merging or deploying was not included.
 
 | ID | Proposal | Screens | Benefit | Cost | Risk | Depends on |
 |---|---|---|---|---|---|---|
