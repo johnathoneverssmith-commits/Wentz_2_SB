@@ -31,6 +31,38 @@ interface Fixtures {
   noSurprises: void;
 }
 
+/**
+ * Make sure the seeded league is really in localStorage before the app first loads.
+ *
+ * Playwright seeds `storageState` from a page it then closes, and Chromium can lose a value this large (megabytes) when
+ * that page goes away: the small key arrives and the league does not (1 to 15 in 100 contexts here, more under load).
+ * The app then starts a new league and the test fails with "no saved league", or worse, runs on the wrong one.
+ * So look from a blank page on the same origin, write it again if it is missing, and only accept what a second page sees.
+ */
+async function confirmSeed(context: BrowserContext, origin: string, save: string): Promise<void> {
+  const url = `${origin}/__e2e-seed`;
+  await context.route(url, (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  try {
+    const writer = await context.newPage();
+    await writer.goto(url);
+    const held = await writer.evaluate((k) => localStorage.getItem(k)?.length ?? -1, SAVE_KEY);
+    if (held !== save.length) await writer.evaluate(([k, v]) => localStorage.setItem(k, v), [SAVE_KEY, save] as [string, string]);
+    // the writer stays open until another page can see the value: closing it early is what loses it
+    await expect(async () => {
+      const reader = await context.newPage();
+      try {
+        await reader.goto(url);
+        expect(await reader.evaluate((k) => localStorage.getItem(k)?.length ?? -1, SAVE_KEY), "the seeded league reached the browser's storage").toBe(save.length);
+      } finally {
+        await reader.close();
+      }
+    }).toPass({ timeout: 15_000 });
+    await writer.close();
+  } finally {
+    await context.unroute(url);
+  }
+}
+
 export const test = base.extend<Options & Fixtures>({
   fixtureName: [null, { option: true }],
   allowAnyBlocked: [false, { option: true }],
@@ -74,6 +106,7 @@ export const test = base.extend<Options & Fixtures>({
       },
     });
     blockedByContext.set(context, await guardContext(context, origin));
+    if (fixture) await confirmSeed(context, origin, fixture.save);
     await use(context);
     await context.close();
   },
