@@ -37,9 +37,9 @@ are not approved.
 | 4 | Game Day | "hide injuries and other scores until your final" | Your injury report and other games' scores appear once you reach your final |
 | 5 | Draft room, phone | "use compact draft rows on phones" | More players fit on a phone screen |
 
-**Open question on 3.** `design-review.html` also moves the six head-to-heads ("Where
-the game is won"). The message the owner answered names only the stakes. The
-head-to-heads stay where they are until the owner says otherwise.
+**Decided on 3: move only the stakes.** `design-review.html` also moves the six
+head-to-heads ("Where the game is won"). The owner chose not to: that block stays where
+it is.
 
 **Suggestions, not approved requirements:** a Save bar fixed to the bottom; keeping
 Reset and the saved status visible too; new Game Day masthead wording; a 55 px row
