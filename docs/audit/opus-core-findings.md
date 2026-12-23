@@ -83,7 +83,7 @@ online replays are refused. Bundle whatever is approved into one engine change.
 - **101**: forced state, 4,000 paired runs a cell: win rate kicking vs going for two is 0% vs 25% at 0:00, 5.5% vs 23% at 1:55. Occurs in 33 of 4,800 games. `engine-gameplan-levers.test.ts` pins the kick, so it is recorded policy.
 - **102**: `endHalfFg()`, fourth quarter, 6 seconds or less: 214 of 4,800 games.
 - **103**: `hurryUp()` tests a lead of 8 or less: 946 of 4,800 games; rarely changes the winner.
-- **104**: 77 punts at 1:00 or less while trailing in 3,000 games, 30 by one-score teams; every one of those games was lost.
+- **104**: 92 punts at 1:00 or less while trailing in 3,000 games, 30 by one-score teams and 62 by teams down 9 or more; all were lost (corrected by Lead 2 from 77).
 
 ## Design proposals (Lead 4)
 
