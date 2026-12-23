@@ -1,8 +1,18 @@
 # Smaller fantasy competitions and placement mappings
 
 Analysis only; nothing is retuned or implemented. **The owner approved the scope only** (2026-12-23): small
-humans-only leagues may use fewer fantasy teams when their player pool cannot support ten. **No sizing rule and no
-smaller reward table is approved.** The code supports only ten teams, so **every figure for 4, 6 or 8 fantasy teams is
+humans-only leagues may use fewer fantasy teams when their player pool cannot support ten.
+
+**Placement mapping E (equal area) is APPROVED for first-playtest modelling and playtesting only**, for F < 10 fantasy
+teams, leaving F = 10 as approved. Reference: owner reply "Approve equal-area, but don't commit yet",
+2026-12-23T14:43:30Z, message `382c2d0c-ba87-8b66-b431-f0be59bb8f9d`, in the designer's session. T and Q below are
+kept for comparison only.
+
+Each of these is separate and **not approved**: competition sizing; odd team counts and byes; season-length
+normalisation (weekly pay stays win 20, tie 10, loss 5, high score +10, unnormalised); any change to the equal
+240 allowance; the flat +300 top-up of `docs/ECONOMY_SMALL_LEAGUES.md`.
+
+The code supports only ten teams, so **every figure for 4, 6 or 8 fantasy teams is
 fantasy forced on.** Futures are not modelled.
 
 - **PROJECTION:** arithmetic from the rules, equal-skill teams, ties ignored.
@@ -77,12 +87,12 @@ Median spendable balance at the end of season 10, **every fantasy seat human** (
 - A minimum of three participants is an unapproved implementation default; if it stands, betting rows with one or two
   humans would not occur.
 
-## My reading (not approved)
+## My reading, written before the approval
 
 E does what it says: the same expected placement, 54, at every size, and the least issuance. It also leaves the 6 and
 8-team leagues furthest behind, because nothing offsets their fewer weeks. T ends closest to the ten-team season total
-at 6 and 8 teams but is generous at 4. Choose E if equal placement opportunity is the principle, T if closer season
-totals matter more. The approved weekly amounts and allowance are the same in all cases.
+at 6 and 8 teams but is generous at 4. E was chosen (playtest only); it keeps placement opportunity equal, and T would have kept
+season totals closer. The approved weekly amounts and allowance are the same in all cases.
 
 ## Limitations
 
