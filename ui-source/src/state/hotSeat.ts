@@ -235,6 +235,13 @@ export function takeNewJob(s: LeagueState, gmId: string, teamCode: string): JobR
   entry.chosen = teamCode;
   // the team they took loses its CPU GM; the one they left hires one
   syncAiGms(s);
+  // a small league can fire two GMs with one job open: whoever has nothing
+  // left on their list gets what is open now, the team just vacated included,
+  // or they could never check in
+  for (const e of awaitingNewJob(s)) {
+    if (e.options.some((c) => s.teams[c]?.controlledBy.kind === "ai")) continue;
+    e.options = openJobs(s, e.teamCode);
+  }
   return { ok: true, teamCode, left };
 }
 
