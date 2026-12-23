@@ -288,7 +288,7 @@ export function TradeProposal() {
                   <button
                     className="btn-primary"
                     disabled={responding !== null || tradingClosed || pastDeadline}
-                    title={tradingClosed ? "Trades complete at the next break in the season" : pastDeadline ? PAST_DEADLINE_MESSAGE : undefined}
+                    title={tradingClosed ? TRADE_WINDOW_MESSAGE : pastDeadline ? PAST_DEADLINE_MESSAGE : undefined}
                     onClick={() => {
                       // a trade can't be undone: say what goes each way first
                       setAccepting(o.id);
@@ -334,9 +334,8 @@ export function TradeProposal() {
       )}
       {tradingClosed && (
         <div className="notice" role="status" style={{ margin: "14px 26px 0" }}>
-          Trading is closed while this stretch of the season plays out — the games are already
-          decided with today&rsquo;s rosters. It opens again at the trade deadline and in the
-          offseason.
+          Trades are made once a season, in the Trade Deadline room, on your turn. The rest of the
+          year this page is for the history and for seeing what a package is worth.
         </div>
       )}
 
