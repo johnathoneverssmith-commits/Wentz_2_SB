@@ -1,0 +1,3750 @@
+{
+ "spec_sha": "a4518e3097718b69b7fd4504808587dd75a8031c",
+ "seed": 20261222,
+ "leagues": 600,
+ "seasons": 10,
+ "approved": false,
+ "futures_modelled": false,
+ "options": {
+  "none": {},
+  "allowance_390": {
+   "allowance_total": 390
+  },
+  "allowance_540": {
+   "allowance_total": 540
+  },
+  "results": {
+   "own_results": true
+  },
+  "results_placement": {
+   "own_results": true,
+   "own_place": true
+  },
+  "results|strength_sd0": {
+   "own_results": true,
+   "nfl_sd": 0.0,
+   "nfl_edge": 0.0
+  },
+  "results|strength_sd7": {
+   "own_results": true,
+   "nfl_sd": 7.0
+  },
+  "results|event_boost": {
+   "own_results": true,
+   "event_boost": 1.9
+  },
+  "results|betting": {
+   "own_results": true,
+   "betting": true
+  },
+  "allowance_540|betting": {
+   "allowance_total": 540,
+   "betting": true
+  }
+ },
+ "mixes": {
+  "4": [
+   "engaged",
+   "skilled",
+   "weak",
+   "inactive"
+  ],
+  "6": [
+   "casual",
+   "engaged",
+   "skilled",
+   "weak",
+   "hoarder",
+   "inactive"
+  ],
+  "8": [
+   "casual",
+   "casual",
+   "engaged",
+   "engaged",
+   "skilled",
+   "weak",
+   "hoarder",
+   "inactive"
+  ]
+ },
+ "results": {
+  "benchmark|10|all_engaged": {
+   "gini_season10": 0.078,
+   "users": {
+    "engaged": {
+     "tickets": 3.0,
+     "weekly": 243.0,
+     "place": 54,
+     "gross": 537.02,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      605,
+      852,
+      1057
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 3.0,
+     "weekly": 243.0,
+     "place": 54,
+     "gross": 537.02,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      605,
+      852,
+      1057
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "benchmark|10|mixed": {
+   "gini_season10": 0.119,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 233.86,
+     "place": 40.76,
+     "gross": 514.62,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1552,
+      1643,
+      1796
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3,
+     "weekly": 249.94,
+     "place": 61.79,
+     "gross": 551.73,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      720,
+      890,
+      1093
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 3.0,
+     "weekly": 210.34,
+     "place": 20.27,
+     "gross": 471.5,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      195,
+      465,
+      801
+     ],
+     "tickets_se": 0.001
+    },
+    "skilled": {
+     "tickets": 3,
+     "weekly": 276.2,
+     "place": 99.79,
+     "gross": 615.99,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      854,
+      1016,
+      1212
+     ],
+     "tickets_se": 0.0
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 250.2,
+     "place": 62.3,
+     "gross": 552.5,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1580,
+      1706,
+      1892
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.67,
+     "weekly": 242.84,
+     "place": 54.79,
+     "gross": 537.78,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      680,
+      1249,
+      1677
+     ],
+     "tickets_se": 0.023
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 236.53,
+     "place": 43.84,
+     "gross": 520.37,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1286,
+      1380,
+      1544
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "none|4|all_engaged": {
+   "gini_season10": 0.0,
+   "users": {
+    "engaged": {
+     "tickets": 2.11,
+     "weekly": 0,
+     "place": 0,
+     "gross": 304,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.11,
+     "weekly": 0,
+     "place": 0,
+     "gross": 304,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_390|4|all_engaged": {
+   "gini_season10": 0.0,
+   "users": {
+    "engaged": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 393.8,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      58,
+      58,
+      58
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 393.8,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      58,
+      58,
+      58
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_540|4|all_engaged": {
+   "gini_season10": 0.0,
+   "users": {
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|4|all_engaged": {
+   "gini_season10": 0.153,
+   "users": {
+    "engaged": {
+     "tickets": 2.99,
+     "weekly": 271.58,
+     "place": 0,
+     "gross": 512.04,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      280,
+      824,
+      978
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.99,
+     "weekly": 271.58,
+     "place": 0,
+     "gross": 512.04,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      280,
+      824,
+      978
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results_placement|4|all_engaged": {
+   "gini_season10": 0.045,
+   "users": {
+    "engaged": {
+     "tickets": 3,
+     "weekly": 271.58,
+     "place": 115,
+     "gross": 626.59,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      844,
+      1018,
+      1287
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 3,
+     "weekly": 271.58,
+     "place": 115,
+     "gross": 626.59,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      844,
+      1018,
+      1287
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|strength_sd0|4|all_engaged": {
+   "gini_season10": 0.028,
+   "users": {
+    "engaged": {
+     "tickets": 3,
+     "weekly": 271.6,
+     "place": 0,
+     "gross": 511.6,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      727,
+      831,
+      906
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 3,
+     "weekly": 271.6,
+     "place": 0,
+     "gross": 511.6,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      727,
+      831,
+      906
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|strength_sd7|4|all_engaged": {
+   "gini_season10": 0.224,
+   "users": {
+    "engaged": {
+     "tickets": 2.97,
+     "weekly": 271.53,
+     "place": 0,
+     "gross": 513.04,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      175,
+      819,
+      1033
+     ],
+     "tickets_se": 0.002
+    },
+    "everyone": {
+     "tickets": 2.97,
+     "weekly": 271.53,
+     "place": 0,
+     "gross": 513.04,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      175,
+      819,
+      1033
+     ],
+     "tickets_se": 0.002
+    }
+   }
+  },
+  "results|event_boost|4|all_engaged": {
+   "gini_season10": 0.155,
+   "users": {
+    "engaged": {
+     "tickets": 2.99,
+     "weekly": 271.59,
+     "place": 0,
+     "gross": 512.01,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      280,
+      825,
+      978
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.99,
+     "weekly": 271.59,
+     "place": 0,
+     "gross": 512.01,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      280,
+      825,
+      978
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results|betting|4|all_engaged": {
+   "gini_season10": 0.236,
+   "users": {
+    "engaged": {
+     "tickets": 2.94,
+     "weekly": 271.54,
+     "place": 0,
+     "gross": 513.85,
+     "bet_net": -32.55,
+     "end_p10_p50_p90": [
+      200,
+      484,
+      945
+     ],
+     "tickets_se": 0.002
+    },
+    "everyone": {
+     "tickets": 2.94,
+     "weekly": 271.54,
+     "place": 0,
+     "gross": 513.85,
+     "bet_net": -32.55,
+     "end_p10_p50_p90": [
+      200,
+      484,
+      945
+     ],
+     "tickets_se": 0.002
+    }
+   }
+  },
+  "allowance_540|betting|4|all_engaged": {
+   "gini_season10": 0.179,
+   "users": {
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -36.24,
+     "end_p10_p50_p90": [
+      228,
+      670,
+      974
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -36.24,
+     "end_p10_p50_p90": [
+      228,
+      670,
+      974
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "none|4|mixed": {
+   "gini_season10": 0.477,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1199,
+      1199,
+      1199
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.11,
+     "weekly": 0,
+     "place": 0,
+     "gross": 304,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 2.11,
+     "weekly": 0,
+     "place": 0,
+     "gross": 304,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 2.11,
+     "weekly": 0,
+     "place": 0,
+     "gross": 304,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.58,
+     "weekly": 0,
+     "place": 0,
+     "gross": 288,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      1199
+     ],
+     "tickets_se": 0.019
+    }
+   }
+  },
+  "allowance_390|4|mixed": {
+   "gini_season10": 0.609,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1449,
+      1449,
+      1449
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 393.8,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      58,
+      58,
+      58
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 393.8,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      58,
+      58,
+      58
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 393.8,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      58,
+      58,
+      58
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.08,
+     "weekly": 0,
+     "place": 0,
+     "gross": 392.85,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      58,
+      58,
+      1449
+     ],
+     "tickets_se": 0.025
+    }
+   }
+  },
+  "allowance_540|4|mixed": {
+   "gini_season10": 0.065,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1699,
+      1699,
+      1699
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.25,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      1699
+     ],
+     "tickets_se": 0.027
+    }
+   }
+  },
+  "results|4|mixed": {
+   "gini_season10": 0.191,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 258.44,
+     "place": 0,
+     "gross": 498.44,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1515,
+      1626,
+      1760
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3.0,
+     "weekly": 280.93,
+     "place": 0,
+     "gross": 521.21,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      365,
+      854,
+      983
+     ],
+     "tickets_se": 0.001
+    },
+    "weak": {
+     "tickets": 2.96,
+     "weekly": 227.47,
+     "place": 0,
+     "gross": 469.85,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      130,
+      435,
+      899
+     ],
+     "tickets_se": 0.003
+    },
+    "skilled": {
+     "tickets": 3.0,
+     "weekly": 319.56,
+     "place": 0,
+     "gross": 559.59,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      751,
+      935,
+      1046
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.24,
+     "weekly": 271.6,
+     "place": 0,
+     "gross": 512.27,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      245,
+      908,
+      1648
+     ],
+     "tickets_se": 0.026
+    }
+   }
+  },
+  "results_placement|4|mixed": {
+   "gini_season10": 0.091,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 258.44,
+     "place": 103.6,
+     "gross": 602.04,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1632,
+      1774,
+      2000
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3,
+     "weekly": 280.93,
+     "place": 118.71,
+     "gross": 639.64,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      866,
+      1048,
+      1284
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 3.0,
+     "weekly": 227.47,
+     "place": 89.4,
+     "gross": 556.93,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      555,
+      887,
+      1116
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 3,
+     "weekly": 319.56,
+     "place": 148.29,
+     "gross": 707.86,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      964,
+      1207,
+      1378
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.25,
+     "weekly": 271.6,
+     "place": 115,
+     "gross": 626.62,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      830,
+      1139,
+      1814
+     ],
+     "tickets_se": 0.027
+    }
+   }
+  },
+  "results|strength_sd0|4|mixed": {
+   "gini_season10": 0.086,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 271.82,
+     "place": 0,
+     "gross": 511.82,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1588,
+      1650,
+      1720
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3,
+     "weekly": 271.83,
+     "place": 0,
+     "gross": 511.83,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      715,
+      835,
+      906
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 3,
+     "weekly": 270.57,
+     "place": 0,
+     "gross": 510.57,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      720,
+      830,
+      898
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 3,
+     "weekly": 272.17,
+     "place": 0,
+     "gross": 512.17,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      727,
+      834,
+      903
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.25,
+     "weekly": 271.6,
+     "place": 0,
+     "gross": 511.6,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      741,
+      859,
+      1661
+     ],
+     "tickets_se": 0.027
+    }
+   }
+  },
+  "results|strength_sd7|4|mixed": {
+   "gini_season10": 0.228,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 260.55,
+     "place": 0,
+     "gross": 500.55,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1467,
+      1621,
+      1812
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.98,
+     "weekly": 279.35,
+     "place": 0,
+     "gross": 520.61,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      180,
+      841,
+      1046
+     ],
+     "tickets_se": 0.003
+    },
+    "weak": {
+     "tickets": 2.92,
+     "weekly": 231.95,
+     "place": 0,
+     "gross": 475.36,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      110,
+      430,
+      969
+     ],
+     "tickets_se": 0.006
+    },
+    "skilled": {
+     "tickets": 2.99,
+     "weekly": 314.2,
+     "place": 0,
+     "gross": 554.65,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      335,
+      924,
+      1087
+     ],
+     "tickets_se": 0.002
+    },
+    "everyone": {
+     "tickets": 2.22,
+     "weekly": 271.51,
+     "place": 0,
+     "gross": 512.79,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      185,
+      923,
+      1657
+     ],
+     "tickets_se": 0.026
+    }
+   }
+  },
+  "results|event_boost|4|mixed": {
+   "gini_season10": 0.158,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 218.78,
+     "place": 0,
+     "gross": 458.78,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1458,
+      1559,
+      1677
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3.0,
+     "weekly": 293.95,
+     "place": 0,
+     "gross": 534.12,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      510,
+      886,
+      1016
+     ],
+     "tickets_se": 0.001
+    },
+    "weak": {
+     "tickets": 2.98,
+     "weekly": 241.04,
+     "place": 0,
+     "gross": 482.5,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      170,
+      580,
+      931
+     ],
+     "tickets_se": 0.003
+    },
+    "skilled": {
+     "tickets": 3.0,
+     "weekly": 332.5,
+     "place": 0,
+     "gross": 572.51,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      823,
+      953,
+      1070
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.24,
+     "weekly": 271.57,
+     "place": 0,
+     "gross": 511.98,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      345,
+      935,
+      1580
+     ],
+     "tickets_se": 0.026
+    }
+   }
+  },
+  "results|betting|4|mixed": {
+   "gini_season10": 0.261,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 259.72,
+     "place": 0,
+     "gross": 499.72,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1512,
+      1628,
+      1748
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.95,
+     "weekly": 279.82,
+     "place": 0,
+     "gross": 521.75,
+     "bet_net": -34.68,
+     "end_p10_p50_p90": [
+      223,
+      532,
+      972
+     ],
+     "tickets_se": 0.005
+    },
+    "weak": {
+     "tickets": 2.81,
+     "weekly": 227.69,
+     "place": 0,
+     "gross": 473.65,
+     "bet_net": -36.3,
+     "end_p10_p50_p90": [
+      164,
+      269,
+      593
+     ],
+     "tickets_se": 0.008
+    },
+    "skilled": {
+     "tickets": 3.0,
+     "weekly": 319.09,
+     "place": 0,
+     "gross": 559.14,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      740,
+      936,
+      1041
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.19,
+     "weekly": 271.58,
+     "place": 0,
+     "gross": 513.57,
+     "bet_net": -17.74,
+     "end_p10_p50_p90": [
+      219,
+      857,
+      1649
+     ],
+     "tickets_se": 0.026
+    }
+   }
+  },
+  "allowance_540|betting|4|mixed": {
+   "gini_season10": 0.23,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1699,
+      1699,
+      1699
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -36.73,
+     "end_p10_p50_p90": [
+      238,
+      663,
+      961
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -49.16,
+     "end_p10_p50_p90": [
+      128,
+      316,
+      925
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.25,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -21.47,
+     "end_p10_p50_p90": [
+      220,
+      899,
+      1699
+     ],
+     "tickets_se": 0.027
+    }
+   }
+  },
+  "none|6|all_engaged": {
+   "gini_season10": 0.0,
+   "users": {
+    "engaged": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_390|6|all_engaged": {
+   "gini_season10": 0.0,
+   "users": {
+    "engaged": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      20
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      20
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_540|6|all_engaged": {
+   "gini_season10": 0.0,
+   "users": {
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|6|all_engaged": {
+   "gini_season10": 0.273,
+   "users": {
+    "engaged": {
+     "tickets": 2.93,
+     "weekly": 213.79,
+     "place": 0,
+     "gross": 453.79,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      175,
+      345,
+      799
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.93,
+     "weekly": 213.79,
+     "place": 0,
+     "gross": 453.79,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      175,
+      345,
+      799
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results_placement|6|all_engaged": {
+   "gini_season10": 0.149,
+   "users": {
+    "engaged": {
+     "tickets": 2.99,
+     "weekly": 213.79,
+     "place": 86.67,
+     "gross": 540.46,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      305,
+      862,
+      1119
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.99,
+     "weekly": 213.79,
+     "place": 86.67,
+     "gross": 540.46,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      305,
+      862,
+      1119
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results|strength_sd0|6|all_engaged": {
+   "gini_season10": 0.148,
+   "users": {
+    "engaged": {
+     "tickets": 2.99,
+     "weekly": 213.81,
+     "place": 0,
+     "gross": 453.81,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      225,
+      350,
+      495
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.99,
+     "weekly": 213.81,
+     "place": 0,
+     "gross": 453.81,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      225,
+      350,
+      495
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results|strength_sd7|6|all_engaged": {
+   "gini_season10": 0.31,
+   "users": {
+    "engaged": {
+     "tickets": 2.89,
+     "weekly": 213.76,
+     "place": 0,
+     "gross": 453.76,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      155,
+      340,
+      881
+     ],
+     "tickets_se": 0.002
+    },
+    "everyone": {
+     "tickets": 2.89,
+     "weekly": 213.76,
+     "place": 0,
+     "gross": 453.76,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      155,
+      340,
+      881
+     ],
+     "tickets_se": 0.002
+    }
+   }
+  },
+  "results|event_boost|6|all_engaged": {
+   "gini_season10": 0.273,
+   "users": {
+    "engaged": {
+     "tickets": 2.93,
+     "weekly": 213.79,
+     "place": 0,
+     "gross": 453.79,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      180,
+      355,
+      805
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.93,
+     "weekly": 213.79,
+     "place": 0,
+     "gross": 453.79,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      180,
+      355,
+      805
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results|betting|6|all_engaged": {
+   "gini_season10": 0.24,
+   "users": {
+    "engaged": {
+     "tickets": 2.84,
+     "weekly": 213.79,
+     "place": 0,
+     "gross": 453.79,
+     "bet_net": -14.73,
+     "end_p10_p50_p90": [
+      173,
+      339,
+      716
+     ],
+     "tickets_se": 0.002
+    },
+    "everyone": {
+     "tickets": 2.84,
+     "weekly": 213.79,
+     "place": 0,
+     "gross": 453.79,
+     "bet_net": -14.73,
+     "end_p10_p50_p90": [
+      173,
+      339,
+      716
+     ],
+     "tickets_se": 0.002
+    }
+   }
+  },
+  "allowance_540|betting|6|all_engaged": {
+   "gini_season10": 0.082,
+   "users": {
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -18.17,
+     "end_p10_p50_p90": [
+      569,
+      812,
+      992
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -18.17,
+     "end_p10_p50_p90": [
+      569,
+      812,
+      992
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "none|6|mixed": {
+   "gini_season10": 0.396,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1199,
+      1199,
+      1199
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1199,
+      1199,
+      1199
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      1199
+     ],
+     "tickets_se": 0.012
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      932,
+      932,
+      932
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_390|6|mixed": {
+   "gini_season10": 0.492,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1449,
+      1449,
+      1449
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      20
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      20
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      20
+     ],
+     "tickets_se": 0.0
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1449,
+      1449,
+      1449
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.56,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      1449
+     ],
+     "tickets_se": 0.021
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1182,
+      1182,
+      1182
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_540|6|mixed": {
+   "gini_season10": 0.079,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1699,
+      1699,
+      1699
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1699,
+      1699,
+      1699
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      1699
+     ],
+     "tickets_se": 0.023
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1432,
+      1432,
+      1432
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|6|mixed": {
+   "gini_season10": 0.254,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 206.94,
+     "place": 0,
+     "gross": 446.94,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1455,
+      1542,
+      1633
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.94,
+     "weekly": 218.38,
+     "place": 0,
+     "gross": 458.38,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      185,
+      375,
+      830
+     ],
+     "tickets_se": 0.004
+    },
+    "weak": {
+     "tickets": 2.83,
+     "weekly": 184.26,
+     "place": 0,
+     "gross": 424.26,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      140,
+      250,
+      490
+     ],
+     "tickets_se": 0.007
+    },
+    "skilled": {
+     "tickets": 2.98,
+     "weekly": 245.21,
+     "place": 0,
+     "gross": 485.21,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      265,
+      660,
+      903
+     ],
+     "tickets_se": 0.002
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 217.43,
+     "place": 0,
+     "gross": 457.43,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1472,
+      1560,
+      1662
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.63,
+     "weekly": 213.8,
+     "place": 0,
+     "gross": 453.8,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      215,
+      997,
+      1589
+     ],
+     "tickets_se": 0.022
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 210.6,
+     "place": 0,
+     "gross": 450.6,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1197,
+      1283,
+      1381
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results_placement|6|mixed": {
+   "gini_season10": 0.149,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 206.94,
+     "place": 78.82,
+     "gross": 525.76,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1508,
+      1654,
+      1871
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.99,
+     "weekly": 218.38,
+     "place": 90.14,
+     "gross": 548.51,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      380,
+      877,
+      1127
+     ],
+     "tickets_se": 0.002
+    },
+    "weak": {
+     "tickets": 2.94,
+     "weekly": 184.26,
+     "place": 58.3,
+     "gross": 482.56,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      205,
+      550,
+      938
+     ],
+     "tickets_se": 0.005
+    },
+    "skilled": {
+     "tickets": 3.0,
+     "weekly": 245.21,
+     "place": 119.86,
+     "gross": 605.06,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      754,
+      995,
+      1218
+     ],
+     "tickets_se": 0.001
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 217.43,
+     "place": 90.2,
+     "gross": 547.64,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1534,
+      1690,
+      1949
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.66,
+     "weekly": 213.8,
+     "place": 86.67,
+     "gross": 540.47,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      470,
+      1243,
+      1756
+     ],
+     "tickets_se": 0.023
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 210.6,
+     "place": 82.68,
+     "gross": 533.28,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1252,
+      1401,
+      1637
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|strength_sd0|6|mixed": {
+   "gini_season10": 0.274,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 213.12,
+     "place": 0,
+     "gross": 453.12,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1500,
+      1554,
+      1608
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.99,
+     "weekly": 213.62,
+     "place": 0,
+     "gross": 453.62,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      235,
+      340,
+      495
+     ],
+     "tickets_se": 0.001
+    },
+    "weak": {
+     "tickets": 2.99,
+     "weekly": 213.72,
+     "place": 0,
+     "gross": 453.72,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      235,
+      345,
+      495
+     ],
+     "tickets_se": 0.002
+    },
+    "skilled": {
+     "tickets": 2.99,
+     "weekly": 214.36,
+     "place": 0,
+     "gross": 454.36,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      225,
+      355,
+      490
+     ],
+     "tickets_se": 0.001
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 213.86,
+     "place": 0,
+     "gross": 453.86,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1503,
+      1551,
+      1608
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.66,
+     "weekly": 213.82,
+     "place": 0,
+     "gross": 453.82,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      270,
+      755,
+      1575
+     ],
+     "tickets_se": 0.023
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 214.2,
+     "place": 0,
+     "gross": 454.2,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1238,
+      1289,
+      1348
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|strength_sd7|6|mixed": {
+   "gini_season10": 0.253,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 208.35,
+     "place": 0,
+     "gross": 448.35,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1429,
+      1540,
+      1674
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.89,
+     "weekly": 217.22,
+     "place": 0,
+     "gross": 457.22,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      155,
+      365,
+      896
+     ],
+     "tickets_se": 0.007
+    },
+    "weak": {
+     "tickets": 2.81,
+     "weekly": 189.26,
+     "place": 0,
+     "gross": 429.26,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      135,
+      255,
+      785
+     ],
+     "tickets_se": 0.008
+    },
+    "skilled": {
+     "tickets": 2.94,
+     "weekly": 241.43,
+     "place": 0,
+     "gross": 481.43,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      185,
+      635,
+      927
+     ],
+     "tickets_se": 0.005
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 215.48,
+     "place": 0,
+     "gross": 455.48,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1435,
+      1555,
+      1693
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.61,
+     "weekly": 213.74,
+     "place": 0,
+     "gross": 453.74,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      205,
+      1055,
+      1601
+     ],
+     "tickets_se": 0.022
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 210.67,
+     "place": 0,
+     "gross": 450.67,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1156,
+      1273,
+      1423
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|event_boost|6|mixed": {
+   "gini_season10": 0.206,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 181.9,
+     "place": 0,
+     "gross": 421.9,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1424,
+      1498,
+      1593
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.98,
+     "weekly": 239.16,
+     "place": 0,
+     "gross": 479.16,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      245,
+      585,
+      884
+     ],
+     "tickets_se": 0.003
+    },
+    "weak": {
+     "tickets": 2.9,
+     "weekly": 203.22,
+     "place": 0,
+     "gross": 443.22,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      170,
+      290,
+      675
+     ],
+     "tickets_se": 0.005
+    },
+    "skilled": {
+     "tickets": 3.0,
+     "weekly": 265.24,
+     "place": 0,
+     "gross": 505.24,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      375,
+      815,
+      923
+     ],
+     "tickets_se": 0.001
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 191.42,
+     "place": 0,
+     "gross": 431.42,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1442,
+      1519,
+      1607
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.65,
+     "weekly": 213.79,
+     "place": 0,
+     "gross": 453.79,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      270,
+      1025,
+      1544
+     ],
+     "tickets_se": 0.023
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 201.79,
+     "place": 0,
+     "gross": 441.79,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1178,
+      1264,
+      1370
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|betting|6|mixed": {
+   "gini_season10": 0.259,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 207.4,
+     "place": 0,
+     "gross": 447.4,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1458,
+      1543,
+      1636
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.86,
+     "weekly": 218.7,
+     "place": 0,
+     "gross": 458.7,
+     "bet_net": -15.55,
+     "end_p10_p50_p90": [
+      183,
+      358,
+      724
+     ],
+     "tickets_se": 0.007
+    },
+    "weak": {
+     "tickets": 2.67,
+     "weekly": 184.31,
+     "place": 0,
+     "gross": 424.31,
+     "bet_net": -19.98,
+     "end_p10_p50_p90": [
+      139,
+      267,
+      434
+     ],
+     "tickets_se": 0.008
+    },
+    "skilled": {
+     "tickets": 2.98,
+     "weekly": 244.02,
+     "place": 0,
+     "gross": 484.02,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      245,
+      650,
+      887
+     ],
+     "tickets_se": 0.003
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 217.86,
+     "place": 0,
+     "gross": 457.86,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1477,
+      1558,
+      1646
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.59,
+     "weekly": 213.8,
+     "place": 0,
+     "gross": 453.8,
+     "bet_net": -8.2,
+     "end_p10_p50_p90": [
+      222,
+      1022,
+      1589
+     ],
+     "tickets_se": 0.022
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 210.54,
+     "place": 0,
+     "gross": 450.54,
+     "bet_net": -13.68,
+     "end_p10_p50_p90": [
+      1135,
+      1266,
+      1395
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_540|betting|6|mixed": {
+   "gini_season10": 0.147,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1699,
+      1699,
+      1699
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -20.85,
+     "end_p10_p50_p90": [
+      545,
+      794,
+      989
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -35.13,
+     "end_p10_p50_p90": [
+      170,
+      532,
+      1048
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1699,
+      1699,
+      1699
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -11.59,
+     "end_p10_p50_p90": [
+      540,
+      1284,
+      1699
+     ],
+     "tickets_se": 0.023
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -13.56,
+     "end_p10_p50_p90": [
+      1328,
+      1410,
+      1498
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "none|8|all_engaged": {
+   "gini_season10": 0.0,
+   "users": {
+    "engaged": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_390|8|all_engaged": {
+   "gini_season10": 0.0,
+   "users": {
+    "engaged": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      20
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      20
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_540|8|all_engaged": {
+   "gini_season10": 0.0,
+   "users": {
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|8|all_engaged": {
+   "gini_season10": 0.253,
+   "users": {
+    "engaged": {
+     "tickets": 2.88,
+     "weekly": 193.62,
+     "place": 0,
+     "gross": 433.62,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      145,
+      265,
+      560
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.88,
+     "weekly": 193.62,
+     "place": 0,
+     "gross": 433.62,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      145,
+      265,
+      560
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results_placement|8|all_engaged": {
+   "gini_season10": 0.24,
+   "users": {
+    "engaged": {
+     "tickets": 2.95,
+     "weekly": 193.62,
+     "place": 67.5,
+     "gross": 501.12,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      205,
+      698,
+      1039
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.95,
+     "weekly": 193.62,
+     "place": 67.5,
+     "gross": 501.12,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      205,
+      698,
+      1039
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results|strength_sd0|8|all_engaged": {
+   "gini_season10": 0.137,
+   "users": {
+    "engaged": {
+     "tickets": 2.92,
+     "weekly": 193.65,
+     "place": 0,
+     "gross": 433.65,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      155,
+      245,
+      340
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.92,
+     "weekly": 193.65,
+     "place": 0,
+     "gross": 433.65,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      155,
+      245,
+      340
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results|strength_sd7|8|all_engaged": {
+   "gini_season10": 0.314,
+   "users": {
+    "engaged": {
+     "tickets": 2.84,
+     "weekly": 193.53,
+     "place": 0,
+     "gross": 433.53,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      135,
+      270,
+      778
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.84,
+     "weekly": 193.53,
+     "place": 0,
+     "gross": 433.53,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      135,
+      270,
+      778
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results|event_boost|8|all_engaged": {
+   "gini_season10": 0.256,
+   "users": {
+    "engaged": {
+     "tickets": 2.88,
+     "weekly": 193.62,
+     "place": 0,
+     "gross": 433.62,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      145,
+      265,
+      570
+     ],
+     "tickets_se": 0.001
+    },
+    "everyone": {
+     "tickets": 2.88,
+     "weekly": 193.62,
+     "place": 0,
+     "gross": 433.62,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      145,
+      265,
+      570
+     ],
+     "tickets_se": 0.001
+    }
+   }
+  },
+  "results|betting|8|all_engaged": {
+   "gini_season10": 0.234,
+   "users": {
+    "engaged": {
+     "tickets": 2.77,
+     "weekly": 193.64,
+     "place": 0,
+     "gross": 433.64,
+     "bet_net": -13.84,
+     "end_p10_p50_p90": [
+      145,
+      290,
+      549
+     ],
+     "tickets_se": 0.002
+    },
+    "everyone": {
+     "tickets": 2.77,
+     "weekly": 193.64,
+     "place": 0,
+     "gross": 433.64,
+     "bet_net": -13.84,
+     "end_p10_p50_p90": [
+      145,
+      290,
+      549
+     ],
+     "tickets_se": 0.002
+    }
+   }
+  },
+  "allowance_540|betting|8|all_engaged": {
+   "gini_season10": 0.086,
+   "users": {
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -18.3,
+     "end_p10_p50_p90": [
+      554,
+      805,
+      996
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -18.3,
+     "end_p10_p50_p90": [
+      554,
+      805,
+      996
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "none|8|mixed": {
+   "gini_season10": 0.396,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1199,
+      1199,
+      1199
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      120
+     ],
+     "tickets_se": 0.0
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1199,
+      1199,
+      1199
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      120,
+      120,
+      1199
+     ],
+     "tickets_se": 0.012
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 0,
+     "place": 0,
+     "gross": 240,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      932,
+      932,
+      932
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_390|8|mixed": {
+   "gini_season10": 0.494,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1449,
+      1449,
+      1449
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      20
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      20
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 2.78,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      20
+     ],
+     "tickets_se": 0.0
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1449,
+      1449,
+      1449
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.56,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      20,
+      20,
+      1449
+     ],
+     "tickets_se": 0.021
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 0,
+     "place": 0,
+     "gross": 390,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1182,
+      1182,
+      1182
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_540|8|mixed": {
+   "gini_season10": 0.075,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1699,
+      1699,
+      1699
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1699,
+      1699,
+      1699
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      1699
+     ],
+     "tickets_se": 0.023
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1432,
+      1432,
+      1432
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|8|mixed": {
+   "gini_season10": 0.302,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 189.48,
+     "place": 0,
+     "gross": 429.48,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1435,
+      1512,
+      1597
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.9,
+     "weekly": 197.98,
+     "place": 0,
+     "gross": 437.98,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      150,
+      280,
+      585
+     ],
+     "tickets_se": 0.004
+    },
+    "weak": {
+     "tickets": 2.75,
+     "weekly": 166.45,
+     "place": 0,
+     "gross": 406.45,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      110,
+      215,
+      340
+     ],
+     "tickets_se": 0.007
+    },
+    "skilled": {
+     "tickets": 2.95,
+     "weekly": 217.8,
+     "place": 0,
+     "gross": 457.8,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      180,
+      375,
+      796
+     ],
+     "tickets_se": 0.004
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 196.94,
+     "place": 0,
+     "gross": 436.94,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1441,
+      1525,
+      1608
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.6,
+     "weekly": 193.3,
+     "place": 0,
+     "gross": 433.3,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      180,
+      945,
+      1537
+     ],
+     "tickets_se": 0.022
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 191.15,
+     "place": 0,
+     "gross": 431.15,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1173,
+      1248,
+      1334
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results_placement|8|mixed": {
+   "gini_season10": 0.192,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 189.48,
+     "place": 61.21,
+     "gross": 490.69,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1461,
+      1595,
+      1837
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.97,
+     "weekly": 197.98,
+     "place": 71.75,
+     "gross": 509.73,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      225,
+      747,
+      1049
+     ],
+     "tickets_se": 0.003
+    },
+    "weak": {
+     "tickets": 2.85,
+     "weekly": 166.45,
+     "place": 39.78,
+     "gross": 446.23,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      140,
+      285,
+      861
+     ],
+     "tickets_se": 0.007
+    },
+    "skilled": {
+     "tickets": 2.99,
+     "weekly": 217.8,
+     "place": 97.94,
+     "gross": 555.75,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      365,
+      902,
+      1138
+     ],
+     "tickets_se": 0.002
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 196.94,
+     "place": 70.99,
+     "gross": 507.93,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1469,
+      1616,
+      1859
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.63,
+     "weekly": 193.3,
+     "place": 67.49,
+     "gross": 500.8,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      270,
+      1168,
+      1661
+     ],
+     "tickets_se": 0.022
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 191.15,
+     "place": 63.3,
+     "gross": 494.44,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1203,
+      1334,
+      1559
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|strength_sd0|8|mixed": {
+   "gini_season10": 0.332,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 193.09,
+     "place": 0,
+     "gross": 433.09,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1471,
+      1520,
+      1567
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.93,
+     "weekly": 193.68,
+     "place": 0,
+     "gross": 433.68,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      155,
+      240,
+      345
+     ],
+     "tickets_se": 0.002
+    },
+    "weak": {
+     "tickets": 2.93,
+     "weekly": 194.14,
+     "place": 0,
+     "gross": 434.14,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      150,
+      245,
+      335
+     ],
+     "tickets_se": 0.003
+    },
+    "skilled": {
+     "tickets": 2.92,
+     "weekly": 193.51,
+     "place": 0,
+     "gross": 433.51,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      150,
+      240,
+      340
+     ],
+     "tickets_se": 0.003
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 193.77,
+     "place": 0,
+     "gross": 433.77,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1468,
+      1521,
+      1572
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.63,
+     "weekly": 193.62,
+     "place": 0,
+     "gross": 433.62,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      185,
+      500,
+      1530
+     ],
+     "tickets_se": 0.022
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 193.52,
+     "place": 0,
+     "gross": 433.52,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1207,
+      1256,
+      1304
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|strength_sd7|8|mixed": {
+   "gini_season10": 0.292,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 191.1,
+     "place": 0,
+     "gross": 431.1,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1401,
+      1515,
+      1642
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.85,
+     "weekly": 196.66,
+     "place": 0,
+     "gross": 436.66,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      145,
+      275,
+      785
+     ],
+     "tickets_se": 0.005
+    },
+    "weak": {
+     "tickets": 2.73,
+     "weekly": 168.64,
+     "place": 0,
+     "gross": 408.64,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      115,
+      220,
+      510
+     ],
+     "tickets_se": 0.01
+    },
+    "skilled": {
+     "tickets": 2.9,
+     "weekly": 214.82,
+     "place": 0,
+     "gross": 454.82,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      160,
+      355,
+      872
+     ],
+     "tickets_se": 0.006
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 197.24,
+     "place": 0,
+     "gross": 437.24,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1410,
+      1516,
+      1646
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.58,
+     "weekly": 193.34,
+     "place": 0,
+     "gross": 433.34,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      175,
+      1000,
+      1538
+     ],
+     "tickets_se": 0.022
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 191.56,
+     "place": 0,
+     "gross": 431.56,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1145,
+      1245,
+      1369
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|event_boost|8|mixed": {
+   "gini_season10": 0.265,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 167.62,
+     "place": 0,
+     "gross": 407.62,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1405,
+      1480,
+      1558
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.94,
+     "weekly": 212.76,
+     "place": 0,
+     "gross": 452.76,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      185,
+      345,
+      735
+     ],
+     "tickets_se": 0.003
+    },
+    "weak": {
+     "tickets": 2.81,
+     "weekly": 178.87,
+     "place": 0,
+     "gross": 418.87,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      130,
+      235,
+      415
+     ],
+     "tickets_se": 0.007
+    },
+    "skilled": {
+     "tickets": 2.98,
+     "weekly": 233.24,
+     "place": 0,
+     "gross": 473.24,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      225,
+      525,
+      860
+     ],
+     "tickets_se": 0.003
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 176.07,
+     "place": 0,
+     "gross": 416.07,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1410,
+      1486,
+      1580
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.62,
+     "weekly": 192.04,
+     "place": 0,
+     "gross": 432.04,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      215,
+      966,
+      1499
+     ],
+     "tickets_se": 0.022
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 183.69,
+     "place": 0,
+     "gross": 423.69,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1162,
+      1238,
+      1323
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "results|betting|8|mixed": {
+   "gini_season10": 0.294,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 189.15,
+     "place": 0,
+     "gross": 429.15,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1435,
+      1511,
+      1597
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 2.79,
+     "weekly": 197.38,
+     "place": 0,
+     "gross": 437.38,
+     "bet_net": -13.22,
+     "end_p10_p50_p90": [
+      150,
+      297,
+      571
+     ],
+     "tickets_se": 0.005
+    },
+    "weak": {
+     "tickets": 2.6,
+     "weekly": 166.38,
+     "place": 0,
+     "gross": 406.38,
+     "bet_net": -14.6,
+     "end_p10_p50_p90": [
+      117,
+      238,
+      408
+     ],
+     "tickets_se": 0.009
+    },
+    "skilled": {
+     "tickets": 2.95,
+     "weekly": 218.76,
+     "place": 0,
+     "gross": 458.76,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      190,
+      385,
+      790
+     ],
+     "tickets_se": 0.004
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 197.92,
+     "place": 0,
+     "gross": 437.92,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1447,
+      1532,
+      1615
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.56,
+     "weekly": 193.42,
+     "place": 0,
+     "gross": 433.42,
+     "bet_net": -6.86,
+     "end_p10_p50_p90": [
+      190,
+      982,
+      1539
+     ],
+     "tickets_se": 0.021
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 190.92,
+     "place": 0,
+     "gross": 430.92,
+     "bet_net": -13.32,
+     "end_p10_p50_p90": [
+      1110,
+      1223,
+      1354
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  },
+  "allowance_540|betting|8|mixed": {
+   "gini_season10": 0.14,
+   "users": {
+    "inactive": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1699,
+      1699,
+      1699
+     ],
+     "tickets_se": 0.0
+    },
+    "engaged": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -19.01,
+     "end_p10_p50_p90": [
+      547,
+      810,
+      1003
+     ],
+     "tickets_se": 0.0
+    },
+    "weak": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -34.83,
+     "end_p10_p50_p90": [
+      167,
+      487,
+      1001
+     ],
+     "tickets_se": 0.0
+    },
+    "skilled": {
+     "tickets": 3,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      899,
+      899,
+      899
+     ],
+     "tickets_se": 0.0
+    },
+    "hoarder": {
+     "tickets": 0,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": 0,
+     "end_p10_p50_p90": [
+      1699,
+      1699,
+      1699
+     ],
+     "tickets_se": 0.0
+    },
+    "everyone": {
+     "tickets": 1.67,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -11.36,
+     "end_p10_p50_p90": [
+      571,
+      1262,
+      1699
+     ],
+     "tickets_se": 0.023
+    },
+    "casual": {
+     "tickets": 1,
+     "weekly": 0,
+     "place": 0,
+     "gross": 540,
+     "bet_net": -14.33,
+     "end_p10_p50_p90": [
+      1316,
+      1404,
+      1500
+     ],
+     "tickets_se": 0.0
+    }
+   }
+  }
+ }
+}

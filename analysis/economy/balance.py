@@ -164,14 +164,14 @@ def place_bets(p, users, rng, wi):
     return pending
 
 
-def schedule(weeks):
-    """Circle-method rounds for ten teams."""
-    ids = list(range(10))
+def schedule(weeks, n=10):
+    """Circle-method rounds for an even number of teams."""
+    ids = list(range(n))
     out = []
     for w in range(weeks):
-        r = w % 9
+        r = w % (n - 1)
         rot = [ids[0]] + ids[1:][-r:] + ids[1:][:-r] if r else ids
-        out.append([(rot[i], rot[9 - i]) for i in range(5)])
+        out.append([(rot[i], rot[n - 1 - i]) for i in range(n // 2)])
     return out
 
 
@@ -199,6 +199,28 @@ def fantasy_week(p, teams, pairs, rng, table):
     return pay
 
 
+def own_week(p, teams, pairs, rng, table):
+    """Replacement income from the league's own football games (a PROPOSAL, not approved): the fantasy amounts paid on the
+    GM's franchise result. Scores are a stand-in: mean 20.4, sd 9.6 each, shifted by the two teams' strength gap."""
+    strength = [u.nfl + p.get("event_boost", 0.0) * u.tickets for u in teams]
+    scores = [0] * len(teams)
+    for x, y in pairs:
+        d = strength[x] - strength[y]
+        a = max(0, round(20.4 + d / 2 + rng.gauss(0, 9.6)))
+        c = max(0, round(20.4 - d / 2 + rng.gauss(0, 9.6)))
+        if a == c:                      # overtime stand-in
+            a, c = (a + 3, c) if rng.random() < 0.5 else (a, c + 3)
+        scores[x], scores[y] = a, c
+    top, pay = max(scores), {}
+    for x, y in pairs:
+        for i, j in ((x, y), (y, x)):
+            won = scores[i] > scores[j]
+            table[i][0] += 1 if won else 0
+            table[i][1] += scores[i]
+            pay[i] = (p["win"] if won else p["loss"]) + (p["high_score"] if scores[i] == top else 0)
+    return pay
+
+
 def season(p, users, rng, season_no, stats, streams=None):
     """One league season. Funds settled at the checkpoint leaving a block follow the approved D15 timeline."""
     S = streams or (lambda *key: rng)    # formats.py passes separate streams to get common random numbers
@@ -212,8 +234,11 @@ def season(p, users, rng, season_no, stats, streams=None):
     fantasy_humans = [] if p.get("fantasy_off") else live[:10]     # an 11th human cannot enrol; small leagues have none
     teams = fantasy_humans + [None] * (10 - len(fantasy_humans))
     S("teams").shuffle(teams)
-    table = [[0, 0.0] for _ in range(10)]
-    rounds = schedule(sum(blocks))
+    own = p.get("own_results")
+    if own:
+        teams = list(live)
+    table = [[0, 0.0] for _ in teams]
+    rounds = schedule(sum(blocks), len(teams))
     queue = []                           # [settles_after_window, user, amount, kind]
     week = 0
 
@@ -264,7 +289,7 @@ def season(p, users, rng, season_no, stats, streams=None):
                 u.peak_reserved = max(u.peak_reserved, sum(q[4] for q in queue if q[1] is u and q[3] == "bet"))
         sums, fixes = {}, []
         for _ in range(blocks[w]):
-            pay = fantasy_week(p, teams, rounds[week], S("fantasy", week), table)
+            pay = (own_week if own else fantasy_week)(p, teams, rounds[week], S("fantasy", week), table)
             week += 1
             for i, amt in pay.items():
                 u = teams[i]
@@ -277,11 +302,12 @@ def season(p, users, rng, season_no, stats, streams=None):
         queue.extend(fixes)                 # a correction arrives after the payment it revises
     settle(n)
     games = sum(blocks)
-    rank = sorted(range(10), key=lambda i: (-table[i][0] / games, -table[i][1], i))
+    rank = sorted(range(len(teams)), key=lambda i: (-table[i][0] / games, -table[i][1], i))
     for place, i in enumerate(rank):
         u = teams[i]
         if u is not None:
-            u.earn(p, p["place"][place], "place")
+            if not own or p.get("own_place"):
+                u.earn(p, p["place"][place], "place")
             stats.setdefault((u.kind, "rank"), []).append(place + 1)
     for u in live:
         stats.setdefault((u.kind, "end"), {}).setdefault(season_no, []).append(u.bal - u.owed)

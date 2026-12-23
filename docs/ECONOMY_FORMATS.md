@@ -100,6 +100,8 @@ The two GMs left out of fantasy in a 12-team league are not in that row; they re
 
 ## Without fantasy: allowance and betting only
 
+Options for replacing the missing fantasy pay are in `docs/ECONOMY_SMALL_LEAGUES.md` (proposals, not approved).
+
 The 4, 6 and 8-team humans-only leagues. All humans engaged; 240 allowance, no weekly or
 placement pay.
 
