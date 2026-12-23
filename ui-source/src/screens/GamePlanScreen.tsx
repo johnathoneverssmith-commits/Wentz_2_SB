@@ -336,13 +336,12 @@ export function GamePlanScreen() {
 
       <PlanLab plan={plan} />
 
-      <Footer>
-        <span className="gdy-plan-status">
+      {/* Sixteen dials is a long page and Save was at the very end of it. The bar stays at the bottom of the screen while
+          the dials scroll, and comes to rest above the footer. What saving did is said beside the button that did it. */}
+      <div className="gdy-savebar">
+        <span className="gdy-plan-status" role="status">
           {note ?? (isDefaultPlan(plan) ? "This is the standard plan: the game as it's always been played." : dirty ? "Unsaved changes." : "Saved. It applies to every game from the next one simulated.")}
         </span>
-        <button type="button" disabled={isDefaultPlan(plan)} onClick={() => setPlan(cleanPlan(DEFAULT_PLAN))}>
-          Reset to standard
-        </button>
         <button
           type="button"
           className="btn-primary"
@@ -356,6 +355,12 @@ export function GamePlanScreen() {
           }}
         >
           Save plan
+        </button>
+      </div>
+
+      <Footer>
+        <button type="button" disabled={isDefaultPlan(plan)} onClick={() => set(DEFAULT_PLAN)}>
+          Reset to standard
         </button>
         <button type="button" onClick={() => nav("/hub")}>
           Back to hub

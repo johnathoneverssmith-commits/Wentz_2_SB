@@ -346,10 +346,38 @@
   line-height: 1.55;
 }
 .gdy-plan-status {
-  flex: 1 1 220px;
-  align-self: center;
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--gd-mute);
   font-size: 14px;
+}
+/* Save stays on screen while the dials scroll. It is in the page's flow, so at the end it rests in its own place and
+   never covers the last dial. */
+.gdy-savebar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 2px solid var(--gd-rule);
+  background: var(--gd-card);
+}
+.gdy-savebar .btn-primary {
+  border-radius: 0;
+  flex: none;
+  min-height: 44px;
+}
+/* a dial reached by keyboard stops above the bar, not under it */
+.gdy-plan input[type="range"] {
+  scroll-margin-bottom: 150px;
+}
+@media (max-width: 900px) {
+  .gdy-savebar {
+    /* above the shell's own bottom bar (.dock-bar), which is 59px */
+    bottom: calc(59px + env(safe-area-inset-bottom, 0px));
+  }
 }
 .gdy-lab {
   padding: 16px 20px;
