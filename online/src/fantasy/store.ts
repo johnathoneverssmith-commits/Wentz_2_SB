@@ -53,7 +53,7 @@ import {
 import { buildSchedule, computeStandings } from "./schedule.js";
 import { SCORING, SUPPORTED_STAT_KEYS, UNSUPPORTED_CATEGORIES, pickSupported, type FantasyStatLine } from "./scoring.js";
 import { lineupKey, scoreSeason, scoreTeamWeek, type BlockInput, type SeasonInputs } from "./season.js";
-import { appendEvent, buildWeekFacts, newBatchId, ownerOf, seasonFactFromRow, seasonKey, weekContent, weekFactFromRow, type Provenance, type SeasonFact, type SeasonFactRow, type TeamWeekInput, type WeekFact, type WeekFactRow } from "./facts.js";
+import { COMPETITION_FORMAT_VERSION, appendEvent, buildWeekFacts, newBatchId, ownerOf, seasonFactFromRow, seasonKey, weekContent, weekFactFromRow, type Provenance, type SeasonFact, type SeasonFactRow, type TeamWeekInput, type WeekFact, type WeekFactRow } from "./facts.js";
 
 // ---------------------------------------------------------------------------------------------
 // stages
@@ -1187,12 +1187,14 @@ async function seasonFactsNow(c: Pick<pg.PoolClient, "query">, leagueId: string,
     return { week: m.week, home: m.home, away: m.away, homeScore: h?.hundredths ?? 0, awayScore: a?.hundredths ?? 0 };
   });
   const standings = computeStandings([...sc.slotToTeam.keys()], results);
+  const humanTeams = sc.teams.filter((t) => t.kind === "human").length;
+  const competition = { size: sc.teams.length, humanTeams, aiTeams: sc.teams.length - humanTeams, formatVersion: COMPETITION_FORMAT_VERSION };
   return standings.map((s, i) => {
     const tid = sc.slotToTeam.get(s.slot)!;
     return {
       key: seasonKey(leagueId, f.season, tid, revision), kind: "fantasy-final" as const, leagueId, season: f.season, teamId: tid, owner: ownerOf(sc.byTeam.get(tid)!),
       rank: i + 1, wins: s.wins, losses: s.losses, ties: s.ties, pointsHundredths: s.pointsFor, decidedBy: s.decidedBy,
-      memberAtCompletion: frozen.members.get(tid) ?? null, completionCheckpoint: frozen.checkpoint, revision, supersedes: revision > 1 ? revision - 1 : null, batchId, finalisedAt, visibleAt: { phase: "REG" as const, week: plan.weeks },
+      memberAtCompletion: frozen.members.get(tid) ?? null, completionCheckpoint: frozen.checkpoint, competition, revision, supersedes: revision > 1 ? revision - 1 : null, batchId, finalisedAt, visibleAt: { phase: "REG" as const, week: plan.weeks },
     };
   });
 }
@@ -1200,9 +1202,9 @@ async function seasonFactsNow(c: Pick<pg.PoolClient, "query">, leagueId: string,
 async function insertSeasonFacts(c: Pick<pg.PoolClient, "query">, facts: readonly SeasonFact[]): Promise<void> {
   for (const f of facts) {
     await c.query(
-      `INSERT INTO fantasy_season_facts (league_id, season, team_id, revision, supersedes, batch_id, owner_kind, owner_user_id, rank, wins, losses, ties, points_hundredths, finalised_at, decided_by, member_at_completion, completion_checkpoint)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT DO NOTHING`,
-      [f.leagueId, f.season, f.teamId, f.revision, f.supersedes, f.batchId, f.owner.kind, f.owner.kind === "user" ? f.owner.userId : null, f.rank, f.wins, f.losses, f.ties, f.pointsHundredths, f.finalisedAt, f.decidedBy, f.memberAtCompletion, f.completionCheckpoint],
+      `INSERT INTO fantasy_season_facts (league_id, season, team_id, revision, supersedes, batch_id, owner_kind, owner_user_id, rank, wins, losses, ties, points_hundredths, finalised_at, decided_by, member_at_completion, completion_checkpoint, competition_size, human_teams, ai_teams, format_version)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) ON CONFLICT DO NOTHING`,
+      [f.leagueId, f.season, f.teamId, f.revision, f.supersedes, f.batchId, f.owner.kind, f.owner.kind === "user" ? f.owner.userId : null, f.rank, f.wins, f.losses, f.ties, f.pointsHundredths, f.finalisedAt, f.decidedBy, f.memberAtCompletion, f.completionCheckpoint, f.competition.size, f.competition.humanTeams, f.competition.aiTeams, f.competition.formatVersion],
     );
   }
 }

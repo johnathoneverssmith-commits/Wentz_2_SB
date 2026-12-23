@@ -193,6 +193,14 @@ regular season is played to the playoffs. It asserts 18 weeks x 10 teams of fact
 the old season and every block's journal was refused as belonging to a season fantasy was not in: nothing locked or scored. A row still in enrollment now follows the league's season.
 Also from the same flow: in a humans-only league fantasy can be switched on only after the league has formed and drafted (the eligible count is not knowable before).
 
+### Competition facts on every season fact
+
+Each `SeasonFact` carries `competition: { size, humanTeams, aiTeams, formatVersion }`: the number of fantasy teams the ranks belong to (ranks are exactly 1..size), how many are
+human and how many AI (an AI team never carries an account), and `formatVersion` (`fantasy-comp-1`: even team counts 4-10 from 16 eligible players per NFL team at a 1.25x margin,
+12-player rosters, no byes), so a consumer can pin the rule it applied. Stored as columns on `fantasy_season_facts`, restated unchanged on every revision (a correction batch
+restates the whole competition), and carried in `season.completed`, `season.revised` and the last block's `block.disclosable`. Week facts do not carry it (a week fact's league-level
+context is the season fact). Change `COMPETITION_FORMAT_VERSION` whenever the sizing or format rule changes. Fantasy still states facts only: no amount, no entitlement.
+
 ### Consumer contract (stand-in reader)
 
 `fantasy-checkpoints.test.ts` runs a reference consumer that uses only `readEvents` and a cursor: it keys each fact by its logical id (league, season, kind, week,
