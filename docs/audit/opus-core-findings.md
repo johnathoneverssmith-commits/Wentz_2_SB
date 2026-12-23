@@ -15,7 +15,8 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | REL-002 | P2 | defect | A saved press is reported as "nothing was saved" when the follow-up league call is refused | Lead 1, fix written, not pushed |
 | REL-003 | P2 | recommendation | `npm run online:start` does not pass SIGTERM to the server | owner decision (Render start command) |
 | REL-004 | P1 | defect | Without a full reference pool the engine drops every sack and completion adjustment, so ratings matter much less | not fixed, owner decision; **production not known** |
-| REL-005 | P3 | hypothesis for production, deadlock demonstrated locally | A press made while a starting server applies `schema.sql` can deadlock and answer 500; nothing is saved | open, Lead 1 |
+| REL-005 | P0 | defect | Online playoffs stall once the commissioner's team is out: their screen has no button to play the round. #161 does not fix it | Lead 1, UI fix in progress |
+| REL-006 | P3 | hypothesis for production, deadlock demonstrated locally | A press made while a starting server applies `schema.sql` can deadlock and answer 500; nothing is saved | open, Lead 1 |
 | LIFE-1 | P1 | defect | An extension erases the unpaid guarantee | fixed `71fa1788` |
 | LIFE-2 | P1 | defect | Demoting to the practice squad empties a position; staff then sign a star at the minimum | fixed `71fa1788` |
 | LIFE-3 | P2 | defect | Extending a restructured deal without a split loses or invents deferred money | fixed `71fa1788` |
@@ -61,9 +62,16 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - **Production**: unknown. Nothing in the repo sets a pool for the server, and `docs/decisions.md` says the same. Lead 3's read-only Render request was refused (401). Check: look in the API service's log for `engine: non-finite M04 shift on SACK; ignoring it`, printed once per process, and in its environment for `NFL_POOL_PATH`.
 - **Tests**: the root suite sets `NFL_POOL_PATH` to the fixture; the online suite does not, so `passing-volume`'s baseline was measured with the defect.
 - **Options**: (a) set `NFL_POOL_PATH` on Render to a committed full pool; (b) have the online server call `setReferencePool` with a committed pool; (c) also guard `blitzReference()` against an empty group. (c) alone still centres on 8 players. Each changes balance, refuses older stored replays, and needs the online baseline re-measured. Not between games of a season in progress.
-- **Uncertainty**: STRAT-101..104 and the soak must state which pool they ran on.
+- **Pools used**: STRAT-101..104 ran on `pool-2026.json` (Lead 2), so they stand. Lead 1's timings ran on the sample. The soak's pool is not stated yet.
 
-### REL-005 (Lead 3)
+### REL-005 (Lead 1; widens issue #132)
+- **Repro (Lead 1)**: `57f51164` plus REL-001, three real browser contexts, conference round, commissioner eliminated, another human still alive. No one can play the round.
+- **Cause**: only the commissioner may advance the season (`readyUp`, `phases.ts`), but `RoundReveal` (`PostseasonBracket.tsx`) offers the button only to a GM still alive, and `useCheckpoint` (`App.tsx`) holds an eliminated commissioner on the waiting page. The server accepts the press.
+- **Ways out today (Lead 1)**: the "move the league on without them" override, or the phase deadline. With every human out, the override is hidden too.
+- **Fix**: UI only, those two places (Lead 1, Lead 2 told). Not yet reviewed.
+- **PR #137**: Lead 1 recommends not merging it. It conflicts with master and plays rounds nobody pressed for, against the later commissioner rule. Closing it is the owner's call.
+
+### REL-006 (Lead 3)
 - **Seen**: native PostgreSQL 16, provisional integration tree, 20:13:07 UTC. A playoff press (`UPDATE league_state`) and `schema.sql` (`ALTER TABLE leagues`, exclusive lock) deadlocked (`40P01`). The press rolled back whole and answered "Something went wrong on our side".
 - **Why it happened in the test**: Lead 3's shell exported `DATABASE_URL` while running `test/verify-selector.test.ts` beside the online suite; that test starts a nested vitest whose global setup applies the schema. Confirmed in the PostgreSQL log. Not a code regression: the same test passes alone on the integration tree and on the hotfix head. CI runs the two suites one after the other.
 - **Why it may matter**: `index.ts` listens first and then runs `migrate()` on every start, so a deploy that overlaps with the old instance runs the same statement beside live presses. Not reproduced with two servers.
@@ -124,8 +132,12 @@ online replays are refused. Bundle whatever is approved into one engine change.
 Recommendations, not defects. Kept separable from the audit fixes at integration. Basis: `57f51164`, one seeded league (seed 4242, BAL, week 17) at 1440 and
 390 px. Benefits are Lead 4's judgement, not tested with players; Lead 3 has not verified the measurements. Cost is relative.
 
-**Approval** (given by the owner in Lead 4's session, 23 December): build only DESIGN-01 (moving existing blocks), DESIGN-03 (persistent Save),
-DESIGN-04, DESIGN-05 (phone rows) and DESIGN-06, by Lead 2. Everything else still needs approval, and merging or deploying was not included.
+**Direction** (relayed by Lead 4): the owner chose C, "Home & Away". Reference: `claude/dazzling-johnson-hqy1gz` @ `7c598a49`, `docs/design/home-away/`; not part of this integration.
+
+**Approved to build** (owner, in Lead 4's session, 23 December; scope as corrected by Lead 4), nothing wider:
+DESIGN-01 only "move the stakes to the top of the hub" (moving "Where the game is won" was declined); DESIGN-03 "keep the game plan's Save button visible";
+DESIGN-04 "turn on comparison in the franchise draft"; DESIGN-05 "use compact draft rows on phones"; DESIGN-06 "hide injuries and other scores until your final".
+Everything else needs approval. Merging and deploying were not included. Not started: Lead 2 needs the owner's word to push a second branch.
 
 | ID | Proposal | Screens | Benefit | Cost | Risk | Depends on |
 |---|---|---|---|---|---|---|
