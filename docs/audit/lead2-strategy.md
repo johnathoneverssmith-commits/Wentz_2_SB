@@ -112,7 +112,7 @@ Win rate when down two after a touchdown, 4,000 forced trials a cell:
 
 `test/engine-gameplan-levers.test.ts` pins the standard plan's kick as deliberate, so changing it is a policy decision.
 
-A trial patch (about 20 lines in `src/engine/sim.ts`) was played against the current engine on the same 3,000 seeds:
+A trial patch (`proposals/late-game-decisions.patch`, about 20 lines in `src/engine/sim.ts`) was played against the current engine on the same 3,000 seeds:
 
 | | Current | Patched | Paired difference |
 |---|---|---|---|
