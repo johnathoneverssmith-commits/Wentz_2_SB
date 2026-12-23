@@ -401,9 +401,18 @@ export function nextReconcileCut(
   // linebacker), then the lowest rating. Broke: the dearest player who
   // isn't starting — it used to be the dearest player, full stop, which
   // is how a CPU team over the cap cut its quarterback.
+  // Broke, only a cut that opens real room is a cut worth making, the rule the roster fill's own cap pass has
+  // (`trimToLegalRoster`): a guaranteed deal can cost as much to end as to keep, and going for the dearest hit
+  // regardless released 32 men for $0.3M of room. Small change (minimum deals) goes last, and only when it can add up
+  // to the shortfall. When nothing left can help, the staff stop.
+  const opens = (p: Player) => capHit(p) - releasePenalty(p);
+  const worthwhile = cuttable.filter((p) => opens(p) > minSalaryM(s));
+  const scraps = cuttable.filter((p) => opens(p) > 0.05);
+  const short = capBooked(s, teamCode) - (s.teams[teamCode]?.cap.total ?? 0);
+  const addsUp = scraps.reduce((n, p) => n + opens(p), 0) >= short;
+  const mostRoom = (pool: Player[]) => [...pool].sort((a, b) => opens(b) - opens(a))[0];
   const victim = overCap && !overSize
-    ? ([...cuttable].filter((p) => !starter(p)).sort((a, b) => capHit(b) - capHit(a))[0] ??
-      [...cuttable].sort((a, b) => capHit(b) - capHit(a))[0])
+    ? (mostRoom(worthwhile.filter((p) => !starter(p))) ?? mostRoom(worthwhile) ?? (addsUp ? mostRoom(scraps) : undefined))
     : [...cuttable].sort(
         (a, b) =>
           Number(surplus(b)) - Number(surplus(a)) || keepValue(a) - keepValue(b) || capHit(a) - capHit(b),
