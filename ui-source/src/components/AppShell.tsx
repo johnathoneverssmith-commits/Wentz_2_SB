@@ -84,6 +84,7 @@ const IN_SEASON_NAV: NavItem[] = [
   { to: "/league-stats", label: "League Stats" },
   { to: "/player-stats", label: "Player Statistics" },
   { to: "/history", label: "League History" },
+  { to: "/fantasy", label: "Fantasy Football" },
 ];
 
 /**
@@ -103,7 +104,11 @@ const OFFSEASON_REFERENCE_NAV: NavItem[] = [
   { to: "/free-agency", label: "Free Agent Market" },
   { to: "/coaching", label: "Coaching Staff" },
   { to: "/history", label: "League History" },
+  { to: "/fantasy", label: "Fantasy Football" },
 ];
+
+/** Points betting exists only in online leagues, where the server keeps the points. */
+const withBetting = (items: NavItem[], offered: boolean): NavItem[] => (isOnline() && offered ? [...items, { to: "/betting", label: "Betting", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items);
 
 const active = ({ isActive }: { isActive: boolean }) => (isActive ? "active" : "");
 
@@ -246,6 +251,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return null;
   });
   const session = onlineSession();
+  // points betting is offered only where the server has turned it on
+  const [bettingOffered, setBettingOffered] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (session) void session.client.features().then((f) => live && setBettingOffered(!!f.betting), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [session?.leagueId]); // eslint-disable-line react-hooks/exhaustive-deps
   const step = useStore((st) => stepOf(st, st.viewerGmId));
   const screen = currentScreen(stage, step);
   // the tab title too: a league left open in a background tab is how most
@@ -289,7 +303,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </>
         )}
 
-        {!inSetup && seasonScreens && renderGroupedNav(IN_SEASON_NAV, navBadges, location.search)}
+        {!inSetup && seasonScreens && renderGroupedNav(withBetting(IN_SEASON_NAV, bettingOffered), navBadges, location.search)}
 
         {!inSetup && !seasonScreens && (
           <>
@@ -303,7 +317,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </NavLink>
             <div className="railgroup">Reference</div>
-            {renderGroupedNav(OFFSEASON_REFERENCE_NAV, navBadges, location.search)}
+            {renderGroupedNav(withBetting(OFFSEASON_REFERENCE_NAV, bettingOffered), navBadges, location.search)}
           </>
         )}
 
