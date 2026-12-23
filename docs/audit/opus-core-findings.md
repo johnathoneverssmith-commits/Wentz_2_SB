@@ -12,12 +12,12 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | ID | Sev | Class | Finding | Status |
 |---|---|---|---|---|
 | REL-001 | P0 | defect | Online NFL playoffs: every advance press is refused as an already-passed checkpoint | fixed `aa8f43e9`, own draft PR `claude/rel-001-playoff-checkpoint` |
-| REL-002 | P2 | defect | A saved press is reported as "nothing was saved" when the follow-up league call is refused | Lead 1, fix written, not pushed |
+| REL-002 | P2 | defect | A saved press is reported as "nothing was saved" when the follow-up league call is refused | Lead 1, fix `b362c293`, under review |
 | REL-003 | P2 | recommendation | `npm run online:start` does not pass SIGTERM to the server | owner decision (Render start command) |
 | REL-004 | P1 | defect | Without a full reference pool the engine drops every sack and completion adjustment, so ratings matter much less | not fixed, owner decision; **production not known** |
-| REL-005 | P0 | defect | Online playoffs stall once the commissioner's team is out: their screen has no button to play the round. #161 does not fix it | Lead 1, UI fix in progress |
+| REL-005 | P0 | defect | Online playoffs stall once the commissioner's team is out: their screen has no button to play the round | fixed `4ff762be` on #161, with REL-001 |
 | REL-006 | P3 | hypothesis for production, deadlock demonstrated locally | A press made while a starting server applies `schema.sql` can deadlock and answer 500; nothing is saved | open, Lead 1 |
-| REL-007 | P2 | defect (reported) | After a failed league download the client does not retry, so a GM stays on the old week until someone moves again | Lead 1, fix in progress |
+| REL-007 | P2 | defect (reported) | After a failed league download the client does not retry, so a GM stays on the old week until someone moves again | Lead 1, fix `1abbca38`, under review |
 | LIFE-1 | P1 | defect | An extension erases the unpaid guarantee | fixed `71fa1788` |
 | LIFE-2 | P1 | defect | Demoting to the practice squad empties a position; staff then sign a star at the minimum | fixed `71fa1788` |
 | LIFE-3 | P2 | defect | Extending a restructured deal without a split loses or invents deferred money | fixed `71fa1788` |
@@ -71,7 +71,7 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - **Repro (Lead 1)**: `57f51164` plus REL-001, three real browser contexts, conference round, commissioner eliminated, another human still alive. No one can play the round.
 - **Cause**: only the commissioner may advance the season (`readyUp`, `phases.ts`), but `RoundReveal` (`PostseasonBracket.tsx`) offers the button only to a GM still alive, and `useCheckpoint` (`App.tsx`) holds an eliminated commissioner on the waiting page. The server accepts the press.
 - **Ways out today (Lead 1)**: the "move the league on without them" override, or the phase deadline. With every human out, the override is hidden too.
-- **Fix**: UI only, those two places. Lead 1 reports it done and a whole postseason played in three browsers; not pushed or reviewed yet.
+- **Fix**: UI only, those two places. Lead 1's `1abbca38`, playoff part only, reviewed and added to #161 as `4ff762be`. Lead 1 reports a whole postseason played in three browsers on their full branch.
 - **PR #137**: Lead 1 recommends not merging it. It conflicts with master and plays rounds nobody pressed for, against the later commissioner rule. Closing it is the owner's call.
 
 ### REL-006 (Lead 3)
