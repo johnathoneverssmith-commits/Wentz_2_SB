@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { HOW_BY_ROUTE, HOW_IT_WORKS, topicsFor } from "./howItWorks.ts";
@@ -5,7 +6,8 @@ import { DRAFT_ROUNDS } from "./draftPicks.ts";
 import { FA_ROUNDS_MAX } from "./rules.ts";
 import { MODELED } from "./teamProduction.ts";
 import { FIRE_BELOW, seasonDelta } from "./hotSeat.ts";
-import { rookieDevelopment } from "./gamePlan.ts";
+import { DEFAULT_PLAN, rookieDevelopment } from "./gamePlan.ts";
+import { twoPointProb } from "../../../src/engine/gameplan.js";
 import { awardSeason } from "./seasonAwards.ts";
 import { createLeague } from "./seed.ts";
 import { playoffFieldSize } from "./leagueFormat.ts";
@@ -103,5 +105,37 @@ describe("the text matches the rule it describes", () => {
     const text = section("awards", "Production, not volume");
     expect(text).not.toMatch(/season on a winning team/);
     expect(text).toMatch(/MVP cannot also be Offensive Player of the Year/);
+  });
+});
+
+describe("the last two minutes", () => {
+  const text = (id: string, heading: string) => HOW_IT_WORKS.find((t) => t.id === id)!.sections.find((x) => x.heading === heading)!.body.join(" ");
+  const engine = readFileSync(new URL("../../../src/engine/sim.ts", import.meta.url), "utf8");
+  /** one private method of the simulator, from its signature to the next one */
+  const method = (name: string): string => {
+    const from = engine.indexOf(`  private ${name}(`);
+    expect(from, name).toBeGreaterThan(0);
+    return engine.slice(from, engine.indexOf("\n  private ", from + 10));
+  };
+
+  it("says which dials stop and which carry on, as the engine has it", () => {
+    // off: the lean (with the personnel's own pull on it), fourth downs, kicks and returns, quarterback runs, the ball-control clock
+    expect(method("qbRunShift")).toContain("finalTwoMinutes()");
+    for (const line of [/lean\.passRate < 0 .*finalTwoMinutes\(\)/, /const live = .*finalTwoMinutes\(\)/, /const planGo = .*finalTwoMinutes\(\)/, /const rp = .*finalTwoMinutes\(\)/, /const m02Shift = .*finalTwoMinutes\(\).*passLogit/]) {
+      expect(engine).toMatch(line);
+    }
+    // on: the blitz, what personnel and the lean do to a play, the backs' split
+    for (const name of ["planShift", "planRushShift"]) expect(method(name), name).not.toContain("finalTwoMinutes");
+    expect(method("planShift")).toContain("blitzEffect");
+    // the two-point dial hands over to the chart
+    for (const twoPoint of [-100, 100]) {
+      expect(twoPointProb({ ...DEFAULT_PLAN, twoPoint }, { diff: -5, qtr: 4, gsr: 60 })).toBe(1);
+      expect(twoPointProb({ ...DEFAULT_PLAN, twoPoint }, { diff: -6, qtr: 4, gsr: 60 })).toBe(0);
+    }
+
+    const limits = text("strategyEffects", "Limits");
+    expect(limits).toMatch(/last two minutes of the game switch off the pass-rate, fourth-down, quarterback-run, kickoff and return dials/);
+    expect(limits).toMatch(/blitz, the personnel on the field and the split between your backs still apply/);
+    for (const t of [limits, text("gameSim", "What moves the odds")]) expect(t).not.toMatch(/ignore the plan|game plans never apply/);
   });
 });

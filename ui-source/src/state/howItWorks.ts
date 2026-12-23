@@ -282,7 +282,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "Players act by the unit they play in. A great unit with one weak starter plays closer to that starter, two units that work together (a quarterback and his receivers, a line and its back) are worth more than their ratings add up to, and the pass rush against the protection decides sacks.",
           "Home field is worth about a 54% win rate to the home team (none at the Super Bowl), weather changes throws, kicks and fumbles, and coaching nudges a few decisions.",
-          "The last two minutes of each half run on the clock, and game plans never apply in the last two minutes of the game. Overtime follows the NFL rule, and playoff games always finish with a winner.",
+          "The last two minutes of each half run on the clock, and in the last two minutes of the game the clock, not the game plan, decides what a team calls (the Game plan topic says which dials that switches off). Overtime follows the NFL rule, and playoff games always finish with a winner.",
         ],
       },
       {
@@ -322,7 +322,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Limits",
         body: [
-          "Sanity guards stop nonsense (going for it on fourth and 20 from your own end, kicking field goals from beyond the range of any kicker), and the final two minutes of the game ignore the plan (the end of the first half still plays it).",
+          "Sanity guards stop nonsense (going for it on fourth and 20 from your own end, kicking field goals from beyond the range of any kicker), and the last two minutes of the game switch off the pass-rate, fourth-down, quarterback-run, kickoff and return dials and the extra clock a running plan burns, because the score and the clock decide those. A two-point dial you have moved follows the standard chart there. The blitz, the personnel on the field and the split between your backs still apply to every play, and the end of the first half plays the whole plan.",
           "Your plan is saved on your team and applies to every game simulated from then on. Online, each playoff round is a checkpoint: set the plan for the next opponent, check in, and the round is played with the plan saved then. CPU teams play the plan that matches their GM's strategy.",
         ],
       },
