@@ -67,3 +67,24 @@ All LIFE-1..7 were reproduced on `57f51164`; their tests fail there and pass on 
 - LIFE-8: an extension signed with $27M guaranteed on a $20M final year has $7M left after the rollover. Applies to CPU re-signings, so changing it moves CPU cut behaviour.
 - LIFE-9: $40M guaranteed on [20, 20, 20, 20] becomes $54.3M owed after a restructure. Pinned by `guaranteeFlow.test.ts`.
 - LIFE-10: documented as existing behaviour in `docs/decisions.md`; restructuring an old star shortly before he retires avoids the deferred bill.
+
+## Design proposals (Lead 4)
+
+Recommendations, not defects, and not part of the integration branch. Basis: `57f51164`, one seeded league (seed 4242, BAL, week 17) at 1440 and
+390 px. Benefits are Lead 4's judgement, not tested with players; Lead 3 has not verified the measurements. **Every entry needs owner approval.** Cost is relative.
+
+| ID | Proposal | Screens | Benefit | Cost | Risk | Depends on |
+|---|---|---|---|---|---|---|
+| DESIGN-01 | Hub opens on opponent, stakes, head-to-heads | hub | "What's at stake" starts 4,021 px down (phone 5,361) | S-M | lower panels one click further | Lead 2 hub fixes, `stakes.ts` |
+| DESIGN-02 | One fixed next-step bar | hub, game plan, draft, game day | next action always visible | M | phone height, 200% text, solo/online wording | readiness, reveal |
+| DESIGN-03 | Save always visible, dials grouped, matchup edges alongside | game plan | Save is at 4,328 px | S-M | closed groups hide dials | none |
+| DESIGN-04 | Player comparison in the franchise draft | draft | informed picks | S | public ratings only | Lead 2 dossier contrast fix |
+| DESIGN-05 | Compact phone draft rows, needs on filters | draft | about 55 px a player, from 232 | S-M | 44 px targets | DESIGN-04 |
+| DESIGN-06 | Hold injuries and other scores until the viewer's final | game day | suspense | S-M | reachable via skip to final | owner decision on spoilers |
+| DESIGN-07 | Key-plays viewing option | Gamecast | 136 plays become 29 | M | selection must not hint ahead | none in the engine |
+| DESIGN-08 | "What it changed" result summary | game day, results | ties a result to the race | M | must read `visibleGames` | DESIGN-06, scenario logic |
+| DESIGN-09 | Five-group navigation, phone tab bar | all | replaces 14 links | L | relearning, e2e selectors | owner decision |
+| DESIGN-10 | Dark game mode, small mastheads on working screens | game day, management | loud games, quick management | L | contrast, photo credits stay | `gameday.css` owners |
+| DESIGN-11 | On-the-clock and victory moments clear of board and field | draft, Gamecast | no blocking | S-M | less spectacle at Full motion | motion settings |
+
+Lead 4's suggested order: 03 (Save), 04, 06, 01 (small part), 05; then 02, 07, 08, 11 and the rest of 01 and 03; then 09, 10.
