@@ -543,3 +543,28 @@
    While any modal is open, get them out of its way. */
 body:has(.modal-scrim) .rail { z-index: auto; }
 body:has(.modal-scrim) :is(.dock-bar, .how-tab, .unitgrades-dock) { visibility: hidden; }
+
+/* The shell's own notices (save failing, engine unreachable, league paused, mock
+   simulation) sit outside any page, so they kept the dark theme's pale ink on the
+   light page: about 1:1, unreadable. A solid card reads over the page and over the
+   stadium backdrop alike. Notices inside a page have their own rule (gameday.css). */
+.app-main > .notice {
+  --ink: var(--gd-ink);
+  --ink-dim: var(--gd-ink);
+  --ink-faint: var(--gd-mute);
+  --bad: #b8301c;
+  --line: var(--gd-soft);
+  --line-strong: var(--gd-rule);
+  --team: var(--gd-link);
+  position: relative;
+  border: 2px solid var(--gd-rule);
+  border-left-width: 8px;
+  border-radius: 0;
+  background: var(--gd-card);
+  color: var(--gd-ink);
+  font-family: var(--gd-body);
+}
+.app-main > .notice.bad {
+  border-color: var(--bad);
+  background: #fff4f1;
+}
