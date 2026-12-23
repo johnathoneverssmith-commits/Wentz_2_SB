@@ -2284,3 +2284,23 @@ loudness-matches styles; switching reuses the director's crossfade.
   the browser suspends re-arms resume on the next gesture. A late bar is skipped
   (never played as a burst of past-dated notes) and a hidden tab schedules 3 s
   ahead.
+
+## Contract moves may not erase an obligation (December 2026 core audit)
+
+"Nothing is cut for free" held for releases, trims and demotions but not for four neighbouring moves. Tests: `extensionObligations.test.ts`,
+`online/test/practice-squad-lock.test.ts`.
+
+- **Extension.** `applyExtension` overwrote `guaranteed` with the new offer's, so a one-year extension turned $70M owed on release into $13.2M.
+  An unpaid guarantee now carries (a new deal can add to it, not lower it) and `extendContract` refuses a deal too small to hold it.
+  CPU re-signings are in the last contract year, where the season's pay-down leaves the same guarantee as before.
+- **Restructured deal without a split, then extended.** The old proration was copied onto each new year whatever their number, so a one-year
+  extension erased two thirds of the deferred money and a five-year one invented more. The total still owed is spread over the new years, and
+  the deal gets a persisted split.
+- **Extension cap check.** Counts the tender of another player already tagged, as the tag and option checks do.
+- **Practice squad.** A GM cannot demote below a positional minimum (the rule a release has; the staff then filled the hole with the best free
+  agent at the minimum). Demotion and promotion are refused by the league server while a block is being revealed, as the screen already
+  showed. A man extended while on the squad keeps that deal when promoted, and its later years count as commitments.
+- **Inbox.** The "over the cap" line uses contracts plus dead money, the figure the check-in gate uses.
+
+Unchanged, for the owner to decide: the rollover pays the finished season's hit out of a new extension's guarantee; restructuring salary that was
+already guaranteed raises the guarantee; retirement voids what is left of a deal.

@@ -170,8 +170,11 @@ describe("restructure then extend", () => {
     const ask = extensionAsk(p);
     extendContract(s, p, ask);
 
-    // every extension year carries the old bonus on top of the new salary
-    expect(hits(p)[1]).toBeCloseTo(ask.baseSalary + carried, 1);
+    // the new years carry ALL the old bonus still owed (three replaced years' worth) on top of the new salary, however
+    // many years they are. This used to pin the old per-year figure, which lost a third of it on a two-year extension.
+    const onTop = hits(p).slice(1).reduce((a, b) => a + b, 0) - ask.baseSalary * ask.years;
+    expect(Math.abs(onTop - 3 * carried)).toBeLessThanOrEqual(0.05 * ask.years + 1e-9);
+    expect(hits(p)[1]).toBeGreaterThan(ask.baseSalary);
   });
 
   it("counts that carried money when checking next year's cap", () => {
