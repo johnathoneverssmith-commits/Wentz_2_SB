@@ -139,23 +139,25 @@ function act(s: LeagueState): void {
   }
 }
 
-/** A human whose roster is illegal cuts his most expensive man until it isn't. */
+/**
+ * A human whose roster is illegal (over the cap, short at a position) releases players, most expensive first, until it is legal.
+ * A release the rules refuse (it would leave a position short) is skipped in favour of the next most expensive, not given up on.
+ */
 function reconcile(s: LeagueState): void {
   for (const g of humans(s)) {
-    for (let i = 0; i < 20 && reconciliationIssues(s, g.teamCode).length > 0; i++) {
-      const dearest = Object.values(s.players)
-        .filter((p) => p.nfl_team === g.teamCode && !p.retired && !p.free_agent && p.contract)
-        .sort((a, b) => (b.contract!.cap_hit_by_year[0] ?? 0) - (a.contract!.cap_hit_by_year[0] ?? 0))[0];
-      if (!dearest) break;
+    const candidates = Object.values(s.players)
+      .filter((p) => p.nfl_team === g.teamCode && !p.retired && !p.free_agent && p.contract)
+      .sort((a, b) => (b.contract!.cap_hit_by_year[0] ?? 0) - (a.contract!.cap_hit_by_year[0] ?? 0));
+    for (const p of candidates) {
+      if (reconciliationIssues(s, g.teamCode).length === 0) break;
       try {
-        decideRelease(s, actor(s, g.id), dearest.id);
+        decideRelease(s, actor(s, g.id), p.id);
       } catch {
-        break;
+        /* refused: try the next */
       }
     }
   }
 }
-
 
 const readState = async (id: string) => (await pool.query<{ state: LeagueState }>(`SELECT state FROM league_state WHERE league_id = $1`, [id])).rows[0]!.state;
 const BEFORE_PLAYOFFS = new Set(["preseason", "leagueDevelopments", "regularSeason", "tradeDeadline", "tradeDeadlineSummary", "midseasonFreeAgency", "midseasonFreeAgencySummary", "midseasonDepthChart"]);
@@ -220,10 +222,14 @@ it(url ? "a ten-team humans-only league: real setup, player draft, turn-based fa
       for (let i = 0; i < TEAMS.length; i++) {
         const s2 = await readState(leagueId);
         if (s2.stage !== stage) break;
+        const press = () => readyUp(leagueId, gmOfUser[i]!, true, stage, { leagueId, userId: USERS[i]!, teamCode: TEAMS[i]!, gmId: gmOfUser[i]! }, checkpointToken(s2) ?? undefined);
         try {
-          await readyUp(leagueId, gmOfUser[i]!, true, stage, { leagueId, userId: USERS[i]!, teamCode: TEAMS[i]!, gmId: gmOfUser[i]! }, checkpointToken(s2) ?? undefined);
+          await press();
         } catch (e) {
-          if (!/already moved on|reload to catch up|Only the commissioner advances/.test(String(e))) throw e;
+          if (/roster isn't legal/.test(String(e))) { // a different random league can leave a GM over the cap: clean up once more and retry
+            await mutate((st) => reconcile(st));
+            await press();
+          } else if (!/already moved on|reload to catch up|Only the commissioner advances/.test(String(e))) throw e;
         }
       }
       state = await readState(leagueId);
