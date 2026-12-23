@@ -12,7 +12,10 @@ import { currentBlock } from "@/state/revealBlocks";
 export function lockedUntil(s: LeagueState): string {
   const { deadlineWeek } = seasonShape(s);
   const block = currentBlock(s);
-  return block?.phase === "REG" && block.firstWeek > deadlineWeek
+  // A preseason can be followed by one earlier opening (`leagueDevelopments`). Not promised here, since that it is coming
+  // is still a secret, but no later date is claimed either.
+  if (block?.phase !== "REG") return `the trade deadline, after Week ${deadlineWeek}, at the latest`;
+  return block.firstWeek > deadlineWeek
     ? "the playoffs begin"
     : `the trade deadline, after Week ${deadlineWeek}`;
 }

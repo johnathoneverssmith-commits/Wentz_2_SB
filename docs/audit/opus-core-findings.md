@@ -38,6 +38,9 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | LIFE-18 | P3 | defect | The same shaped extension sent twice charges its paper bonus again ($25.0M to $28.8M a year) | open |
 | LIFE-19 | P3 | recommendation | At rollover CPU teams cut, re-sign and cut the same player in one step, wasting about $4-14M a team-year | owner decision |
 | LIFE-20 | P3 | hypothesis | The once-a-year restructure limit follows the season number, so two may fit in one league year | from code only |
+| LIFE-21 | P2 | defect | A fired GM who leaves before choosing a job: their empty seat moves to another team, marked human with nobody in it | fixed on #164 |
+| LIFE-22 | P3 | recommendation | A long, cheap extension can lower the cost of releasing an unguaranteed player ($27.8M to $8.2M in one case) | owner decision, with LIFE-8 and LIFE-9 |
+| REL-011 | P3 | limitation | Another league's press or preview throws away the preparation a press is waiting for; the result is right, only slower | open |
 | LIFE-8 | P3 | recommendation | Rollover pays the finished season's hit out of a new extension's guarantee | owner decision |
 | LIFE-9 | P3 | recommendation | Restructuring already-guaranteed salary raises the guarantee owed | owner decision |
 | LIFE-10 | P3 | recommendation | Retirement voids what is left of a deal, restructured money included | owner decision |
@@ -160,6 +163,15 @@ Not covered: worker thread, HTTP, browsers, two humans pressing together, NFL be
 - **LIFE-17**: dead money outweighs releases, new signings are locked, one restructure a year, no trades. After a force the team plays over the cap, up to $62.9M. The script releases heavily: read "reachable", not a rate.
 - **LIFE-18**: `contractMove` accepts `expectedVersion` but does not enforce it. The client does not resend blindly after a dropped connection, so exposure is low.
 - **LIFE-16 policy to confirm**: a reopened seat's team stays reserved for the person who claims it.
+
+### Independent review (subagent F, of `a2ce0a32`)
+Verdict: approve with conditions; the two conditions are met on #164.
+- **Regression in LIFE-11's own fix**: with stars and a cheap bench, the staff cut the quarterback for a $0.5M overage. Lead 3 had reviewed that fix and missed it. The bench now goes first whenever it can cover the shortfall; a starter goes only when it cannot. Tests in `staffCapCuts.test.ts` fail on `a2ce0a32`.
+- **Lock wording**: in the preseason the lock can end earlier than the trade deadline. It now says "at the latest", without saying why.
+- **LIFE-21** (pre-existing): fixed; `hot-seat-open-seat.test.ts` fails on `a2ce0a32`. The next person to claim the seat no longer inherits the firing.
+- Playoff text no longer mentions a ready button that other GMs do not have.
+- No data loss, privacy leak, deadlock, engine or replay change found. Local: root 1,248 passed / 3 skipped, online 1,176 / 8, UI 1,522 / 4.
+- Not covered: browsers and visual audit, two live servers on one league, the worker under load, real old saves.
 
 ### LIFE-8, LIFE-9, LIFE-10 (owner decisions, not changed)
 - LIFE-8: an extension signed with $27M guaranteed on a $20M final year has $7M left after the rollover. Applies to CPU re-signings, so changing it moves CPU cut behaviour.

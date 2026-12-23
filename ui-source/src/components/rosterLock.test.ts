@@ -10,7 +10,7 @@ const segment = (index: number) => ({ ends: [4, 9, 13, 18], index });
 describe("lockedUntil names the moment the server really unlocks", () => {
   it("says the trade deadline before it, in every block, not the next checkpoint", () => {
     const deadline = "the trade deadline, after Week 9";
-    expect(lockedUntil(league({ stage: "preseason" }))).toBe(deadline);
+    expect(lockedUntil(league({ stage: "preseason" }))).toBe(`${deadline}, at the latest`);
     expect(lockedUntil(league({}))).toBe(deadline);
     // weeks 1-4 end at a checkpoint that unlocks nothing
     expect(lockedUntil(league({ seasonSegments: segment(0) } as never))).toBe(deadline);

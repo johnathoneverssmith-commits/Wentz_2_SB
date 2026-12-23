@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { LeagueState, Player } from "@/domain";
+import { ROSTER_TEMPLATE } from "@/sim/roster-template";
 
 import { applyRelease, capBooked, planStaffTrim, reconcileCpuTeam, rosterOf } from "./reconciliation.ts";
 import { createLeague, DEFAULT_CONFIG, fillRosterGaps, recomputeTeamRatings } from "./seed.ts";
@@ -65,6 +66,43 @@ describe("when only minimum deals are left to cut", () => {
     const plan = planStaffTrim(s, "GB");
     expect(plan).toHaveLength(3); // each opens $0.8M
     reconcileCpuTeam(s, "GB");
+    expect(capBooked(s, "GB")).toBeLessThanOrEqual(s.teams.GB!.cap.total);
+  });
+});
+
+describe("stars and a cheap bench", () => {
+  const league = () => {
+    const { s } = overTheCap();
+    const seen = new Map<string, number>();
+    const starters = new Set<string>();
+    for (const p of [...rosterOf(s, "GB")].sort((a, b) => b.overall - a.overall)) {
+      const n = seen.get(p.position) ?? 0;
+      seen.set(p.position, n + 1);
+      const starts = n < (ROSTER_TEMPLATE.find((r) => r.pos === p.position)?.starters ?? 0);
+      if (starts) starters.add(p.id);
+      const hit = p.position === "QB" && starts ? 38 : starts ? 6 : 1.2;
+      p.contract = { team_id: "GB", years_remaining: 1, total_value: hit, guaranteed: 0, cap_hit_by_year: [hit], signing_bonus: 0 } as never;
+    }
+    recomputeTeamRatings(s);
+    return { s, starters };
+  };
+
+  it.each([0.5, 3])("covers a $%sM shortfall from the bench, not with the quarterback", (short) => {
+    const { s, starters } = league();
+    s.teams.GB!.cap.total = Math.round((capBooked(s, "GB") - short) * 10) / 10;
+    const plan = planStaffTrim(s, "GB");
+    expect(plan.length).toBeGreaterThan(0);
+    expect(plan.filter((p) => starters.has(p.id))).toEqual([]);
+    for (const p of plan) applyRelease(s, "GB", p.id);
+    expect(capBooked(s, "GB")).toBeLessThanOrEqual(s.teams.GB!.cap.total);
+  });
+
+  it("does let a starter go when the bench cannot cover it", () => {
+    const { s, starters } = league();
+    s.teams.GB!.cap.total = Math.round((capBooked(s, "GB") - 45) * 10) / 10;
+    const plan = planStaffTrim(s, "GB");
+    expect(plan.some((p) => starters.has(p.id))).toBe(true);
+    for (const p of plan) applyRelease(s, "GB", p.id);
     expect(capBooked(s, "GB")).toBeLessThanOrEqual(s.teams.GB!.cap.total);
   });
 });

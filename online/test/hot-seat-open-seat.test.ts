@@ -21,7 +21,7 @@ import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 const url = process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL;
 let reachable = false;
 const stamp = Date.now();
-const users = [`hso_a_${stamp}`, `hso_b_${stamp}`] as const;
+const users = [`hso_a_${stamp}`, `hso_b_${stamp}`, `hso_c_${stamp}`] as const;
 let leagueId = "";
 
 beforeAll(async () => {
@@ -104,6 +104,26 @@ describe("being fired while another seat is open", () => {
     expect(["GB", "KC"]).not.toContain(seat.teamCode);
     expect(after.gms.find((g) => g.id === seat.gmId)!.teamCode).toBe(seat.teamCode);
     // the open seat is still open, on the team its invite names
+    expect(await openTeams(leagueId)).toEqual(["KC"]);
+  });
+
+  maybe("a fired GM who leaves before choosing takes no team with them, and the next person was not fired", async () => {
+    await claimTeam(leagueId, users[2], "KC");
+    await withLeague(leagueId, async ({ state }) => {
+      const gm = state.gms.find((g) => g.teamCode === "KC")!;
+      state.stage = "offseasonHotSeat";
+      state.hotSeat = { season: state.season, entries: [{ ...state.hotSeat!.entries[0]!, gmId: gm.id, teamCode: "KC", level: "fired", options: ["ARI", "ATL"], chosen: undefined }] } as never;
+      return { result: null, state };
+    });
+    await vacateSeat(leagueId, users[0], "KC");
+    await forceAdvance(leagueId, users[0]).catch(() => undefined); // leaving may already have moved the league on
+    const after = await stateOf();
+    expect(after.stage).not.toBe("offseasonHotSeat");
+    expect(after.gms.filter((g) => !g.isHuman).map((g) => g.teamCode)).toContain("KC");
+    // the one person left runs the one team that is not the CPU's
+    const mine = (await franchiseOf(leagueId, users[0]))!.teamCode;
+    expect(Object.keys(after.teams).filter((c) => after.teams[c]!.controlledBy.kind === "human")).toEqual([mine]);
+    expect(after.hotSeat?.entries ?? []).toEqual([]);
     expect(await openTeams(leagueId)).toEqual(["KC"]);
   });
 });

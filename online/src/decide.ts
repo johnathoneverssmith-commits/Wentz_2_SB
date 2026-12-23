@@ -893,7 +893,9 @@ export function decideDraftPick(state: LeagueState, actor: Actor, selectedId: st
 function lockEnds(state: LeagueState): string {
   const { deadlineWeek } = seasonShape(state);
   const block = currentBlock(state);
-  return block?.phase === "REG" && block.firstWeek > deadlineWeek ? "the playoffs" : `the trade deadline, after Week ${deadlineWeek}`;
+  // (a preseason can be followed by one earlier opening: say nothing of it, but promise no later date either)
+  if (block?.phase !== "REG") return `the trade deadline, after Week ${deadlineWeek}, at the latest`;
+  return block.firstWeek > deadlineWeek ? "the playoffs" : `the trade deadline, after Week ${deadlineWeek}`;
 }
 
 function refuseDuringBlock(state: LeagueState, what: string): void {

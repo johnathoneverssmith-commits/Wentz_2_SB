@@ -212,7 +212,10 @@ export function ensureHotSeat(s: LeagueState, kept: readonly string[] = []): Hot
 
 /** The fired GMs who have not yet picked a new team. */
 export function awaitingNewJob(s: LeagueState): HotSeatEntry[] {
-  return (s.hotSeat?.season === s.season ? s.hotSeat.entries : []).filter((e) => e.level === "fired" && !e.chosen);
+  // (a GM who left before choosing is owed nothing: moving their empty seat would put nobody in charge of another team)
+  return (s.hotSeat?.season === s.season ? s.hotSeat.entries : []).filter(
+    (e) => e.level === "fired" && !e.chosen && s.gms.some((g) => g.id === e.gmId && g.isHuman),
+  );
 }
 
 export interface JobResult {
