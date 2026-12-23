@@ -2,7 +2,7 @@ import type { Server } from "node:http";
 
 import { activeWriters, pool, refuseNewWrites, writersIdle } from "./db.js";
 import { shutdownPreparation } from "./prepare.js";
-import { shutdownSimPool } from "./simPool.js";
+import { closeSimPool } from "./simPool.js";
 import { closeAllWatchers } from "./stream.js";
 
 /**
@@ -51,14 +51,14 @@ export async function stopGracefully(server: Server, why: string, graceMs = shut
   let idle = await writersIdle(graceMs);
   if (!idle) {
     log({ event: "simulations-stopped", writers: activeWriters() });
-    shutdownSimPool();
+    closeSimPool();
     idle = await writersIdle(UNWIND_MS);
   }
   // the last answers are being written now
   server.closeIdleConnections();
   await within(CLOSE_MS, closed);
   server.closeAllConnections();
-  shutdownSimPool();
+  closeSimPool();
   await within(CLOSE_MS, pool.end().catch(() => undefined));
   log({ event: "stopped", clean: idle, ...(idle ? {} : { abandoned: activeWriters() }) });
   return idle ? 0 : 1;

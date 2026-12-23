@@ -156,6 +156,24 @@ describe("a server that is told to stop", () => {
     expect((await call("POST", `/leagues/${leagueId}/actions/ready`, press)).status).toBe(409);
   });
 
+  maybe("a press that reaches the simulator only after it was stopped is refused too, not played on a new worker", async () => {
+    // the gap is a few milliseconds between taking the league's lock and handing the games over: hold the press in it
+    await start({ SHUTDOWN_GRACE_MS: "0" });
+    const { press, version } = await park();
+    await db.query("BEGIN");
+    await db.query("LOCK TABLE league_secrets IN ACCESS EXCLUSIVE MODE"); // read under the lock, before any game
+    const answer = call("POST", `/leagues/${leagueId}/actions/ready`, press);
+    await until(async () => (await db.query(`SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'`, [dbs!.target.name])).rows.length > 0, "the press to be held");
+    proc!.kill("SIGTERM");
+    await until(() => lifecycle().some((l) => l.event === "simulations-stopped"), "the simulator to be stopped");
+    await db.query("COMMIT");
+    const [res, exit] = await Promise.all([answer, stopped()]);
+    expect(res.status, JSON.stringify(res.body)).toBe(503);
+    expect(res.body.error).toMatch(/nothing was saved/i);
+    expect(exit.code).toBe(0);
+    expect((await read()).version, "nothing was written").toBe(version);
+  });
+
   maybe("killed outright mid-press: nothing is saved, the lock is gone at once, and the same press plays once", async () => {
     await start();
     const { press, version } = await park();
