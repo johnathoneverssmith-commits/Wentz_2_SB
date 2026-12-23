@@ -12,15 +12,15 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | ID | Sev | Class | Finding | Status |
 |---|---|---|---|---|
 | REL-001 | P0 | defect | Online NFL playoffs: every advance press is refused as an already-passed checkpoint | fixed `aa8f43e9`, own draft PR `claude/rel-001-playoff-checkpoint` |
-| REL-002 | P2 | defect | A saved press is reported as "nothing was saved" when the follow-up league call is refused | Lead 1, fix `b362c293`, under review |
+| REL-002 | P2 | defect | A saved press is reported as "nothing was saved" when the follow-up league call is refused | fixed `b362c293` on #164 |
 | REL-003 | P2 | recommendation | `npm run online:start` does not pass SIGTERM to the server | owner decision (Render start command) |
 | REL-004 | P1 | defect | Without a full reference pool the engine drops every sack and completion adjustment, so ratings matter much less | not fixed, owner decision; **production not known** |
 | REL-005 | P0 | defect | Online playoffs stall once the commissioner's team is out: their screen has no button to play the round | fixed `4ff762be` on #161, with REL-001 |
 | REL-006 | P2 | defect | A server starting up applies the schema beside live presses: a press can fail with 500 (rolled back) and reads freeze for up to 4.9 s | Lead 1, fix `4d3fd6da`; needs the owner's approval (changes how the schema is applied) |
-| REL-007 | P2 | defect (reported) | After a failed league download the client does not retry, so a GM stays on the old week until someone moves again | Lead 1, fix `1abbca38`, under review |
-| REL-008 | P2 | defect | Background preparation competes with real presses; an expired result is never made again | Lead 1, fix `b362c293`, under review |
-| REL-009 | P2 | defect | A restart cuts off presses in progress without an answer | Lead 1, fix `b362c293`, under review; needs REL-003 to take effect |
-| REL-010 | P3 | defect | A frozen server keeps a league locked; an invalid `DB_POOL_MAX` is accepted | Lead 1, fix `b362c293`, under review |
+| REL-007 | P2 | defect (reported) | After a failed league download the client does not retry, so a GM stays on the old week until someone moves again | fixed `1abbca38` on #164 |
+| REL-008 | P2 | defect | Background preparation competes with real presses; an expired result is never made again | fixed `b362c293` on #164 |
+| REL-009 | P2 | defect | A restart cuts off presses in progress without an answer | fixed `b362c293`, `fbf7d9f1` on #164; needs REL-003 to take effect |
+| REL-010 | P3 | defect | A frozen server keeps a league locked; an invalid `DB_POOL_MAX` is accepted | fixed `b362c293` on #164 |
 | LIFE-1 | P1 | defect | An extension erases the unpaid guarantee | fixed `71fa1788` |
 | LIFE-2 | P1 | defect | Demoting to the practice squad empties a position; staff then sign a star at the minimum | fixed `71fa1788` |
 | LIFE-3 | P2 | defect | Extending a restructured deal without a split loses or invents deferred money | fixed `71fa1788` |
@@ -31,8 +31,8 @@ IDs: `SIM-` Lead 1, `UX-`/`PLAY-`/`STRAT-` Lead 2, `LIFE-` Lead 3.
 | LIFE-11 | P1 | defect | Staff cap cuts release players whose release opens no room: 32 players and $106M of dead money for $0.3M | fixed `ed84244d` |
 | LIFE-12 | P2 | defect | From the second free-agency round a GM is shown cap room already spent (up to $74M out) | fixed `d929f7a6` |
 | LIFE-13 | P2 | defect | A franchise tag placed in the offseason is accepted, shown, then ignored; the player leaves | fixed `fbea3386` |
-| LIFE-14 | P2 | defect | Humans-only leagues record every team, champions included, as missing the playoffs, which hurts job security | Lead 2, fix `0d738fb8` on #163, under review |
-| LIFE-15 | P2 | defect | Two GMs fired in one year with one open team: the second has no offer and cannot check in | Lead 2, fix `d6231265`, `df6ea294` on #163, under review |
+| LIFE-14 | P2 | defect | Humans-only leagues record every team, champions included, as missing the playoffs, which hurts job security | Lead 2, fix `0d738fb8` on #164 |
+| LIFE-15 | P2 | defect | Two GMs fired in one year with one open team: the second has no offer and cannot check in | Lead 2, fix `d6231265`, `df6ea294` on #164 |
 | LIFE-16 | P1 | defect | A fired GM takes a reopened seat's team: the save breaks a database key and rolls back every time, so the league cannot leave the review | fixed `14448b99` |
 | LIFE-17 | P2 | recommendation | A GM can have no legal way under the cap at the free-agency summaries, so they cannot check in; only the commissioner's force moves on | owner decision |
 | LIFE-18 | P3 | defect | The same shaped extension sent twice charges its paper bonus again ($25.0M to $28.8M a year) | open |
@@ -158,7 +158,7 @@ NFL 3 seasons played to the end but **its test failed**, on 28 repeated extensio
 Not reproduced: uncharged release or demotion, dead money twice, repeated aging, development, retirement or awards. No free-cut route found.
 Not covered: worker thread, HTTP, browsers, two humans pressing together, NFL beyond 3 seasons on PostgreSQL, kill-and-resume in the NFL format.
 
-**Rerun on the combined tree** (local `a1265470`: master + #160 + #161 + Lead 1 `1abbca38` + Lead 2 candidate `10b24962`), all seven leagues on the full fixture pool (1,987 players): every season finished, 0 violations, no dropped engine adjustments logged. In memory; not CI.
+**Rerun on the combined tree** (local `a1265470`: master + #160 + #161 + Lead 1 `1abbca38` + Lead 2 candidate `10b24962`), all seven leagues on the full fixture pool (1,987 players): every season finished, 0 violations, no dropped engine adjustments logged. In memory; not CI. Repeated on `50ed1bd6`, after the review's corrections, with the same result.
 
 - **LIFE-17**: dead money outweighs releases, new signings are locked, one restructure a year, no trades. After a force the team plays over the cap, up to $62.9M. The script releases heavily: read "reachable", not a rate.
 - **LIFE-18**: `contractMove` accepts `expectedVersion` but does not enforce it. The client does not resend blindly after a dropped connection, so exposure is low.
