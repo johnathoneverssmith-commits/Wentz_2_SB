@@ -45,7 +45,7 @@ import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 import { exerciseFifthYearOption, extendContract, franchiseTag, restructureContract } from "@/state/contracts.ts";
 import { cleanPlan, type GamePlan } from "@/state/gamePlan.ts";
 import { takeNewJob } from "@/state/hotSeat.ts";
-import { practiceSquadTeam, promoteFromPracticeSquad, toPracticeSquad } from "@/state/practiceSquad.ts";
+import { practiceSquadTeam, promoteFromPracticeSquad } from "@/state/practiceSquad.ts";
 import {
   applyOffer,
   applyPass,
@@ -109,7 +109,7 @@ import {
 
 import { clearReadinessOnline, onStageEntered } from "./phases.js";
 import { applyRosterRepair, authorizeRosterRepair, type RepairCheckpoint } from "./rosterRepair.js";
-import { applyRelease, checkRelease, positionalMinimums, reconciliationIssues, recordDeparture, rosterOf } from "@/state/reconciliation.ts";
+import { applyRelease, checkRelease, demotePlayer, positionalMinimums, reconciliationIssues, recordDeparture, rosterOf } from "@/state/reconciliation.ts";
 import { onInjuredReserve } from "@/state/injuries.ts";
 import { recomputeTeamRatings, releaseToMarket } from "@/state/seed.ts";
 
@@ -1029,6 +1029,8 @@ export function decideContractMove(
   const p = state.players[playerId];
   if (!p) throw new ActionError("No such player.", 404);
   if (p.nfl_team !== actor.teamCode && practiceSquadTeam(p) !== actor.teamCode) throw new ActionError("He isn't yours.", 403);
+  // these two change who is on the roster, so they wait for the break like a release does (money moves do not)
+  if (move.kind === "practiceSquad" || move.kind === "promote") refuseDuringBlock(state, "The practice squad");
   const out =
     move.kind === "restructure"
       ? restructureContract(p, state.season, minSalaryM(state))
@@ -1037,7 +1039,7 @@ export function decideContractMove(
         : move.kind === "option"
           ? exerciseFifthYearOption(state, p)
           : move.kind === "practiceSquad"
-            ? toPracticeSquad(state, p)
+            ? demotePlayer(state, actor.teamCode, p)
             : move.kind === "promote"
               ? promoteFromPracticeSquad(state, p)
               : move.kind === "extend"

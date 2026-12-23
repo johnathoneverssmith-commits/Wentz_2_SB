@@ -44,13 +44,12 @@ import { depthInversionAt } from "@/state/depthInversion";
 import { onInjuredReserve } from "@/state/injuries";
 import {
   checkPromote,
-  checkToPracticeSquad,
   PRACTICE_SQUAD_SIZE,
   practiceSquad,
   practiceSquadEligible,
 } from "@/state/practiceSquad";
 import { marketScale, minSalaryM } from "@/state/capEconomy";
-import { capUsed as contractsUsed, checkRelease, positionalMinimums, releasePenalty } from "@/state/reconciliation";
+import { capUsed as contractsUsed, checkDemotion, checkRelease, positionalMinimums, releasePenalty } from "@/state/reconciliation";
 import { leagueStarterOverall } from "@/state/leagueStarters";
 import { unitReport, type UnitRow } from "@/state/unitReport";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
@@ -295,7 +294,7 @@ export function RosterCapManagement() {
     if (practiceSquadEligible(p, marketScale(s))) {
       if (depthLocked) out.push(`Practice squad: ${lock}.`);
       else {
-        const ps = checkToPracticeSquad(s, p);
+        const ps = checkDemotion(s, code, p);
         if (!ps.ok) out.push(`Practice squad: ${ps.reason}`);
       }
     }
@@ -394,9 +393,9 @@ export function RosterCapManagement() {
                 if (!r.ok) setMoveNote({ id: p.id, ok: false, text: r.reason ?? "Couldn't move him." });
               });
             }}
-            disabled={depthLocked || !checkToPracticeSquad(s, p).ok}
+            disabled={depthLocked || !checkDemotion(s, code, p).ok}
             title={
-              checkToPracticeSquad(s, p).reason ??
+              checkDemotion(s, code, p).reason ??
               "Keep him and develop him without a roster spot: off the 53, out of games, on a $0.2M deal"
             }
           >
