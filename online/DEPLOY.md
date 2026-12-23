@@ -242,6 +242,23 @@ Log lines: `block-sim` (`outcome` `timeout` / `queue-wait-exceeded` / `request-b
 `refused-quarantined` / `refused-league-quarantined` / `late-reply-discarded` / `terminate-failed`, with `deadlineMs`,
 `queueMs`) and `league-tx` (`sim: "timeout after N ms"`, `queueMs`, `lockedMs`).
 
+## How much server it needs
+
+Measured with `online/dev/advance-latency.ts`: this start command, real workers, PostgreSQL 16 on the same machine, one
+league, a 512 MB limit and a full reference pool, 2-3 presses a row. Median seconds from press to answer:
+
+| CPU | Preseason | Weeks 14-18 (the longest) | Wild Card round | Weeks 14-18 already prepared |
+|---|---|---|---|---|
+| 1 | 5.5 | 7.5 | 1.6 | 1.2 |
+| 0.5 | 11.9 | 19.5 | 3.2 | 2.8 |
+| 0.25 | 28 | 52 | 7.7 | 5.6 |
+| 0.1 | 77 s once, otherwise stopped at 120 s, nothing saved | stopped at 120 s, nothing saved | 56 | cannot be prepared (90 s limit) |
+
+- **0.5 CPU and 512 MB is the smallest size worth running.** 0.1 CPU cannot finish a season. Memory peaked at 381 MB.
+- Leagues share one simulation worker: three pressing at once wait for each other (4.4, 8.5 and 13.1 s on 4 CPUs).
+- Do not set `--max-old-space-size` above the instance's memory: Node sizes its heap to the machine by itself, and overriding
+  that got a 512 MB server killed.
+
 ## Stopping and restarting
 
 On SIGTERM (every deploy sends one; `online/src/lifecycle.ts`) the server:
@@ -264,3 +281,6 @@ rolls the transaction back when the connection drops) but the GM who pressed get
 If a process freezes, or its machine disappears without closing its connections, PostgreSQL ends its league transaction itself
 30 s after the request's budget (`idle_in_transaction_session_timeout`, set for that transaction only), and the league can be
 written again. `DB_POOL_MAX` (default 8) must be a whole number above zero; anything else is the default.
+
+A new server applies `schema.sql` while the old one may still be playing. It waits 250 ms for a lock, lets go and tries again,
+so a deploy during a press neither fails it nor holds up other leagues; "schema ready" can come some seconds later.
