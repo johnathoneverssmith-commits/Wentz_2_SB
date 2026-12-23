@@ -285,7 +285,8 @@ describe("several blocks in one NFL transaction, the whole season, finality, cor
     const firstSeason = (await readEvents(fx.leagueId)).find((e) => e.kind === "season.completed")!.facts as any[];
     for (const f of season.facts as any[]) { // frozen eligibility and checkpoint are carried unchanged; ranks stay unique
       const o = firstSeason.find((x) => x.teamId === f.teamId);
-      expect([f.memberAtCompletion, f.completionCheckpoint]).toEqual([o.memberAtCompletion, o.completionCheckpoint]);
+      expect([f.memberAtCompletion, f.completionCheckpoint, f.competition]).toEqual([o.memberAtCompletion, o.completionCheckpoint, o.competition]);
+      expect(f.competition).toEqual({ size: 10, humanTeams: 2, aiTeams: 8, formatVersion: "fantasy-comp-1" }); // restated whole, unchanged
     }
     expect((season.facts as any[]).map((f) => f.rank).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     for (const e of revised) {

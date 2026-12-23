@@ -60,8 +60,6 @@ export interface SeasonFact {
   teamId: string;
   owner: FactOwner;
   rank: number;
-  /** the number of fantasy teams in this competition, fixed when the season completed and carried unchanged by every revision */
-  competitionSize: number;
   wins: number;
   losses: number;
   ties: number;
@@ -75,6 +73,13 @@ export interface SeasonFact {
   memberAtCompletion: boolean | null;
   /** the checkpoint that completed the season: `{league}:{season}:v{NFL version}` */
   completionCheckpoint: string;
+  /**
+   * The competition these ranks belong to: `size` fantasy teams (ranks are exactly 1..size), `humanTeams` of them human and `aiTeams`
+   * AI (an AI team never carries an account; its rank is a fact, not an entitlement). `formatVersion` names the sizing/format rule
+   * (COMPETITION_FORMAT_VERSION) the competition was built under, so a consumer can pin the rules it applied. Identical on every
+   * revision of the season.
+   */
+  competition: { size: number; humanTeams: number; aiTeams: number; formatVersion: string };
   revision: number;
   supersedes: number | null;
   batchId: string;
@@ -168,9 +173,12 @@ export interface WeekFactRow {
   owner_kind: "user" | "ai" | "none"; owner_user_id: string | null; hundredths: number; opponent_team_id: string; result: "W" | "L" | "T";
   high_score: boolean; high_score_holders: number; lineup_provenance: Provenance; lineup_actor: string; lineup_at: Date | null; finalised_at: Date;
 }
+/** The competition sizing/format rule: even team counts 4-10 from 16 eligible players per NFL team at a 1.25x margin, 12-player rosters, no byes. Change it when that rule changes. */
+export const COMPETITION_FORMAT_VERSION = "fantasy-comp-1";
+
 export interface SeasonFactRow {
   league_id: string; season: number; team_id: string; revision: number; supersedes: number | null; batch_id: string;
-  owner_kind: "user" | "ai" | "none"; owner_user_id: string | null; rank: number; competition_size: number | null; wins: number; losses: number; ties: number; points_hundredths: number; decided_by: SeasonFact["decidedBy"]; member_at_completion: boolean | null; completion_checkpoint: string; finalised_at: Date;
+  owner_kind: "user" | "ai" | "none"; owner_user_id: string | null; rank: number; wins: number; losses: number; ties: number; points_hundredths: number; decided_by: SeasonFact["decidedBy"]; member_at_completion: boolean | null; completion_checkpoint: string; competition_size: number | null; human_teams: number | null; ai_teams: number | null; format_version: string | null; finalised_at: Date;
 }
 const ownerFromRow = (kind: "user" | "ai" | "none", userId: string | null): FactOwner => (kind === "user" && userId ? { kind: "user", userId } : kind === "ai" ? { kind: "ai" } : { kind: "none" });
 
@@ -186,7 +194,8 @@ export function weekFactFromRow(r: WeekFactRow, plan: { weeks: number }): WeekFa
 export function seasonFactFromRow(r: SeasonFactRow, lastWeek: number): SeasonFact {
   return {
     key: seasonKey(r.league_id, r.season, r.team_id, r.revision), kind: "fantasy-final", leagueId: r.league_id, season: r.season, teamId: r.team_id,
-    owner: ownerFromRow(r.owner_kind, r.owner_user_id), rank: r.rank, competitionSize: r.competition_size ?? 0, wins: r.wins, losses: r.losses, ties: r.ties, pointsHundredths: r.points_hundredths, decidedBy: r.decided_by, memberAtCompletion: r.member_at_completion, completionCheckpoint: r.completion_checkpoint,
+    owner: ownerFromRow(r.owner_kind, r.owner_user_id), rank: r.rank, wins: r.wins, losses: r.losses, ties: r.ties, pointsHundredths: r.points_hundredths, decidedBy: r.decided_by, memberAtCompletion: r.member_at_completion, completionCheckpoint: r.completion_checkpoint,
+    competition: { size: r.competition_size ?? 10, humanTeams: r.human_teams ?? 0, aiTeams: r.ai_teams ?? 0, formatVersion: r.format_version ?? COMPETITION_FORMAT_VERSION },
     revision: r.revision, supersedes: r.supersedes, batchId: r.batch_id, finalisedAt: r.finalised_at.toISOString(), visibleAt: { phase: "REG", week: lastWeek },
   };
 }

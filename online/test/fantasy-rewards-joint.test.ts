@@ -373,9 +373,9 @@ for (const fmt of FORMATS) it(url ? `JOINT: a ${fmt.size}-team humans-only fanta
   expect([...owners].every((u) => humansUsers.has(u))).toBe(true);
   expect(owners.size).toBe(USERS.length);
   // the competition size is an explicit, pinned fact: every real season fact carries it, and the reward pinned it with the formula
-  for (const f of await currentSeasonFacts(leagueId)) expect(f.competitionSize).toBe(fmt.size);
-  const pins = (await pool.query(`SELECT DISTINCT rule_version, formula_version, competition_size FROM reward_entitlements WHERE league_id = $1 AND kind = 'fantasy_placement'`, [leagueId])).rows;
-  expect(pins).toEqual([{ rule_version: "fantasy-playtest-v2", formula_version: "equal-area-v1", competition_size: fmt.size }]);
+  for (const f of await currentSeasonFacts(leagueId)) { expect(f.competition.size).toBe(fmt.size); expect(f.competition.formatVersion).toBe("fantasy-comp-1"); }
+  const pins = (await pool.query(`SELECT DISTINCT rule_version, formula_version, competition_size, competition_format FROM reward_entitlements WHERE league_id = $1 AND kind = 'fantasy_placement'`, [leagueId])).rows;
+  expect(pins).toEqual([{ rule_version: "fantasy-playtest-v2", formula_version: "equal-area-v1", competition_size: fmt.size, competition_format: "fantasy-comp-1" }]);
 
   // 5. duplicate delivery and a restart: forget the cursor, read everything again: nothing moves
   const n = await ledgerRows();

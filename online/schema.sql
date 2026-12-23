@@ -537,6 +537,11 @@ CREATE TABLE IF NOT EXISTS fantasy_season_facts (
   PRIMARY KEY (league_id, season, team_id, revision),
   CHECK ((owner_kind = 'user') = (owner_user_id IS NOT NULL))
 );
+-- season facts carry the competition they were played in (frozen with the facts: a revision restates the same values)
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS competition_size INTEGER;
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS human_teams INTEGER;
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS ai_teams INTEGER;
+ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS format_version TEXT;
 
 CREATE TABLE IF NOT EXISTS fantasy_events (
   league_id  TEXT NOT NULL REFERENCES fantasy_leagues(league_id) ON DELETE CASCADE,
@@ -610,5 +615,4 @@ CREATE TABLE IF NOT EXISTS fantasy_journal (
 ALTER TABLE fantasy_week_facts   ADD COLUMN IF NOT EXISTS high_score_holders INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS decided_by TEXT NOT NULL DEFAULT 'none';
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS member_at_completion BOOLEAN;
-ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS competition_size INTEGER;
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS completion_checkpoint TEXT NOT NULL DEFAULT '';

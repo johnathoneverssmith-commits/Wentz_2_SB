@@ -214,6 +214,9 @@ describe("a complete season, finalized week by week, in every format that can ho
       const season = await currentSeasonFacts(fx.leagueId);
       expect(season.map((f) => f.rank).sort((a, b) => a - b)).toEqual(Array.from({ length: ft }, (_, i) => i + 1));
       expect(season.every((f) => f.visibleAt.week === plan.weeks)).toBe(true);
+      // every season fact states the competition it belongs to: its size, the human/AI split (two people here) and the rule version
+      expect(season.every((f) => f.competition.size === ft && f.competition.humanTeams === 2 && f.competition.aiTeams === ft - 2 && f.competition.formatVersion === "fantasy-comp-1")).toBe(true);
+      expect(Math.max(...season.map((f) => f.rank))).toBe(ft); // ranks are exactly 1..size
       expect(season.reduce((n, f) => n + f.wins + f.losses + f.ties, 0)).toBe(plan.weeks * ft); // every team played every scheduled week
       expect(season.filter((f) => f.owner.kind === "user").every((f) => f.memberAtCompletion === true)).toBe(true);
     }, 900_000);
