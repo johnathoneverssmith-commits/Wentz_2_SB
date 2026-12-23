@@ -1,4 +1,4 @@
-import { type LeagueState, ROUND_ORDER, type SeasonOutcome } from "@/domain";
+import { bracketRounds, type LeagueState, type SeasonOutcome } from "@/domain";
 
 /**
  * How one GM's season went with one team: record, whether they made the
@@ -8,17 +8,22 @@ import { type LeagueState, ROUND_ORDER, type SeasonOutcome } from "@/domain";
 export function seasonOutcomeFor(state: LeagueState, gmId: string, teamCode: string): SeasonOutcome {
   const bracket = state.bracket;
   const t = state.teams[teamCode]!;
-  const madePlayoffs = !!bracket && (bracket.seeds.AFC.includes(teamCode) || bracket.seeds.NFC.includes(teamCode));
-  const seed = madePlayoffs ? [...bracket!.seeds.AFC, ...bracket!.seeds.NFC].indexOf(teamCode) % 7 + 1 : 0;
+  // a humans-only league has one table and no conferences: its qualifiers are `field`, and `seeds` is empty
+  const single = bracket?.format === "single";
+  const tables = !bracket ? [] : single ? [bracket.field ?? []] : [bracket.seeds.AFC, bracket.seeds.NFC];
+  const seed = Math.max(0, ...tables.map((x) => x.indexOf(teamCode) + 1));
+  const madePlayoffs = seed > 0;
   let furthest: SeasonOutcome["furthestRound"] = "none";
   let elimMargin: number | null = null;
+  let playoffWins = 0;
   const rivalsEliminated: string[] = [];
   if (madePlayoffs && bracket) {
-    for (const r of ROUND_ORDER) {
+    for (const r of bracketRounds(bracket)) {
       const m = bracket.matchups.find((x) => x.round === r && (x.highSeed?.code === teamCode || x.lowSeed?.code === teamCode));
       if (!m || m.winner == null) break;
       if (m.winner === teamCode) {
         furthest = r;
+        playoffWins++;
         const opp = m.highSeed?.code === teamCode ? m.lowSeed?.code : m.highSeed?.code;
         if (opp && state.gms.some((x) => x.isHuman && x.teamCode === opp)) rivalsEliminated.push(opp);
       } else {
@@ -40,5 +45,6 @@ export function seasonOutcomeFor(state: LeagueState, gmId: string, teamCode: str
     eliminationMargin: bracket?.champion === teamCode ? null : elimMargin,
     pointDifferential: t.pointsFor - t.pointsAgainst,
     rivalsEliminated,
+    ...(single ? { playoffWins } : {}),
   };
 }

@@ -97,7 +97,11 @@ export function seasonDelta(o: SeasonOutcome): HotSeatSeason {
   const games = wins + losses + ties;
   const above = w - games / 2;
   // reaching the next round means winning the one before it; the title adds its own bonus
-  const roundsWon = o.madePlayoffs ? ROUND_VALUE[o.furthestRound] : 0;
+  const roundsWon = !o.madePlayoffs
+    ? 0
+    : o.playoffWins != null
+      ? o.playoffWins - (o.wonSuperBowl ? 1 : 0)
+      : ROUND_VALUE[o.furthestRound];
   const delta = above * 4 + (o.madePlayoffs ? 10 : -2) + roundsWon * 5 + (o.wonSuperBowl ? 15 : 0);
   return {
     season: o.season,
@@ -240,6 +244,13 @@ export function takeNewJob(s: LeagueState, gmId: string, teamCode: string, kept:
   entry.chosen = teamCode;
   // the team they took loses its CPU GM; the one they left hires one
   syncAiGms(s);
+  // a small league can fire two GMs with one job open: whoever has nothing
+  // left on their list gets what is open now, the team just vacated included,
+  // or they could never check in
+  for (const e of awaitingNewJob(s)) {
+    if (e.options.some((c) => !kept.includes(c) && s.teams[c]?.controlledBy.kind === "ai")) continue;
+    e.options = openJobs(s, e.teamCode, kept);
+  }
   return { ok: true, teamCode, left };
 }
 

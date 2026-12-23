@@ -65,7 +65,7 @@ export function SaveBackup({ inline = false }: { inline?: boolean }) {
   };
 
   return (
-    <div style={{ display: "grid", gap: 4, margin: inline ? 0 : "4px 0", ...(inline ? { gridAutoFlow: "column", justifyContent: "start", alignItems: "center" } : null) }}>
+    <div className="savebackup" style={{ display: "grid", gap: 4, margin: inline ? 0 : "4px 0", ...(inline ? { gridAutoFlow: "column", justifyContent: "start", alignItems: "center" } : null) }}>
       <button type="button" className="reset" onClick={download} title="Save this dynasty to a file you keep">
         Download backup
       </button>
