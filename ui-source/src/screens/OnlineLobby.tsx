@@ -951,9 +951,17 @@ function CreateLeague({
   // Rookie scouting is offered only where the server has it switched on, and only at creation
   const [scoutingOffered, setScoutingOffered] = useState(false);
   const [scouting, setScouting] = useState(false);
+  // the two side games are on in a new league; whether the server can run betting yet is said, not hidden
+  const [fantasyFootball, setFantasyFootball] = useState(true);
+  const [betting, setBetting] = useState(true);
+  const [offered, setOffered] = useState<{ fantasy: boolean; betting: boolean } | null>(null);
   useEffect(() => {
     let live = true;
-    void client.features().then((f) => live && setScoutingOffered(!!f.scouting), () => undefined);
+    void client.features().then((f) => {
+      if (!live) return;
+      setScoutingOffered(!!f.scouting);
+      setOffered({ fantasy: f.fantasy !== false, betting: !!f.betting });
+    }, () => undefined);
     return () => {
       live = false;
     };
@@ -973,6 +981,7 @@ function CreateLeague({
               humanSlots: slots,
               phaseTimeoutHours: hours,
               pickTimeoutHours: turnHours,
+              sideGames: { fantasy: fantasyFootball, betting },
               config: {
                 leagueFormat,
                 // a humans-only league has no NFL rosters to inherit
@@ -1062,6 +1071,24 @@ function CreateLeague({
             ))}
           </select>
         </label>
+        <OnlineSetting
+          label="Fantasy football"
+          hint={`A separate competition with its own draft, scored from this league's games. Each GM chooses whether to join. It is not the player draft that fills NFL rosters.${offered && !offered.fantasy ? " It is switched off on this server for now." : ""}`}
+        >
+          <select value={fantasyFootball ? "on" : "off"} onChange={(e) => setFantasyFootball(e.target.value === "on")}>
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </select>
+        </OnlineSetting>
+        <OnlineSetting
+          label="Points betting"
+          hint={`Points only, no cash value. Before each block of games the GMs take turns picking from one shared board, and the league waits for them to finish.${offered && !offered.betting ? " It isn't open on this server yet; until it is, nothing changes and nobody waits." : ""}`}
+        >
+          <select value={betting ? "on" : "off"} onChange={(e) => setBetting(e.target.value === "on")}>
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </select>
+        </OnlineSetting>
         <button
           type="button"
           className="btnlink"
@@ -1099,7 +1126,7 @@ function CreateLeague({
 
             <OnlineSetting
               label="Fantasy draft"
-              hint="Every team starts empty and the whole league is drafted. Off, teams keep their real rosters."
+              hint="The NFL rosters: every team starts empty and the whole league is drafted. Off, teams keep their real rosters. (This is not fantasy football.)"
             >
               <select
                 value={humansOnly || fantasyDraft ? "on" : "off"}

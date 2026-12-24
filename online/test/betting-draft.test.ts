@@ -4,6 +4,7 @@ import { closeWindow } from "../src/betting/close.js";
 import { setExclusivityForTest } from "../src/betting/draft.js";
 import { board, passDraftTurn, placeBet, publicRecords, quoteBet } from "../src/betting/service.js";
 import { pool, readLeague, withLeague } from "../src/db.js";
+import { writeSideGames } from "../src/sideGames.js";
 import { setAllowanceForTest } from "../src/economy/config.js";
 import * as wallet from "../src/economy/ledger.js";
 import { simulateBlock } from "../src/blocks.js";
@@ -379,8 +380,23 @@ describe("ordinary advancement waits for the draft; the commissioner's explicit 
     expect(accepted).toBeGreaterThanOrEqual(0);
   }, 300_000);
 
-  maybe("a league nobody has opened the betting board in has no draft and no gate", async () => {
-    expect((await press()).moved).toBe(true);
+  maybe("nobody has opened the betting page: the press opens the draft that is due and waits for it, instead of playing the block without one", async () => {
+    expect((await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1`, [f.leagueId])).rowCount).toBe(0);
+    await expect(press()).rejects.toThrow(/betting draft .* isn't finished/);
+    const d = await draftOf(f.users.a);
+    expect(d).toMatchObject({ status: "open", turn: 1 });
+    expect((await f.raw()).stage).toBe("preseason");
+  });
+
+  maybe("the league's own switch is off: no draft is made, nothing is credited and nothing waits", async () => {
+    await writeSideGames(pool, f.leagueId, { betting: false }, f.users.a);
+    try {
+      expect((await press()).moved).toBe(true);
+      expect((await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1`, [f.leagueId])).rowCount).toBe(0);
+      expect(await ledgerRows()).toBe(0);
+    } finally {
+      await writeSideGames(pool, f.leagueId, { betting: true }, f.users.a);
+    }
   });
 
   maybe("once the checkpoint closes the window the draft is over and a selection is refused with nothing debited", async () => {

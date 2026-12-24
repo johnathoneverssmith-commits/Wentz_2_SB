@@ -26,6 +26,7 @@ let reachable = false;
 const MARKETS = process.env.BETTING_MARKETS;
 
 beforeAll(async () => {
+  process.env.BETTING_ENABLED = "1"; // off by default, under test too
   setPrerequisitesForTest(allPrerequisites);
   if (!process.env.DATABASE_URL) return requireDatabaseInCi("DATABASE_URL is not set");
   const a = await prepareDatabase(pool);

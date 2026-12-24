@@ -1,8 +1,17 @@
 # Points betting
 
 Online leagues only. **Points only**: nothing here can be bought, sold, redeemed or transferred, and points have no
-cash value. Draft work; **off unless a server sets `BETTING_ENABLED=1`** (`/features` reports it). Every number below
-is **provisional, none is owner-approved**.
+cash value. **On in every new league, off on every server.** Two switches have to agree, and `/features` and
+`GET /leagues/:id/side-games` report both:
+
+- the **league's** switch (`league_side_games.betting`): on for a league created since it existed, unless its creator left it out. A
+  league from before has no row, which means off; nothing is back-filled. The commissioner may change it until the season's first
+  betting draft is created or the regular season starts;
+- the **server's** switch: `BETTING_ENABLED=1` **and** at least one kind of market in `BETTING_MARKETS` (none by default) **and** the
+  prerequisites below. Until all three hold, a league with betting on issues no points, opens no draft, waits for nothing and shows no
+  page; League Setup says it isn't open yet. This is the operator's kill switch.
+
+Every number below is **provisional, none is owner-approved** unless it says so.
 
 ## Where things live
 
@@ -108,6 +117,10 @@ games whose combined probability is near the tier. **A parlay is one offering an
 board offerings and never consume other offerings. The builder prefers selections every participant may take under the
 own-team rule, then fresh games.
 
+**It fails closed.** If the open markets cannot fill all 3N places, there is no draft for that window: no allowance, no hold, and the page
+says so. The board is never shortened, and an unapproved kind of market is never opened to fill it. When a tier has no parlay (parlays not
+open, or a small format) the page says that too (`boardNote`).
+
 **Three selections per participant.** On your turn you take one offering with a stake, or **pass**. Passing skips **all** of your
 remaining turns. A selection is judged at the turn number you were shown (a stale turn is a 409). Turn, availability, eligibility,
 quote and balance are validated in ONE transaction; a rejection leaves the offering available, the turn where it was and every
@@ -120,6 +133,10 @@ record first** (ascending net points on bets the league may know, see Privacy be
 
 **No clock.** There is no hours-based auto-pass and no sweep that passes anyone. `betting_drafts.turn_started_at` is
 informational. The draft is complete when everyone has used three selections or passed.
+
+**A due draft is always opened.** The press, sweep or force that would play a block first opens that window's draft if nobody has looked at
+the board yet (`betting/gate.ts`), so no window's draft or allowance is skipped because nobody visited the page. Only advances that play a block
+wait (including `midseasonDepthChart` and `leagueDevelopments`); entering the trade deadline plays nothing and does not wait.
 
 **Advancement.** Ordinary advancement (`readyUp`, the commissioner stage buttons, the sweep) waits for the draft to complete.
 The one way past an unfinished draft is the commissioner's explicit **close betting and advance** (`forceAdvance` with
@@ -217,7 +234,8 @@ team; nothing is hooked to it yet (see limits).
 Not calibrated; the exclusion hook covers only the Hooded Figure purchase (no general event shop exists on master);
 no per-block stake budget (an exposure cap per bucket); no hot-seat team-change hook; no early settlement of futures when
 a team is eliminated mid-season except the title future after the regular season; no humans-only futures; the browser
-journey runs by hand (`online/dev/betting-browser-journey.ts`), not in CI.
+journeys run by hand (`online/dev/betting-browser-journey.ts`, and `side-games-browser-journey.ts` for three GMs in a new league with
+both side games on by default), not in CI.
 
 ## Fantasy rewards: the wallet's reader (OFF)
 

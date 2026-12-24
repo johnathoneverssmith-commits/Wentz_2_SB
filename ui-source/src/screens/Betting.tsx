@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Panel, Tabs, Ticker, useTabs } from "@/components/primitives";
 import { TEAMS_BY_CODE } from "@/data/teams";
+import { SideGamesPanel } from "@/components/SideGamesPanel";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
 import "@/design/gameday.css";
@@ -138,6 +139,8 @@ export function Betting() {
     <GdPage code={team} className="betting">
       <GameDayMasthead code={team} title="Points betting" heading="Betting" sub="Points only. No cash value, no purchases, no transfers." compact />
       {error && <p role="alert" className="bet-error">{error}</p>}
+      {/* the commissioner's switch, only while there is no draft here to be playing (it is fixed once one begins) */}
+      {board && !draft && <SideGamesPanel kinds={["betting"]} onChanged={() => void load()} />}
       {board && (
         <>
           <Ticker
@@ -232,6 +235,7 @@ export function Betting() {
                 label="Betting sections"
               />
               <Panel open={tabs.active === "games"} id="games">
+                {board.boardNote && draft?.status === "open" && <p className="bet-note">{board.boardNote}</p>}
                 {board.offerings.length === 0 && <p className="bet-note">{draft?.status === "complete" ? "Nothing is left on the board for this block." : (board.closedReason ?? "The board opens with the betting draft.")}</p>}
                 {([75, 50, 25] as const).map((tier) => {
                   const rows = board.offerings.filter((o) => o.tier === tier);

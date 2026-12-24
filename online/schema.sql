@@ -616,3 +616,13 @@ ALTER TABLE fantasy_week_facts   ADD COLUMN IF NOT EXISTS high_score_holders INT
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS decided_by TEXT NOT NULL DEFAULT 'none';
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS member_at_completion BOOLEAN;
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS completion_checkpoint TEXT NOT NULL DEFAULT '';
+
+-- The two side games' per-league switches (online/src/sideGames.ts). Every league made from now on gets a row (both on unless its creator
+-- opted out). NOTHING is back-filled: a league without a row was made before this table, and its betting stays off.
+CREATE TABLE IF NOT EXISTS league_side_games (
+  league_id  TEXT PRIMARY KEY REFERENCES leagues(id) ON DELETE CASCADE,
+  fantasy    BOOLEAN NOT NULL,
+  betting    BOOLEAN NOT NULL,
+  updated_by TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
