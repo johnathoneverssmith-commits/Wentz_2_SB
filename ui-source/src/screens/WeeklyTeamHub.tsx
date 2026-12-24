@@ -31,6 +31,7 @@ import { rankBy, staffCards } from "@/state/staffRatings";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { onlineSession } from "@/state/online";
 import { isHumansOnly, playoffFieldSize } from "@/state/leagueFormat";
+import { useFinalReached } from "@/state/finalReached";
 import { useStore } from "@/state/store";
 import { sideRatings } from "@/state/unitReport";
 import { talentScaleOf } from "@/state/talentImpact";
@@ -76,6 +77,7 @@ export function WeeklyTeamHub() {
     () => sideRatings({ players: s.players, teams: s.teams, depthChart: s.depthChart }),
     [s.players, s.teams, s.depthChart],
   );
+  const { waiting, reachFinal } = useFinalReached(s);
   if (!code) {
     // Online this is not a setup problem and League Setup cannot fix it —
     // teams are claimed in the lobby, and being here without one means the
@@ -100,6 +102,37 @@ export function WeeklyTeamHub() {
           )}
         </div>
       </Card>
+    );
+  }
+
+  // Your game has been played and you haven't watched it: the record, the timeline, the standings, the injuries and
+  // the fans all know how it ended. Almost everything here would give it away, so the page waits rather than showing
+  // a week that has quietly moved on.
+  if (waiting) {
+    return (
+      <GdPage code={code} className="hub-gd">
+        <GameDayMasthead
+          code={code}
+          title={`Franchise command center, ${displaySeasonFor(s.season, s.stage)} season`}
+          sub="Your game has been played. No spoilers here."
+        />
+        <div className="hub-command" aria-label="Next gameplay action" data-testid="hub-waiting">
+          <div className="readiness">
+            <div className="readiness-top">
+              <p>Your game is waiting</p>
+              <span>This week's results stay hidden here until you reach your final.</span>
+            </div>
+            <div className="hub-waiting-actions">
+              <button type="button" className="btn-primary" onClick={() => nav("/game-day")}>
+                Go to Game Day
+              </button>
+              <button type="button" onClick={reachFinal}>
+                Show the results now
+              </button>
+            </div>
+          </div>
+        </div>
+      </GdPage>
     );
   }
 

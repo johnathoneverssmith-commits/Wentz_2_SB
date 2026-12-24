@@ -1,4 +1,3 @@
-import { useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { AnimatedNumber } from "@/motion/AnimatedNumber";
@@ -9,6 +8,7 @@ import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
 import { roundLabelFor, type PlayoffRound } from "@/domain";
 import { isOnline } from "@/state/online";
+import { useFinalReached } from "@/state/finalReached";
 import { useStore } from "@/state/store";
 import { engineOf } from "@/sim/engineMode";
 import { hasBoxScore, viewerTeamCode } from "@/state/selectors";
@@ -20,9 +20,6 @@ import { posLabel, weeksOut } from "@/util/format";
 import "@/design/gameday.css";
 import "@/design/gameday-blocks.css";
 import "./game-days-gameday.css";
-
-/** The viewer's games whose final they have reached this visit, so leaving the screen and coming back hides nothing again. */
-const finalsReached = new Set<string>();
 
 /**
  * Post-simulation Game Day screen. Deliberately a light canvas for now — the
@@ -41,15 +38,7 @@ export function GameDay() {
 
   // While your own game is still being replayed, your injury report and the other scores wait for its end. Nothing waits
   // when there is no replay on this screen (a bye, an older save, online), and Continue never does.
-  const replay = pgd && s.games.find((g) => pgd.gameIds.includes(g.id) && (g.homeTeam === code || g.awayTeam === code) && g.broadcast);
-  const replayKey = replay ? `${s.seed}:${s.season}:${replay.id}` : null;
-  const [, seen] = useState(0);
-  const reachFinal = useCallback(() => {
-    if (!replayKey || finalsReached.has(replayKey)) return;
-    finalsReached.add(replayKey);
-    seen((n) => n + 1);
-  }, [replayKey]);
-  const waiting = replayKey !== null && !finalsReached.has(replayKey);
+  const { waiting, reachFinal } = useFinalReached(s);
 
   if (!pgd) {
     return (

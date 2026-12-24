@@ -210,6 +210,40 @@ test.describe("Game Day: nothing is given away before your final", () => {
     await expectShown(page);
   });
 
+  test("the hub holds the week back too, until you watch or ask for it", async ({ page }) => {
+    test.setTimeout(90_000);
+    await gameDayWithReplay(page);
+    const s = await readSavedState<any>(page);
+    const me = s.gms.find((g: any) => g.id === s.viewerGmId).teamCode;
+    const t = s.teams[me];
+    const record = t.ties ? `${t.wins}-${t.losses}-${t.ties}` : `${t.wins}-${t.losses}`;
+    await page.getByRole("button", { name: "Team hub", exact: true }).click();
+    const held = page.getByTestId("hub-waiting");
+    await expect(held).toBeVisible();
+    // no record, score, standings, timeline, injuries or fans: nothing that knows how it ended
+    await expect(page.locator(".app-main")).not.toContainText(record);
+    await expect(page.locator(".app-main")).not.toContainText(/\b\d+\s*[-–]\s*\d+\b/);
+    await expect(page.locator(".app-main").getByRole("tab")).toHaveCount(0);
+    await expect(page.getByTestId("fan-reactions")).toHaveCount(0);
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(held.getByRole("button", { name: "Show the results now" })).toBeInViewport({ ratio: 1 });
+      expect(await noSideways(page)).toBe(true);
+    }
+    // back to the game, still held there
+    await held.getByRole("button", { name: "Go to Game Day" }).click();
+    await expectHeld(page);
+    await page.getByRole("button", { name: "Team hub", exact: true }).click();
+    await held.getByRole("button", { name: "Show the results now" }).click();
+    await expect(held).toHaveCount(0);
+    await expect(page.locator(".app-main")).toContainText(record);
+    // asked for once: a reload doesn't hide them again, on either screen
+    await page.reload();
+    await expect(page.getByRole("button", { name: "View Game Day results" })).toBeVisible();
+    await page.getByRole("button", { name: "View Game Day results" }).click();
+    await expectShown(page);
+  });
+
   test("watching is never required: Continue works from the opening kickoff", async ({ page }) => {
     test.setTimeout(90_000);
     await gameDayWithReplay(page);

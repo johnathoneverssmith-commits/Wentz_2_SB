@@ -24,6 +24,17 @@
   font: 900 26px/1 var(--gd-display);
   text-transform: uppercase;
 }
+/* the week's game is played and not yet watched */
+.hub-gd .hub-waiting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.hub-gd .hub-waiting-actions button {
+  flex: 1 1 200px;
+  min-height: 52px;
+  border-radius: 0;
+}
 /* what's at stake, at the top of the hub in a game week */
 .hub-gd .hub-stakes {
   margin: 0;
