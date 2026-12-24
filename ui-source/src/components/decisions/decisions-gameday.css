@@ -346,8 +346,19 @@
   }
   /* the narrowest phones: a little less of everything, so a wide fallback font still fits */
   @media (max-width: 359px) {
+    .decision-gd .draft-avail tbody tr {
+      column-gap: 4px;
+    }
     .decision-gd .draft-avail tbody td[data-label] {
-      font-size: 14px;
+      font-size: 13px;
+    }
+    .decision-gd .draft-avail tbody td:last-child {
+      gap: 3px;
+    }
+    .decision-gd .draft-avail tbody .povr {
+      min-width: 28px;
+      padding-inline: 2px;
+      font-size: 18px;
     }
     .decision-gd .draft-avail td:last-child button {
       min-width: 44px;

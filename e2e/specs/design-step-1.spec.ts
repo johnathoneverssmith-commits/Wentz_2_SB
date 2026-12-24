@@ -53,8 +53,8 @@ test.describe("weekly hub: the stakes", () => {
     const stakes = page.getByRole("region", { name: "What each GM has riding on this" });
     await expect(stakes).toHaveCount(1);
     await expect(stakes).toBeInViewport({ ratio: 1 });
-    // the longest kind of line (three lines on a phone) must not push the button under the bar along the bottom
-    await stakes.locator(".stakes-row p").evaluate((p) => { p.textContent = "Baltimore (10-10-10) was supposed to be better, and it is in a must-win stretch: 25% to make the playoffs with the season running out."; });
+    // the longest line stakes.ts can write (three lines on a phone) must not push the button under the bar along the bottom
+    await stakes.locator(".stakes-row p").evaluate((p) => { p.textContent = "San Francisco (12-3-1) is off to the kind of start that makes the rest of the conference nervous, and it leads the division."; });
     const button = page.getByRole("button", { name: "Ready for Game Day" });
     const covered = await button.evaluate((el) => { const b = el.getBoundingClientRect(); return [b.top + 2, b.bottom - 2].filter((y) => !el.contains(document.elementFromPoint(b.x + b.width / 2, y))); });
     expect(covered, "the whole of Ready can be tapped without scrolling").toEqual([]);
@@ -146,7 +146,7 @@ test.describe("franchise draft: comparing two players", () => {
       const heights = m.map((x) => x.h).sort((a, b) => a - b);
       expect(heights[Math.floor(heights.length / 2)]!, "a usual row is under half the 222px card it was").toBeLessThan(width === 320 ? 111 : 100);
       // the game's fonts may not load, and what stands in for them can be much wider: still nothing overlaps
-      await page.addStyleTag({ content: '.draft-avail, .draft-avail * { font-family: "DejaVu Sans", Verdana, sans-serif !important; }' });
+      await page.addStyleTag({ content: '.draft-avail, .draft-avail * { font-family: "DejaVu Sans", Verdana, sans-serif !important; letter-spacing: 0.5px !important; }' });
       expect(Math.max(...(await measure()).map((x) => x.overlap)), "text and buttons keep apart in a wide font").toBeLessThanOrEqual(0);
       expect(await noSideways(page)).toBe(true);
     });

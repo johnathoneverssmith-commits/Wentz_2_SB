@@ -25,9 +25,10 @@ export function WaitingStakes() {
   const rest = stakes.slice(LEAD);
   const row = (k: Stake) => (
     <div key={k.teamCode} className="stakes-row">
-      <TeamBadge code={k.teamCode} size={28} />
+      {/* alone in the league there is nobody to tell apart: the page is already headed with the team, and the name
+          read "You (you)" */}
+      {stakes.length > 1 && <TeamBadge code={k.teamCode} size={28} />}
       <div>
-        {/* alone in the league there is nobody to tell apart, and it read "You (you)" */}
         {stakes.length > 1 && (
           <small>
             {k.gmName}

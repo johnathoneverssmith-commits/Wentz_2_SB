@@ -58,14 +58,15 @@
 @media (max-width: 760px) {
   /* tight, so the button under it stays on the first screen */
   .hub-gd .hub-stakes {
-    padding: 8px 12px 2px;
+    margin-bottom: -4px;
+    padding: 5px 12px 1px;
   }
   .hub-gd .hub-stakes .msection {
-    font-size: 21px;
+    font-size: 19px;
   }
   .hub-gd .hub-stakes .stakes-row {
     gap: 9px;
-    padding: 4px 0;
+    padding: 2px 0;
   }
   .hub-gd .hub-stakes .stakes-row p {
     margin: 0;
