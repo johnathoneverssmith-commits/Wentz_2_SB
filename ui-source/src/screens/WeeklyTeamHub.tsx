@@ -78,6 +78,14 @@ export function WeeklyTeamHub() {
     [s.players, s.teams, s.depthChart],
   );
   const { waiting, reachFinal } = useFinalReached(s);
+  // "Show the results now" goes away when pressed: focus moves to the next action, not back to the top of the page
+  const asked = useRef(false);
+  const viewResults = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (waiting || !asked.current) return;
+    asked.current = false;
+    viewResults.current?.focus({ preventScroll: true });
+  }, [waiting]);
   if (!code) {
     // Online this is not a setup problem and League Setup cannot fix it —
     // teams are claimed in the lobby, and being here without one means the
@@ -126,7 +134,13 @@ export function WeeklyTeamHub() {
               <button type="button" className="btn-primary" onClick={() => nav("/game-day")}>
                 Go to Game Day
               </button>
-              <button type="button" onClick={reachFinal}>
+              <button
+                type="button"
+                onClick={() => {
+                  asked.current = true;
+                  reachFinal();
+                }}
+              >
                 Show the results now
               </button>
             </div>
@@ -325,7 +339,7 @@ export function WeeklyTeamHub() {
             <p>This week's results are in</p>
             <span>Continue from Game Day to move to the next week</span>
           </div>
-          <button type="button" className="btn-primary" style={{ width: "100%" }} onClick={() => nav("/game-day")}>
+          <button ref={viewResults} type="button" className="btn-primary" style={{ width: "100%" }} onClick={() => nav("/game-day")}>
             View Game Day results
           </button>
         </div>

@@ -234,8 +234,9 @@ test.describe("Game Day: nothing is given away before your final", () => {
     await held.getByRole("button", { name: "Go to Game Day" }).click();
     await expectHeld(page);
     await page.getByRole("button", { name: "Team hub", exact: true }).click();
-    await held.getByRole("button", { name: "Show the results now" }).click();
+    await held.getByRole("button", { name: "Show the results now" }).press("Enter");
     await expect(held).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "View Game Day results" }), "a keyboard user lands on the next action").toBeFocused();
     await expect(page.locator(".app-main")).toContainText(record);
     // asked for once: a reload doesn't hide them again, on either screen
     await page.reload();
