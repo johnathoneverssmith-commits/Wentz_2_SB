@@ -22,6 +22,7 @@ import { ActionError, guardClient, isConnectionError, pool, withLeague } from ".
 import { forgetLeague } from "./prepare.js";
 import { runPendingCpuTurns } from "./decide.js";
 import { advanceIfReadyLocal, deadlineFor, turnKey } from "./phases.js";
+import { NEW_LEAGUE_SIDE_GAMES, writeSideGames } from "./sideGames.js";
 
 /** Short, unambiguous, sayable down a phone. No O/0 or I/1. */
 function inviteCode(): string {
@@ -38,6 +39,8 @@ export interface CreateLeagueInput {
   config?: Partial<LeagueConfig> | undefined;
   phaseTimeoutHours?: number | undefined;
   pickTimeoutHours?: number | undefined;
+  /** The two side games. Both are ON for a new league; the creator opts out by sending `false` (sideGames.ts). */
+  sideGames?: { fantasy?: boolean | undefined; betting?: boolean | undefined } | undefined;
 }
 
 export async function createOnlineLeague(
@@ -130,6 +133,11 @@ export async function createOnlineLeague(
        VALUES ($1, $2, $3, $4, $5)`,
       [id, state, state.season, state.stage, state.week],
     );
+    // on unless the creator said no; written with the league, so a new league always has an explicit answer
+    await writeSideGames(client, id, {
+      fantasy: input.sideGames?.fantasy ?? NEW_LEAGUE_SIDE_GAMES.fantasy,
+      betting: input.sideGames?.betting ?? NEW_LEAGUE_SIDE_GAMES.betting,
+    }, commissionerId);
     // One franchise row per GM slot. `team_code` is empty until someone picks,
     // so the primary key can't be (league, team) yet — use the gm id.
     for (const gm of state.gms) {

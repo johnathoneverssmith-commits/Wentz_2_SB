@@ -9,7 +9,14 @@ appended to `online/schema.sql`, UI in `ui-source/src/screens/FantasyFootball.ts
 
 ## Rules
 
-- Off by default; the commissioner enables it per league. 10 fantasy teams: 1-10 human accounts
+- **On by default in a new league** (`league_side_games.fantasy`; a league from before the switch has no row, which means off, and nothing is
+  back-filled). On means the first season's enrollment **opens by itself** once setup closes (in a humans-only league, after its player draft).
+  It enrolls nobody: each GM still chooses. The creator can leave it out and the commissioner can switch it off until the fantasy draft
+  starts. A later season is opened by the commissioner, because opening it replaces last season's record. If nobody has enrolled when the
+  season starts, there is no competition that season.
+- The operator's switch: `FANTASY_ENABLED=0` stops new enrollments, drafts and automatic openings on that server. A competition already
+  drafted plays on. Rewards are a separate, unapproved switch.
+- 10 fantasy teams: 1-10 human accounts
   (one team each) and named AI managers fill the rest to exactly 10. Ownership belongs to the
   account, not the NFL seat, so a seat change, leave/rejoin or GM firing never moves a team.
 - The 10-human limit is stated before enrolment; an 11th person is refused with that explanation,

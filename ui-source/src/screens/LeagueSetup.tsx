@@ -9,6 +9,7 @@ import "@/design/gameday.css";
 import "@/design/gameday-blocks.css";
 import "./stages-gameday.css";
 import { RankChip } from "@/visual/RankChip";
+import { SideGamesPanel } from "@/components/SideGamesPanel";
 import { ManualPicksInput } from "@/components/ManualPicksInput";
 import { GmIdentityPicker } from "@/components/GmIdentity";
 import { CopyButton, inviteLink } from "@/components/CopyButton";
@@ -126,7 +127,7 @@ export function LeagueSetup() {
             value: `${lobby.filter((g) => g.teamCode).length} / ${config.humanGmCount}`,
           },
           { label: "Your team", value: myMeta ? myMeta.name : "Not selected", className: myMeta ? "accent sm" : "sm" },
-          { label: "Fantasy draft", value: config.fantasyDraft ? "On" : "Off", className: "sm" },
+          { label: "NFL roster draft", value: config.fantasyDraft ? "On" : "Off", className: "sm" },
           { label: "Draft type", value: config.fantasyDraft ? cap(config.draftType) : "N/A", className: "sm" },
           { label: "Difficulty", value: cap(config.difficulty), className: "sm" },
         ]}
@@ -178,6 +179,7 @@ export function LeagueSetup() {
             )}
           </div>
         )}
+        {online && <SideGamesPanel />}
         <ScoutingBrief profile={profile} kind="league"/>
         {viewer && (
           <GmIdentityPicker
@@ -334,7 +336,7 @@ export function LeagueSetup() {
           hint={
             humansOnly
               ? "Always on in a humans-only league — there are no NFL rosters to inherit, so every team is drafted from the full player pool."
-              : profile ? "When off, every team keeps its generated starting roster instead of drafting the full player pool. The league profile describes this seed’s player pool." : "When off, every team keeps its starting roster instead of drafting the full player pool."
+              : profile ? "When off, every team keeps its generated starting roster instead of drafting the full player pool. The league profile describes this seed’s player pool." : "When off, every team keeps its starting roster instead of drafting the full player pool. This fills the NFL rosters; it is not fantasy football."
           }
         >
           <select
@@ -514,7 +516,7 @@ export function LeagueSetup() {
           <Footer>
             <span className="stage-foot-note">
               {config.fantasyDraft
-                ? "The fantasy draft begins once every GM is ready."
+                ? "The fantasy draft that fills the NFL rosters begins once every GM is ready."
                 : "Teams keep their starting roster. The coaching draft begins once every GM is ready."}
             </span>
           </Footer>

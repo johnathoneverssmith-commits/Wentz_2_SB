@@ -11,7 +11,7 @@ import type { LeagueState } from "@/domain";
 import { ActionError, pool } from "../db.js";
 import { Refusal } from "./rules.js";
 import { afterTurn, draftOrder, isComplete, onTheClock, type DraftCursor } from "./draftRules.js";
-import type { Offering } from "./offerings.js";
+import { OFFERINGS_PER_PARTICIPANT, type Offering } from "./offerings.js";
 
 let exclusive = true;
 /** Tests of accounting/locking/settlement reuse one offering many times; they switch exclusivity off. The draft's own tests never do. */
@@ -49,27 +49,56 @@ export interface DraftHooks {
   offerings: (participants: number, teams: readonly string[]) => Offering[];
   /** each participant's DISCLOSED betting record (net points; lower is worse), or null for the season's first window */
   records: (users: readonly string[]) => Promise<Map<string, number> | null>;
-  /** Once per window, before its draft is created, with the participants in ascending id: credits the window's allowance. Idempotent. */
-  opened?: (users: string[]) => Promise<void>;
+  /** Once per window, in the transaction that creates its draft, with the participants in ascending id: credits the window's allowance. Idempotent. */
+  opened?: (c: pg.PoolClient, users: string[]) => Promise<void>;
 }
 
-/** Creates the window's draft row (order and fixed board) if it does not exist yet. Idempotent and race-safe; reads only committed rows and the document. */
-export async function ensureDraft(leagueId: string, s: LeagueState, windowKey: string, hooks: DraftHooks): Promise<void> {
+/** `open`: the window has its draft. `none`: betting is off for the league, or nobody is seated. `short`: no full board could be made, so there is no draft. */
+export type WindowDraft = "open" | "none" | "short";
+
+/**
+ * Creates the window's draft row (order and fixed board) if it does not exist yet. Idempotent and race-safe; reads only committed rows and the document.
+ *
+ * FAILS CLOSED: the board is exactly participants x 3 or there is no draft at all. A board that cannot be filled creates nothing, credits
+ * nothing and holds nothing up; it is never padded or shortened.
+ *
+ * The allowance and the draft row are one transaction, which holds the league's side-game switch FOR SHARE: a commissioner who switches
+ * betting off either did so first (nothing is created or credited) or is told the draft has begun. Lock order: switch, wallets, draft row.
+ */
+export async function ensureDraft(leagueId: string, s: LeagueState, windowKey: string, hooks: DraftHooks): Promise<WindowDraft> {
   // A plain read first: it never waits for a row lock, so a window an advancement is closing (which holds this row until commit)
   // cannot hold a placement up here. Only a draft that does not exist yet is inserted.
   const there = await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, windowKey]);
-  if (there.rowCount) return;
+  if (there.rowCount) return "open";
   const teamOf = await seatedHumans(pool, leagueId, s);
-  if (teamOf.size === 0) return;
+  if (teamOf.size === 0) return "none";
   const users = [...teamOf.keys()];
-  await hooks.opened?.([...users].sort());
-  const order = draftOrder(users, leagueId, windowKey, await hooks.records(users));
   const offerings = hooks.offerings(users.length, [...teamOf.values()]);
+  if (offerings.length !== users.length * OFFERINGS_PER_PARTICIPANT) return "short";
+  const order = draftOrder(users, leagueId, windowKey, await hooks.records(users));
   const cursor: DraftCursor = { order, turn: 0, round: 1, done: [], picks: {} };
-  await pool.query(
-    `INSERT INTO betting_drafts (league_id, window_key, season, status, cursor, offerings) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (league_id, window_key) DO NOTHING`,
-    [leagueId, windowKey, s.season, isComplete(cursor, offerings.length === 0) ? "complete" : "open", JSON.stringify(cursor), JSON.stringify(offerings)],
-  );
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query(`SET LOCAL lock_timeout = '20s'`);
+    const on = await c.query<{ betting: boolean }>(`SELECT betting FROM league_side_games WHERE league_id = $1 FOR SHARE`, [leagueId]);
+    if (!on.rows[0]?.betting) {
+      await c.query("ROLLBACK");
+      return "none";
+    }
+    await hooks.opened?.(c, [...users].sort());
+    await c.query(
+      `INSERT INTO betting_drafts (league_id, window_key, season, status, cursor, offerings) VALUES ($1,$2,$3,'open',$4,$5) ON CONFLICT (league_id, window_key) DO NOTHING`,
+      [leagueId, windowKey, s.season, JSON.stringify(cursor), JSON.stringify(offerings)],
+    );
+    await c.query("COMMIT");
+    return "open";
+  } catch (err) {
+    await c.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    c.release();
+  }
 }
 
 /**
@@ -125,7 +154,7 @@ export function draftView(row: DraftRow | null, userId: string, names: ReadonlyM
 
 /**
  * THE ADVANCEMENT GATE (owner-approved): ordinary advancement waits for the betting draft. When betting is on and this window's
- * draft has begun and is not over, a press of the season's checkpoint button, the phase-timeout sweep and the commissioner's plain
+ * draft is not over (`gate.ts` makes sure a draft that is due has begun), a press of the season's checkpoint button, the phase-timeout sweep and the commissioner's plain
  * force-advance are all refused/skipped, naming who is on the clock. There is no timer to release it. The ONE way past an unfinished
  * draft is the commissioner's explicit close-and-advance (`closeDraftForAdvance`), which says so on the screen and in the log.
  * Preparation finishing, a selection or a pass never sets or clears readiness.

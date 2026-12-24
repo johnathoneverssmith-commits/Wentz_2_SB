@@ -55,8 +55,8 @@ export const MAX_ODDS_X100 = BETTING_CONFIG.maxOddsX100;
 export const QUOTE_TTL_MS = BETTING_CONFIG.quoteTtlMs;
 export const PRICING = BETTING_CONFIG.pricing;
 
-/** Betting is off unless a server turns it on (BETTING_ENABLED=1), and always on under test. Release 1 ships it off. */
-export const bettingEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.BETTING_ENABLED === "1" || env.NODE_ENV === "test" || env.VITEST === "true";
+/** Betting is off unless a server turns it on (BETTING_ENABLED=1). Release 1 ships it off, and the tests that need it turn it on themselves. */
+export const bettingEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.BETTING_ENABLED === "1";
 
 /* ------------------------------ per-market gates ------------------------------ */
 

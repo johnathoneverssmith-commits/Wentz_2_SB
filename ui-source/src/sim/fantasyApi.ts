@@ -50,6 +50,8 @@ export interface FantasyView {
   enabled: boolean;
   isCommissioner: boolean;
   canEnable?: boolean;
+  /** switched on, and enrollment opens by itself once the league's teams are set */
+  pending?: boolean;
   status?: "enrollment" | "drafting" | "active" | "closed";
   note?: string | null;
   season: number;

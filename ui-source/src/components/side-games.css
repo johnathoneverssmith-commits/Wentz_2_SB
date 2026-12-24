@@ -1,0 +1,7 @@
+/* Side games: what each one is, whether it is on, and the commissioner's switch (SideGamesPanel.tsx) */
+.side-games { margin: 1rem 0; }
+.side-games__game { border-top: 1px solid var(--gd-rule); padding: 0.75rem 0; }
+.side-games__game h3 { margin: 0 0 0.25rem; }
+.side-games__game ul { margin: 0.25rem 0 0.75rem; padding-left: 1.1rem; }
+.side-games__note { color: var(--gd-mute); font-size: 0.85rem; }
+.side-games__error { font-weight: 600; }
