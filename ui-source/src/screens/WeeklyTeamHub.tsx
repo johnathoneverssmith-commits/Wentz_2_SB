@@ -278,8 +278,10 @@ export function WeeklyTeamHub() {
         ]}
       />
 
-      {/* Why this week matters, above the thing to do next; it used to be under the matchup numbers and in the overview. */}
-      {weekly && <WaitingStakes />}
+      {/* Why this week matters, above the thing to do next; it used to be under the matchup numbers and in the overview.
+          Not once the week is played: there is nothing left at stake, and its line would give away a result still
+          waiting to be watched on Game Day. */}
+      {weekly && !s.pendingGameDay && <WaitingStakes />}
 
       <div className="hub-command" aria-label="Next gameplay action">
       <span id="hub-next" />

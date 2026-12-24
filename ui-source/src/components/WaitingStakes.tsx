@@ -27,10 +27,13 @@ export function WaitingStakes() {
     <div key={k.teamCode} className="stakes-row">
       <TeamBadge code={k.teamCode} size={28} />
       <div>
-        <small>
-          {k.gmName}
-          {k.teamCode === mine ? " (you)" : ""}
-        </small>
+        {/* alone in the league there is nobody to tell apart, and it read "You (you)" */}
+        {stakes.length > 1 && (
+          <small>
+            {k.gmName}
+            {k.teamCode === mine ? " (you)" : ""}
+          </small>
+        )}
         <p>{k.line}</p>
       </div>
     </div>

@@ -45,14 +45,21 @@
   font-size: 14px;
 }
 @media (max-width: 760px) {
+  /* tight, so the button under it stays on the first screen */
   .hub-gd .hub-stakes {
-    padding: 10px 14px 2px;
+    padding: 8px 12px 2px;
+  }
+  .hub-gd .hub-stakes .msection {
+    font-size: 21px;
   }
   .hub-gd .hub-stakes .stakes-row {
-    padding: 6px 0;
+    gap: 9px;
+    padding: 4px 0;
   }
   .hub-gd .hub-stakes .stakes-row p {
-    font-size: 15px;
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.35;
   }
 }
 .hub-gd .hub-stakes .stakes-rest summary {
