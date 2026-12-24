@@ -38,6 +38,7 @@ import { windowOf } from "./betting/windows.js";
 import { emptyReveal } from "@/state/reveal.ts";
 
 import { readyEliminated, runOrDefer } from "./blockJobs.js";
+import type { Press } from "./stepRunner.js";
 import { wipePreseason } from "@/state/preseasonWipe.ts";
 import {
   advanceBiddingDayOn,
@@ -269,8 +270,15 @@ export async function readyUp(
           ? [{ kind: "phase.round", summary: "Everyone was set: the next playoff round has been played." }]
           : [],
     } satisfies { result: AdvanceOutcome } & Applied;
-  });
+  }, ready && seat ? { press: { kind: "ready", gmId, stage: seenStage ?? "", checkpoint: seenCheckpoint, seat } } : {});
   return result;
+}
+
+/** Finishes a press whose server stopped while its games were being played, through the checks a new press gets (`stepRunner.ts`). */
+export async function pressAgain(leagueId: string, press: Press): Promise<AdvanceOutcome> {
+  return press.kind === "ready"
+    ? readyUp(leagueId, press.gmId, true, press.stage || undefined, press.seat, press.checkpoint)
+    : forceAdvance(leagueId, press.userId, press.stage, press.checkpoint, true, press.closeBetting);
 }
 
 /**
@@ -1318,7 +1326,13 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
         },
       ],
     } satisfies { result: AdvanceOutcome } & Applied;
-  }, actorUserId ? { actorUserId, commissionerOnly: commissionerOnly ? actorUserId : undefined } : {});
+  }, actorUserId
+    ? {
+        actorUserId,
+        commissionerOnly: commissionerOnly ? actorUserId : undefined,
+        ...(commissionerOnly ? { press: { kind: "force", userId: actorUserId, stage: expectedStage, checkpoint: seenCheckpoint, closeBetting } } : {}),
+      }
+    : {});
   return result;
 }
 

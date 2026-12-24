@@ -15,6 +15,7 @@ import { ReadinessGate } from "@/components/ReadinessGate";
 import { onColorFor, TEAMS_BY_CODE } from "@/data/teams";
 import type { BracketMatchup, PlayoffRound } from "@/domain";
 import { bracketRounds, record, roundLabelFor, winPct } from "@/domain";
+import { playingText, usePlaying } from "@/state/playing";
 import { isHumansOnly, playoffFieldSize } from "@/state/leagueFormat";
 import { GamePlanStrip } from "@/components/GamePlanStrip";
 import { onlineSession } from "@/state/online";
@@ -480,6 +481,7 @@ function RoundReveal() {
   const s = useStore();
   const nav = useNavigate();
   const actions = useLeagueActions();
+  const nowPlaying = usePlaying();
   const [busy, setBusy] = useState(false);
   // a refused or dropped press used to look like a button that did nothing
   const [error, setError] = useState<string | null>(null);
@@ -582,7 +584,7 @@ function RoundReveal() {
                 .finally(() => setBusy(false));
             }}
           >
-            {busy ? "Simulating…" : `Play the ${roundLabelFor(s.bracket, next)}`}
+            {busy ? (nowPlaying ? playingText(nowPlaying) : "Simulating…") : `Play the ${roundLabelFor(s.bracket, next)}`}
           </button>
         )}
         {errorLine}

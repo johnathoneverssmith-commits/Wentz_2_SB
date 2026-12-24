@@ -15,7 +15,9 @@ import { closeMarketsForJobs } from "./betting/close.js";
 import { bettingEnabled } from "./betting/config.js";
 import { discloseBlockResults, finalizeEndedSeason, settleAtCheckpoint } from "./betting/service.js";
 import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
-import { applyDelta, invalidate as invalidatePrepared, joinRunning, noteCommit, takePrepared } from "./prepare.js";
+import { buildTag, takeMatching, applyDelta, invalidate as invalidatePrepared, joinRunning, noteCommit, takePrepared } from "./prepare.js";
+import { fingerprint, inputDigest, inputParts } from "./prepareCore.js";
+import { BlockNotPlayed, leaveRun, playAhead, type Press, type Run, SEALED, steppingOn, takePlayed } from "./stepRunner.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
 import { ScoutingUnavailable, ensureScoutSalt, scoutContextFor, withScoutContext } from "./scouting.js";
@@ -462,22 +464,58 @@ export interface WithLeagueOpts {
   allowWhilePaused?: boolean | undefined;
   /** Refused with 403 unless this user is the commissioner AT THE MOMENT THE ROW LOCK IS HELD (a check made before the lock can be stale after a transfer). */
   commissionerOnly?: string | undefined;
+  /** The press this action is, if a server that stops while its games are played should have the next one finish it (`stepRunner.ts`). */
+  press?: Press | undefined;
 }
+
+/** After this many blocks played ahead that the action then did not ask for, the block is played inside the transaction instead. */
+const TRIES_AHEAD = 2;
+
+/**
+ * How a transaction gets the block of games it needs. `ahead`: it must have been played already, or the transaction stops
+ * with `BlockNotPlayed`. `inline`: it is prepared, or simulated on the spot with the league locked.
+ */
+type BlockMode = { games: "ahead" | "inline"; /** this action's own block has been played: the seal is its own */ retry: boolean };
 
 export async function withLeague<T>(
   leagueId: string,
   apply: (loaded: LoadedLeague, client: pg.PoolClient) => Promise<{ result: T } & Applied>,
   opts: WithLeagueOpts = {},
 ): Promise<{ result: T; version: string }> {
+  let needed: BlockNotPlayed | null = null;
+  for (let tries = 0; ; tries++) {
+    const place: { run?: Run } = {};
+    try {
+      if (tries > 0) {
+        // `apply` found a block it needs and the transaction was rolled back: the block is played with the league unlocked,
+        // then the action runs again from the start and commits it (stepRunner.ts)
+        await playAhead(leagueId, needed!, place, opts.press);
+      }
+      return await oneTransaction(leagueId, apply, opts, { games: steppingOn() && tries <= TRIES_AHEAD ? "ahead" : "inline", retry: tries > 0 });
+    } catch (err) {
+      if (!(err instanceof BlockNotPlayed)) throw err;
+      needed = err;
+    } finally {
+      await leaveRun(place);
+    }
+  }
+}
+
+async function oneTransaction<T>(
+  leagueId: string,
+  apply: (loaded: LoadedLeague, client: pg.PoolClient) => Promise<{ result: T } & Applied>,
+  opts: WithLeagueOpts,
+  mode: BlockMode,
+): Promise<{ result: T; version: string }> {
   if (refusing) throw new ActionError(RESTARTING, 503);
   const queued = Date.now();
-  // one budget for the whole request, however many separate waits it passes through
+  // one budget for the whole transaction, however many separate waits it passes through
   const budgetEnd = queued + requestBudgetMs();
   const leaveQueue = await enterLeague(leagueId, budgetEnd - queued);
   const queueMs = Date.now() - queued;
   writing++;
   try {
-    return await withLeagueLocked(leagueId, apply, opts, queueMs, budgetEnd);
+    return await withLeagueLocked(leagueId, apply, opts, mode, queueMs, budgetEnd);
   } finally {
     leaveQueue();
     if (--writing === 0) for (const done of [...idleWaiters]) done();
@@ -488,6 +526,7 @@ async function withLeagueLocked<T>(
   leagueId: string,
   apply: (loaded: LoadedLeague, client: pg.PoolClient) => Promise<{ result: T } & Applied>,
   opts: WithLeagueOpts,
+  mode: BlockMode,
   queueMs = 0,
   budgetEnd = Number.POSITIVE_INFINITY,
 ): Promise<{ result: T; version: string }> {
@@ -555,8 +594,9 @@ async function withLeagueLocked<T>(
     // The join above is locked on `league_state` only: when this request waited for that lock, READ COMMITTED re-checks the
     // locked row but hands back the `leagues` columns from the snapshot taken BEFORE the wait, so a commissioner transfer or an
     // archive that committed meanwhile is not seen. Re-read them with a fresh statement, now that the lock is held.
-    const fresh = await client.query<{ commissioner: string; archived_at: Date | null }>(
-      `SELECT commissioner, archived_at FROM leagues WHERE id = $1`,
+    const fresh = await client.query<{ commissioner: string; archived_at: Date | null; sealed: boolean }>(
+      `SELECT l.commissioner, l.archived_at, COALESCE(b.sealed_until > now(), false) AS sealed
+         FROM leagues l LEFT JOIN block_runs b ON b.league_id = l.id WHERE l.id = $1`,
       [leagueId],
     );
     if (fresh.rows[0]) {
@@ -598,6 +638,9 @@ async function withLeagueLocked<T>(
       throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when they do.", 423);
     }
 
+    // A press is having its games played from these plans (stepRunner.ts): what they are now, to tell whether this changes them
+    const sealedInputs = fresh.rows[0]?.sealed && !mode.retry ? inputDigest(loaded.state) : null;
+
     // who was being asked for what, before this change — so a GM it puts on
     // the clock gets a push (`push.ts`)
     let attentionBefore: Attention | null = null;
@@ -632,6 +675,7 @@ async function withLeagueLocked<T>(
     // on the event loop; play it now, off-thread, before anything is written
     const jobs = takeBlockJobs(out.state);
     const notes = takeNotes(out.state);
+    if (sealedInputs !== null && jobs.length === 0 && !out.unchanged && inputDigest(out.state) !== sealedInputs) throw new ActionError(SEALED, 423);
     // Betting: the markets for the block about to be simulated close HERE, in this transaction, under this row lock, before
     // the simulation runs and before anything commits (online/src/betting/close.ts). It looks at nothing but the job list.
     // (every block that STARTED, whether it was deferred to the worker below or, outside the server, already ran on the spot)
@@ -665,7 +709,15 @@ async function withLeagueLocked<T>(
       // the row lock and this connection are held, idle in the transaction, for as long as this takes
       trace.jobs = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind));
       const simStarted = Date.now();
-      try {
+      if (mode.games === "ahead") {
+        const print = fingerprint(inputParts(out.state), jobs, buildTag());
+        const played = takePlayed(leagueId, print);
+        const delta = played ?? takeMatching(leagueId, print);
+        if (!delta) throw new BlockNotPlayed(print, out.state, jobs);
+        applyDelta(out.state, delta);
+        trace.sim = played ? "played-ahead" : "prepared";
+        trace.blockMs = Date.now() - simStarted;
+      } else try {
         // A block prepared in the background, if the document this transaction holds is exactly the one it was prepared
         // from (prepare.ts): applied here, under the lock, by this transaction, so it is committed once or not at all.
         // Otherwise (the usual miss) the block is simulated now, from the current document, as it always was.
@@ -693,6 +745,8 @@ async function withLeagueLocked<T>(
         trace.blockMs = Date.now() - simStarted;
       }
     }
+    // committed with this: whatever was kept of a block being played week by week is spent
+    if (jobs.length > 0) await client.query(`DELETE FROM block_runs WHERE league_id = $1`, [leagueId]);
     // fantasy's per-block capture rides the state out of the worker (blocks.ts); it is taken off here, before the document is
     // serialised, so it is never stored, fingerprinted or sent to a client (fantasy/journal.ts)
     const fantasyCapture = takeFantasyCapture(out.state);
@@ -796,7 +850,8 @@ async function withLeagueLocked<T>(
     return { result: out.result, version: newVersion };
   } catch (err) {
     trace.outcome = guard.lost() || isConnectionError(err) ? (committing ? "commit-unknown" : "connection-lost") : trace.outcome === "committed" ? "committed" : "rolled-back";
-    logTransaction(err);
+    if (err instanceof BlockNotPlayed) trace.outcome = "games-first";
+    logTransaction(err instanceof BlockNotPlayed ? undefined : err);
     // On a live connection this undoes everything. On a dead one it cannot
     // run, and does not need to: the server rolls back a transaction whose
     // connection closed before COMMIT, so nothing partial is ever visible.

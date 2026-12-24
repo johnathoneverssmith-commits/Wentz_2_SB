@@ -81,7 +81,7 @@ export interface PrepareConfig {
   maxQueue: number;
   /** most characters of results kept, across leagues */
   maxChars: number;
-  /** how long one run may take before it is stopped */
+  /** how long a run may go without finishing another week before it is stopped */
   jobTimeoutMs: number;
 }
 
@@ -92,7 +92,7 @@ export const PREPARE_DEFAULTS: PrepareConfig = {
   maxEntries: 6,
   maxQueue: 8,
   maxChars: 80_000_000,
-  jobTimeoutMs: 90_000,
+  jobTimeoutMs: 120_000,
 };
 
 export function readPrepareConfig(env: Record<string, string | undefined>): { config: PrepareConfig; warnings: string[] } {
@@ -129,6 +129,16 @@ export interface PrepareDeps {
   listCandidates: (stages: string[], limit: number) => Promise<string[]>;
   /** the league's hidden-draw key, hex, by a plain read (never creating it); null when the league has none */
   readKey: (leagueId: string) => Promise<string | null>;
+  /** where finished weeks are kept (`stepRunner.ts`), so that a restart, or giving way, costs one week and not the block */
+  progress?: {
+    load: (leagueId: string) => Promise<Progress | null>;
+    save: (leagueId: string, fingerprint: string, done: number, total: number, data: Uint8Array) => Promise<void>;
+  };
+}
+interface Progress {
+  fingerprint: string;
+  done: number;
+  data: Uint8Array;
 }
 
 interface Entry {
@@ -160,6 +170,8 @@ interface Run {
   enqueuedAt: number;
   startedAt?: number;
   timer?: NodeJS.Timeout;
+  /** the weeks already played, this time or an earlier one; the worker uses them only if they are from this document */
+  saved?: Progress;
 }
 
 let config: PrepareConfig = { ...PREPARE_DEFAULTS, enabled: false };
@@ -173,8 +185,10 @@ const entrySize = new Map<string, number>();
 const lastDigest = new Map<string, { version: string; digest: string }>();
 const queue: Run[] = [];
 let active: Run | null = null;
-/** the foreground pool has work: nothing speculative starts or keeps running (see the header) */
+/** the foreground pool has work, or a press is having its block played: nothing speculative starts or keeps running (see the header) */
 let foregroundBusy = false;
+let poolBusy = false;
+let holds = 0;
 /** presses waiting for the active run to end, however it ends (`joinRunning`) */
 const joiners = new Set<() => void>();
 let worker: Worker | null = null;
@@ -221,7 +235,10 @@ export function startPreparation(next: PrepareDeps, overrides: Partial<PrepareCo
   session++;
   config = { ...read.config, ...overrides };
   deps = next;
-  onForegroundSimulation(setForegroundBusy);
+  onForegroundSimulation((busy) => {
+    poolBusy = busy;
+    setForegroundBusy(poolBusy || holds > 0);
+  });
   if (!config.enabled) {
     log({ event: "disabled", note: "PREPARE_BLOCKS is off: every advance simulates as it always did" });
     return config;
@@ -269,6 +286,7 @@ export function shutdownPreparation(): void {
   if (active?.timer) clearTimeout(active.timer);
   endActive();
   foregroundBusy = false;
+  poolBusy = false;
   stopWorker();
   config = { ...config, enabled: false };
   deps = null;
@@ -279,6 +297,12 @@ function endActive(): void {
   active = null;
   // after the caller has finished with the outcome (stored it, or not)
   if (joiners.size) queueMicrotask(() => [...joiners].forEach((wake) => wake()));
+}
+
+/** A press is having its block played week by week (`stepRunner.ts`): the moments between two weeks are not idle ones. */
+export function holdPreparation(hold: boolean): void {
+  holds += hold ? 1 : -1;
+  setForegroundBusy(poolBusy || holds > 0);
 }
 
 /** The foreground pool went busy or idle: speculative work gives way, then carries on (see the header). */
@@ -420,11 +444,13 @@ async function begin(leagueId: string, epoch: number, why: string): Promise<void
       return;
     }
     if (!PREPARABLE_STAGES.has(loaded.state.stage) || loaded.state.pause) return;
+    const saved = await deps!.progress?.load(leagueId).catch(() => null);
+    if (!current()) return;
     // After a restart nothing here has seen this league commit. Remember what it is being prepared from, or its next
     // commit (a check-in) would look like a change and throw the result away.
     if (!lastDigest.has(leagueId)) lastDigest.set(leagueId, { version: loaded.version, digest: inputDigest(loaded.state) });
     delete slot.lapsed;
-    queue.push({ id: nextId++, leagueId, epoch, key, state: loaded.state, version: loaded.version, enqueuedAt: Date.now() });
+    queue.push({ id: nextId++, leagueId, epoch, key, state: loaded.state, version: loaded.version, enqueuedAt: Date.now(), ...(saved ? { saved } : {}) });
     log({ event: "queued", league: leagueId, stage: loaded.state.stage, version: loaded.version, why });
     pump();
   } catch (err) {
@@ -461,7 +487,7 @@ function pump(): void {
     run.timer = setTimeout(() => onTimeout(run), config.jobTimeoutMs);
     run.timer.unref();
     try {
-      w.postMessage({ id: run.id, state: run.state, key: run.key, codeTag: buildTag() });
+      w.postMessage({ id: run.id, state: run.state, key: run.key, codeTag: buildTag(), ...(run.saved ? { saved: run.saved } : {}) });
     } catch (err) {
       clearTimeout(run.timer);
       endActive();
@@ -521,6 +547,15 @@ function onReply(w: Worker, msg: PrepReply): void {
     return;
   }
   if (run.timer) clearTimeout(run.timer);
+  if (msg.outcome === "progress") {
+    run.timer = setTimeout(() => onTimeout(run), config.jobTimeoutMs);
+    run.timer.unref();
+    run.saved = { fingerprint: msg.fingerprint, done: msg.done, data: msg.data };
+    void deps?.progress?.save(run.leagueId, msg.fingerprint, msg.done, msg.total, msg.data).catch((err: unknown) => {
+      log({ event: "progress-not-saved", league: run.leagueId, error: String(err instanceof Error ? err.message : err).slice(0, 160) });
+    });
+    return;
+  }
   endActive();
   const slot = slotOf(run.leagueId);
   if (slot.epoch !== run.epoch) {
@@ -557,6 +592,7 @@ function store(run: Run, msg: Extract<PrepReply, { outcome: "prepared" }>): void
     version: run.version,
     jobs: msg.jobs,
     waitMs: (run.startedAt ?? run.enqueuedAt) - run.enqueuedAt,
+    ...(msg.resumed ? { resumedWeeks: msg.resumed } : {}),
     transitionMs: msg.transitionMs,
     simMs: msg.simMs,
     chars: msg.delta.size,
@@ -680,8 +716,33 @@ export function takePrepared(leagueId: string, state: LeagueState, jobs: readonl
   return { delta: entry.delta, ageMs: now - entry.createdAt };
 }
 
+/** Whether a result for exactly this document is held. */
+export function holdsPrepared(leagueId: string, print: string): boolean {
+  const entry = entries.get(leagueId);
+  return entry?.fingerprint === print && Date.now() - entry.createdAt <= config.ttlMs;
+}
+
+/** `takePrepared` for a caller that has the fingerprint already and will not simulate on the spot if there is nothing. */
+export function takeMatching(leagueId: string, print: string): PreparedDelta | null {
+  if (!prepareEnabled()) return null;
+  const entry = entries.get(leagueId);
+  if (!entry || !holdsPrepared(leagueId, print)) {
+    log({ event: "miss", league: leagueId, reason: entry ? "fingerprint-mismatch" : active?.leagueId === leagueId ? "still-running" : "no-result" });
+    return null;
+  }
+  log({ event: "hit", league: leagueId, jobs: entry.jobs, ageMs: Date.now() - entry.createdAt });
+  return entry.delta;
+}
+
+/** A press is about to have this league's block played: preparing it as well is the same work twice. */
+export function standDown(leagueId: string): void {
+  if (!prepareEnabled()) return;
+  invalidate(leagueId, "press-simulating");
+  schedule(leagueId, config.debounceMs, "after-a-press");
+}
+
 /** The build a prepared block is valid under: the deploy plus the engine's own content stamp (a block from another engine misses). */
-function buildTag(): string {
+export function buildTag(): string {
   return `${codeTag()}|${engineStamp()}`;
 }
 

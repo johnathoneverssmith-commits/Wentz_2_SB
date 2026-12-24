@@ -51,6 +51,7 @@
     "fantasy-humans-only-journey.test.ts",
     "prepare-db.test.ts",
     "prepare-http.test.ts",
+    "step-db.test.ts",
     "sim-timeout-db.test.ts",
     "sim-timeout-http.test.ts",
     "commissioner-advance.test.ts",

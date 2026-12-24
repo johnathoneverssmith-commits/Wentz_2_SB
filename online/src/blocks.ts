@@ -191,6 +191,9 @@ export function simulateBlock(
   phase: "PRE" | "REG",
   fromWeek: number,
   toWeek: number,
+  /** The whole block these weeks belong to, when they are only part of one (`stepCore.ts`): what is done once per block is
+   * done with its first week (the ledgers) and its last (the checkpoint journal), so the parts add up to the block. */
+  span: { from: number; to: number } = { from: fromWeek, to: toWeek },
 ): number {
   // a team's rostered players and depth chart do not move inside one call: recorded once, referenced by each game
   const recorded = new Map<string, string>();
@@ -220,9 +223,10 @@ export function simulateBlock(
 
   pruneReplayBook(state); // inputs of games no longer held (a rolled-over season, the wiped preseason)
   // a fresh ledger for this block's regular-season weeks (see statLedger)
-  if (phase === "REG") state.statLedger = {};
+  const opening = fromWeek === span.from;
+  if (phase === "REG" && opening) state.statLedger = {};
   // and the injury report as it stood, so a read can show only watched weeks
-  if (phase === "PRE" || phase === "REG") snapshotInjuries(state, phase, fromWeek);
+  if (opening) snapshotInjuries(state, phase, fromWeek);
   let played = 0;
   for (let week = fromWeek; week <= toWeek; week++) {
     const slate = state.schedule.filter((g) => g.week === week && g.phase === phase);
@@ -288,7 +292,7 @@ export function simulateBlock(
   // Fantasy's checkpoint journal (fantasy/journal.ts): one entry per block, so a transaction that plays several keeps
   // every one of them. Reads results and the start-of-block rosters/injury report; changes no simulation input. A no-op
   // unless fantasy is switched on for this league.
-  if (phase === "REG") recordCheckpoint(state, fromWeek, toWeek);
+  if (phase === "REG" && toWeek === span.to) recordCheckpoint(state, span.from, span.to);
   return played;
 }
 
