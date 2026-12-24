@@ -5,6 +5,7 @@ import type { LeagueState } from "@/domain";
 import { type BlockJob, runBlockJob } from "./blockJobs.js";
 import type { PlanPreview } from "../../src/engine/plan-preview.js";
 import { type PreviewInput, runPreview } from "./planPreview.js";
+import { playStep, type StepReply, type StepRequest } from "./stepCore.js";
 
 /**
  * One long-lived worker for block simulation (see `blockJobs.ts`).
@@ -137,7 +138,7 @@ export const isSimulationLimitError = (e: unknown): e is SimulationTimeoutError 
 /** Thrown to a job only when no worker can be used right now: the caller falls back to running it in-process. */
 class WorkerUnavailable extends Error {}
 
-type Reply = { id: number; state?: LeagueState; preview?: PlanPreview; error?: string };
+type Reply = { id: number; state?: LeagueState; preview?: PlanPreview; step?: StepReply; error?: string };
 interface Job {
   id: number;
   what: string;
@@ -245,11 +246,11 @@ function getWorker(): Worker | null {
         return;
       }
       const job = active;
-      const out = msg.preview ?? msg.state;
+      const out = msg.preview ?? msg.step ?? msg.state;
       finish(job);
       noteResponsive(job);
       if (msg.error || !out) job.reject(new Error(msg.error ?? "simulation worker returned nothing"));
-      else job.resolve(out as LeagueState & PlanPreview);
+      else job.resolve(out as unknown as LeagueState & PlanPreview);
       pump();
     });
     const fail = (err: unknown) => {
@@ -506,6 +507,27 @@ async function playBlockJobs(state: LeagueState, jobs: BlockJob[], opts: RunOpti
   }
   logBlock(jobs, failure ? "in-process-after-worker-failure" : "in-process", started, failure ?? (Date.now() < brokenUntil ? "worker cooling off" : undefined));
   return state;
+}
+
+/**
+ * One week (or one postseason round) of a block being played piece by piece (`stepRunner.ts`). Its own deadline and its own
+ * place in the queue, so another league waits for a week at most, never for a whole block. A worker that cannot start or
+ * has died is stood in for on this thread, as for a whole block, and only for this one week.
+ */
+export async function runStep(what: string, step: StepRequest, opts: RunOptions = {}): Promise<StepReply> {
+  return inForeground(async () => {
+    const started = Date.now();
+    try {
+      const { out, queueMs } = await dispatch<StepReply>(what, { step }, opts);
+      logEvent({ jobs: [what], mode: "worker", ms: Date.now() - started, queueMs, deadlineMs: simLimits().jobTimeoutMs });
+      return out;
+    } catch (err) {
+      if (isSimulationLimitError(err)) throw err;
+      if (!(err instanceof WorkerUnavailable)) console.error(`${what} failed in the worker; playing it in-process`, err);
+    }
+    if (closed) throw new SimulationBusyError("shutdown", what);
+    return playStep(step);
+  });
 }
 
 /** A game-plan preview (`planPreview.ts`): a few seconds of games, off the request thread. Same deadline as a block. */

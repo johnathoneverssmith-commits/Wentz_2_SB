@@ -616,3 +616,20 @@ ALTER TABLE fantasy_week_facts   ADD COLUMN IF NOT EXISTS high_score_holders INT
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS decided_by TEXT NOT NULL DEFAULT 'none';
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS member_at_completion BOOLEAN;
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS completion_checkpoint TEXT NOT NULL DEFAULT '';
+
+-- A block of games being played week by week, ahead of the transaction that commits it (online/src/stepRunner.ts). One row per
+-- league, removed by that commit. `data` is the league after `done` weeks, compressed: results nobody has seen, so no route
+-- reads it. `sealed_until` closes the league to changes that would alter the games while a press waits for them; `press` is
+-- that press, for the next server to finish if this one stops.
+CREATE TABLE IF NOT EXISTS block_runs (
+  league_id    TEXT PRIMARY KEY REFERENCES leagues(id) ON DELETE CASCADE,
+  fingerprint  TEXT NOT NULL,
+  done         INTEGER NOT NULL DEFAULT 0,
+  total        INTEGER NOT NULL,
+  data         BYTEA,
+  owner        TEXT,
+  sealed_until TIMESTAMPTZ,
+  press        JSONB,
+  press_at     TIMESTAMPTZ,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { activeWriters, pool, refuseNewWrites, writersIdle } from "./db.js";
 import { shutdownPreparation } from "./prepare.js";
 import { closeSimPool } from "./simPool.js";
+import { stopStepping } from "./stepRunner.js";
 import { closeAllWatchers } from "./stream.js";
 
 /**
@@ -42,6 +43,8 @@ export async function stopGracefully(server: Server, why: string, graceMs = shut
   const started = Date.now();
   const log = (event: Record<string, unknown>) => console.log(`lifecycle ${JSON.stringify({ ...event, ms: Date.now() - started })}`);
   log({ event: "stopping", why, writers: activeWriters(), graceMs });
+  // a block being played ahead of its press stops here; its weeks and the press are in the database for the next server
+  await within(CLOSE_MS, stopStepping());
   refuseNewWrites();
   shutdownPreparation();
   const closed = new Promise<void>((r) => server.close(() => r()));

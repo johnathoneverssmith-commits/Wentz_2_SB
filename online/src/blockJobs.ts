@@ -19,7 +19,7 @@ import { currentHiddenKeyHex, withHiddenDraws } from "./hiddenDraws.js";
  * block runs on the spot, exactly as before.
  */
 export type BlockJob = (
-  | { kind: "block"; phase: "PRE" | "REG"; from: number; to: number }
+  | { kind: "block"; phase: "PRE" | "REG"; from: number; to: number; /** the block these weeks are part of (`stepCore.ts`) */ span?: { from: number; to: number } }
   | { kind: "playoffs" }
   /** one postseason round: the next checkpoint is when every GM is set for the one after */
   | { kind: "playoffRound" }
@@ -78,7 +78,7 @@ export function runBlockJob(state: LeagueState, job: BlockJob): void {
     simulatePlayoffBlock(state, 1);
     readyEliminated(state);
   }
-  else simulateBlock(state, job.phase, job.from, job.to);
+  else simulateBlock(state, job.phase, job.from, job.to, job.span);
 }
 
 /**

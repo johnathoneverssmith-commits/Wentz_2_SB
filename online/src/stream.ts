@@ -34,6 +34,7 @@ import type { ServerResponse } from "node:http";
 import { userById } from "./auth.js";
 import { onLeagueCommit, pool } from "./db.js";
 import { feed } from "./inbox.js";
+import { onPlaying, playingNow } from "./stepRunner.js";
 
 /**
  * How often to check for changes this process didn't make itself.
@@ -148,6 +149,11 @@ function stopTicker(): void {
 // the poll above exists for the commits that happen somewhere else.
 onLeagueCommit((leagueId, version) => void broadcast(leagueId, version).catch(() => {}));
 
+// A block being played week by week (stepRunner.ts): how far along, to everybody waiting for it. Never a result.
+onPlaying((leagueId, playing) => {
+  for (const watcher of watched.get(leagueId)?.watchers ?? []) frame(watcher.res, "playing", { playing });
+});
+
 /**
  * Register one already-open response as a watcher.
  *
@@ -179,6 +185,8 @@ export function attachWatcher(
   // `retry` is the browser's reconnect delay; EventSource handles the rest
   res.write(`retry: 3000\n\n`);
   frame(res, "hello", { version: seed.version });
+  const playing = playingNow(leagueId);
+  if (playing) frame(res, "playing", { playing });
 
   const beat = setInterval(() => {
     res.write(`: ping\n\n`);
