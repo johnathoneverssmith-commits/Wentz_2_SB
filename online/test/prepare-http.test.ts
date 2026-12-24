@@ -38,6 +38,8 @@ class Server {
   proc!: ChildProcess;
   out = "";
   base = "";
+  /** The league this suite is about. The database is shared: the start-up scan prepares other suites' leagues too. */
+  league = "";
   async start(env: Record<string, string>): Promise<void> {
     this.out = "";
     this.proc = spawn(process.execPath, ["--import", "tsx", "test/helpers/prepare-server-child.ts"], {
@@ -73,7 +75,7 @@ class Server {
       .split("\n")
       .filter((l) => l.startsWith("block-prep "))
       .map((l) => JSON.parse(l.slice("block-prep ".length)) as Record<string, any>)
-      .filter((e) => !name || e.event === name);
+      .filter((e) => (!name || e.event === name) && (!e.league || e.league === this.league));
   }
   count(name: string): number {
     return this.events(name).length;
@@ -147,6 +149,7 @@ describe("block precomputation, through real server processes", () => {
     }
     const created = await a.call("POST", "/leagues", { name: `Prepare ${stamp}`, humanSlots: 2 });
     leagueId = created.body.leagueId ?? created.body.id;
+    A.league = B.league = leagueId;
     expect((await a.call("POST", `/leagues/${leagueId}/claim`, { teamCode: "GB" })).status).toBe(200);
     // (an invite code is how a seat is taken where admission is enforced; where it is not, it is ignored)
     const invite = (await db!.query("SELECT invite_code FROM leagues WHERE id = $1", [leagueId])).rows[0].invite_code as string;

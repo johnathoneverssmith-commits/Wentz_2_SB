@@ -37,6 +37,9 @@ export async function readSaveText(page: Page, key: string = SAVE_KEY): Promise<
       await new Promise((r) => setTimeout(r, 100));
       rec = await get();
     }
+    // The migration can finish between the first read (nothing yet) and the look at localStorage (already cleared):
+    // the record is there now, so read once more before saying there is none.
+    rec ??= await get();
     db.close();
     if (!rec) return null;
     if (rec.enc === "plain") return rec.data as string;

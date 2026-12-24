@@ -156,6 +156,8 @@ interface Job {
 }
 const queue: Job[] = [];
 let active: Job | null = null;
+/** Set once, by a server that is stopping (`closeSimPool`). */
+let closed = false;
 
 let makeWorker: () => Worker = () => new Worker(new URL("./simWorker.ts", import.meta.url));
 /** Test-only: a controlled worker (one that accepts a job and never answers, answers late, ...). */
@@ -175,6 +177,24 @@ export function simPoolStats(): { worker: boolean; generation: number; active: b
     quarantined: now < quarantinedUntil,
     quarantinedLeagues: [...keyStreaks].filter(([, v]) => now < v.until).map(([k]) => k),
   };
+}
+
+/**
+ * Told when this pool goes from idle to busy and back, whichever thread does the work. Background preparation
+ * (`prepare.ts`) stands aside in between: a worker of its own does not give it a CPU of its own.
+ */
+let foregroundListener: ((busy: boolean) => void) | null = null;
+let foregroundJobs = 0;
+export function onForegroundSimulation(fn: (busy: boolean) => void): void {
+  foregroundListener = fn;
+}
+async function inForeground<T>(run: () => Promise<T>): Promise<T> {
+  if (++foregroundJobs === 1) foregroundListener?.(true);
+  try {
+    return await run();
+  } finally {
+    if (--foregroundJobs === 0) foregroundListener?.(false);
+  }
 }
 
 function logEvent(event: Record<string, unknown>): void {
@@ -201,6 +221,14 @@ function terminate(w: Worker): void {
   } catch (err) {
     logEvent({ outcome: "terminate-failed", error: String(err).slice(0, 200) });
   }
+}
+
+/**
+ * Lets the worker go if it has nothing to do; the next job starts another (about half a second on one core).
+ * For a host too small to keep this worker's memory and the preparation worker's at once (`prepare.ts`).
+ */
+export function releaseIdleWorker(): void {
+  if (worker && !active && queue.length === 0) terminate(worker);
 }
 
 function getWorker(): Worker | null {
@@ -373,6 +401,7 @@ export interface RunOptions {
 
 function dispatch<T>(what: string, message: Record<string, unknown>, opts: RunOptions = {}): Promise<{ out: T; queueMs: number }> {
   return new Promise((resolve, reject) => {
+    if (closed) return reject(new SimulationBusyError("shutdown", what));
     const now = Date.now();
     const job: Job = {
       id: nextId++,
@@ -392,7 +421,16 @@ function dispatch<T>(what: string, message: Record<string, unknown>, opts: RunOp
   });
 }
 
-/** Rejects everything waiting or running and stops the worker and its timers. For shutdown and tests. */
+/**
+ * For a server that is stopping: ends what is running and refuses whatever comes later. A press can hold its league and
+ * not have handed its games over yet; without the refusal it started a new worker and played the whole block.
+ */
+export function closeSimPool(): void {
+  closed = true;
+  shutdownSimPool();
+}
+
+/** Rejects everything waiting or running and stops the worker and its timers; the next job starts afresh. For tests and tools: a server closes. */
 export function shutdownSimPool(): void {
   for (const job of queue.splice(0)) {
     if (job.queueTimer) clearTimeout(job.queueTimer);
@@ -432,6 +470,10 @@ function logBlock(jobs: BlockJob[], mode: "worker" | "in-process" | "in-process-
  */
 export async function runBlockJobs(state: LeagueState, jobs: BlockJob[], opts: RunOptions = {}): Promise<LeagueState> {
   if (jobs.length === 0) return state;
+  return inForeground(() => playBlockJobs(state, jobs, opts));
+}
+
+async function playBlockJobs(state: LeagueState, jobs: BlockJob[], opts: RunOptions): Promise<LeagueState> {
   const started = Date.now();
   const what = jobs.map((j) => (j.kind === "block" ? `${j.phase}${j.from}-${j.to}` : j.kind)).join("+");
   let failure: string | undefined;
@@ -468,6 +510,10 @@ export async function runBlockJobs(state: LeagueState, jobs: BlockJob[], opts: R
 
 /** A game-plan preview (`planPreview.ts`): a few seconds of games, off the request thread. Same deadline as a block. */
 export async function runPreviewJob(input: PreviewInput, opts: RunOptions = {}): Promise<PlanPreview> {
+  return inForeground(() => playPreviewJob(input, opts));
+}
+
+async function playPreviewJob(input: PreviewInput, opts: RunOptions): Promise<PlanPreview> {
   try {
     return (await dispatch<PlanPreview>("preview", { preview: input }, opts)).out;
   } catch (err) {

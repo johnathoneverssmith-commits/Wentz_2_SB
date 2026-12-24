@@ -30,7 +30,9 @@ bug.
 3. Settings:
    - **Root Directory:** leave blank (repo root)
    - **Build Command:** `npm install`
-   - **Start Command:** `npm run online:start`
+   - **Start Command:** `node_modules/.bin/tsx --tsconfig online/tsconfig.json online/src/index.ts`
+     (what `npm run online:start` runs, without npm in between: npm's shell ends on the stop signal and the server under
+     it is never told, so a deploy cuts off whatever it was doing; see "Stopping and restarting")
 4. **Environment** → add:
    | Key | Value |
    |---|---|
@@ -38,6 +40,7 @@ bug.
    | `DATABASE_URL` | the Neon connection string from step 1 |
    | `SESSION_SECRET` | a long random string — generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
    | `CLIENT_ORIGIN` | leave blank for now; comes back in step 4 |
+   | `NFL_POOL_PATH` | a full league's player pool, which the engine centres its ratings on. Without one it uses the eight-player sample, and rosters hardly affect results: the server says so at start-up, and `/version` shows `referencePlayers: 8`. **On a league already in progress this changes results and retires stored replays: decide it first.** |
 5. Deploy. Note the URL Render gives this service
    (`https://<something>.onrender.com`) — the schema applies itself on
    first boot, no separate migration step needed.
@@ -187,8 +190,16 @@ once and prepares again from the new document, after a quiet period.
 | `PREPARE_JOB_TIMEOUT_MS` | 90000 | 1000-600000 | how long one preparation may run before its worker is stopped |
 
 It is a cache in one process's memory: a restart, another server instance or an expiry is a miss, never a wrong answer.
+After a restart the leagues waiting at a checkpoint are prepared again; a result that expired or was evicted is prepared again
+when a member next opens the league (nobody about, nothing runs).
+
+A press always comes first. While any block is being played for real, the preparation in progress is stopped (`gave-way`) and
+started again afterwards. A press that arrives while its *own* block is being prepared from the same document waits for that
+run (`joined`, at most a third of what the request has left) rather than starting over; if it does not end in time, the block is
+simulated as usual.
+
 Log lines are `block-prep {...}` (`queued`, `prepared`, `invalidated`, `cancelled`, `hit`, `miss`, `expired`, `evicted`,
-`failed`, `late-output-discarded`, `disabled`); they carry ids, durations and reasons only, and a `league-tx` line says
+`failed`, `gave-way`, `joined`, `late-output-discarded`, `disabled`); they carry ids, durations and reasons only, and a `league-tx` line says
 `"sim":"prepared"` when a press used one. Cost: one extra worker thread (its own CPU and memory, never the pool a real press
 uses) and, per preparation, roughly one block's simulation time plus a copy of the league document.
 
@@ -230,3 +241,46 @@ league's job is hung (up to the deadline) other leagues' jobs wait behind it.
 Log lines: `block-sim` (`outcome` `timeout` / `queue-wait-exceeded` / `request-budget-exhausted` /
 `refused-quarantined` / `refused-league-quarantined` / `late-reply-discarded` / `terminate-failed`, with `deadlineMs`,
 `queueMs`) and `league-tx` (`sim: "timeout after N ms"`, `queueMs`, `lockedMs`).
+
+## How much server it needs
+
+Measured with `online/dev/advance-latency.ts`: this start command, real workers, PostgreSQL 16 on the same machine, one
+league, a 512 MB limit and a full reference pool, 2-3 presses a row. Median seconds from press to answer:
+
+| CPU | Preseason | Weeks 14-18 (the longest) | Wild Card round | Weeks 14-18 already prepared |
+|---|---|---|---|---|
+| 1 | 5.5 | 7.5 | 1.6 | 1.2 |
+| 0.5 | 11.9 | 19.5 | 3.2 | 2.8 |
+| 0.25 | 28 | 52 | 7.7 | 5.6 |
+| 0.1 | 77 s once, otherwise stopped at 120 s, nothing saved | stopped at 120 s, nothing saved | 56 | cannot be prepared (90 s limit) |
+
+- **0.5 CPU and 512 MB is the smallest size worth running.** 0.1 CPU cannot finish a season. Memory peaked at 381 MB.
+- Leagues share one simulation worker: three pressing at once wait for each other (4.4, 8.5 and 13.1 s on 4 CPUs).
+- Do not set `--max-old-space-size` above the instance's memory: Node sizes its heap to the machine by itself, and overriding
+  that got a 512 MB server killed.
+
+## Stopping and restarting
+
+On SIGTERM (every deploy sends one; `online/src/lifecycle.ts`) the server:
+
+1. starts no new league transaction: a new request, or one waiting its turn, gets a 503 saying nothing was saved. Preparation
+   stops and event streams close (browsers reconnect by themselves);
+2. gives the transactions already running `SHUTDOWN_GRACE_MS` to finish and answer;
+3. stops a simulation still running after that, which rolls its transaction back, so "nothing was saved" is exact and the same
+   press works on the next process. A COMMIT already sent is never interrupted: if its reply does not come, the answer is the
+   commit-unknown one;
+4. closes the database pool and exits, 0 if every transaction ended and 1 if one had to be abandoned. Log lines: `lifecycle {...}`.
+
+| Variable | Default | Valid | Meaning |
+|---|---|---|---|
+| `SHUTDOWN_GRACE_MS` | 20000 | whole ms, 0-280000 | step 2's wait. The whole stop takes up to 8 s more, and Render kills the process 30 s after SIGTERM unless the service sets a longer shutdown delay |
+
+**This needs the start command above.** Through `npm run` the server never receives the signal. That is safe (the database
+rolls the transaction back when the connection drops) but the GM who pressed gets a dropped connection instead of an answer.
+
+If a process freezes, or its machine disappears without closing its connections, PostgreSQL ends its league transaction itself
+30 s after the request's budget (`idle_in_transaction_session_timeout`, set for that transaction only), and the league can be
+written again. `DB_POOL_MAX` (default 8) must be a whole number above zero; anything else is the default.
+
+A new server applies `schema.sql` while the old one may still be playing. It waits 250 ms for a lock, lets go and tries again,
+so a deploy during a press neither fails it nor holds up other leagues; "schema ready" can come some seconds later.

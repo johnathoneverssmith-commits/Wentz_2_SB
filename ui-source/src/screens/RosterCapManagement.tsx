@@ -6,10 +6,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
 import { careerArc } from "@/state/careerArc";
 import { displaySeason, STAGE_LABEL } from "@/state/stageMachine";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { PlayerStatsModal } from "@/components/PlayerStatsModal";
 import { ContractFacts, RosterFinance, StaffCost } from "@/components/roster/RosterFinance";
+import { lockedUntil } from "@/components/rosterLock";
 import { CapField } from "@/components/roster/CapField";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
@@ -44,13 +45,12 @@ import { depthInversionAt } from "@/state/depthInversion";
 import { onInjuredReserve } from "@/state/injuries";
 import {
   checkPromote,
-  checkToPracticeSquad,
   PRACTICE_SQUAD_SIZE,
   practiceSquad,
   practiceSquadEligible,
 } from "@/state/practiceSquad";
 import { marketScale, minSalaryM } from "@/state/capEconomy";
-import { capUsed as contractsUsed, checkRelease, positionalMinimums, releasePenalty } from "@/state/reconciliation";
+import { capUsed as contractsUsed, checkDemotion, checkRelease, positionalMinimums, releasePenalty } from "@/state/reconciliation";
 import { leagueStarterOverall } from "@/state/leagueStarters";
 import { unitReport, type UnitRow } from "@/state/unitReport";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
@@ -91,6 +91,7 @@ const ovrTier = (overall: number): string => (overall >= 85 ? "elite" : overall 
 
 export function RosterCapManagement() {
   const nav = useNavigate();
+  const loc = useLocation();
   const s = useStore();
   const actions = useLeagueActions();
   const [params, setParams] = useSearchParams();
@@ -118,6 +119,17 @@ export function RosterCapManagement() {
   useEffect(() => {
     if (inspecting && !s.players[inspecting]) profile.close();
   }, [inspecting, s.players]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the player whose card a phone was scrolled down to (see `choosePlayer`), kept in the history entry
+  const cardOpen = (loc.state as { rosterCard?: string } | null)?.rosterCard ?? null;
+  const lastCard = useRef(cardOpen);
+  useEffect(() => {
+    const was = lastCard.current;
+    lastCard.current = cardOpen;
+    // back from the card: focus returns to his row, where the GM left the list
+    if (was && !cardOpen) {
+      document.querySelector<HTMLElement>(`button[data-player-id="${CSS.escape(was)}"]`)?.focus({ preventScroll: true });
+    }
+  }, [cardOpen]);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [restructuring, setRestructuring] = useState<string | null>(null);
   const [extending, setExtending] = useState<Player | null>(null);
@@ -249,7 +261,11 @@ export function RosterCapManagement() {
   const choosePlayer = (p: Player): void => {
     setSelectedId(p.id);
     setConfirming(null);
-    if (window.matchMedia("(max-width: 1050px)").matches) requestAnimationFrame(() => {
+    if (!window.matchMedia("(max-width: 1050px)").matches) return;
+    // stacked, the card is a long way below the list, so opening it is a step Back can undo (the browser puts the
+    // scroll back itself); picking another player from here swaps the step rather than adding one
+    nav(loc, { replace: cardOpen !== null, state: { ...(loc.state as object | null), rosterCard: p.id } });
+    requestAnimationFrame(() => {
       dossierRef.current?.focus({ preventScroll: true });
       dossierRef.current?.scrollIntoView({ behavior: getMotionLevel() === "off" ? "auto" : "smooth", block: "start" });
     });
@@ -281,7 +297,7 @@ export function RosterCapManagement() {
   // is off, so a phone — which has no hover title — can read why.
   const greyReasons = (p: Player): string[] => {
     const out: string[] = [];
-    const lock = "the depth chart is locked while games are being revealed; it opens again at the next break";
+    const lock = `the depth chart is locked until ${lockedUntil(s)}`;
     const r = previewRestructure(p, s.season, minSalaryM(s));
     if (!r.ok) out.push(`Restructure: ${r.reason}`);
     if (p.contract?.years_remaining === 1) {
@@ -295,7 +311,7 @@ export function RosterCapManagement() {
     if (practiceSquadEligible(p, marketScale(s))) {
       if (depthLocked) out.push(`Practice squad: ${lock}.`);
       else {
-        const ps = checkToPracticeSquad(s, p);
+        const ps = checkDemotion(s, code, p);
         if (!ps.ok) out.push(`Practice squad: ${ps.reason}`);
       }
     }
@@ -394,9 +410,9 @@ export function RosterCapManagement() {
                 if (!r.ok) setMoveNote({ id: p.id, ok: false, text: r.reason ?? "Couldn't move him." });
               });
             }}
-            disabled={depthLocked || !checkToPracticeSquad(s, p).ok}
+            disabled={depthLocked || !checkDemotion(s, code, p).ok}
             title={
-              checkToPracticeSquad(s, p).reason ??
+              checkDemotion(s, code, p).reason ??
               "Keep him and develop him without a roster spot: off the 53, out of games, on a $0.2M deal"
             }
           >
@@ -448,7 +464,7 @@ export function RosterCapManagement() {
           onClick={() => setConfirming(p.id)}
           // the server won't release anyone mid-block either (`refuseDuringBlock`)
           disabled={depthLocked || !checkRelease(s, code, p.id).ok}
-          title={depthLocked ? "Releases open again at the next break." : checkRelease(s, code, p.id).reason}
+          title={depthLocked ? `Releases are locked until ${lockedUntil(s)}.` : checkRelease(s, code, p.id).reason}
         >
           Release
         </button>
@@ -471,6 +487,11 @@ export function RosterCapManagement() {
     const starting = slot > 0 && slot <= (starters[p.position] ?? 0);
     return (
       <aside ref={dossierRef} tabIndex={-1} data-player-id={p.id} data-compact={compact} className="player-dossier gd-card" aria-label="Selected player">
+        {cardOpen === p.id && (
+          <button type="button" className="gd-btn gd-small gd-card-back" onClick={() => nav(-1)}>
+            Back to the list
+          </button>
+        )}
         <div className="gd-card-head">
           <div>
             <h3>{p.name}</h3>
@@ -660,8 +681,9 @@ export function RosterCapManagement() {
         </div>
         {depthLocked && (
           <div className="notice gd-notice" role="status">
-            The depth chart and releases are locked while this stretch of games plays out — they
-            were played with today&rsquo;s roster. Both open again at the next break.
+            <strong>Lineup moves and releases are locked until {lockedUntil(s)}.</strong> The league has
+            already played this stretch of games with the roster you have now; you are only watching
+            the results. You can still extend and restructure contracts.
           </div>
         )}
         {inversions.map((inv) => (

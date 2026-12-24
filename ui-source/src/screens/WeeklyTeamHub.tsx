@@ -623,6 +623,8 @@ export function WeeklyTeamHub() {
  */
 function SimulateShortcut() {
   const stage = useStore((st) => st.stage);
+  // the checkpoint week is the league's own (a humans-only season is shorter), and there is one only until it is played
+  const deadlineWeek = useStore((st) => (st.tradeDeadline || st.week > seasonShape(st).deadlineWeek ? null : seasonShape(st).deadlineWeek));
   const fastForward = useStore((st) => st.fastForwardSeason);
   const nav = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -658,7 +660,9 @@ function SimulateShortcut() {
       <p className="readiness-held" style={{ margin: "6px 0 0" }}>
         {pre
           ? "Plays every remaining preseason game with the normal engine, then stops at the next decision."
-          : "Plays the regular season with the normal engine. It stops at the Week 9 trade-deadline checkpoint and at any decision that needs you."}
+          : deadlineWeek !== null
+            ? `Plays the regular season with the normal engine. It stops at the Week ${deadlineWeek} trade-deadline checkpoint and at any decision that needs you.`
+            : "Plays the rest of the regular season with the normal engine. It stops at any decision that needs you, then at the playoffs."}
       </p>
       {error && (
         <p className="form-error" role="status" style={{ margin: "8px 0 0" }}>

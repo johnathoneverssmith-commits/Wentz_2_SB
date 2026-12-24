@@ -101,7 +101,7 @@ async function register(name: string): Promise<User> {
 }
 
 const stateOf = async (u: User, leagueId: string) =>
-  (await call<{ state: LeagueState; you: { gmId: string } | null }>(u, "GET", `/leagues/${leagueId}`))!;
+  (await call<{ state: LeagueState; you: { gmId: string } | null; checkpoint?: string | null }>(u, "GET", `/leagues/${leagueId}`))!;
 
 /** What this GM does at this stage, through the API. Returns true if it acted. */
 async function act(u: User, leagueId: string, s: LeagueState): Promise<void> {
@@ -208,6 +208,7 @@ async function main() {
     for (let i = 0; i < HUMANS; i++) {
       const claim = await call<{ teamCode: string; gmId: string }>(users[i]!, "POST", `/leagues/${leagueId}/claim`, {
         teamCode: TEAMS[i],
+        inviteCode: created.inviteCode, // a seat takes the code, not just the league's id
       });
       if (!claim) throw new Error(`claim failed for ${TEAMS[i]}`);
       users[i]!.team = claim.teamCode;
@@ -349,14 +350,18 @@ async function main() {
     // ---- everyone takes their turn, then readies up ----------------------
     const bots = BROWSER ? users.slice(1) : users;
     for (const u of bots) await act(u, leagueId, views[users.indexOf(u)]!.state);
-    const after = (await stateOf(users[0]!, leagueId)).state;
+    const seen = await stateOf(users[0]!, leagueId);
+    const after = seen.state;
     if (after.stage === s.stage) {
       // a summary only takes the check-in of a legal roster: let the staff
       // square it up first, as a GM presses the button to
       if (after.stage === "freeAgencySummary" || after.stage === "midseasonFreeAgencySummary") {
         for (const u of bots) await call(u, "POST", `/leagues/${leagueId}/actions/staff-fix`, {});
       }
-      for (const u of bots) await call(u, "POST", `/leagues/${leagueId}/actions/ready`, { ready: true });
+      // a check-in names the stage and (in season) the checkpoint it saw, as the screens do; without them the server
+      // refuses it as an out-of-date page. In season only the commissioner's press counts (403 for the others).
+      const press = { ready: true, stage: after.stage, ...(seen.checkpoint ? { checkpoint: seen.checkpoint } : {}) };
+      for (const u of bots) await call(u, "POST", `/leagues/${leagueId}/actions/ready`, press);
     }
     if (BROWSER) await new Promise((r) => setTimeout(r, 1500));
   }

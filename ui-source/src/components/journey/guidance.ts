@@ -3,6 +3,8 @@ import {currentScreen, displaySeasonFor} from '@/state/stageMachine';
 import {stepOf, viewerWeek} from '@/state/reveal';
 import {onTheClock as faClock} from '@/state/freeAgencyEvent';
 import {coachingOnTheClock} from '@/state/coachingDraft';
+import {coachingMarketOnTheClock} from '@/state/coachingMarket';
+import {isHoodedFigureEligible} from '@/state/hoodedFigure';
 import {onTheClock as deadlineClock, pendingFor} from '@/state/tradeDeadline';
 import {teamFullName} from '@/data/teams';
 
@@ -26,7 +28,7 @@ const CONTENT: Record<Stage,Instructions> = {
  preseason:{next:'Review your lineup and game plan, then use the game controls to reveal or simulate the preseason.',why:'Online, results reveal at your own pace. Finish the block before checking in for the next checkpoint.'},
  leagueDevelopments:{next:'Review the league developments, then check in for the regular season.',why:'These are the developments available to your franchise now; no later results are revealed here.'},
  regularSeason:{next:'Review your lineup, view Game Day results and continue through the current block.',why:'The season pauses at the trade deadline before the final run to the playoffs. Game recaps and play-by-play are available from completed results.'},
- tradeDeadline:{next:'Propose, respond or pass when the negotiation is yours to act on.',why:'A counter has a final response. Deadline roster and cap limits are suspended until reconciliation; ordinary trades have different limits.'},
+ tradeDeadline:{next:'Propose, respond or pass when the negotiation is yours to act on.',why:'A counter has a final response. This is the season’s only trading window. Roster and cap limits are suspended here and enforced at the reconciliation after mid-season free agency.'},
  tradeDeadlineSummary:{next:'Review the trades, then check in for mid-season free agency.',why:'The league completes trading before the five-round market and roster finalization.'},
  midseasonFreeAgency:{next:'Make one offer or pass in each round when it is your turn.',why:'There are five rounds. Offers remain binding and players choose at round end; roster and cap reconciliation follows.'},
  midseasonFreeAgencySummary:reconciliation,
@@ -57,9 +59,12 @@ export function journeyGuidance(s:LeagueState, connection:Connection) {
  if(s.stage==='offseasonDraftSummary'&&step==='rookieSignings') content=CONTENT.offseasonSignings;
  let status=submittedCamp&&step!=='trainingCampResults'?'Camp complete — open results':'Your next step';
  const me=s.gms.find(g=>g.id===s.viewerGmId)?.teamCode;
+ // the stage opens for the whole league when one GM has a visitor; the others only check in
+ if(s.stage==='hoodedFigureEncounter'&&!(me&&isHoodedFigureEligible(s,me))) content={next:'You have no visitor this year. Check in to prepare the depth chart.',why:'Another GM has a private decision to make. Nothing on this screen needs one from you.'};
  let clock:string|null|undefined;let turnBased=false;
  if(s.stage==='fantasyDraft'||s.stage==='offseasonDraft'){turnBased=true;clock=s.draft?.pickOrder[s.draft.currentPickIndex];}
  if(s.stage==='coachingDraft'){turnBased=true;clock=coachingOnTheClock(s);}
+ if(s.stage==='coachingHiring'&&s.coachingMarket){turnBased=true;clock=coachingMarketOnTheClock(s);}
  if(s.stage==='freeAgency'||s.stage==='midseasonFreeAgency'){turnBased=true;clock=faClock(s);}
  if(s.stage==='tradeDeadline'){turnBased=true;const a=s.tradeDeadline?.active;clock=a?(a.awaiting==='recipient'?a.toTeam:a.fromTeam):deadlineClock(s);}
  if(turnBased) status=me&&((s.stage==='tradeDeadline'&&pendingFor(s,me))||clock===me)?'Your turn':clock?`Waiting for ${teamFullName(clock)}`:'Preparing the next step';
@@ -95,9 +100,9 @@ export function quickGuide(route:string,s:LeagueState):string[] {
  if(route==='/draft')return s.stage==='offseasonDraft'||s.draft?.mode==='rookie'
   ?['Read College Grade, projected rookie ability and the class scouting information; they are not a guaranteed future rating.','Choose by exact player identity and roster need, then confirm your pick when it is your turn.','Staff handles rounds beyond the league’s manual setting; review the summary and signings afterward.']
   :['Snake order reverses each round; straight order keeps the same order.','Use public ratings, position and roster needs to build a balanced team. CPU selections and staff completion use the existing league rules.','Your configured number of manual picks is followed by staff completion, then the coaching draft.'];
- if(route==='/free-agency') return ['Browse the standing market and open a player’s offer controls to negotiate a signing.','Read the asking terms and cap check; an unavailable signing stays unavailable even while you browse.','This page is separate from the five-round bidding board.'];
+ if(route==='/free-agency') return ['Browse who is unsigned and what each player asks. Nothing is signed from this page.','Free agents sign only in the scheduled free-agency rounds, on the bidding board, when it is your turn.','Compare players and check your needs here before the next market opens.'];
  if(route==='/free-agency-board') return ['One offer or pass per turn, across five rounds.','A submitted offer is binding; a player chooses at round end, and losing offers stay live.','Cap and roster limits are reconciled after the market.'];
- if(route==='/trade') return ['Choose a partner and exact assets on both sides, then review the package.','Sending an offer does not mean the other GM accepted it. Check its response and any roster/cap requirement.','Ordinary trading closes after the regular-season deadline and reopens in the offseason. Checkpoint negotiation uses its own rules.'];
+ if(route==='/trade') return ['Trade history and values. You can line up a package to see how it is valued, but nothing is sent from this page.','Trades are proposed and accepted only during the trade deadline event, in its own room, on your turn.','The deadline comes once a season, and there is no trading in the offseason.'];
  if(route.startsWith('/watch/')) return ['Playback controls move through the saved broadcast; they do not change the outcome.','Watch individual plays or jump ahead at your own pace.','Return to Game Day or the recap to continue franchise progression.'];
  if(route==='/game-day'||route.startsWith('/box/')||route.startsWith('/results/')) return ['Review each completed matchup and open its box score or recap.','Play-by-play describes the saved game; it does not simulate a new result.','Use the screen’s Continue control to return to franchise progression.'];
  if(route==='/setup')return [CONTENT.setup.why,'Fantasy draft on: build player rosters, then draft coaches. Off: keep the starting rosters and begin with coaches.','You can review consequential settings before committing. An optional solo seed restarts setup only.'];

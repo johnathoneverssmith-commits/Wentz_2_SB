@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { STAGE_HOME } from "@/state/stageMachine";
 
 import { RatingBar } from "@/components/ExpandableRow";
+import { lockedUntil } from "@/components/rosterLock";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { Card, CardHeader, Footer, Panel, Tabs, Ticker, useTabs } from "@/components/primitives";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
@@ -236,8 +237,8 @@ function NormalHub({ code }: { code: string | undefined }) {
         {market && <MarketBoard market={market} code={code} expiring={expiring} mine={mine} />}
         {hiringClosed && (
           <div className="notice" role="status">
-            Hiring is closed while this stretch of the season plays out — its games are already
-            decided with today&rsquo;s staff. It opens again at the next break.
+            <strong>Hiring is closed until {lockedUntil(s)}.</strong> The league has already played
+            this stretch of games with the staff you have now.
           </div>
         )}
         <p className="cs-note">
@@ -247,7 +248,7 @@ function NormalHub({ code }: { code: string | undefined }) {
           {market?.status === "open"
             ? "Hiring is by turn while the offseason market runs — see the board above."
             : actions.online
-            ? "Any break between stretches of games will do — there's no deadline."
+            ? "Any time the season isn't being played will do — there's no deadline."
             : "There is no window and no deadline — do it whenever."}
         </p>
         {hireError && (
@@ -295,7 +296,7 @@ function NormalHub({ code }: { code: string | undefined }) {
                   disabled={hiring || hiringClosed || (marketLive && !yourTurn)}
                   title={
                     hiringClosed
-                      ? "Hiring opens again at the next break."
+                      ? `Hiring is closed until ${lockedUntil(s)}.`
                       : marketLive && !yourTurn
                         ? "You can hire only on your turn."
                         : undefined

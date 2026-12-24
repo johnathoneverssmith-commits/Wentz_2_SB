@@ -354,6 +354,11 @@
   outline: 3px solid var(--gd-accent);
   outline-offset: 3px;
 }
+.gd-card-back {
+  display: block;
+  min-height: 44px;
+  margin: 12px 16px 0;
+}
 .gd-card-head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

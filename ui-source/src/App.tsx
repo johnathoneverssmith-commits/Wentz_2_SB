@@ -316,7 +316,15 @@ function useFollowLeague(held: boolean, resuming: boolean): [string | null, () =
     }
     // a note about one move is stale by the next
     setMovedOn(null);
-    if (!isOnline() || !before.online || held) return;
+    if (!isOnline() || held) return;
+    if (!before.online) {
+      // The reconnect after a reload, bringing a newer stage than this
+      // device's saved copy. The copy can have sent them to its own stage's
+      // screen first (a reload on the draft landed on League Setup and stayed
+      // there), so take them on from it, without the "league moved" note.
+      if (!SELF_ENDING.has(before.stage) && before.pathname === before.route && pathname === before.pathname) nav(route, { replace: true });
+      return;
+    }
     // a draft, a market or the deadline finishing is expected, and those
     // screens have their own "it's over" moment to leave from
     if (!before.ready && SELF_ENDING.has(before.stage)) return;

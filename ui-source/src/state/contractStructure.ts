@@ -172,11 +172,13 @@ export function planExtension(
   minSalary = 0,
 ): { hits: number[]; schedule: Schedule | null; rolledPerYear: number; carriedPerYear: number } {
   const old = scheduleOf(c);
-  const rolled = old ? old.bonus.slice(1).reduce((a, b) => a + b, 0) : 0;
-  const rolledPerYear = r1(rolled / Math.max(1, offer.years));
   // The persisted split already holds any restructure money (`restructureContract` adds it to both the split and
-  // `prorated_per_year`), so with a split it is the one authority; without one, the legacy proration is.
-  const carriedPerYear = old ? rolledPerYear : r1(c.prorated_per_year ?? 0);
+  // `prorated_per_year`), so with a split it is the one authority; without one, the legacy proration is. Either way
+  // what is owed on the replaced years is a TOTAL, spread over the new ones: carrying the legacy per-year figure
+  // unchanged erased money when the extension was shorter than the years it replaced, and invented it when longer.
+  const rolled = old ? old.bonus.slice(1).reduce((a, b) => a + b, 0) : (c.prorated_per_year ?? 0) * Math.max(0, c.years_remaining - 1);
+  const rolledPerYear = r1(rolled / Math.max(1, offer.years));
+  const carriedPerYear = rolledPerYear;
   if (!offer.structure) {
     return { hits: Array.from({ length: offer.years }, () => r1(offer.baseSalary + carriedPerYear)), schedule: null, rolledPerYear, carriedPerYear };
   }

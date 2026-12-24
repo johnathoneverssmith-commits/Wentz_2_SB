@@ -44,8 +44,8 @@ import { isStructure } from "@/state/contractStructure.ts";
 import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 import { exerciseFifthYearOption, extendContract, franchiseTag, restructureContract } from "@/state/contracts.ts";
 import { cleanPlan, type GamePlan } from "@/state/gamePlan.ts";
-import { takeNewJob } from "@/state/hotSeat.ts";
-import { practiceSquadTeam, promoteFromPracticeSquad, toPracticeSquad } from "@/state/practiceSquad.ts";
+import { reopenedSeats, takeNewJob } from "@/state/hotSeat.ts";
+import { practiceSquadTeam, promoteFromPracticeSquad } from "@/state/practiceSquad.ts";
 import {
   applyOffer,
   applyPass,
@@ -97,6 +97,7 @@ import {
   revealedRounds,
   revealedWeek,
 } from "@/state/reveal.ts";
+import { seasonShape } from "@/state/leagueFormat.ts";
 import { currentBlock } from "@/state/revealBlocks.ts";
 import { resolveTransition } from "@/state/stageMachine.ts";
 import {
@@ -109,7 +110,7 @@ import {
 
 import { clearReadinessOnline, onStageEntered } from "./phases.js";
 import { applyRosterRepair, authorizeRosterRepair, type RepairCheckpoint } from "./rosterRepair.js";
-import { applyRelease, checkRelease, positionalMinimums, reconciliationIssues, recordDeparture, rosterOf } from "@/state/reconciliation.ts";
+import { applyRelease, checkRelease, demotePlayer, positionalMinimums, reconciliationIssues, recordDeparture, rosterOf } from "@/state/reconciliation.ts";
 import { onInjuredReserve } from "@/state/injuries.ts";
 import { recomputeTeamRatings, releaseToMarket } from "@/state/seed.ts";
 
@@ -888,10 +889,19 @@ export function decideDraftPick(state: LeagueState, actor: Actor, selectedId: st
  * change a lineup that games already played against, and every result from
  * that week onward would stop matching the roster it was produced from.
  */
+/** When the lock below ends: at the trade deadline, then at the playoffs (the screens' own words: `rosterLock.ts`). */
+function lockEnds(state: LeagueState): string {
+  const { deadlineWeek } = seasonShape(state);
+  const block = currentBlock(state);
+  // (a preseason can be followed by one earlier opening: say nothing of it, but promise no later date either)
+  if (block?.phase !== "REG") return `the trade deadline, after Week ${deadlineWeek}, at the latest`;
+  return block.firstWeek > deadlineWeek ? "the playoffs" : `the trade deadline, after Week ${deadlineWeek}`;
+}
+
 function refuseDuringBlock(state: LeagueState, what: string): void {
   if (state.stage === "preseason" || state.stage === "regularSeason") {
     throw new ActionError(
-      `${what} is locked — these weeks are already played. You'll get it back at the next break.`,
+      `${what} is locked — these weeks are already played. It opens again at ${lockEnds(state)}.`,
     );
   }
 }
@@ -995,7 +1005,7 @@ export function decideGamePlan(state: LeagueState, actor: Actor, plan: unknown):
 
 /** A fired GM takes a new team (`hotSeat.ts`). */
 export function decideChooseJob(state: LeagueState, actor: Actor, teamCode: string): Decision {
-  const out = takeNewJob(state, actor.gmId, teamCode);
+  const out = takeNewJob(state, actor.gmId, teamCode, reopenedSeats(state));
   if (!out.ok) throw new ActionError(out.reason ?? "You can't take that job.");
   recomputeTeamRatings(state);
   const name = state.gms.find((g) => g.id === actor.gmId)?.name ?? "A GM";
@@ -1029,6 +1039,8 @@ export function decideContractMove(
   const p = state.players[playerId];
   if (!p) throw new ActionError("No such player.", 404);
   if (p.nfl_team !== actor.teamCode && practiceSquadTeam(p) !== actor.teamCode) throw new ActionError("He isn't yours.", 403);
+  // these two change who is on the roster, so they wait for the break like a release does (money moves do not)
+  if (move.kind === "practiceSquad" || move.kind === "promote") refuseDuringBlock(state, "The practice squad");
   const out =
     move.kind === "restructure"
       ? restructureContract(p, state.season, minSalaryM(state))
@@ -1037,7 +1049,7 @@ export function decideContractMove(
         : move.kind === "option"
           ? exerciseFifthYearOption(state, p)
           : move.kind === "practiceSquad"
-            ? toPracticeSquad(state, p)
+            ? demotePlayer(state, actor.teamCode, p)
             : move.kind === "promote"
               ? promoteFromPracticeSquad(state, p)
               : move.kind === "extend"

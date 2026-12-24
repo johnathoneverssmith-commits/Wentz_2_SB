@@ -15,7 +15,7 @@ import { closeMarketsForJobs } from "./betting/close.js";
 import { bettingEnabled } from "./betting/config.js";
 import { discloseBlockResults, finalizeEndedSeason, settleAtCheckpoint } from "./betting/service.js";
 import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
-import { applyDelta, invalidate as invalidatePrepared, noteCommit, takePrepared } from "./prepare.js";
+import { applyDelta, invalidate as invalidatePrepared, joinRunning, noteCommit, takePrepared } from "./prepare.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 import { hiddenKeyFrom, withHiddenDraws } from "./hiddenDraws.js";
 import { ScoutingUnavailable, ensureScoutSalt, scoutContextFor, withScoutContext } from "./scouting.js";
@@ -51,11 +51,19 @@ const url = process.env.DATABASE_URL ?? "postgres://localhost:5432/nfl_franchise
 // single small hobby database and not one worth a bundled root-cert file for.
 const isLocal = /^postgres(ql)?:\/\/([^@/]*@)?(localhost|127\.0\.0\.1)([:/]|$)/.test(url);
 
+/** A setting that must be a whole number above zero; anything else is the default (`pg` takes a NaN as its own 10, and a zero or less as a pool that never connects). */
+function positiveInt(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return raw !== undefined && Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
 export const pool = new Pool({
   connectionString: url,
   ssl: isLocal ? undefined : { rejectUnauthorized: false },
   // a small league server; the default of 10 is already generous
-  max: Number(process.env.DB_POOL_MAX ?? 8),
+  max: positiveInt(process.env.DB_POOL_MAX, 8),
+  // a connection whose other end vanished is noticed by TCP, not only by the next query on it
+  keepAlive: true,
 });
 
 // An idle client's error (the database restarting, a dropped connection) is
@@ -67,9 +75,37 @@ pool.on("error", (err) => {
   console.error("database client error (the pool will replace it)", err.message);
 });
 
+/** How long the schema may wait for a lock before it lets go of everything and tries again. Below PostgreSQL's 1 s `deadlock_timeout`. */
+const SCHEMA_LOCK_MS = 250;
+const SCHEMA_TRIES = 120;
+
+/**
+ * Applies schema.sql, in one transaction. A deploy starts the new server while the old one is still playing, and even a
+ * statement with nothing to do (`ADD COLUMN IF NOT EXISTS`) takes a lock no press can share. Waiting for it put every
+ * league's reads in a queue behind this for as long as a block took to play, and deadlocked with that press, so that
+ * PostgreSQL ended one of the two. So it never waits long: it rolls back, leaves the way clear, and comes again.
+ */
 export async function migrate(): Promise<void> {
   const sql = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
-  await pool.query(sql);
+  for (let tries = 1; ; tries++) {
+    const client = await pool.connect();
+    let broken: Error | undefined;
+    try {
+      await client.query("BEGIN");
+      await client.query(`SET LOCAL lock_timeout = '${SCHEMA_LOCK_MS}ms'`);
+      await client.query(sql);
+      await client.query("COMMIT");
+      return;
+    } catch (err) {
+      await client.query("ROLLBACK").catch((e: Error) => (broken = e));
+      const code = (err as { code?: string }).code;
+      // 55P03: the lock was not free in time; 40P01: a deadlock, which this lost
+      if ((code !== "55P03" && code !== "40P01") || tries >= SCHEMA_TRIES) throw err;
+    } finally {
+      client.release(broken);
+    }
+    await new Promise((r) => setTimeout(r, 1_000));
+  }
 }
 
 export interface LeagueRow {
@@ -213,18 +249,16 @@ export function isConnectionError(err: unknown): boolean {
  * row lock, which is unchanged.
  */
 interface Gate {
-  waiters: { grant: () => void; timer: NodeJS.Timeout }[];
+  waiters: { grant: () => void; refuse: (why: Error) => void; timer: NodeJS.Timeout }[];
 }
 const gates = new Map<string, Gate>();
-const positiveInt = (raw: string | undefined, fallback: number): number => {
-  const n = Number(raw);
-  return raw !== undefined && Number.isInteger(n) && n > 0 ? n : fallback;
-};
 const queueMax = (): number => positiveInt(process.env.LEAGUE_QUEUE_MAX, 16);
 // (a NaN here used to become a 1 ms timer: every queued writer was refused at once)
 const queueWaitMs = (): number => positiveInt(process.env.LEAGUE_QUEUE_WAIT_MS, 120_000);
 
 export const REQUEST_BUDGET_DEFAULT_MS = 270_000;
+/** How long past a request's budget the database lets its silent transaction keep the league's lock. */
+const ABANDONED_LOCK_GRACE_MS = 30_000;
 let budgetForTest: number | null = null;
 /** Test-only: a shorter request budget than the validated range allows. */
 export function setRequestBudgetForTest(ms: number | null): void {
@@ -267,6 +301,38 @@ export function requestBudgetMs(): number {
   return n;
 }
 
+/* ---- stopping (lifecycle.ts) ------------------------------------------- */
+
+const RESTARTING = "The server is restarting, so nothing was saved. Try again in a moment.";
+let refusing = false;
+let writing = 0;
+const idleWaiters = new Set<() => void>();
+
+/** From now on no league transaction starts: a new one, or one still waiting its turn, is refused before it touches anything. */
+export function refuseNewWrites(on = true): void {
+  refusing = on;
+  if (!on) return;
+  for (const gate of gates.values()) for (const w of gate.waiters.splice(0)) w.refuse(new ActionError(RESTARTING, 503));
+}
+
+/** Resolves true once no league transaction is running (each has committed or rolled back), false after `ms`. */
+export function writersIdle(ms: number): Promise<boolean> {
+  if (writing === 0) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      idleWaiters.delete(done);
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      idleWaiters.delete(done);
+      resolve(false);
+    }, ms);
+    idleWaiters.add(done);
+  });
+}
+export const activeWriters = (): number => writing;
+
 async function enterLeague(leagueId: string, maxWaitMs = queueWaitMs()): Promise<() => void> {
   let gate = gates.get(leagueId);
   if (!gate) {
@@ -283,6 +349,10 @@ async function enterLeague(leagueId: string, maxWaitMs = queueWaitMs()): Promise
       grant: () => {
         clearTimeout(entry.timer);
         resolve();
+      },
+      refuse: (why: Error) => {
+        clearTimeout(entry.timer);
+        reject(why);
       },
       timer: setTimeout(() => {
         const at = g.waiters.indexOf(entry);
@@ -399,15 +469,18 @@ export async function withLeague<T>(
   apply: (loaded: LoadedLeague, client: pg.PoolClient) => Promise<{ result: T } & Applied>,
   opts: WithLeagueOpts = {},
 ): Promise<{ result: T; version: string }> {
+  if (refusing) throw new ActionError(RESTARTING, 503);
   const queued = Date.now();
   // one budget for the whole request, however many separate waits it passes through
   const budgetEnd = queued + requestBudgetMs();
   const leaveQueue = await enterLeague(leagueId, budgetEnd - queued);
   const queueMs = Date.now() - queued;
+  writing++;
   try {
     return await withLeagueLocked(leagueId, apply, opts, queueMs, budgetEnd);
   } finally {
     leaveQueue();
+    if (--writing === 0) for (const done of [...idleWaiters]) done();
   }
 }
 
@@ -449,7 +522,13 @@ async function withLeagueLocked<T>(
     await client.query("BEGIN");
     // a lock held by someone else (another server process, during a deploy) is waited for only as long as this request
     // has left: past it the request is refused, nothing written. (Never `statement_timeout`: it could cancel a COMMIT.)
-    if (Number.isFinite(budgetEnd)) await client.query(`SET LOCAL lock_timeout = ${Math.max(1, Math.floor(budgetEnd - Date.now()))}`);
+    // And if this process stops dead while it holds the lock (frozen, or its machine gone without closing the connection)
+    // the database ends the transaction itself, soon after the budget: until it did, nobody could write this league. The
+    // connection is idle inside the transaction while a block simulates, so this must never be shorter than the budget.
+    if (Number.isFinite(budgetEnd)) {
+      const left = Math.max(1, Math.floor(budgetEnd - Date.now()));
+      await client.query(`SET LOCAL lock_timeout = ${left}; SET LOCAL idle_in_transaction_session_timeout = ${left + ABANDONED_LOCK_GRACE_MS}`);
+    }
     const rows = await client.query<{
       state: LeagueState;
       version: string;
@@ -590,6 +669,9 @@ async function withLeagueLocked<T>(
         // A block prepared in the background, if the document this transaction holds is exactly the one it was prepared
         // from (prepare.ts): applied here, under the lock, by this transaction, so it is committed once or not at all.
         // Otherwise (the usual miss) the block is simulated now, from the current document, as it always was.
+        // If it is still being prepared from this very document, the rest of that run is shorter than a new one. At most a
+        // third of what is left of the budget, so a preparation that hangs still leaves room to simulate.
+        await joinRunning(leagueId, jobs, (budgetEnd - Date.now()) / 3);
         const prepared = takePrepared(leagueId, out.state, jobs);
         if (prepared) {
           applyDelta(out.state, prepared.delta);

@@ -514,8 +514,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             the full game engine, which runs in your browser.
           </div>
         )}
-        <UnitGradesDock teamCode={teamCode} />
-        <HowItWorksDock />
+        {/* desktop: two floating buttons. Phone: one solid bar along the bottom edge, so neither sits on a control */}
+        <div className="dock-bar">
+          <HowItWorksDock />
+          <UnitGradesDock teamCode={teamCode} />
+        </div>
       </main>
     </div>
   );
