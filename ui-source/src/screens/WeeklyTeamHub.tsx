@@ -17,7 +17,7 @@ import { ExpiringContracts } from "@/components/ExpiringContracts";
 import { FanReactions } from "@/components/fans/FanReactions";
 import { CommandCenterGamePlan } from "@/components/gamePlanning/CommandCenterGamePlan";
 import { MatchupBoard, type SubMetric } from "@/components/MatchupBoard";
-import { WaitingStakes } from "@/components/WaitingStakes";
+import { WaitingStakes, WaitingTip } from "@/components/WaitingStakes";
 import { productionRanks } from "@/state/productionRanks";
 import { BETTER, MODELED, type StatKey, teamProduction } from "@/state/teamProduction";
 import { LeagueRoster } from "@/components/LeagueRoster";
@@ -31,6 +31,7 @@ import { rankBy, staffCards } from "@/state/staffRatings";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { onlineSession } from "@/state/online";
 import { isHumansOnly, playoffFieldSize } from "@/state/leagueFormat";
+import { useFinalReached } from "@/state/finalReached";
 import { useStore } from "@/state/store";
 import { sideRatings } from "@/state/unitReport";
 import { talentScaleOf } from "@/state/talentImpact";
@@ -76,6 +77,15 @@ export function WeeklyTeamHub() {
     () => sideRatings({ players: s.players, teams: s.teams, depthChart: s.depthChart }),
     [s.players, s.teams, s.depthChart],
   );
+  const { waiting, reachFinal } = useFinalReached(s);
+  // "Show the results now" goes away when pressed: focus moves to the next action, not back to the top of the page
+  const asked = useRef(false);
+  const viewResults = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (waiting || !asked.current) return;
+    asked.current = false;
+    viewResults.current?.focus({ preventScroll: true });
+  }, [waiting]);
   if (!code) {
     // Online this is not a setup problem and League Setup cannot fix it —
     // teams are claimed in the lobby, and being here without one means the
@@ -100,6 +110,43 @@ export function WeeklyTeamHub() {
           )}
         </div>
       </Card>
+    );
+  }
+
+  // Your game has been played and you haven't watched it: the record, the timeline, the standings, the injuries and
+  // the fans all know how it ended. Almost everything here would give it away, so the page waits rather than showing
+  // a week that has quietly moved on.
+  if (waiting) {
+    return (
+      <GdPage code={code} className="hub-gd">
+        <GameDayMasthead
+          code={code}
+          title={`Franchise command center, ${displaySeasonFor(s.season, s.stage)} season`}
+          sub="Your game has been played. No spoilers here."
+        />
+        <div className="hub-command" aria-label="Next gameplay action" data-testid="hub-waiting">
+          <div className="readiness">
+            <div className="readiness-top">
+              <p>Your game is waiting</p>
+              <span>This week's results stay hidden here until you reach your final.</span>
+            </div>
+            <div className="hub-waiting-actions">
+              <button type="button" className="btn-primary" onClick={() => nav("/game-day")}>
+                Go to Game Day
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  asked.current = true;
+                  reachFinal();
+                }}
+              >
+                Show the results now
+              </button>
+            </div>
+          </div>
+        </div>
+      </GdPage>
     );
   }
 
@@ -278,6 +325,11 @@ export function WeeklyTeamHub() {
         ]}
       />
 
+      {/* Why this week matters, above the thing to do next; it used to be under the matchup numbers and in the overview.
+          Not once the week is played: there is nothing left at stake, and its line would give away a result still
+          waiting to be watched on Game Day. */}
+      {weekly && !s.pendingGameDay && <WaitingStakes />}
+
       <div className="hub-command" aria-label="Next gameplay action">
       <span id="hub-next" />
       {phase && s.pendingGameDay && (
@@ -287,7 +339,7 @@ export function WeeklyTeamHub() {
             <p>This week's results are in</p>
             <span>Continue from Game Day to move to the next week</span>
           </div>
-          <button type="button" className="btn-primary" style={{ width: "100%" }} onClick={() => nav("/game-day")}>
+          <button ref={viewResults} type="button" className="btn-primary" style={{ width: "100%" }} onClick={() => nav("/game-day")}>
             View Game Day results
           </button>
         </div>
@@ -352,7 +404,7 @@ export function WeeklyTeamHub() {
           <LeagueWire />
         </div>
         {weekly ? (
-          <WaitingStakes />
+          <WaitingTip />
         ) : (
           <>
             <p className="subhead" style={{ marginTop: 0 }}>
@@ -450,12 +502,7 @@ export function WeeklyTeamHub() {
         ) : (
           <div className="emptystate">{phase ? "Bye week — no matchup." : "No game this week — the league is in the offseason."}</div>
         )}
-        {/* the week's stakes sit below the numbers and above the advance button */}
-        {weekly && (
-          <div style={{ marginTop: 24 }}>
-            <WaitingStakes />
-          </div>
-        )}
+        {weekly && <WaitingTip />}
       </Panel>
 
       <Panel id="division" open={tab === "division"}>

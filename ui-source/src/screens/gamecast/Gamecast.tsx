@@ -242,7 +242,12 @@ const ICON = {
   pause: "M6 4h4v16H6z M14 4h4v16h-4z",
 };
 
-export function Gamecast({ game, onBoxScore }: { game: GameResult; onBoxScore?: () => void }): JSX.Element | null {
+export function Gamecast({ game, onBoxScore, onFinal }: {
+  game: GameResult;
+  onBoxScore?: () => void;
+  /** Called once the replay is at its end, however it got there: watched, scrubbed or skipped. */
+  onFinal?: () => void;
+}): JSX.Element | null {
   const bc = game.broadcast;
   const drives = useMemo(() => bc?.drives ?? [], [bc]);
   const { steps, driveStart } = useMemo(() => buildSteps(drives), [drives]);
@@ -385,6 +390,12 @@ export function Gamecast({ game, onBoxScore }: { game: GameResult; onBoxScore?: 
     }
     return out;
   }, [gi, steps]);
+
+  // a broadcast with nothing in it is at its end already, so nothing can wait on it forever
+  const atFinal = gi >= total;
+  useEffect(() => {
+    if (atFinal) onFinal?.();
+  }, [atFinal, onFinal]);
 
   // the final whistle on the viewer's own game: their result, in the
   // winner's colours, once the last score's moment (if any) has had its turn
