@@ -329,7 +329,8 @@
     text-align: left;
     white-space: nowrap;
   }
-  .decision-gd table.draft-avail tbody td.name {
+  /* the age may take a second line when a wide fallback font leaves no room beside the buttons */
+  .decision-gd table.draft-avail tbody :is(td.name, td[data-label="Age"]) {
     white-space: normal;
   }
   .decision-gd .draft-avail tbody td.name {
@@ -342,6 +343,16 @@
   }
   .decision-gd .draft-avail td:last-child button {
     padding-inline: 8px !important;
+  }
+  /* the narrowest phones: a little less of everything, so a wide fallback font still fits */
+  @media (max-width: 359px) {
+    .decision-gd .draft-avail tbody td[data-label] {
+      font-size: 14px;
+    }
+    .decision-gd .draft-avail td:last-child button {
+      min-width: 44px;
+      padding-inline: 4px !important;
+    }
   }
   /* a prospect carries his measurements and a scouting note: they get the full width, the buttons go under them */
   .decision-gd table.draft-avail--prospects tbody td.name {

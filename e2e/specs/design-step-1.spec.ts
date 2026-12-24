@@ -131,7 +131,7 @@ test.describe("franchise draft: comparing two players", () => {
       await editSave(page, (doc) => { doc.state.players[first].name = "Christopher Featherstonehaugh-Montgomery III"; });
       await page.reload();
       await page.getByRole("dialog").filter({ hasText: "on the clock" }).click();
-      const m = await page.locator(".draft-avail tbody tr").evaluateAll((trs) => trs.map((tr) => {
+      const measure = () => page.locator(".draft-avail tbody tr").evaluateAll((trs) => trs.map((tr) => {
         const r = (e: Element) => e.getBoundingClientRect();
         const range = (e: Element) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
         const buttons = Array.from(tr.querySelectorAll("td:last-child button")).map(r);
@@ -139,11 +139,15 @@ test.describe("franchise draft: comparing two players", () => {
         const text = Array.from(tr.querySelectorAll("td:not(:last-child)")).map(range);
         return { h: r(tr).height, small: Math.min(...buttons.map((b) => Math.min(b.height, b.width))), overlap: Math.max(...text.map((t) => t.right)) - left, name: tr.querySelector("td.name")!.textContent };
       }));
+      const m = await measure();
       expect(m[0]!.name).toContain("Featherstonehaugh-Montgomery III");
       expect(Math.max(...m.map((x) => x.overlap)), "text and buttons keep apart").toBeLessThanOrEqual(0);
       expect(Math.min(...m.map((x) => x.small))).toBeGreaterThanOrEqual(44);
       const heights = m.map((x) => x.h).sort((a, b) => a - b);
       expect(heights[Math.floor(heights.length / 2)]!, "a usual row is under half the 222px card it was").toBeLessThan(width === 320 ? 111 : 100);
+      // the game's fonts may not load, and what stands in for them can be much wider: still nothing overlaps
+      await page.addStyleTag({ content: '.draft-avail, .draft-avail * { font-family: "DejaVu Sans", Verdana, sans-serif !important; }' });
+      expect(Math.max(...(await measure()).map((x) => x.overlap)), "text and buttons keep apart in a wide font").toBeLessThanOrEqual(0);
       expect(await noSideways(page)).toBe(true);
     });
   }
