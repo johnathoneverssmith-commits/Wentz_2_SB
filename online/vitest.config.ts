@@ -14,6 +14,8 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
     environment: "node",
+    // the seasonal allowance is on by default; the suites that assume a bare starting balance turn it off, the allowance suite forces it on
+    env: { BETTING_ALLOWANCE: "0" },
     /**
      * Applies the database schema once, in the main process, before any test
      * file starts, so the database suites never run schema DDL themselves (two

@@ -1,0 +1,91 @@
+/**
+ * Betting configuration: ONE object. EVERY VALUE IS PROVISIONAL AND NONE IS OWNER-APPROVED.
+ *
+ * The wallet figures follow the economy design's proposal (not approved); the pricing figures are this module's own defaults
+ * pending a calibration study. Change a number here and nowhere else.
+ */
+export const BETTING_CONFIG = {
+  /** Smallest and largest stake on one slip; a parlay's stake is capped lower; and a stake may not exceed this share of available points. */
+  minStake: 10,
+  maxStake: 100,
+  maxParlayStake: 50,
+  maxShareOfAvailable: 0.25,
+  /** The most a participant may have reserved across every open bet at once. */
+  maxOpenExposure: 250,
+  /**
+   * Season futures reserve against their OWN limit, so a future never uses up single-game room (and the other way round).
+   * `maxOpenExposure` above counts only singles and parlays.
+   */
+  maxOpenFuturesExposure: 200,
+  /** A future's stake may not exceed this share of available points (the single-game share is `maxShareOfAvailable`). */
+  maxFuturesShareOfAvailable: 0.25,
+  /** The most any one bet can return in total (stake included); a bet that would pay more is capped and says so. */
+  maxPayout: 800,
+  /** Parlay size. Legs must be in different games (see rules.ts). */
+  minParlayLegs: 2,
+  maxParlayLegs: 3,
+  /** Margin of the book, as a share of fair price, per market kind. */
+  hold: { game: 0.045, future: 0.15 },
+  /** Odds are decimal, to two places, kept as integers of hundredths. Floor and ceiling per leg. */
+  minOddsX100: 105,
+  maxOddsX100: 10_000,
+  /** How long a quote may be accepted. A quote is never a promise past the lock or past a price move. */
+  quoteTtlMs: 120_000,
+  /** Pricing model (see pricing.ts for what each means). */
+  pricing: {
+    marginSd: 13.2,
+    totalSd: 13.4,
+    meanTotal: 40.9,
+    strengthSdPoints: 5.0,
+    totalPerPoint: 0.4,
+    futuresIterations: 2_000,
+    futuresFloor: 0.002,
+  },
+} as const;
+
+export const MIN_STAKE = BETTING_CONFIG.minStake;
+export const MAX_STAKE = BETTING_CONFIG.maxStake;
+export const MAX_OPEN_EXPOSURE = BETTING_CONFIG.maxOpenExposure;
+export const MAX_PAYOUT = BETTING_CONFIG.maxPayout;
+export const MIN_PARLAY_LEGS = BETTING_CONFIG.minParlayLegs;
+export const MAX_PARLAY_LEGS = BETTING_CONFIG.maxParlayLegs;
+export const HOLD = BETTING_CONFIG.hold;
+export const MIN_ODDS_X100 = BETTING_CONFIG.minOddsX100;
+export const MAX_ODDS_X100 = BETTING_CONFIG.maxOddsX100;
+export const QUOTE_TTL_MS = BETTING_CONFIG.quoteTtlMs;
+export const PRICING = BETTING_CONFIG.pricing;
+
+/** Betting is off unless a server turns it on (BETTING_ENABLED=1), and always on under test. Release 1 ships it off. */
+export const bettingEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.BETTING_ENABLED === "1" || env.NODE_ENV === "test" || env.VITEST === "true";
+
+/* ------------------------------ per-market gates ------------------------------ */
+
+/**
+ * Every kind of market has its OWN gate. Validating or approving one never turns on another: the gate list is a plain
+ * allow-list of names, off by default. `BETTING_MARKETS=moneyline,total` opens exactly those two. `all` is accepted and
+ * means every kind (the tests use it). A parlay needs the `parlay` gate AND the gate of every leg's own market.
+ */
+export const MARKET_KINDS = ["moneyline", "spread", "total", "future", "parlay"] as const;
+export type MarketKind = (typeof MARKET_KINDS)[number];
+
+export function enabledMarkets(env: NodeJS.ProcessEnv = process.env): ReadonlySet<MarketKind> {
+  const raw = (env.BETTING_MARKETS ?? (env.NODE_ENV === "test" || env.VITEST === "true" ? "all" : "")).toLowerCase();
+  const names = raw.split(",").map((x) => x.trim()).filter(Boolean);
+  if (names.includes("all")) return new Set(MARKET_KINDS);
+  return new Set(MARKET_KINDS.filter((k) => names.includes(k)));
+}
+
+/** The gate a leg belongs to: both season futures share the one `future` gate. */
+export const gateOfLeg = (kind: "moneyline" | "spread" | "total" | "division" | "champion"): MarketKind => (kind === "division" || kind === "champion" ? "future" : kind);
+
+/**
+ * The two exposure limits, with optional per-server overrides (whole numbers only; a bad value is ignored). Every number
+ * stays provisional; these exist so an operator can tune one without a code change.
+ */
+export function exposureLimits(env: NodeJS.ProcessEnv = process.env): { singles: number; futures: number } {
+  const pick = (raw: string | undefined, dflt: number): number => {
+    const n = Number(raw);
+    return raw !== undefined && Number.isInteger(n) && n >= 0 && n <= 100_000 ? n : dflt;
+  };
+  return { singles: pick(env.BETTING_MAX_OPEN_EXPOSURE, BETTING_CONFIG.maxOpenExposure), futures: pick(env.BETTING_MAX_FUTURES_EXPOSURE, BETTING_CONFIG.maxOpenFuturesExposure) };
+}
