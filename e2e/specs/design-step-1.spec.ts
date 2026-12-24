@@ -146,7 +146,7 @@ test.describe("franchise draft: comparing two players", () => {
       const heights = m.map((x) => x.h).sort((a, b) => a - b);
       expect(heights[Math.floor(heights.length / 2)]!, "a usual row is under half the 222px card it was").toBeLessThan(width === 320 ? 111 : 100);
       // the game's fonts may not load, and what stands in for them can be much wider: still nothing overlaps
-      await page.addStyleTag({ content: '.draft-avail, .draft-avail * { font-family: "DejaVu Sans", Verdana, sans-serif !important; letter-spacing: 0.5px !important; }' });
+      await page.addStyleTag({ content: '.draft-avail, .draft-avail * { font-family: "DejaVu Sans", Verdana, sans-serif !important; letter-spacing: 1.5px !important; }' });
       expect(Math.max(...(await measure()).map((x) => x.overlap)), "text and buttons keep apart in a wide font").toBeLessThanOrEqual(0);
       expect(await noSideways(page)).toBe(true);
     });

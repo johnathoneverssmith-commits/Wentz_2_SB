@@ -344,6 +344,15 @@
   .decision-gd .draft-avail td:last-child button {
     padding-inline: 8px !important;
   }
+  /* franchise rows: the text column never gets narrower than its text. When a wide font leaves no room for both buttons
+     side by side they stack, instead of being overlapped. */
+  .decision-gd .draft-avail:not(.draft-avail--prospects) tbody tr {
+    grid-template-columns: auto auto minmax(min-content, 1fr) minmax(min-content, max-content);
+  }
+  .decision-gd .draft-avail:not(.draft-avail--prospects) tbody td:last-child {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
   /* the narrowest phones: less space between things, not smaller text, so a wide fallback font still fits */
   @media (max-width: 359px) {
     .decision-gd .draft-avail tbody tr {
