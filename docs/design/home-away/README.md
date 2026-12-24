@@ -41,6 +41,10 @@ are not approved.
 head-to-heads ("Where the game is won"). The owner chose not to: that block stays where
 it is.
 
+**Extended on 4: hide it on the hub too.** The owner also approved holding back that
+week's results on the weekly hub until your final, with buttons to go to Game Day or show
+the results now. The schedule, stats and other pages are not included.
+
 **Suggestions, not approved requirements:** a Save bar fixed to the bottom; keeping
 Reset and the saved status visible too; new Game Day masthead wording; a 55 px row
 height or a set list of row fields.
