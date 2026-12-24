@@ -84,9 +84,12 @@ describe("a server that is told to stop", () => {
     const view = await call("GET", `/leagues/${leagueId}`);
     return { press: { ready: true, stage: "regularSeason", checkpoint: view.body.checkpoint }, version: (await read()).version };
   }
-  /** The press is inside its transaction, simulating. */
+  /**
+   * The press holds its league and has stopped talking to the database: it is simulating. Never told by its last statement:
+   * that was a SELECT until another feature added an UPDATE, and this then saw only the moments before the games.
+   */
   const simulating = () =>
-    until(async () => (await db.query(`SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND state = 'idle in transaction' AND query LIKE 'SELECT%'`, [dbs!.target.name])).rows.length > 0, "the press to simulate");
+    until(async () => (await db.query(`SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND state = 'idle in transaction' AND state_change < now() - interval '100 ms'`, [dbs!.target.name])).rows.length > 0, "the press to simulate");
   const stopped = async () => {
     const t = Date.now();
     const code = await new Promise<number | null>((r) => proc!.once("exit", (c) => r(c)));
