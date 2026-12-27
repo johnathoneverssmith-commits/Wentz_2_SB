@@ -1,0 +1,18 @@
+/* Points betting. Screen-only rules; the shared tokens come from design/gameday.css. */
+.betting .bet-layout { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--gd-gap, 1rem); align-items: start; }
+@media (max-width: 900px) { .betting .bet-layout { grid-template-columns: 1fr; } }
+.betting .bet-lock, .betting .bet-game, .betting .bet-slip, .betting .bet-card { padding: 0.75rem 1rem; margin: 0.5rem 0; }
+.betting .bet-markets { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.5rem; }
+.betting .bet-market .gd-btn { width: 100%; display: flex; justify-content: space-between; gap: 0.5rem; text-align: left; }
+.betting .bet-market .gd-btn[aria-pressed="true"] { outline: 2px solid var(--gd-link); font-weight: 700; }
+.betting .bet-market .gd-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.betting .bet-why, .betting .bet-note { color: var(--gd-mute); font-size: 0.85rem; margin: 0.25rem 0; }
+.betting .bet-error { color: var(--bad, #b00020); }
+.betting .bet-odds { font-variant-numeric: tabular-nums; font-weight: 700; }
+.betting .bet-slip label { display: block; margin: 0.5rem 0; }
+.betting .bet-slip input { width: 6rem; margin-left: 0.5rem; }
+.betting .bet-quote dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.75rem; }
+.betting .bet-quote dd { margin: 0; }
+.betting .bet-card[data-status="won"] { border-left: 4px solid var(--good, #1a7f37); }
+.betting .bet-card[data-status="lost"] { border-left: 4px solid var(--bad, #b00020); }
+.betting .bet-status { text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.04em; }

@@ -13,7 +13,9 @@ import { redactTrainingCamp } from "./campView.js";
 import { maskUnsettledProspects, stripOthersGamePlans, stripReplayInputs, stripPrivatePlayerFields } from "./privacyView.js";
 import { applyScoutingView, onlineScoutingAllowed } from "./scouting.js";
 import { deferBlockJobs } from "./blockJobs.js";
-import { scanForCandidates, startPreparation } from "./prepare.js";
+import { referencePoolInfo } from "../../src/engine/roster.js";
+import { stopGracefully } from "./lifecycle.js";
+import { noteOpened, scanForCandidates, startPreparation } from "./prepare.js";
 import { createServer } from "node:http";
 
 import {
@@ -114,7 +116,11 @@ import { redactRandomEventsFor } from "@/state/randomEvents.ts";
 import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
 import { closeWatchersOf, closeWatchersOfSession, openStream, pruneWatchers } from "./stream.js";
+import { registerBettingRoutes } from "./betting/routes.js";
+import { bettingEnabled } from "./betting/config.js";
+import { checkActivation } from "./betting/prerequisites.js";
 import { isPushService, vapidKeys } from "./push.js";
+import "./fantasy/routes.js"; // optional fantasy football (prototype); a no-op for a league that has not switched it on
 
 const serverStartedAt = new Date().toISOString();
 
@@ -126,7 +132,9 @@ const serverStartedAt = new Date().toISOString();
  * catch a stale API independently of the static UI.
  */
 /** What this server offers a new league. Public; a switch that is off is simply absent from the form. */
-get("/features", async () => ({ scouting: onlineScoutingAllowed() }));
+registerBettingRoutes();
+
+get("/features", async () => ({ scouting: onlineScoutingAllowed(), betting: bettingEnabled() && (await checkActivation(null)).ok }));
 
 get("/version", async () => ({
   service: "online-api",
@@ -134,7 +142,22 @@ get("/version", async () => ({
   branch: process.env.RENDER_GIT_BRANCH ?? process.env.GIT_BRANCH ?? "unknown",
   serviceId: process.env.RENDER_SERVICE_ID ?? null,
   startedAt: serverStartedAt,
+  // how many players the engine centres its ratings on. A full league is some two thousand; 8 is the sample file, and
+  // means this server was never given a reference pool (`warnOfSamplePool`)
+  referencePlayers: referencePoolInfo().players,
 }));
+
+/**
+ * With no `NFL_POOL_PATH` and no local pool the engine centres its ratings on the eight-player sample. It has no line and
+ * no linebackers, so every completion and sack adjustment comes out undefined and is dropped: games play, but rosters
+ * hardly matter. Nothing said so.
+ */
+function warnOfSamplePool(): void {
+  const { players, path } = referencePoolInfo();
+  if (players >= 1000) return;
+  // eslint-disable-next-line no-console
+  console.warn(`server-config: the engine's reference pool is ${path ?? "a supplied pool"} with only ${players} players, so ratings barely affect results. Set NFL_POOL_PATH to a full league's pool (online/DEPLOY.md).`);
+}
 
 /** Body fields, checked at the door so a handler can trust what it reads. */
 function field<T>(ctx: Ctx, name: string, kind: "string" | "number" | "boolean" | "object"): T {
@@ -372,6 +395,7 @@ get("/leagues/:id", async (ctx) => {
     ) {
       // an open tab is a GM who is around, even when nothing has changed
       void touchSeen(ctx.params.id!, user.id).catch(() => undefined);
+      noteOpened(ctx.params.id!);
       return {
         unchanged: true,
         version: current.version,
@@ -394,6 +418,7 @@ get("/leagues/:id", async (ctx) => {
     throw new ActionError("You're not in that league.", 403);
   }
   void touchSeen(ctx.params.id!, user.id).catch(() => undefined);
+  noteOpened(ctx.params.id!);
   // whether this GM may take over from a commissioner who has gone quiet
   const canClaimCommissioner =
     !commissioner && !!franchise && !franchise.teamCode.startsWith("unclaimed:")
@@ -405,6 +430,9 @@ get("/leagues/:id", async (ctx) => {
   // than reading the league, ~150-300ms here and far more on a free-tier
   // CPU — and the only thing it protected is read here, first.
   const waiting = waitingOn(loaded.state);
+  // Which checkpoint the league is at, for the same reason: from the full document. The redaction below hides the
+  // bracket's decided matchups (an NFL bracket opens with two byes), and a token read off that is one the server refuses.
+  const checkpoint = checkpointToken(loaded.state);
   const state = loaded.state;
   // clients merge what they receive into their copy: say "running" explicitly or a lifted pause lingers on screen
   state.pause = state.pause ?? null;
@@ -525,8 +553,8 @@ get("/leagues/:id", async (ctx) => {
     version: loaded.version,
     you: franchise?.teamCode.startsWith("unclaimed:") ? null : franchise,
     isCommissioner: commissioner,
-    // which checkpoint the league is at, from the full document: a press names it so a repeat is not a second advance
-    checkpoint: checkpointToken(loaded.state),
+    // a press names it so a repeat is not a second advance
+    checkpoint,
     // so whoever is waiting on the rest of the league can chase them from
     // inside it, rather than going back out to the lobby for the code
     inviteCode: commissioner ? loaded.league.inviteCode : null,
@@ -860,8 +888,14 @@ post("/leagues/:id/actions/ready", async (ctx) => {
   // refuses when the week's games are already on file, so two GMs clicking
   // ready at the same moment still produce exactly one week.
   if (isInSeason(res.stage as LeagueState["stage"])) {
-    const week = await simulateWeekForLeague(a.leagueId);
-    if (week.played) return { ...res, week };
+    // The press above is committed by now. Whatever stops this second step (no connection, the server stopping), its
+    // "nothing was saved" is not the answer to the press, and must not be sent as one.
+    const week = await simulateWeekForLeague(a.leagueId).catch((err: unknown) => {
+      // eslint-disable-next-line no-console
+      console.error(`league ${a.leagueId}: the check-in was saved; the step after it failed`, err);
+      return null;
+    });
+    if (week?.played) return { ...res, week };
   }
   return res;
 });
@@ -1023,7 +1057,7 @@ post("/leagues/:id/admin/advance", async (ctx) => {
   if (!(await isCommissioner(ctx.params.id!, user.id))) {
     throw new ActionError("Only the commissioner can do that.", 403);
   }
-  return forceAdvance(ctx.params.id!, user.id, requireStage(optional<unknown>(ctx, "stage")), optional<string>(ctx, "checkpoint"), true);
+  return forceAdvance(ctx.params.id!, user.id, requireStage(optional<unknown>(ctx, "stage")), optional<string>(ctx, "checkpoint"), true, optional<unknown>(ctx, "closeBetting") === true);
 });
 
 // The commissioner has an absent GM's staff take the turn they're holding up.
@@ -1071,6 +1105,7 @@ if (process.env.NODE_ENV !== "test") {
   server.listen(PORT, () => {
     // eslint-disable-next-line no-console
     console.log(`online league server on :${PORT}`);
+    warnOfSamplePool();
   });
 
   // The schema still has to exist before anything works, so this is not
@@ -1108,7 +1143,7 @@ if (process.env.NODE_ENV !== "test") {
   // the minute. Correctness across passes and across instances does not rest
   // on this — `sweep` re-checks each deadline under the league's row lock.)
   let sweeping = false;
-  setInterval(() => {
+  const sweeper = setInterval(() => {
     if (sweeping) return;
     sweeping = true;
     sweep()
@@ -1119,5 +1154,14 @@ if (process.env.NODE_ENV !== "test") {
       .finally(() => {
         sweeping = false;
       });
-  }, 60_000).unref();
+  }, 60_000);
+  sweeper.unref();
+
+  // A deploy or a restart sends SIGTERM and, on Render, waits 30 seconds before killing the process.
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.once(signal, () => {
+      clearInterval(sweeper);
+      void stopGracefully(server, signal).then((code) => process.exit(code));
+    });
+  }
 }

@@ -63,7 +63,7 @@ import {
   franchiseTag,
   restructureContract,
 } from "./contracts.ts";
-import { promoteFromPracticeSquad, toPracticeSquad } from "./practiceSquad.ts";
+import { promoteFromPracticeSquad } from "./practiceSquad.ts";
 import { ensureHotSeat, placeUnemployed, takeNewJob } from "./hotSeat.ts";
 import { cleanPlan, type GamePlan } from "./gamePlan.ts";
 import { ensureDraftPicks, forgetSpentPicks } from "./draftPicks.ts";
@@ -112,7 +112,7 @@ import {
 } from "./hoodedFigure.ts";
 import { generateAiTradeOffers } from "./aiTrades.ts";
 import { tradeAccepts } from "./tradeModel.ts";
-import { applyRelease, checkRelease, reconcileCpuTeam } from "./reconciliation.ts";
+import { applyRelease, checkRelease, demotePlayer, reconcileCpuTeam } from "./reconciliation.ts";
 import { runRepairCheckpoint } from "./rosterRepair.ts";
 import { draftClassTilt } from "./draftSupply.ts";
 import { classDnaForLeague } from "@/sim/leagueDna";
@@ -1791,7 +1791,7 @@ export const useStore = create<Store>()(
               : kind === "option"
                 ? exerciseFifthYearOption(s, p)
                 : kind === "practiceSquad"
-                  ? toPracticeSquad(s, p)
+                  ? demotePlayer(s, p.nfl_team, p)
                   : promoteFromPracticeSquad(s, p);
           if (result.ok) recomputeTeamRatings(s);
         });

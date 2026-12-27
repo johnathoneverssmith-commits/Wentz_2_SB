@@ -451,6 +451,8 @@ export async function vacateSeat(
       // strategy (above), their starred draft prospects (keyed by this seat's GM id, so the next GM would otherwise
       // read them), their readiness, their push subscriptions and session (keyed to the account, and a push goes to
       // whoever holds the seat now), and their access to the league (the seat row, the stream, every pull).
+      // the review of their season was theirs too: whoever claims the seat was not fired
+      if (state.hotSeat) state.hotSeat.entries = state.hotSeat.entries.filter((e) => e.gmId !== gm.id);
       if (state.draftTargets) delete state.draftTargets[gm.id];
       if (state.draft?.targetsByGm) delete state.draft.targetsByGm[gm.id];
     }

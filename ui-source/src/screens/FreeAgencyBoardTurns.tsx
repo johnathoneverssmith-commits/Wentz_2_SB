@@ -278,8 +278,7 @@ export function FreeAgencyBoardTurns() {
           <div style={{ marginTop: 8 }}>
             <button type="button" className="btnlink" disabled={busy} onClick={() => act({ pass: true })}>
               Pass this round
-            </button>
-            {" · "}
+            </button>{" "}
             {/* the staff plays the turn the way it would for a CPU team, led by your GM identity: shown first, done only on a yes */}
             <button
               type="button"

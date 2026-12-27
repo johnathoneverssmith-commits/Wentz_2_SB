@@ -33,6 +33,8 @@ export type BlockJob = (
 
 let deferring = false;
 const pending = new WeakMap<LeagueState, BlockJob[]>();
+/** Every block this state has STARTED, deferred or run on the spot: betting closes a market on a block starting, whichever way it runs. */
+const started = new WeakMap<LeagueState, BlockJob[]>();
 
 /** The server turns this on at startup; nothing else should. */
 export function deferBlockJobs(on: boolean): void {
@@ -40,6 +42,7 @@ export function deferBlockJobs(on: boolean): void {
 }
 
 export function runOrDefer(state: LeagueState, job: BlockJob): void {
+  started.set(state, [...(started.get(state) ?? []), job]);
   if (!deferring) {
     runBlockJob(state, job);
     return;
@@ -54,6 +57,13 @@ export function runOrDefer(state: LeagueState, job: BlockJob): void {
 export function takeBlockJobs(state: LeagueState): BlockJob[] {
   const list = pending.get(state) ?? [];
   pending.delete(state);
+  return list;
+}
+
+/** The blocks `runOrDefer` was handed for this state since the last call (deferred or not), and forgets them. */
+export function takeStartedBlocks(state: LeagueState): BlockJob[] {
+  const list = started.get(state) ?? [];
+  started.delete(state);
   return list;
 }
 

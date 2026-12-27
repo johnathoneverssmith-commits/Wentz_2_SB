@@ -36,7 +36,10 @@ export function CompareToggle({row,selected,onToggle}:{row:DecisionRow;selected:
 }
 export function DecisionComparison({rows,ids,onClear}:{rows:readonly DecisionRow[];ids:readonly string[];onClear:()=>void}) {
  const chosen=ids.map(id=>rows.find(p=>p.id===id)).filter((p):p is DecisionRow=>!!p);
- return <MotionSurface className="decision-context"><div className="decision-section-title"><h2><SportsIcon name="roster"/>Player comparison</h2>{ids.length>0&&<button type="button" className="btnlink" onClick={onClear}>Clear comparison</button>}</div>{chosen.length===0?<p className="decision-muted">Choose up to two players to compare their public ratings, age and scouting information.</p>:<div className="decision-comparison">{chosen.map(p=><article key={p.id} data-player-id={p.id}><h3>{p.name}</h3><p>{p.position} · Age {p.age}</p><strong>{p.rating} <small>{p.ratingLabel}</small></strong>{p.context&&<p>{p.context}</p>}</article>)}</div>}</MotionSurface>;
+ // the Clear button goes away when pressed; without this a keyboard user is sent back to the top of the page
+ const heading=useRef<HTMLHeadingElement>(null);
+ const clear=()=>{heading.current?.focus({preventScroll:true});onClear();};
+ return <MotionSurface className="decision-context"><div className="decision-section-title"><h2 ref={heading} tabIndex={-1}><SportsIcon name="roster"/>Player comparison</h2>{ids.length>0&&<button type="button" className="btnlink" onClick={clear}>Clear comparison</button>}</div>{chosen.length===0?<p className="decision-muted">Choose up to two players to compare their public ratings, age and scouting information.</p>:<div className="decision-comparison">{chosen.map(p=><article key={p.id} data-player-id={p.id}><h3>{p.name}</h3><p>{p.position} · Age {p.age}</p><strong>{p.rating} <small>{p.ratingLabel}</small></strong>{p.context&&<p>{p.context}</p>}</article>)}</div>}</MotionSurface>;
 }
 export function ConfirmDecision({title,children,onCancel,onConfirm,disabled=false}:{title:string;children:ReactNode;onCancel:()=>void;onConfirm:()=>void;disabled?:boolean}) {
  const ref=useDialog(onCancel);const id=useId();

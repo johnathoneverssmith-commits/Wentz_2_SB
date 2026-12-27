@@ -1,0 +1,53 @@
+diff --git a/src/engine/sim.ts b/src/engine/sim.ts
+index 6e60614e..c91b5c57 100644
+--- a/src/engine/sim.ts
++++ b/src/engine/sim.ts
+@@ -1186,8 +1186,10 @@ export class Game {
+   private tryAfterTouchdown(): void {
+     const plan = this.offPlan();
+     const diff = this.score[this.pos as 0 | 1] - this.score[this.other() as 0 | 1];
+-    const p = twoPointProb(plan, { diff, qtr: this.qtr, gsr: this.gsr });
+-    if (plan && plan.twoPoint !== 0) {
++    // down two with two minutes left or less, every team goes: a kick leaves it a point behind
++    const mustTie = diff === -2 && this.qtr === 4 && this.gsr <= 120;
++    const p = mustTie ? 1 : twoPointProb(plan, { diff, qtr: this.qtr, gsr: this.gsr });
++    if (mustTie || (plan && plan.twoPoint !== 0)) {
+       const go = p >= 1 ? true : p <= 0 ? false : this.rng.random() < p;
+       this.audit?.push({ kind: "two", go, diff, qtr: this.qtr, gsr: this.gsr });
+       if (go) {
+@@ -1460,14 +1462,19 @@ export class Game {
+ 
+   // ---- 2-minute-drill clock management (needed for play-by-play mode) ----
+   private hurryUp(): boolean {
+-    return (
+-      (this.qtr === 2 || this.qtr === 4) &&
+-      this.hsr <= 130 &&
+-      this.score[this.pos as 0 | 1] - this.score[this.other() as 0 | 1] <= 8
+-    );
++    // before halftime a small lead still wants points; at the end of the game a team that leads never stops the clock
++    const most = this.qtr === 4 ? 0 : 8;
++    return (this.qtr === 2 || this.qtr === 4) && this.hsr <= 130 && this.lead() <= most;
++  }
++
++  /** the offence's lead (negative: trailing) */
++  private lead(): number {
++    return this.score[this.pos as 0 | 1] - this.score[this.other() as 0 | 1];
+   }
+ 
+   private endHalfFg(): boolean {
++    // the game's last snap: three points are no use to a team down more than three
++    if (this.qtr === 4 && this.lead() < -3) return false;
+     return (
+       (this.qtr === 2 || this.qtr === 4) && this.hsr <= 6 && this.down <= 4 && this.yardline100 <= 40
+     );
+@@ -1600,6 +1607,10 @@ export class Game {
+     if (plan && act === "GO_FOR_IT" && !lateAndTrailing(fctx) && (this.ydstogo >= 15 || this.yardline100 >= 85)) {
+       act = this.yardline100 + 18 <= FIELD_GOAL_LIMIT ? "FIELD_GOAL" : "PUNT";
+     }
++    // the last minute, behind: a punt or a field goal that still leaves it behind is conceding the game
++    if (this.qtr === 4 && this.gsr <= 60 && diff < 0 && (act === "PUNT" || (act === "FIELD_GOAL" && diff < -3))) {
++      act = "GO_FOR_IT";
++    }
+     this.audit?.push({
+       kind: "fourth",
+       team: this.pos as 0 | 1,

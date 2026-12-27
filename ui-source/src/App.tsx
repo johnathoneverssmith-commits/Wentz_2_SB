@@ -1,3 +1,4 @@
+import { Betting } from "@/screens/Betting";
 import { UpdateAvailable } from "@/components/UpdateAvailable";
 import { openSlots as countOpenSlots } from "@/state/rules";
 import { useEffect, useRef, useState } from "react";
@@ -44,6 +45,7 @@ import { LeagueHistory } from "./screens/LeagueHistory.tsx";
 import { LeagueRosters } from "./screens/LeagueRosters.tsx";
 import { LeagueSetup } from "./screens/LeagueSetup.tsx";
 import { LeagueStatsRankings } from "./screens/LeagueStatsRankings.tsx";
+import { FantasyFootball } from "@/screens/FantasyFootball";
 import { OnlineLobby } from "./screens/OnlineLobby.tsx";
 import { PlayerStatistics } from "./screens/PlayerStatistics.tsx";
 import { PostseasonBracket } from "./screens/PostseasonBracket.tsx";
@@ -209,6 +211,9 @@ function useCheckpoint(): { from: string; to: string } | null {
   const fantasy = useStore((s) => s.config.fantasyDraft);
   if (!isOnline()) return null;
   if (!readiness[viewerGmId]) return null;
+  // In the postseason "ready" is not a commitment: the server marks everyone whose team is out, and the commissioner's one
+  // press plays each round. Holding them here hid that press (and the rounds) from a commissioner whose team was out.
+  if (stage === "playoffs") return null;
   // with seats still empty the setup screen's own "start without them" is the
   // lever, and the checkpoint would hide it
   if (stage === "setup" && countOpenSlots({ gms, stage } as Parameters<typeof countOpenSlots>[0]) > 0) return null;
@@ -311,7 +316,15 @@ function useFollowLeague(held: boolean, resuming: boolean): [string | null, () =
     }
     // a note about one move is stale by the next
     setMovedOn(null);
-    if (!isOnline() || !before.online || held) return;
+    if (!isOnline() || held) return;
+    if (!before.online) {
+      // The reconnect after a reload, bringing a newer stage than this
+      // device's saved copy. The copy can have sent them to its own stage's
+      // screen first (a reload on the draft landed on League Setup and stayed
+      // there), so take them on from it, without the "league moved" note.
+      if (!SELF_ENDING.has(before.stage) && before.pathname === before.route && pathname === before.pathname) nav(route, { replace: true });
+      return;
+    }
     // a draft, a market or the deadline finishing is expected, and those
     // screens have their own "it's over" moment to leave from
     if (!before.ready && SELF_ENDING.has(before.stage)) return;
@@ -486,7 +499,9 @@ function AppInner() {
           <Route path="/end-of-season" element={<EndOfSeasonAnnounce />} />
           <Route path="/season-complete" element={<SeasonComplete />} />
           <Route path="/history" element={<LeagueHistory />} />
+          <Route path="/betting" element={<Betting />} />
           <Route path="/online" element={<OnlineLobby />} />
+          <Route path="/fantasy" element={<FantasyFootball />} />
           {/* dev-only, like its link: a typed-in URL reached it in production */}
           {import.meta.env.DEV && <Route path="/gallery" element={<ScreenGallery />} />}
           {import.meta.env.DEV && <Route path="/visual-lab" element={<VisualLab />} />}

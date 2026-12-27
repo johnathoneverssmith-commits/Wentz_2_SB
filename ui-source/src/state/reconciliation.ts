@@ -3,6 +3,7 @@ import type { LeagueState, Player } from "@/domain";
 import { onInjuredReserve } from "./injuries";
 import { capUsedOf, releasePenalty, releaseToMarket } from "./seed";
 import { chargeRelease, releaseCharge } from "./releaseCost.ts";
+import { checkToPracticeSquad, toPracticeSquad } from "./practiceSquad.ts";
 import { recordDeparture } from "./departures.ts";
 export { recordDeparture, recentReleasesOf } from "./departures.ts";
 import { POSITIONS } from "@/domain";
@@ -135,15 +136,12 @@ export function checkRelease(s: LeagueState, teamCode: string, playerId: string)
   // A GM must not dig that hole on purpose, in single-player or online, at any stage: releasing a star and letting the
   // staff re-sign someone rewrites a contract outside the bidding rounds and the cap rules. A hole that opens by
   // itself (a contract running out, a retirement, a trade) is the staff's to fill; a cut that would open one is not.
-  const need = positionalMinimums()[p.position] ?? 0;
-  if (need > 0 && !onInjuredReserve(p, s.stage)) {
-    const have = rosterOf(s, teamCode).filter((x) => x.position === p.position && !onInjuredReserve(x, s.stage)).length;
-    if (have - 1 < need) {
-      return {
-        ok: false,
-        reason: `Releasing him would leave you below the ${need}-player minimum at ${p.position}, and your staff only fills a gap that opens by itself.`,
-      };
-    }
+  const need = opensHole(s, teamCode, p);
+  if (need !== null) {
+    return {
+      ok: false,
+      reason: `Releasing him would leave you below the ${need}-player minimum at ${p.position}, and your staff only fills a gap that opens by itself.`,
+    };
   }
   const justSigned = (s.freeAgencyEvent?.signed ?? []).some((x) => x.playerId === playerId);
   if (justSigned) {
@@ -152,6 +150,38 @@ export function checkRelease(s: LeagueState, teamCode: string, playerId: string)
     return { ok: false, reason: `You signed him ${when} — he's locked for the year.` };
   }
   return { ok: true };
+}
+
+/** The positional minimum that losing this active player would break, or null. */
+function opensHole(s: LeagueState, teamCode: string, p: Player): number | null {
+  const need = positionalMinimums()[p.position] ?? 0;
+  if (need === 0 || onInjuredReserve(p, s.stage)) return null;
+  const have = rosterOf(s, teamCode).filter((x) => x.position === p.position && !onInjuredReserve(x, s.stage)).length;
+  return have - 1 < need ? need : null;
+}
+
+/**
+ * Whether a GM may send this player to the practice squad: the squad's own rules, plus the one a release has. A squad
+ * player fills no position, so demoting the last men at one opened a hole the staff then filled from the street, a star
+ * at the minimum. (The CPU's own cut-down calls `toPracticeSquad` directly: it refills by the ordinary rules.)
+ */
+export function checkDemotion(s: LeagueState, teamCode: string, p: Player): ReleaseCheck {
+  const squad = checkToPracticeSquad(s, p);
+  if (!squad.ok) return squad.reason === undefined ? { ok: false } : { ok: false, reason: squad.reason };
+  const need = opensHole(s, teamCode, p);
+  if (need !== null) {
+    return {
+      ok: false,
+      reason: `Sending him down would leave you below the ${need}-player minimum at ${p.position}, and your staff only fills a gap that opens by itself.`,
+    };
+  }
+  return { ok: true };
+}
+
+/** A GM's demotion, checked by `checkDemotion`: the one entry both the solo store and the league server use. */
+export function demotePlayer(s: LeagueState, teamCode: string, p: Player): ReleaseCheck {
+  const check = checkDemotion(s, teamCode, p);
+  return check.ok ? toPracticeSquad(s, p) : check;
 }
 
 /** Release a player: he goes to the pool and his penalty lands on the cap. */
@@ -371,9 +401,22 @@ export function nextReconcileCut(
   // linebacker), then the lowest rating. Broke: the dearest player who
   // isn't starting — it used to be the dearest player, full stop, which
   // is how a CPU team over the cap cut its quarterback.
+  // Broke, only a cut that opens real room is a cut worth making, the rule the roster fill's own cap pass has
+  // (`trimToLegalRoster`): a guaranteed deal can cost as much to end as to keep, and going for the dearest hit
+  // regardless released 32 men for $0.3M of room. Small change (minimum deals) counts only when it can add up to the
+  // shortfall. A starter goes only when the bench cannot cover it. When nothing left can help, the staff stop.
+  const opens = (p: Player) => capHit(p) - releasePenalty(p);
+  const worthwhile = cuttable.filter((p) => opens(p) > minSalaryM(s));
+  const scraps = cuttable.filter((p) => opens(p) > 0.05);
+  const short = capBooked(s, teamCode) - (s.teams[teamCode]?.cap.total ?? 0);
+  const addsUp = (pool: Player[]) => pool.reduce((n, p) => n + opens(p), 0) >= short;
+  const bench = scraps.filter((p) => !starter(p));
+  const mostRoom = (pool: Player[]) => [...pool].sort((a, b) => opens(b) - opens(a))[0];
   const victim = overCap && !overSize
-    ? ([...cuttable].filter((p) => !starter(p)).sort((a, b) => capHit(b) - capHit(a))[0] ??
-      [...cuttable].sort((a, b) => capHit(b) - capHit(a))[0])
+    ? (mostRoom(worthwhile.filter((p) => !starter(p))) ??
+      (addsUp(bench) ? mostRoom(bench) : undefined) ??
+      mostRoom(worthwhile) ??
+      (addsUp(scraps) ? mostRoom(scraps) : undefined))
     : [...cuttable].sort(
         (a, b) =>
           Number(surplus(b)) - Number(surplus(a)) || keepValue(a) - keepValue(b) || capHit(a) - capHit(b),

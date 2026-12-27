@@ -1423,6 +1423,9 @@ export function applySeasonAging(state: LeagueState, season: number): void {
     if (p.retired) continue;
     const rng = new Rng((season * 7349) ^ hashSeed(p.id));
     p.age += 1;
+    // A tag still standing now was placed after the last season was scored, for the season that opens here: it is read
+    // by season number when that one ends (`expireContracts`), so it moves with the number
+    if (p.contract?.franchise_tag_season === season - 1) p.contract.franchise_tag_season = season;
     if (campedThisOffseason.has(p.id)) continue;
     const base = agingDelta(
       rng,

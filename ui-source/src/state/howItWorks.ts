@@ -108,7 +108,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "An offer of more than one year can be even, backloaded or frontloaded. All three pay the same total for the same yearly salary; they differ in when the cap is charged. A backloaded deal costs up to a quarter less than an even one in its first year and as much more in its last; a frontloaded deal the reverse. About 15% of a shaped deal is a signing bonus, paid up front and spread evenly over the years.",
           "Cutting a player costs the bonus still unspent, or the usual 22% of his average yearly hit for each year left, whichever is more. Backloading therefore lowers this year's bill but does not make a player cheaper to cut, and a deal has to fit under the cap in every season it runs, not just the first. CPU teams backload a young player's deal when this year is tight or the deal is a big one and later years are clear, frontload for a veteran (30 and up) or when next year is already crowded, and otherwise keep it even (a plain flat deal).",
-          "Extensions carry the bonus left on the years they replace, and deals signed before structures existed keep their flat schedule.",
+          "Extensions carry the bonus left on the years they replace, and a guarantee still unpaid stays guaranteed: a new deal can add to it but not lower it, and one too small to hold it is refused. Deals signed before structures existed keep their flat schedule.",
         ],
       },
       {
@@ -145,7 +145,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "The deadline is the only time trades are proposed. Outside it, Trade History shows past deals and values, and the proposal controls are off; nothing can be offered or accepted on demand.",
           "The deadline runs in three rounds, one turn at a time: propose, or answer an offer made to you. CPU contenders buy from rebuilding teams outside their division, looking for an upgrade that is not a player whose pay will outlast his play, and a contender buys once. They pay with the cheapest mix of picks and spare players the seller will take, so a first-round pick is no longer the default. A GM who refuses an ask isn't asked for the same player again.",
-          "Releasing a player never makes his guaranteed money disappear. A release costs the usual penalty this year, or his unamortized bonus if that is more; a guarantee beyond that stays on the books as dead money, spread over the years he had left in proportion to his cap hits, and each year's share lands once. Years already played pay a guarantee down, a guarantee that is bonus (or was made by a restructure) is charged once, and a team that trades for him takes the obligation with him. A drafted rookie is guaranteed through his first year. Sending a player with a guarantee or unamortized bonus to the practice squad is charged the same way, once, at that moment (his squad deal is unguaranteed and a promotion does not bring the old guarantee back); a deal with neither still goes to the squad for free. Dead money counts against the cap everywhere the cap is checked: a team whose contracts fit but whose contracts plus dead money do not is over the cap when the roster is reconciled, and what a release already owes in later years counts against extensions and re-signings in those years. The automatic trims that square a GM's roster (the offseason limit, the preseason fill, \"Let my staff fix the roster\") charge dead money the same way: nothing is cut for free. The staff's plan lists the dead money and the guaranteed money still owed in later years before you approve it.",
+          "Releasing a player never makes his guaranteed money disappear. A release costs the usual penalty this year, or his unamortized bonus if that is more; a guarantee beyond that stays on the books as dead money, spread over the years he had left in proportion to his cap hits, and each year's share lands once. Years already played pay a guarantee down, a guarantee that is bonus (or was made by a restructure) is charged once, and a team that trades for him takes the obligation with him. A drafted rookie is guaranteed through his first year. Sending a player with a guarantee or unamortized bonus to the practice squad is charged the same way, once, at that moment (his squad deal is unguaranteed and a promotion does not bring the old guarantee back); a deal with neither still goes to the squad for free. As with a release, you cannot send a player down if it would leave you below the minimum at his position. Dead money counts against the cap everywhere the cap is checked: a team whose contracts fit but whose contracts plus dead money do not is over the cap when the roster is reconciled, and what a release already owes in later years counts against extensions and re-signings in those years. The automatic trims that square a GM's roster (the offseason limit, the preseason fill, \"Let my staff fix the roster\") charge dead money the same way: nothing is cut for free. The staff's plan lists the dead money and the guaranteed money still owed in later years before you approve it.",
           "Cap, roster limit and positional minimums are allowed to break at the deadline and are enforced afterwards. Skip the Deadline passes your own turns for this deadline only; offers made to you still wait for an answer.",
         ],
       },
@@ -196,7 +196,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Rookies",
         body: [
-          "A rookie who starts ahead of a better veteran grows faster at camp; one a veteran keeps on the bench grows more slowly. The Game Plan's rookies dial decides how willing the lineup is to start a rookie (never giving up more than four points at a position).",
+          "The Game Plan's rookies dial decides how willing the lineup is to start a rookie (never giving up more than four points at a position), and it is what ties playing time to growth. Turned toward rookies, one who starts ahead of a better veteran grows faster at camp and one who won the job anyway a little faster; turned toward veterans, a rookie who loses a job he had earned grows more slowly. On the standard setting playing time changes nothing: every rookie grows at his own rate.",
         ],
       },
     ],
@@ -282,7 +282,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "Players act by the unit they play in. A great unit with one weak starter plays closer to that starter, two units that work together (a quarterback and his receivers, a line and its back) are worth more than their ratings add up to, and the pass rush against the protection decides sacks.",
           "Home field is worth about a 54% win rate to the home team (none at the Super Bowl), weather changes throws, kicks and fumbles, and coaching nudges a few decisions.",
-          "The last two minutes of each half run on the clock, and game plans never apply in the last two minutes of the game. Overtime follows the NFL rule, and playoff games always finish with a winner.",
+          "The last two minutes of each half run on the clock, and in the last two minutes of the game the clock, not the game plan, decides what a team calls (the Game plan topic says which dials that switches off). Overtime follows the NFL rule, and playoff games always finish with a winner.",
         ],
       },
       {
@@ -322,7 +322,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Limits",
         body: [
-          "Sanity guards stop nonsense (going for it on fourth and 20 from your own end, kicking field goals from beyond the range of any kicker), and the final two minutes of the game ignore the plan (the end of the first half still plays it).",
+          "Sanity guards stop nonsense (going for it on fourth and 20 from your own end, kicking field goals from beyond the range of any kicker), and the last two minutes of the game switch off the pass-rate, fourth-down, quarterback-run, kickoff and return dials and the extra clock a running plan burns, because the score and the clock decide those. A two-point dial you have moved follows the standard chart there. The blitz, the personnel on the field and the split between your backs still apply to every play, and the end of the first half plays the whole plan.",
           "Your plan is saved on your team and applies to every game simulated from then on. Online, each playoff round is a checkpoint: set the plan for the next opponent, check in, and the round is played with the plan saved then. CPU teams play the plan that matches their GM's strategy.",
         ],
       },
@@ -343,9 +343,9 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Production, not volume",
         body: [
-          "Players need at least eight games. Offensive players score on yards and touchdowns (a passing yard counts for less than a rushing or receiving yard, touchdowns count for a lot, interceptions count against). The MVP is the best offensive season on a winning team, with a quarterback's season counting for more and each team win adding to it.",
+          "Players need at least eight games. Offensive players score on yards and touchdowns (a passing yard counts for less than a rushing or receiving yard, touchdowns count for a lot, interceptions count against). The MVP is the best offensive season, with a quarterback's season counting for more and each team win adding to it, so he nearly always comes from a winning team.",
           "Defensive players score on splash plays: a sack, an interception or a forced fumble is worth far more than a tackle, and passes defended count too.",
-          "Offensive and Defensive Player of the Year use the same scores without the team-wins term, and the rookie awards the same scores among first-year players. Coach of the Year goes to the biggest turnaround among winning teams. Every human GM sees the awards on the way into the season screen.",
+          "Offensive and Defensive Player of the Year use the same scores without the team-wins and quarterback terms, and the MVP cannot also be Offensive Player of the Year; the rookie awards use the same scores among first-year players. Coach of the Year goes to the biggest turnaround among winning teams. Every human GM sees the awards on the way into the season screen.",
         ],
       },
     ],
@@ -373,8 +373,51 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "A projection",
         body: [
-          "Games played count at the record so far. Games left are projected from how strong the roster is against the league (a stronger roster is a better bet to win what's left) with the base being the share of the league that makes it, 14 of 32.",
+          "Games played count at the record so far. Games left are projected from how strong the roster is against the league (a stronger roster is a better bet to win what's left) with the base being the share of the league that makes it: 14 of 32, or half in a league of just the GMs' teams.",
           "Odds are held between 2% and 98% until the field is set. Once the bracket exists, in it is 100% and out is 0%.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "betting",
+    title: "Points betting",
+    summary: "Online leagues only. Wager points on games and the season. Points have no cash value and cannot be bought, sold or moved between people.",
+    sections: [
+      {
+        heading: "What you can bet",
+        body: [
+          "Moneylines, point spreads and totals on the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
+          "Everyone starts with the same points, and every season each GM also receives the same allowance (240 points), split exactly across that format's betting windows and credited as each window opens. Stakes, how much you can have at risk, and the most any bet can pay are limited, and the betting screen shows the current limits. A season future counts toward BOTH your at-risk limit and a separate seasonal budget for futures (what you have staked on futures this season, which does not fall when one settles). Those numbers are provisional. Each kind of market can be switched on separately by the server.",
+        ],
+      },
+      {
+        heading: "The betting draft",
+        body: [
+          "Betting is a draft, not a free-for-all. When a block of games opens for betting, the league puts up a fixed board of exactly three offerings for every GM in the league, split evenly across three levels of how likely they are to succeed: about three in four, about one in two, and about one in four. A parlay on the board is one offering: taking it counts as one selection, and its legs are not offerings of their own. Each offering shows its estimated chance and its odds.",
+          "The GMs take turns. On your turn you take one offering and choose your stake, or you pass. An offering you take leaves the board for everyone else; if someone takes it first, yours is refused, nothing is taken from you, and the turn stays where it was. Taking one side of a game leaves the other side for someone else, and nobody may hold both sides of one game's market. You get three selections. Passing ends all your remaining turns for the block, and the others carry on without waiting for you.",
+          "The order is random for the season's first block, and for every later block it starts with the GM whose betting record is worst, then runs back and forth each round (a snake). The record is the net points on bets whose results the league has disclosed (see How bets settle). There is no timer: the draft waits for each turn. While it is open, the league's checkpoint button waits for it. If a GM is away, the commissioner can close betting and advance: selections already made stand, remaining turns are forfeited, and nothing is bet for anyone.",
+        ],
+      },
+      {
+        heading: "When betting closes",
+        body: [
+          "The draft for a block ends when everyone has finished, or the moment the league advances past the checkpoint that simulates it, whichever comes first. A selection is either accepted before that, with its odds fixed, or refused with no points taken, and a refused selection leaves the offering available.",
+          "Prices come only from public rosters and the schedule. They never depend on results, and a price you were quoted holds only while nothing it was built from has changed.",
+        ],
+      },
+      {
+        heading: "Your own team, and events you buy",
+        body: [
+          "You can back your own team to win a game, its division or the title, never bet against it. Spreads and totals on its games, its opponent, a division rival, or another team to win the title are all refused.",
+          "If you buy an event for or against a team, you can't bet on anything that depends on that team for the rest of the season, and you can't buy one while an open bet of yours depends on the team. Open bets are never canceled to make room.",
+        ],
+      },
+      {
+        heading: "How bets settle",
+        body: [
+          "Bets settle automatically at the league's own checkpoints, from the games the league has already saved, whether or not anyone has watched them. Nothing waits on you to open a broadcast, so points are never stuck set aside. A tie on the moneyline, or a result exactly on a spread or total, is returned. In a parlay a returned leg drops out; any lost leg loses the parlay. A canceled or never-played game returns the stake.",
+          "The checkpoint that leaves a block settles that block's bets and shows the block's results to every GM, in the same step; watching a broadcast is optional. The payout is spendable from that checkpoint, even when the checkpoint plays nothing (entering the trade-deadline stage settles the block before it, and the window open then can use it); it is never available to a window that closes at that same checkpoint, so those proceeds wait for the next window. Division futures settle when the regular season is complete and stay pending until then; championship futures settle when the playoffs are complete and are not shown early. Before a checkpoint no balance, receipt or limit reveals a result.",
         ],
       },
     ],
@@ -387,9 +430,9 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "The score",
         body: [
-          "A GM's score starts at 60 and is read off the last five seasons with the current team: +4 per win above .500 (−4 per win below), +10 for making the playoffs (−2 for missing them), +5 per playoff round won and +15 for the title.",
+          "A GM's score starts at 60 and is read off the last five seasons with the current team: +4 per win above .500 (−4 per win below), +10 for making the playoffs (−2 for missing them), +5 for each round the team gets past before the final and +15 for the title.",
           `Secure is 55 or more, warm 40 to 54, hot seat 20 to 39, and below ${FIRE_BELOW} is fired. A playoff drought costs more from the third winless January on, and nobody is fired before their third season with a team.`,
-          "A fired GM takes over one of the league's worst teams. CPU GMs are judged on the same kind of score, hired from a pool, and replaced with someone who plays a different style.",
+          "A fired GM takes over one of the league's worst teams. A team whose seat is open for a new person to claim is not on offer. CPU GMs are judged on the same kind of score, hired from a pool, and replaced with someone who plays a different style.",
         ],
       },
     ],
@@ -463,6 +506,31 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {heading:"Another season",body:["After the playoffs, review awards, history, job security and retirements. Scout the new rookie class, draft and sign your selections, use annual free agency and training camp, then prepare the next preseason.","Keep using Continue and readiness inside this franchise. New solo dynasty creates a different league; it is not the way to begin the next season. Starting one keeps the dynasty you are leaving as a recovery copy in this browser (Restore previous dynasty brings it back; it covers one dynasty and clearing site data removes it), so download a backup for anything you want to keep for good. Reconnect to an online league instead of playing its disconnected copy."]},
     ],
   },
+  {
+    id: "fantasyFootball",
+    title: "Fantasy football (prototype)",
+    summary: "An optional ten-team side game scored from the NFL games your league plays. It never changes them.",
+    sections: [
+      {
+        heading: "Who plays",
+        body: [
+          "Online leagues only, off unless the commissioner switches it on before the regular season. Up to ten fantasy teams: every enrolled account (one team each) plus named AI managers for the remaining slots. Every NFL team supplies 16 eligible players and a fantasy team needs 12, so a league with ten or more NFL teams plays with ten fantasy teams, and a humans-only league of 8, 6 or 4 teams plays with 8, 6 or 4 (never fewer than four): the roster, lineup and scoring rules are the same. A league cannot enroll more people than it has fantasy teams; the extra person is told the league is full rather than being left out silently. Enrollment closes, and the seeded draft order is fixed, the moment the commissioner starts the draft. Your fantasy team belongs to your account: it does not move if you change NFL teams or are fired, and if you leave the league it keeps playing on autopilot and is yours again if you return. This is separate from the league's own player draft that hands out NFL rosters. In a humans-only league it can be switched on once the league has formed and drafted its players.",
+        ],
+      },
+      {
+        heading: "Draft, roster and lineup",
+        body: [
+          "A 12-player snake draft (QB, 2 RB, 2 WR, TE and a RB/WR/TE flex start; 5 bench), run as its own activity after NFL rosters are set. Each NFL player is on one fantasy roster. If it is unfinished when the regular season is advanced into, the server finishes it by autopick. You set one lineup per simulation block (for example weeks 1\u20134); it applies to every week of that block and locks when the block's games are committed, the same moment as the NFL advance. For a bye, or a starter officially out at that lock, your first eligible bench player (your priority order) steps in; nobody is ever swapped because of how they played or because of an injury that happens during the block. With no eligible substitute the slot scores 0.",
+        ],
+      },
+      {
+        heading: "Scoring and standings",
+        body: [
+          "Half-PPR on regular-season games: 1 point per 25 passing yards, 4 per passing TD, \u22122 per interception, 1 per 10 rushing or receiving yards, 6 per rushing or receiving TD, 0.5 per catch, fractions kept. Fumbles lost and individual two-point conversions are not scored: the game does not store them per player, and nothing is estimated. Weekly head-to-head; ranked by win percentage, then points scored, then head-to-head when two teams are level, then draft slot. A week's scores appear only after you have revealed that NFL week, and a week is final once its block is committed. Two players of one NFL team who share a name cannot be told apart in a box score, so neither is draftable and, if it happens after the draft, neither scores that block and the owner's lineup treats him as unavailable at the lock: nothing is guessed. If a stored statistic is ever found to differ from what the committed block produced, only the commissioner can have it re-derived, and every such change is recorded with its reason and raises that block's revision. Credit rewards for fantasy are not enabled.",
+        ],
+      },
+    ],
+  },
 ];
 
 /** Which topics each screen shows, by route. */
@@ -496,12 +564,14 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/game-plan": ["strategyEffects", "gameSim"],
   "/game-day": ["gameSim"],
   "/bracket": ["playoffOdds", "strategyEffects", "gameSim"],
+  "/betting": ["betting"],
   "/hot-seat": ["gmFiring", "randomEvents"],
   "/league-developments": ["randomEvents"],
   "/end-of-season": ["awards"],
   "/season-complete": ["awards", "gmFiring"],
   "/league-stats": ["gameSim", "playoffOdds"],
   "/player-stats": ["awards"],
+  "/fantasy": ["fantasyFootball"],
 };
 
 export function topicsFor(route: string): HowTopic[] {

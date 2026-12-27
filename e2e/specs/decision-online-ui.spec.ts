@@ -1,7 +1,7 @@
 import {expect,test,SAVE_KEY} from '../support/test.ts';
 import {controlledLeague} from '../support/controlled-league.ts';
 import type {Page} from '@playwright/test';
-import { readSavedState } from "../support/idb.ts";
+import { editSave, readSavedState } from "../support/idb.ts";
 const onlineSaved=(page:Page)=>readSavedState(page,'nfl-sim-ui.online-league');
 const saved=(page:Page)=>readSavedState(page,SAVE_KEY);
 
@@ -18,6 +18,29 @@ test.describe('UI-4 controlled multiplayer transport — UI guards, not server E
    const target=page.locator(`.draft-avail tr[data-player-id="${targetId}"]`);await expect(target).toBeVisible();await target.locator('[role=button]').first().click();await expect(page.getByRole('dialog').getByRole('table')).toBeVisible();await expect(page.locator('body')).not.toContainText('98765432');await page.keyboard.press('Escape');expect(transport.requests).toEqual([]);
    expect((await saved(page)).draft.results).toEqual(state.draft.results);expect(transport.unexpected).toEqual([]);
    await page.reload();await expect(page.getByText('Controlled UI league',{exact:true})).toBeVisible();expect((await onlineSaved(page)).draft.results).toEqual(state.draft.results);
+  });
+ });
+ test.describe('reload during an online draft (issue #133)',()=>{
+  test.use({fixtureName:'fantasy-draft'});
+  for(const localCopy of ['the draft','a stale setup copy'] as const)test(`lands on the draft, not League Setup, when this device holds ${localCopy}`,async({page,origin})=>{
+   // the board is made on the first visit, so wait for it before copying the league
+   await page.goto('/');await page.getByRole('dialog').filter({hasText:'on the clock'}).click();const state=await saved(page);expect(state.draft).toBeTruthy();
+   const gm=state.gms.find((g:any)=>g.id===state.viewerGmId);
+   await controlledLeague(page,origin,state,{teamCode:gm.teamCode,gmId:gm.id});
+   if(localCopy==='a stale setup copy')await editSave(page,(doc)=>{doc.state.stage='setup';doc.state.draft=null;},'nfl-sim-ui.online-league');
+   await page.goto('/#/draft');await page.reload();
+   await expect(page.getByText('Controlled UI league',{exact:true})).toBeVisible();
+   await expect(page.locator('.draft-avail')).toBeAttached();
+   await expect(page).toHaveURL(/#\/draft$/);
+  });
+  test('a GM who reloads on another screen stays on it when the saved copy catches up',async({page,origin})=>{
+   await page.goto('/');await page.getByRole('dialog').filter({hasText:'on the clock'}).click();const state=await saved(page);const gm=state.gms.find((g:any)=>g.id===state.viewerGmId);
+   await controlledLeague(page,origin,state,{teamCode:gm.teamCode,gmId:gm.id});
+   await editSave(page,(doc)=>{doc.state.stage='setup';},'nfl-sim-ui.online-league');
+   await page.goto('/#/roster');await page.reload();
+   await expect(page.getByText('Controlled UI league',{exact:true})).toBeVisible();
+   await expect.poll(async()=>(await onlineSaved(page)).stage).toBe('fantasyDraft');
+   await expect(page).toHaveURL(/#\/roster$/);
   });
  });
  test.describe('market refusal',()=>{

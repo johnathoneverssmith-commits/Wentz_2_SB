@@ -288,6 +288,12 @@ export interface SeasonOutcome {
   eliminationMargin: number | null;
   pointDifferential: number;
   rivalsEliminated: string[];
+  /**
+   * Playoff games won, title included. Only a single bracket's season has it:
+   * its rounds are fewer than the NFL's, so `furthestRound` alone would credit
+   * a two-team final with three rounds nobody played.
+   */
+  playoffWins?: number;
 }
 
 /** A just-simulated week/round, held so the Game Day screen can show it. */

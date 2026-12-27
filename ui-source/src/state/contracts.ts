@@ -184,6 +184,14 @@ export function extendContract(
     };
   }
 
+  // Money already guaranteed is owed whatever the new deal says (`applyExtension` carries it), so the new deal has to be
+  // big enough to hold it. Without this a short, cheap extension wiped out a guarantee a release would have charged.
+  const owed = unpaidGuarantee(c);
+  const holds = round1((c.cap_hit_by_year[0] ?? 0) + offer.baseSalary * offer.years);
+  if (owed > holds + 0.05) {
+    return { ok: false, reason: `He still has $${owed.toFixed(1)}M guaranteed, more than that deal would pay him. Offer more years or a bigger salary.` };
+  }
+
   // a practice-squad player is held to his own club's cap (his code is "PS:<team>")
   const clubCode = practiceSquadTeam(p) ?? p.nfl_team;
   const team = state.teams[clubCode];
@@ -196,8 +204,9 @@ export function extendContract(
     // against next year as here (`planCoreResign`), always could.
     const structured = offer.structure && offer.years >= 2 ? offer.structure : undefined;
     const plan = planExtension(c, { ...offer, structure: structured }, minSalaryM(state));
+    // (a tag already promised to someone else is next year's money too; his own is replaced by this deal)
     const capNextYear =
-      nextYearCommitments(state, clubCode) - (c.years_remaining >= 2 ? (c.cap_hit_by_year[1] ?? 0) : 0) + (plan.hits[0] ?? offer.baseSalary);
+      nextYearCommitments(state, clubCode) + otherTenders(state, clubCode, p.id) - (c.years_remaining >= 2 ? (c.cap_hit_by_year[1] ?? 0) : 0) + (plan.hits[0] ?? offer.baseSalary);
     if (capNextYear > team.cap.total) {
       const over = round1(capNextYear - team.cap.total);
       return {
@@ -220,11 +229,31 @@ export function extendContract(
   return { ok: true };
 }
 
+/** On this club's books: the active roster, or its practice squad (a squad player can be extended). */
+const heldBy = (p: Player, teamCode: string): boolean => p.nfl_team === teamCode || practiceSquadTeam(p) === teamCode;
+
+/** The guarantee still unpaid on a deal: never more than the deal has left to pay. */
+function unpaidGuarantee(c: NonNullable<Player["contract"]>): number {
+  const left = c.cap_hit_by_year.slice(0, Math.max(1, c.years_remaining)).reduce((a, b) => a + b, 0);
+  return round1(Math.min(c.guaranteed ?? 0, left));
+}
+
+/** The tenders of this club's other tagged players: one-year deals that exist only once their contracts expire. */
+function otherTenders(state: LeagueState, teamCode: string, exceptId: string): number {
+  return Object.values(state.players).reduce(
+    (n, x) =>
+      x.id !== exceptId && x.nfl_team === teamCode && !x.retired && !x.free_agent && x.contract?.franchise_tag_season === state.season && (x.contract.years_remaining ?? 0) === 1
+        ? n + (x.contract.franchise_tag_price ?? 0)
+        : n,
+    0,
+  );
+}
+
 /** What a team owes in each season from this one: index 0 is this year. */
 export function commitmentsBySeason(state: LeagueState, teamCode: string): number[] {
   const out: number[] = [];
   for (const x of Object.values(state.players)) {
-    if (x.nfl_team !== teamCode || x.retired || x.free_agent || !x.contract) continue;
+    if (!heldBy(x, teamCode) || x.retired || x.free_agent || !x.contract) continue;
     for (let t = 0; t < x.contract.years_remaining; t++) out[t] = (out[t] ?? 0) + (x.contract.cap_hit_by_year[t] ?? 0);
   }
   // the dead money a release left owing lands in its years too (`deadLater`), not only next year's
@@ -238,7 +267,7 @@ export function commitmentsBySeason(state: LeagueState, teamCode: string): numbe
 export function nextYearCommitments(state: LeagueState, teamCode: string): number {
   let n = 0;
   for (const x of Object.values(state.players)) {
-    if (x.nfl_team !== teamCode || x.retired || x.free_agent || !x.contract) continue;
+    if (!heldBy(x, teamCode) || x.retired || x.free_agent || !x.contract) continue;
     if ((x.contract.years_remaining ?? 0) >= 2) n += x.contract.cap_hit_by_year[1] ?? 0;
   }
   // cap news from random events that lands when the league year turns (costs positive, relief negative)
@@ -255,11 +284,14 @@ export function applyExtension(p: Player, offer: { baseSalary: number; years: nu
   const structure = offer.structure && offer.years >= 2 ? offer.structure : undefined;
   // old restructure money and any unamortized bonus on the years being replaced are still owed
   const plan = planExtension(c, { ...offer, structure }, minSalary);
+  // what was guaranteed before is still owed: a new deal can add to it, never lower it
+  const stillOwed = unpaidGuarantee(c);
   c.years_remaining = 1 + offer.years;
   c.cap_hit_by_year = [thisYear, ...plan.hits];
   c.total_value = round1(c.cap_hit_by_year.reduce((a, b) => a + b, 0));
-  c.guaranteed = round1(offer.guaranteed);
-  if (plan.schedule || old) {
+  c.guaranteed = round1(Math.max(offer.guaranteed, stillOwed));
+  // (a restructured deal with no split gets one here: its carried money is no longer the same amount every year)
+  if (plan.schedule || old || plan.carriedPerYear > 0) {
     // this year's split stands; the new years carry the schedule (or a flat base) plus what was rolled in
     // a legacy deal that was restructured already owes this year's share of that conversion: keep it when the split is created
     const yearZeroBonus = old ? old.bonus[0]! : Math.min(thisYear, round1(c.prorated_per_year ?? 0));
@@ -336,13 +368,7 @@ function fitsNextYear(state: LeagueState, p: Player, price: number): ContractMov
   const team = state.teams[p.nfl_team];
   const c = p.contract;
   if (!team || !c) return { ok: true };
-  const otherTags = Object.values(state.players).reduce(
-    (n, x) =>
-      x.id !== p.id && x.nfl_team === p.nfl_team && !x.retired && !x.free_agent && x.contract?.franchise_tag_season === state.season && (x.contract.years_remaining ?? 0) === 1
-        ? n + (x.contract.franchise_tag_price ?? 0)
-        : n,
-    0,
-  );
+  const otherTags = otherTenders(state, p.nfl_team, p.id);
   const capNextYear = nextYearCommitments(state, p.nfl_team) - (c.years_remaining >= 2 ? (c.cap_hit_by_year[1] ?? 0) : 0) + otherTags + price;
   if (capNextYear > team.cap.total + 1e-6) {
     return {

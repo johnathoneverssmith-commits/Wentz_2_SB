@@ -20,7 +20,9 @@
 .emptystate > p { margin: 0; overflow-wrap: anywhere; }
 .emptystate .btnlink { min-height: 44px; }
 
-.tac { max-width: 560px; width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: auto; }
+/* head and actions stay put and the body scrolls between them (.modal-body): the
+   card itself clips, so a long package used to push "You send" out of reach */
+body .modal-scrim > .modal-card.tac { max-width: 560px; }
 .tac-body { display: grid; gap: 10px; font-size: 13.5px; line-height: 1.45; }
 .tac-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .tac-side { min-width: 0; }
@@ -30,10 +32,8 @@
 .tac-side li span { font-size: 11.5px; opacity: 0.8; }
 .tac p { margin: 0; }
 .tac-final { font-weight: 700; }
-.tac-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 14px; }
 @media (max-width: 520px) {
   .tac-grid { grid-template-columns: 1fr; }
-  .tac-actions > button { flex: 1 1 140px; }
 }
 
 /* "BALTIMORE" broke mid-word at 375px: the masthead's 52px floor is wider than a phone. */

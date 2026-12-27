@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 
 import { UnitGrades } from "@/components/UnitGrades";
@@ -46,7 +47,8 @@ export function UnitGradesDock({ teamCode }: { teamCode: string | null | undefin
 
 function Drawer({ teamCode, onClose }: { teamCode: string; onClose: () => void }) {
   const ref = useDialog(onClose);
-  return (
+  // on <body>, like the Methodology drawer: inside <main> the phone's sticky top bar covered its Close button
+  return createPortal(
     <div className="unitgrades-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="unitgrades-drawer" role="dialog" aria-modal="true" aria-label="Unit grades" ref={ref}>
         <div className="unitgrades-head">
@@ -59,6 +61,7 @@ function Drawer({ teamCode, onClose }: { teamCode: string; onClose: () => void }
           <UnitGrades teamCode={teamCode} />
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

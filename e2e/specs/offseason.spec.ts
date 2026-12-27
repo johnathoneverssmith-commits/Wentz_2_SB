@@ -88,6 +88,31 @@ async function expectChampionOnHistoryScreen(page: Page, l: League, season: numb
   await expect(page.locator("main"), `League History: ${season}'s champion`).toContainText(new RegExp(`Champions\\s*${season}\\s*${name}\\s*over\\s*${champ.runnerUp}`));
 }
 
+/** On the narrowest phone the rookie board's rows are compact, and neither the star nor the buttons sit on the scouting text. */
+async function expectCompactProspects(page: Page): Promise<void> {
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 844 });
+  const rows = await page.locator(".draft-avail tbody tr").evaluateAll((trs) => trs.map((tr) => {
+    const star = tr.querySelector("td.name > button[aria-pressed]")!.getBoundingClientRect();
+    const text = document.createTreeWalker(tr.querySelector("td.name")!, NodeFilter.SHOW_TEXT);
+    let covered = false;
+    for (let n = text.nextNode(); n; n = text.nextNode()) {
+      if (n.parentElement!.closest("button")) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      covered ||= Array.from(range.getClientRects()).some((r) => r.width > 0 && r.right > star.left && r.left < star.right && r.bottom > star.top && r.top < star.bottom);
+    }
+    return { covered, star: Math.min(star.width, star.height), height: tr.getBoundingClientRect().height };
+  }));
+  expect(rows.length).toBeGreaterThan(20);
+  expect(rows.filter((r) => r.covered), "the star covers no text").toEqual([]);
+  expect(Math.min(...rows.map((r) => r.star))).toBeGreaterThanOrEqual(44);
+  expect(Math.max(...rows.map((r) => r.height))).toBeLessThan(200);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/rookie-320.png` });
+  await page.setViewportSize(desktop);
+}
+
 test.describe("the offseason", () => {
   test.use({ fixtureName: "end-of-season" });
 
@@ -157,6 +182,7 @@ test.describe("the offseason", () => {
       if (now.stage !== "offseasonDraft") break;
       const overlay = page.getByRole("dialog").filter({ hasText: "on the clock" });
       if (await overlay.isVisible()) await overlay.click();
+      if (i === 0) await expectCompactProspects(page);
       const button = page.getByRole("button", { name: /^Draft / }).first();
       const name = (await button.evaluate((el) => el.getAttribute("aria-label") ?? el.textContent ?? "")).trim().replace(/^Draft /, "");
       const before = now.draft!.results.length;

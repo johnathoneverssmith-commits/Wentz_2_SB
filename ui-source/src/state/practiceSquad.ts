@@ -109,6 +109,16 @@ export function promoteFromPracticeSquad(s: LeagueState, p: Player): ContractMov
   if (!check.ok) return check;
   const team = practiceSquadTeam(p)!;
   p.nfl_team = team;
+  // a man extended while on the squad has a real deal: only this year's squad pay becomes active pay
+  const c = p.contract;
+  if (c && c.years_remaining > 1) {
+    const pay = Math.round(ACTIVE_MINIMUM_M * marketScale(s) * 10) / 10;
+    const raise = Math.max(0, pay - (c.cap_hit_by_year[0] ?? 0));
+    c.cap_hit_by_year[0] = Math.round(((c.cap_hit_by_year[0] ?? 0) + raise) * 10) / 10;
+    if (c.salary_by_year) c.salary_by_year[0] = Math.round(((c.salary_by_year[0] ?? 0) + raise) * 10) / 10;
+    c.total_value = Math.round(c.cap_hit_by_year.reduce((a, b) => a + b, 0) * 10) / 10;
+    return { ok: true };
+  }
   p.contract = {
     team_id: team,
     years_remaining: 1,

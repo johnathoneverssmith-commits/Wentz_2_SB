@@ -24,6 +24,64 @@
   font: 900 26px/1 var(--gd-display);
   text-transform: uppercase;
 }
+/* the week's game is played and not yet watched */
+.hub-gd .hub-waiting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.hub-gd .hub-waiting-actions button {
+  flex: 1 1 200px;
+  min-height: 52px;
+  border-radius: 0;
+}
+/* what's at stake, at the top of the hub in a game week */
+.hub-gd .hub-stakes {
+  margin: 0;
+  padding: 14px 20px 6px;
+  border: 2px solid var(--gd-rule);
+  background: var(--gd-card);
+}
+.hub-gd .hub-stakes .msection {
+  margin: 0;
+  color: var(--gd-ink);
+  font: 900 26px/1 var(--gd-display);
+  letter-spacing: 0;
+}
+.hub-gd .hub-stakes .stakes-row p {
+  font-size: 16px;
+}
+.hub-gd .hub-stakes .stakes-row small {
+  color: var(--gd-mute);
+  font-size: 14px;
+}
+@media (max-width: 760px) {
+  /* tight, so the button under it stays on the first screen */
+  .hub-gd .hub-stakes {
+    margin-bottom: -4px;
+    padding: 5px 12px 1px;
+  }
+  .hub-gd .hub-stakes .msection {
+    font-size: 21px;
+  }
+  .hub-gd .hub-stakes .stakes-row {
+    gap: 9px;
+    padding: 2px 0;
+  }
+  .hub-gd .hub-stakes .stakes-row p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+}
+.hub-gd .hub-stakes .stakes-rest summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
 .hub-gd .readiness-top span,
 .hub-gd .readiness-held {
   color: var(--gd-mute);

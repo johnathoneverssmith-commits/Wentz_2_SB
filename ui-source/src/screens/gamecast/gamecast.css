@@ -35,6 +35,19 @@
   gap: 14px;
 }
 
+/* Game Day's page is light now, and the pale lilac names and cyan tags were chosen
+   for the dark one (about 1.8:1 and 1.5:1 here). Same hues, dark enough to read. */
+.gd .gc {
+  --gc-player: #5f3a94;
+}
+.gd .gc-dtag.special {
+  /* the tag only: a punt drawn on the dark turf keeps the bright one */
+  --gc-special: #0b6468;
+}
+.gd .gc-dtag.against {
+  background: var(--gc-injury);
+}
+
 /* ---- scoreboard ---- */
 .gc-board {
   display: flex;
@@ -208,6 +221,8 @@
   overflow-y: auto;
 }
 .gc-drive {
+  /* a long game scrolls; without this the rows shrank to their min-height and their text ran into the next row */
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 3px 10px;
@@ -388,6 +403,7 @@
 }
 .gc-scrub input[type="range"] {
   flex: 1;
+  min-width: 0;
   accent-color: var(--gc-chalk);
 }
 .gc-count {
@@ -396,6 +412,8 @@
   color: var(--ink-faint);
   font-variant-numeric: tabular-nums;
   min-width: 52px;
+  flex: none;
+  white-space: nowrap;
   text-align: right;
 }
 .gc-transport select {
@@ -539,6 +557,11 @@
 /* A phone: the middle block kept its 120px and the home side's score slid
    under it ("GB (" beside PRE-GAME). Tighten everything instead. */
 @media (max-width: 480px) {
+  /* beside three buttons the scrubber had no room, and "160 / 160" wrapped past the panel's edge */
+  .gc-scrub {
+    order: 1;
+    flex-basis: 100%;
+  }
   .gc-side {
     gap: 7px;
     padding: 10px 10px;

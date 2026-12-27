@@ -62,7 +62,7 @@ export interface InboxFacts {
   openSeats: number;
   capUsed: number;
   capTotal: number;
-  /** Dead money: on the books, but it can't make a roster illegal. */
+  /** This year's dead money, already inside `capUsed` (it counts toward legality: `capBooked`). */
   capDead: number;
   rosterCount: number;
   stage: string;
@@ -374,16 +374,15 @@ export function itemsFor(facts: InboxFacts): InboxItem[] {
 
   // an illegal roster gets fixed for you at the gate, which is worse than
   // fixing it yourself — so say so while there's still time
-  // legality is the contracts; dead money shrinks room but can't make a roster illegal
-  const contracts = facts.capUsed - facts.capDead;
+  // the same sum the check-in gate uses (`capBooked`): contracts plus this year's dead money
   // the two free-agency summaries are where the roster has to be legal before
   // you can check in — "before the preseason" / "once the season starts" was
   // wrong there, and the item sat at the bottom as a whenever
   const reconciling = facts.stage === "freeAgencySummary" || facts.stage === "midseasonFreeAgencySummary";
-  if (facts.capTotal > 0 && contracts > facts.capTotal) {
+  if (facts.capTotal > 0 && facts.capUsed > facts.capTotal + 1e-6) {
     items.push({
       kind: "roster",
-      title: `You're $${(contracts - facts.capTotal).toFixed(1)}M over the cap.`,
+      title: `You're $${(facts.capUsed - facts.capTotal).toFixed(1)}M over the cap.`,
       detail: reconciling
         ? "Get under it — or let your staff do it — before you can check in."
         : "Release, restructure or trade before the preseason, or your staff will.",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Footer } from "@/components/primitives";
@@ -109,10 +109,21 @@ export function GamePlanScreen() {
   const [plan, setPlan] = useState<GamePlan>(saved);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const status = useRef<HTMLSpanElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
 
-  // pick up a plan saved elsewhere (another device, online) when nothing is being edited
-  useEffect(() => setPlan(saved), [saved]);
-  const dirty = JSON.stringify(plan) !== JSON.stringify(saved);
+  // Pick up a plan saved elsewhere (another device, online) when nothing is being edited. Compared by its dials, not
+  // by object: online, every league refresh (another GM's move, a refused save) is a new object holding the same plan,
+  // and resetting on that threw away whatever the GM was in the middle of setting.
+  const savedKey = JSON.stringify(saved);
+  const loaded = useRef({ code, key: savedKey });
+  useEffect(() => {
+    const was = loaded.current;
+    loaded.current = { code, key: savedKey };
+    if (was.code !== code) setPlan(saved);
+    else if (was.key !== savedKey) setPlan((p) => (JSON.stringify(p) === was.key ? saved : p));
+  }, [savedKey, code]);
+  const dirty = JSON.stringify(plan) !== savedKey;
   const set = (patch: Partial<GamePlan>) => {
     setNote(null);
     setPlan((p) => cleanPlan({ ...p, ...patch }));
@@ -227,7 +238,7 @@ export function GamePlanScreen() {
             display={plan.twoPoint === 0 ? "kick it" : signed(plan.twoPoint)}
             low="kick unless a tie is on the line"
             high="go whenever it makes sense"
-            note="At zero the team kicks every time. Higher goes for two where the chart says to (down 2, 5 or 10; up 1, 5 or 8, late in the game), then more and more often in the second half. It never goes for two with a big lead, and in the last two minutes the situation decides, not this."
+            note="At zero the team kicks every time, even down 2 at the very end. Higher goes for two where the chart says to (down 2, 5 or 10; up 1, 5 or 8, late in the game), then more and more often in the second half. It never goes for two with a big lead. At any setting but zero, the situation alone decides in the last two minutes."
           />
         </Group>
 
@@ -327,14 +338,14 @@ export function GamePlanScreen() {
 
       <PlanLab plan={plan} />
 
-      <Footer>
-        <span className="gdy-plan-status">
+      {/* Sixteen dials is a long page and Save was at the very end of it. The bar stays at the bottom of the screen while
+          the dials scroll, and comes to rest above the footer. What saving did is said beside the button that did it. */}
+      <div className="gdy-savebar">
+        <span className="gdy-plan-status" role="status" ref={status} tabIndex={-1}>
           {note ?? (isDefaultPlan(plan) ? "This is the standard plan: the game as it's always been played." : dirty ? "Unsaved changes." : "Saved. It applies to every game from the next one simulated.")}
         </span>
-        <button type="button" disabled={isDefaultPlan(plan)} onClick={() => setPlan(cleanPlan(DEFAULT_PLAN))}>
-          Reset to standard
-        </button>
         <button
+          ref={saveButton}
           type="button"
           className="btn-primary"
           disabled={!dirty || busy}
@@ -343,10 +354,21 @@ export function GamePlanScreen() {
             void actions
               .saveGamePlan(plan)
               .then((r) => setNote(r.ok ? "Saved. It applies to every game from the next one simulated." : (r.reason ?? "Couldn't save the plan.")))
-              .finally(() => setBusy(false));
+              .finally(() => {
+                setBusy(false);
+                // Save is disabled once it has worked, which drops the keyboard back to the top of the page
+                const at = document.activeElement;
+                if (!at || at === document.body || at === saveButton.current) status.current?.focus({ preventScroll: true });
+              });
           }}
         >
           Save plan
+        </button>
+      </div>
+
+      <Footer>
+        <button type="button" disabled={isDefaultPlan(plan)} onClick={() => set(DEFAULT_PLAN)}>
+          Reset to standard
         </button>
         <button type="button" onClick={() => nav("/hub")}>
           Back to hub

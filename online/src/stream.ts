@@ -271,6 +271,11 @@ export async function revalidateWatchers(leagueId?: string): Promise<number> {
   return closed;
 }
 
+/** The server is stopping (`lifecycle.ts`): every stream ends, and each client reconnects to whatever answers next. */
+export function closeAllWatchers(): void {
+  for (const w of watched.values()) for (const watcher of [...w.watchers]) watcher.res.end();
+}
+
 /** One session logged out: its streams end now (other processes catch it at their next heartbeat, via the revocation table). */
 export function closeWatchersOfSession(jti: string): number {
   let closed = 0;
