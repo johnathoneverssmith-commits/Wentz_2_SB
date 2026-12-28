@@ -1,0 +1,157 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import type { LeagueState } from "@/domain";
+import { checkpointToken } from "@/state/seasonSegments.ts";
+
+import { pool, withLeague } from "../src/db.js";
+import { claimTeam, createOnlineLeague, leaveLeague } from "../src/leagues.js";
+import { readyUp } from "../src/phases.js";
+import { runBlockJob } from "../src/blockJobs.js";
+import { enableFantasy, enroll, fantasyView, humanPick, onNflCommit, processCheckpoints, reconcileBlock, setAutopilot, settleDraft, startDraft, submitLineup, withdraw } from "../src/fantasy/store.js";
+import type { BlockJournal } from "../src/fantasy/journal.js";
+import { REWARDS_APPROVED } from "../src/fantasy/rewards.js";
+import { advanceCursor, currentSeasonFacts, currentWeekFacts, getCursor, leaguesWithUnread, readEvents, weekFactHistory } from "../src/fantasy/facts.js";
+import { unavailableReason } from "../src/fantasy/lineup.js";
+import { TOTAL_PICKS, countsOf, validateLineup } from "../src/fantasy/rules.js";
+import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
+
+/**
+ * Fantasy football against a real PostgreSQL (CI's is 16; locally, native 16 too — not PGlite).
+ * Real evidence: the league is created through the server's own functions, and the regular season is entered
+ * and advanced through the real `readyUp`, which simulates real games with the real engine inside the real
+ * league transaction (and so through the fantasy hook).
+ */
+const url = process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL;
+let reachable = false;
+const stamp = Date.now();
+const TEAMS = ["KC", "BUF", "GB", "DAL", "SF", "NE", "MIA", "NYJ", "DEN", "SEA", "LAR", "PHI"];
+const madeLeagues: string[] = [];
+const madeUsers: string[] = [];
+
+interface Fixture { leagueId: string; users: string[]; gms: string[] }
+
+async function makeLeague(tag: string, humans: number): Promise<Fixture> {
+  const users = Array.from({ length: humans }, (_, i) => `fb_${tag}_${i}_${stamp}`);
+  for (const u of users) {
+    await pool.query(`INSERT INTO users (id, name, name_folded, password_hash, password_salt) VALUES ($1, $1, $1, 'x', 'y') ON CONFLICT DO NOTHING`, [u]);
+    madeUsers.push(u);
+  }
+  const { leagueId } = await createOnlineLeague(users[0]!, { name: `Fantasy ${tag}`, humanSlots: 12, config: { fantasyDraft: false } as never });
+  madeLeagues.push(leagueId);
+  const gms: string[] = [];
+  for (let i = 0; i < humans; i++) gms.push((await claimTeam(leagueId, users[i]!, TEAMS[i]!)).gmId);
+  return { leagueId, users, gms };
+}
+
+async function setStage(leagueId: string, stage: string) {
+  await pool.query(`UPDATE league_state SET state = jsonb_set(state, '{stage}', to_jsonb($2::text)), stage = $2 WHERE league_id = $1`, [leagueId, stage]);
+}
+const journals = async (leagueId: string): Promise<Record<string, BlockJournal>> =>
+  Object.fromEntries((await pool.query<{ block_first: number; entry: BlockJournal }>(`SELECT block_first, entry FROM fantasy_journal WHERE league_id = $1 ORDER BY block_first`, [leagueId])).rows.map((r) => [String(r.block_first), r.entry]));
+const fantasyKeys = (s: object) => Object.keys(s).filter((k) => /^fantasy(Football|Journal|Capture)/.test(k));
+const readState = async (leagueId: string) => (await pool.query<{ state: LeagueState }>(`SELECT state FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.state;
+const versionOf = async (leagueId: string) => (await pool.query<{ version: string }>(`SELECT version FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.version;
+
+async function advance(fx: Fixture, expectStage: string) {
+  const s = await readState(fx.leagueId);
+  return readyUp(fx.leagueId, fx.gms[0]!, true, expectStage, { leagueId: fx.leagueId, userId: fx.users[0]!, teamCode: TEAMS[0]!, gmId: fx.gms[0]! }, checkpointToken(s) ?? undefined);
+}
+const revealThrough = async (fx: Fixture, i: number, week: number) => {
+  // the reveal marker the real reveal action writes (`markRevealed`), set the way a GM watching weeks 1..week would
+  const s = await readState(fx.leagueId);
+  s.reveal ??= { preseasonWeek: {}, regularWeek: {}, playoffRounds: {}, step: {} };
+  s.reveal.regularWeek[fx.gms[i]!] = week;
+  await pool.query(`UPDATE league_state SET state = $2 WHERE league_id = $1`, [fx.leagueId, JSON.stringify(s)]);
+};
+
+type View = Record<string, any>;
+const view = (fx: Fixture, i = 0, week?: number) => fantasyView(fx.leagueId, fx.users[i]!, week) as Promise<View>;
+
+async function humanDraftTurn(fx: Fixture): Promise<boolean> {
+  await settleDraft(fx.leagueId); // AI turns and an absent owner's turns are made first, as a real read would
+  const v = await view(fx, 0);
+  if (v.status !== "drafting") return false;
+  // whoever is on the clock, if human, picks the best-looking legal player through the real pick path
+  const idx = fx.users.findIndex((u) => `u-${u}` === v.draft.onClock?.teamId);
+  if (idx < 0) return false;
+  const mine = await view(fx, idx);
+  const counts = countsOf(mine.draft.picks.filter((p: any) => p.teamId === mine.draft.onClock.teamId).map((p: any) => p.position));
+  const { pickIsLegal } = await import("../src/fantasy/rules.js");
+  const held = mine.draft.picks.filter((p: any) => p.teamId === mine.draft.onClock.teamId).length;
+  const choice = [...mine.draft.available].sort((a: any, b: any) => b.projection - a.projection).find((p: any) => pickIsLegal(counts, held, p.position).ok)!;
+  await humanPick(fx.leagueId, fx.users[idx]!, choice.id, v.draft.pickNo);
+  return true;
+}
+
+beforeAll(async () => {
+  if (!url) return requireDatabaseInCi("DATABASE_URL is not set");
+  const attempt = await prepareDatabase(pool);
+  reachable = attempt.reachable;
+  if (!attempt.reachable) return requireDatabaseInCi(`The database could not be reached: ${attempt.failure}`);
+}, 60_000);
+
+afterAll(async () => {
+  if (reachable) {
+    for (const id of madeLeagues) await pool.query(`DELETE FROM leagues WHERE id = $1`, [id]).catch(() => {});
+    for (const u of madeUsers) await pool.query(`DELETE FROM users WHERE id = $1`, [u]).catch(() => {});
+  }
+  await pool.end().catch(() => {});
+});
+
+const maybe = (name: string, fn: () => Promise<void>, timeout = 120_000) =>
+  it(url ? name : `${name} — SKIPPED, no DATABASE_URL`, async () => {
+    if (!reachable) return;
+    await fn();
+  }, timeout);
+
+
+const SUPPORTED = ["passYds", "passTd", "passInt", "rushYds", "rushTd", "rec", "recYds", "recTd"] as const;
+const BLOCKS: [number, number][] = [[1, 4], [5, 9], [10, 13], [14, 18]];
+
+/** What a real transaction that plays several blocks does: the jobs run one after another on one document, then it commits (and the hook runs). */
+async function playBlocksInOneTransaction(fx: Fixture, blocks: [number, number][]) {
+  await withLeague(fx.leagueId, async (loaded) => {
+    for (const [from, to] of blocks) runBlockJob(loaded.state, { kind: "block", phase: "REG", from, to });
+    return { result: null, state: loaded.state };
+  }, { actorUserId: fx.users[0]! });
+}
+const supportedOf = (s: any) => Object.fromEntries(SUPPORTED.map((k) => [k, s?.[k] ?? 0]));
+const weekRows = async (leagueId: string) => (await pool.query<{ week: number; player_id: string; stats: Record<string, number> }>(`SELECT week, player_id, stats FROM fantasy_week_stats WHERE league_id = $1 ORDER BY week, player_id`, [leagueId])).rows;
+
+describe("agent C probe: two real fantasy seasons in one league", () => {
+  maybe("season 2 keeps season 1, restarts clean, and its events are all appended", async () => {
+    const fx = await makeLeague("two", 2);
+    const run = async () => {
+      await setStage(fx.leagueId, "preseason");
+      await enableFantasy(fx.leagueId, fx.users[0]!, true);
+      for (const u of fx.users) await enroll(fx.leagueId, u);
+      await playBlocksInOneTransaction(fx, BLOCKS);
+    };
+    await run();
+    const s1 = await readState(fx.leagueId);
+    const e1 = await readEvents(fx.leagueId, 0, 500);
+    const w1 = await currentWeekFacts(fx.leagueId);
+    console.log("season1", s1.season, e1.length, [...new Set(e1.map((e) => e.kind))], w1.length);
+    // next season, as the rollover leaves it: a new number and no games
+    s1.season += 1;
+    s1.games = [];
+    await pool.query(`UPDATE league_state SET state = $2, season = $3 WHERE league_id = $1`, [fx.leagueId, JSON.stringify(s1), s1.season]);
+    await setStage(fx.leagueId, "preseason");
+    await enableFantasy(fx.leagueId, fx.users[0]!, true);
+    const fresh = await view(fx, 0);
+    console.log("fresh view", fresh.status, fresh.standings?.length, fresh.matchups?.length);
+    for (const u of fx.users) await enroll(fx.leagueId, u);
+    await playBlocksInOneTransaction(fx, BLOCKS);
+    const e2 = await readEvents(fx.leagueId, 0, 500);
+    const w2 = await currentWeekFacts(fx.leagueId);
+    console.log("season2", e2.length, e2.map((e) => e.seq).every((q, i) => q === i + 1), [...new Set(e2.map((e) => e.season))], w2.length);
+    expect(e2.slice(0, e1.length).map((e) => e.eventId)).toEqual(e1.map((e) => e.eventId));
+    expect(e2.length).toBe(2 * e1.length);
+    expect(w2.length).toBe(2 * w1.length);
+    const done = (await pool.query(`SELECT status, season, completed_at, season_revision FROM fantasy_leagues WHERE league_id = $1`, [fx.leagueId])).rows[0];
+    console.log(done);
+    expect(done.completed_at).not.toBeNull();
+    const facts = await currentSeasonFacts(fx.leagueId);
+    console.log("season facts", facts.length, [...new Set(facts.map((f) => f.season))]);
+  }, 900_000);
+});

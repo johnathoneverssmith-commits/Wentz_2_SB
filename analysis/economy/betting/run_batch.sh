@@ -19,6 +19,7 @@ case "$2" in
 esac | xargs -P "$(nproc)" -n 7 bash -c '
   arm=$0 pool=$1 reps=$2 talent=$3 window=$4 extra=$5 seed=$6
   [ "$extra" = - ] && extra=
+  [ -s '"$OUT"'/"$arm-$seed.json" ] && exit 0   # one seed per file, written when it is complete: rerunning resumes
   if [ "$pool" = full ]; then export NFL_POOL_PATH='"$FULL"'; else unset NFL_POOL_PATH; fi
   npx tsx --tsconfig online/tsconfig.json analysis/economy/betting/calibrate.mjs \
     --seeds "$seed" --reps "$reps" --talent "$talent" --window "$window" $extra --out '"$OUT"'/"$arm-$seed.json" 2>&1 | grep -v "^engine:" || true
