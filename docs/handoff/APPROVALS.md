@@ -49,6 +49,9 @@ season-length normalization; weekly reward lineup eligibility; participation bon
 
 ## Pending owner decisions
 
+- R167-1, before any market opens: a running season stays off betting until its next preseason (C's recommendation), or
+  the commissioner may switch it off while the season has no draft or bet.
+
 - Betting odds (CAL-1): keep every production market off (C's recommendation). Should B correct the pricing, or is the
   playthrough acceptable with points-only odds that can be beaten by always taking overs and underdogs?
 

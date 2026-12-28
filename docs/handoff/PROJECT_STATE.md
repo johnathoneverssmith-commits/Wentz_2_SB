@@ -68,6 +68,9 @@ A's recommended smallest set (football and fantasy, betting off):
 #167 is left out: the commissioner can turn fantasy on per league without it, and its review is unfinished. #169 + #166
 without #167 has not itself been rehearsed. Not tested: Render, Neon latency, browsers at 0.1 CPU, rollback.
 
+[#170](https://github.com/johnathoneverssmith-commits/Wentz_2_SB/pull/170) is B's draft **for CI only, do not merge**: the combined head (#166 + #167 + #169, `9cb15f63`), CI running when
+checked. It does not test the recommended set without #167. Rolling back #169 would bring the fantasy delete back.
+
 Older open PRs, not on the playthrough path: #145, #137 (conflicts and plays unpressed rounds; the audit recommends
 closing), #135, #107, #106, #105, #94, #83, #10, #9, #8, #6, #3. None were changed.
 

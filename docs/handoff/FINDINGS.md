@@ -35,7 +35,9 @@ Also: `consumeLeague` has no production runner and would back-pay from cursor 0 
 | C166-1 | With #166 and betting on, the betting window and draft stay open while the block is played, even after "close betting and advance". Decide before betting is activated | C's probe and code reading; draft picks during a run not exercised | B / C |
 | C166-2 | With #166, a press that did not move the league can be reported as moved if a GM withdraws "ready" mid-run | probe (server), code reading (client) | B / C |
 | C166-3 | With #166, membership changes, seat claims and trade offers are also refused (423) while a block plays | code reading | B / C |
-| REV-167 | #167 review stopped, unfinished, no verdict. Code reading: F1 stops writing new exclusions (old rows stay), F6 addressed for a due draft, F2 and F7 unchanged, F3's delete predates it. F2/F3 not reproduced there | open | C / B |
+| REV-167 | Independent review of #167 at `eccbcab4` | **done**: conditionally ready as code; merging it turns fantasy on for every new league. `docs/review/agent-c/PR167_REVIEW.md` on `claude/funny-pascal-7pz3rz` (`53abb711`; its test section was not yet filled in) | C / B |
+| R167-1 | **High before any betting market is opened**: with #167 a league made while betting is off stores betting on, so opening markets mid-season holds the next block and cannot be switched off until preseason | C's probe at `eccbcab4`; not reproduced by B | B / C |
+| R167-4 | With #167, a window whose board cannot be filled gives no draft and no allowance installment | code reading | B / C (policy: A) |
 | R169-1 | #167 conflicts with #169 in `fantasy/store.ts`; taking #167's text brings F3 back. Keep #169's in-place reset and run `side-games-integrity.test.ts` on the merged tree | trial merge | B / C |
 | R169-2 | After #169, if every fantasy commit hook from rollover to kickoff fails, an enrolled competition no longer moves into the new season | code reading | B / C |
 | R169-3 | With history kept, a first reward consumer starting at cursor 0 would pay every past season. Decide the start cursor before rewards | code reading | B / C |
