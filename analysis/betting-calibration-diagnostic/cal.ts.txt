@@ -1,0 +1,39 @@
+// DIAGNOSTIC ONLY, not a calibration: quoted probability against this engine's own frequency, on one league's rosters.
+import { MockSimulationService } from "@/sim/MockSimulationService";
+import { emptyReveal } from "@/state/reveal.ts";
+import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "@/state/seed.ts";
+import { TEAMS_BY_CODE } from "@/data/teams";
+import { talentScaleOf } from "@/state/talentImpact.ts";
+import { buildOfferings, futureCandidates, singleCandidates } from "../src/betting/offerings.js";
+import { oddsX100, moneyline, gameBasis, teamStrengths } from "../src/betting/pricing.js";
+import { assertLegAllowed, settleGameLeg } from "../src/betting/rules.js";
+import { simulateBlock } from "../src/blocks.js";
+
+const reps = Number(process.env.REPS ?? 8), base = Number(process.env.BASE ?? 1);
+const s: any = createLeague(4242, { ...DEFAULT_CONFIG, fantasyDraft: false } as never);
+fillRosterGaps(s);
+s.schedule = new MockSimulationService().generateSchedule(s.season, Object.keys(s.teams));
+s.stage = "regularSeason"; s.reveal = emptyReveal(); s.games = [];
+const teams = Object.fromEntries(Object.keys(s.teams).map((c) => [c, { conference: (TEAMS_BY_CODE as any)[c].conference, division: (TEAMS_BY_CODE as any)[c].division }]));
+const input = { leagueId: "diag", season: s.season, players: Object.values(s.players).filter((p: any) => !p.retired && !p.free_agent).map((p: any) => ({ position: p.position, overall: p.overall, nfl_team: p.nfl_team })), schedule: s.schedule.filter((g: any) => g.phase === "REG").map((g: any) => ({ week: g.week, homeTeam: g.homeTeam, awayTeam: g.awayTeam })), teams, talentScale: talentScaleOf(s.config) };
+const win: any = { lockKey: "x", firstWeek: 1, lastWeek: 4, futures: true, closesAt: "" };
+const cands = singleCandidates(input as never, win, new Set(["moneyline", "spread", "total"]));
+const own = ["GB", "KC", "PIT"];
+const ok = (c: any) => own.every((t) => { try { assertLegAllowed(c.leg, { ownTeam: t, excluded: new Map(), teams }); return true; } catch { return false; } });
+const boardOf = (kinds: string[], parlays: boolean, futures: boolean) => buildOfferings([...cands.filter((c) => kinds.includes(c.req.kind)), ...(futures ? futureCandidates(input as never) : [])], 3, "diag", { parlays, futures, takeableByAll: ok });
+const board = boardOf(["moneyline", "spread", "total"], true, true);
+const strengths = teamStrengths(input as never, Object.keys(teams));
+const wins = new Map<string, number>(), games: { m: number; pm: number }[] = [];
+const hit = board.map(() => 0);
+const snapshot = JSON.stringify(s);
+let n = 0;
+for (let r = 0; r < reps; r++) {
+  const t = JSON.parse(snapshot); t.season = base * 1000 + r + 3000; // the season is part of every game seed: a different season is different dice
+  simulateBlock(t, "REG", 1, 4); n++;
+  const g = new Map(t.games.map((x: any) => [`${x.week}:${x.homeTeam}:${x.awayTeam}`, x]));
+  for (const c of cands) { const x: any = g.get(c.game!); if (settleGameLeg(c.leg as never, x) === "won") wins.set(c.key, (wins.get(c.key) ?? 0) + 1); }
+  for (const x of t.games as any[]) if (x.phase === "REG") games.push({ m: x.homeScore - x.awayScore, pm: gameBasis(strengths, x.homeTeam, x.awayTeam).margin });
+  board.forEach((o, i) => { if (o.type !== "future" && o.reqs.every((q: any) => { const c = cands.find((y) => y.req.kind === q.kind && y.req.game === q.game && y.req.side === q.side)!; return settleGameLeg(c.leg as never, g.get(q.game) as never) === "won"; })) hit[i]!++; });
+}
+console.log(JSON.stringify({ n, games, cands: cands.map((c) => [c.req.kind, c.p, wins.get(c.key) ?? 0]), board: board.map((o, i) => [o.tier, o.type, o.p, hit[i]]), onlyML: boardOf(["moneyline"], false, false).map((o) => [o.tier, o.type, +o.p.toFixed(3)]), mlTotParl: boardOf(["moneyline", "total"], true, false).map((o) => [o.tier, o.type, +o.p.toFixed(3)]) }));
+void oddsX100; void moneyline;

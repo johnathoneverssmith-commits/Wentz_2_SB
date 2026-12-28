@@ -1,0 +1,14 @@
+
+full: n=120 blocks, 7680 games; slope actual-on-predicted margin 1.07 (1=right), corr 0.67, resid sd 12.7, ties 0.36%
+moneyline 00s: quoted 5.4 actual 4.6 (7) | 10s: quoted 14.6 actual 12.9 (14) | 20s: quoted 25.4 actual 20.9 (16) | 30s: quoted 33.0 actual 29.8 (12) | 40s: quoted 44.7 actual 49.2 (17) | 50s: quoted 53.5 actual 50.3 (13) | 60s: quoted 65.5 actual 73.8 (17) | 70s: quoted 74.4 actual 77.1 (13) | 80s: quoted 84.4 actual 88.3 (12) | 90s: quoted 93.7 actual 95.1 (7)
+spread 40s: quoted 48.9 actual 48.4 (93) | 50s: quoted 50.4 actual 51.4 (35)
+total 40s: quoted 48.9 actual 48.5 (99) | 50s: quoted 50.3 actual 50.6 (29)
+board 75:parlay q75.0 a90.8 | 75:future q71.6 a? | 75:single q74.9 a64.2 | 50:parlay q50.0 a55.0 | 50:future q51.1 a? | 50:single q50.0 a50.0 | 25:parlay q25.0 a24.2 | 25:future q22.6 a? | 25:single q24.7 a17.5
+ML only [[75,"single",0.749],[75,"single",0.742],[75,"single",0.767],[50,"single",0.498],[50,"single",0.51],[50,"single",0.511],[25,"single",0.247],[25,"single",0.245],[25,"single",0.264]]
+ML+total+parlay [[75,"parlay",0.75],[75,"single",0.749],[75,"single",0.742],[50,"parlay",0.5],[50,"single",0.5],[50,"single",0.5],[25,"parlay",0.25],[25,"single",0.247],[25,"single",0.245]]
+
+samp: n=120 blocks, 7680 games; slope actual-on-predicted margin 0.39 (1=right), corr 0.32, resid sd 12.4, ties 0.42%
+moneyline 00s: quoted 5.4 actual 24.9 (7) | 10s: quoted 14.6 actual 33.9 (14) | 20s: quoted 25.4 actual 39.7 (16) | 30s: quoted 33.0 actual 39.4 (12) | 40s: quoted 44.7 actual 51.9 (17) | 50s: quoted 53.5 actual 47.1 (13) | 60s: quoted 65.5 actual 61.2 (17) | 70s: quoted 74.4 actual 58.7 (13) | 80s: quoted 84.4 actual 66.1 (12) | 90s: quoted 93.7 actual 75.0 (7)
+spread 40s: quoted 48.9 actual 49.9 (93) | 50s: quoted 50.4 actual 47.6 (35)
+total 40s: quoted 48.9 actual 49.2 (99) | 50s: quoted 50.3 actual 49.2 (29)
+board 75:parlay q75.0 a50.0 | 75:future q71.6 a? | 75:single q74.9 a55.0 | 50:parlay q50.0 a33.3 | 50:future q51.1 a? | 50:single q50.0 a35.8 | 25:parlay q25.0 a18.3 | 25:future q22.6 a? | 25:single q24.7 a34.2
