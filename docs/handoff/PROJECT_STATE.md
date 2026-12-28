@@ -53,6 +53,21 @@ for the merged head (CI `test` and both browser jobs passed on `ee88b3c9`; `a452
 no open bets or reserved stakes left. The 0.1 CPU run was still in progress. With the full pool the server needs a memory
 limit to survive 512 MB (CAP-2).
 
+## Production-change proposal (awaiting the owner; nothing applied)
+
+B's full version: `docs/review/agent-b/READINESS.md` on `claude/playthrough-integ` (`db56d0bc`). B reports the 3-account
+season passing locally at 0.1 CPU / 512 MB with the heap cap and full pool (38 min, peak 436 MB, one run).
+
+A's recommended smallest set (football and fantasy, betting off):
+1. Merge #169 (new table `betting_season_records`). Each merge deploys.
+2. Merge #166 (new table `block_runs`).
+3. Before creating the league, set `NODE_OPTIONS=--max-old-space-size=256` and
+   `NFL_POOL_PATH=ui-source/src/data/pool-2026.json`; confirm `/version` shows the full player count. Existing leagues
+   change results and stored replays retire.
+
+#167 is left out: the commissioner can turn fantasy on per league without it, and its review is unfinished. #169 + #166
+without #167 has not itself been rehearsed. Not tested: Render, Neon latency, browsers at 0.1 CPU, rollback.
+
 Older open PRs, not on the playthrough path: #145, #137 (conflicts and plays unpressed rounds; the audit recommends
 closing), #135, #107, #106, #105, #94, #83, #10, #9, #8, #6, #3. None were changed.
 
