@@ -33,7 +33,8 @@ Also: `consumeLeague` has no production runner and would back-pay from cursor 0 
 | C166-1 | With #166 and betting on, the betting window and draft stay open while the block is played, even after "close betting and advance". Decide before betting is activated | C's probe and code reading; draft picks during a run not exercised | B / C |
 | C166-2 | With #166, a press that did not move the league can be reported as moved if a GM withdraws "ready" mid-run | probe (server), code reading (client) | B / C |
 | C166-3 | With #166, membership changes, seat claims and trade offers are also refused (423) while a block plays | code reading | B / C |
-| REV-167 | #167 review interrupted; open questions: rollover history, stranded stakes, what a pool switch does to replays | open | C / B |
+| REV-167 | #167 review stopped, unfinished, no verdict. Code reading: F1 stops writing new exclusions (old rows stay), F6 addressed for a due draft, F2 and F7 unchanged, F3's delete predates it. F2/F3 not reproduced there | open | C / B |
+| REPLAY-1 | Changing `NFL_POOL_PATH` changes the engine stamp: games with stored replay inputs refuse to replay (scores remain); older games might replay differently | code reading | B / C |
 | INT-1 | #166 and #167 conflict (`online/schema.sql`, `risk-map.json`) and have never been tested together | conflict confirmed by trial merge | B / C |
 | BET-1 | On master a due betting window can be skipped if nobody opens the betting page before the block press. In the rehearsal, open it before each press | from #167's text, not reproduced | B / C |
 

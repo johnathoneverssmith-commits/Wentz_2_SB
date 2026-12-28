@@ -11,7 +11,6 @@ only after their artifacts and ownership are safely transferred; keep the coordi
 | Session | What would be lost or is missing | Needed first |
 |---|---|---|
 | Economy designer, `session_01UpTx1ry9yabR2M3qoL9kcN` | **uncommitted** edits to `docs/points_economy_design.md` and `docs/points_economy_model.py` | bundled request 2 |
-| Default-on / #167, `session_01UpTx1qjEJPfQo2kw9aHX5E` | interrupted review; calibration scripts in its scratch space | bundled request 3, or Agent C takes over |
 
 ## Can be archived once the owner accepts this record
 
@@ -45,6 +44,6 @@ Design Steps 2–3 also needs an ownership decision.
 |---|---|---|
 | Design steps 2–3 | push its unpushed work to its own branch, then pause | **done**: `679c5255` on `claude/dazzling-johnson-hqy1gz`, checked on the remote. Its work is safe; PR #168 is now open; archive once it is decided who follows its checks and reviews |
 | Economy designer | push its two edited documents to its own branch, or send the diff | 2026-12-28: not committed (needs the owner's authorization in that session); sent the diff. The coordinator applied it to `88598391` in scratch space and both file hashes matched (`038694c5`, `3671f26f`). The patch was sent to the owner; **archive after the owner has downloaded it** |
-| Default-on / #167 | review state, scripts, running processes | waiting |
+| Default-on / #167 | review state, scripts, running processes | **done**: handoff received, nothing running; diagnostic at `7e61871c` on `claude/betting-calibration-diagnostic`. Unfinished reproduction tests may be discarded. Can be archived |
 | Balance analyst | push the raw probe tarball to its own branch | **done**: `a44e9669` on `claude/dreamy-wozniak-ksdsf9`, sha256 verified by the coordinator. Can be archived |
 | Lead 3 | push the timing runs to its own branch | **done**: `6aabd0f0` (`docs/audit/render-settings-check/`) and gate register `e63a45c2` on `claude/cool-shannon-qzwiol`, both checked on the remote. Can be archived |
