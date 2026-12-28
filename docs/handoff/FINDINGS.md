@@ -9,13 +9,13 @@ The wallet owner found all of F1–F7 present on master `5c9d145` (2026-12-27).
 
 | ID | Severity | Defect | Evidence | Owner / reviewer |
 |---|---|---|---|---|
-| F2 | Medium, fix first | A season that cannot be finalized strands reserved stakes | reproduced (injected fault) | B / C |
-| F3 | Medium before rewards, fix first | Enabling fantasy next season deletes prior fantasy tables and outbox, including unpaid reward events (`online/src/fantasy/store.ts`) | reproduced | B / C |
+| F2 | Medium | A season that cannot be finalized strands reserved stakes | reproduced by B; fix in draft #169 (`a4521697`), awaiting C's review | B / C |
+| F3 | Medium before rewards | Enabling fantasy next season deletes prior fantasy tables and outbox; event dedupe keys also lack the season | reproduced by B; fix in draft #169 (`a4521697`), awaiting C's review | B / C |
 | F1 | Medium | Declining the Hooded Figure records a season-long own-team betting exclusion | read by the verifier; #167 says it fixes this, not yet verified | B / C |
 | F4 | Low–Medium | No production path to void or correct a bet, though the rules text says corrections re-settle | read | B / C |
 | F5 | Low | Retrying an accepted wager after the window locks errors (charged once) | reproduced | B / C |
 | F6 | Low | An allowance installment is credited only if someone opens betting | read | B / C (policy: A) |
-| F7 | Low | `GET /leagues/:id/fantasy` runs `settleDraft` before the membership check (`online/src/fantasy/routes.ts`) | read, confirmed by two sessions | B / C |
+| F7 | **Higher than first rated**: one non-member request ran a fantasy draft from pick 5 to 120 after a pick clock expired | `GET /leagues/:id/fantasy` runs `settleDraft` before the membership check | reproduced by B; fix in draft #169 (`a4521697`), awaiting C's review | B / C |
 
 Also: `consumeLeague` has no production runner and would back-pay from cursor 0 if enabled. B / C.
 

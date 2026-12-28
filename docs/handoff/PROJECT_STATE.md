@@ -43,6 +43,10 @@ finished the #166 review and is calibrating. Calibration baseline given to C by 
 `ui-source/src/data/pool-2026.json` (sha256 `136d2e5e284d95edad6b32490cf98376fce97570732f6184da57c686fa4660fa`), results
 labelled by pool.
 
+**[#169](https://github.com/johnathoneverssmith-commits/Wentz_2_SB/pull/169)** (draft, `a4521697`, Agent B): fixes F2, F3 and F7; one new table. B reports 311
+tests passed, 1 skipped, locally; CI was still running when checked. It trial-merges cleanly with #166 and **conflicts
+with #167** (`online/src/fantasy/store.ts`, `docs/fantasy_football.md`). Not reviewed.
+
 Older open PRs, not on the playthrough path: #145, #137 (conflicts and plays unpressed rounds; the audit recommends
 closing), #135, #107, #106, #105, #94, #83, #10, #9, #8, #6, #3. None were changed.
 
