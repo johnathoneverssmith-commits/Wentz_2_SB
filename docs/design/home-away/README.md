@@ -49,15 +49,25 @@ the results now. The schedule, stats and other pages are not included.
 Reset and the saved status visible too; new Game Day masthead wording; a 55 px row
 height or a set list of row fields.
 
-## Steps 2 and 3: unapproved concepts
+## Steps 2 and 3: approved to build, except the menu
 
-The prototype shows these. Do not build them from it.
+Step 1 is live. The owner then wrote "proceed w/ steps 2 and 3" and settled what was
+open. Merging and deploying Steps 2 and 3 are not approved.
+
+| Question | The owner's answer |
+|---|---|
+| How a replay opens | Key plays the first time. Every play is one press away, and the last choice is remembered |
+| Playoff race | Games behind only, such as "1.5 games behind Pittsburgh, 2 to play". No playoff scenarios |
+| Menu | Keep today's menu. The five-item menu and phone tab bar are dropped |
 
 - **Step 2:** matchup header, persistent next-step bar, draft needs filters, key plays,
   "What it changed" summary.
-- **Step 3:** five-item menu and phone tab bar, dark game screen, later screens.
-- **Undecided by the owner:** key plays or every play by default, playoff scenarios,
-  and whether the menu may add a click.
+- **Step 3:** dark game screen, then the bracket, results and season-end screens.
+
+The bracket, results and season-end screens were never drawn. They reuse Step 2's parts:
+the matchup header when you have a playoff game, the next-step bar, and "What it changed".
+
+The prototype's line "Beat Cincinnati, and if..." is a playoff scenario, so it is not built.
 
 ## Player review of Step 1
 
