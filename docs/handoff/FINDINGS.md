@@ -1,0 +1,48 @@
+# Findings register (open items)
+
+One implementation owner and one reviewer each. B = Agent B, C = Agent C, A = coordinator. "Reproduced" means a run
+showed it; "read" means from code only. Nothing below has a fix in master unless stated.
+
+## Betting and fantasy (independent review, `claude/affectionate-bohr-f6l9p2` `1ea30bc9`)
+
+The wallet owner found all of F1–F7 present on master `5c9d145` (2026-12-27).
+
+| ID | Severity | Defect | Evidence | Owner / reviewer |
+|---|---|---|---|---|
+| F2 | Medium, fix first | A season that cannot be finalized strands reserved stakes | reproduced (injected fault) | B / C |
+| F3 | Medium before rewards, fix first | Enabling fantasy next season deletes prior fantasy tables and outbox, including unpaid reward events (`online/src/fantasy/store.ts`) | reproduced | B / C |
+| F1 | Medium | Declining the Hooded Figure records a season-long own-team betting exclusion | read by the verifier; #167 says it fixes this, not yet verified | B / C |
+| F4 | Low–Medium | No production path to void or correct a bet, though the rules text says corrections re-settle | read | B / C |
+| F5 | Low | Retrying an accepted wager after the window locks errors (charged once) | reproduced | B / C |
+| F6 | Low | An allowance installment is credited only if someone opens betting | read | B / C (policy: A) |
+| F7 | Low | `GET /leagues/:id/fantasy` runs `settleDraft` before the membership check (`online/src/fantasy/routes.ts`) | read, confirmed by two sessions | B / C |
+
+Also: `consumeLeague` has no production runner and would back-pay from cursor 0 if enabled. B / C.
+
+## Playthrough and hosting
+
+| ID | Item | Status | Owner / reviewer |
+|---|---|---|---|
+| REL-004 | Production uses the 8-player sample pool | **confirmed live** (`referencePlayers: 8`) | B / C |
+| REL-003 | Render start command should change so deploys stop cleanly (`online/DEPLOY.md`) | production setting unverified | B / C |
+| CAP-1 | Instance below the audit's 0.5 CPU minimum | plan unverified | B / C |
+| CAL-1 | Betting odds uncalibrated; with the sample pool a quoted 5% won 25% in #167's diagnostic | author's measurement, not rerun | C / B |
+| UI-1 | Commissioner message says "Nothing changed" when only the reply was lost | Lead 3 report; #166 may change it | B / C |
+| UI-2 | The normal button gives up near 245 s while the server can save until about 270 s | Lead 3 report; same | B / C |
+| REV-166 | #166 has no independent review | open | C / B |
+| REV-167 | #167 review interrupted; open questions: rollover history, stranded stakes, what a pool switch does to replays | open | C / B |
+| INT-1 | #166 and #167 never tested together | open | B / C |
+
+## Economy (analysis, not defects)
+
+Owner C, reviewer B. Findings from the balance analyst (`claude/dreamy-wozniak-ksdsf9` `b2960b25`): paying absent
+managers is the biggest balance lever (inactive mean 1652 against 855); a bet has positive value when the true chance
+exceeds the quoted one by more than the hold allows. Raw probe output is **not in the repository**: it was sent to the
+owner as `economy_probe_raw.tar.gz`, sha256 `73533459c2c1fc9602ba5d3db94205d56f0cdba5f15254a4dbe4cd0037b85aea`.
+Some JSON outputs were not regenerated after later edits.
+
+## Earlier core audit (`docs/audit/combined-report.md`, merged by #164)
+
+Its fixed items are in master. Still open there, backlog unless the rehearsal hits them: PLAY-102, LIFE-8, 9, 10, 17,
+18, 19, 20, 22, REL-011, STRAT-101 to 104, PLAY-105, 107, 108, 109, 110 to 113. Owner B, reviewer C. REL-003 and REL-004
+are listed above.
