@@ -9,14 +9,14 @@ The wallet owner found all of F1–F7 present on master `5c9d145` (2026-12-27).
 
 | ID | Severity | Defect | Evidence | Owner / reviewer |
 |---|---|---|---|---|
-| F2 | Medium | A season that cannot be finalized strands reserved stakes | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready, CI passed; remaining condition is the #167 merge of `store.ts` | B / C |
-| F3 | Medium before rewards | Enabling fantasy next season deletes prior fantasy tables and outbox; event dedupe keys also lack the season | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready, CI passed; remaining condition is the #167 merge of `store.ts` | B / C |
+| F2 | Medium | A season that cannot be finalized strands reserved stakes | reproduced by B; fix in draft #169 (`eca5accf`), reviewed by C: conditionally ready, CI passed; remaining condition is the #167 merge of `store.ts` | B / C |
+| F3 | Medium before rewards | Enabling fantasy next season deletes prior fantasy tables and outbox; event dedupe keys also lack the season | reproduced by B; fix in draft #169 (`eca5accf`), reviewed by C: conditionally ready, CI passed; remaining condition is the #167 merge of `store.ts` | B / C |
 | F1 | Medium | Declining the Hooded Figure records a season-long own-team betting exclusion | read by the verifier; #167 says it fixes this, not yet verified | B / C |
 | F4 | Low–Medium | No production path to void or correct a bet, though the rules text says corrections re-settle | read | B / C |
 | F5 | Low | Retrying an accepted wager after the window locks errors (charged once) | reproduced | B / C |
 | F6 | Low | An allowance installment is credited only if someone opens betting | read | B / C (policy: A) |
-| F8 | Live fantasy on master | A new league's fantasy season never scores: drafted before the season number rolls over, it stays a season behind | reproduced by B's test; fix in draft #169 (`ee88b3c9`, the head C reviewed) | B / C |
-| F7 | **Higher than first rated**: one non-member request ran a fantasy draft from pick 5 to 120 after a pick clock expired | `GET /leagues/:id/fantasy` runs `settleDraft` before the membership check | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready, CI passed; remaining condition is the #167 merge of `store.ts` | B / C |
+| F8 | Live fantasy on master | A new league's fantasy season never scores: drafted before the season number rolls over, it stays a season behind | reproduced by B's test; fix in draft #169 (`eca5accf`, the head C reviewed) | B / C |
+| F7 | **Higher than first rated**: one non-member request ran a fantasy draft from pick 5 to 120 after a pick clock expired | `GET /leagues/:id/fantasy` runs `settleDraft` before the membership check | reproduced by B; fix in draft #169 (`eca5accf`), reviewed by C: conditionally ready, CI passed; remaining condition is the #167 merge of `store.ts` | B / C |
 
 Also: `consumeLeague` has no production runner and would back-pay from cursor 0 if enabled. B / C.
 
@@ -41,6 +41,8 @@ Also: `consumeLeague` has no production runner and would back-pay from cursor 0 
 | R169-1 | #167 conflicts with #169 in `fantasy/store.ts`; taking #167's text brings F3 back. Keep #169's in-place reset and run `side-games-integrity.test.ts` on the merged tree | trial merge | B / C |
 | R169-2 | After #169, if every fantasy commit hook from rollover to kickoff fails, an enrolled competition no longer moves into the new season | code reading | B / C |
 | R169-3 | With history kept, a first reward consumer starting at cursor 0 would pay every past season. Decide the start cursor before rewards | code reading | B / C |
+| TEST-1 | `rewindSeasonStats` clamps week by week, so negative yardage leaves a few hidden yards visible; makes `result-visibility.test.ts` fail now and then. Older than these PRs | reproduced by C | B / C |
+| TEST-2 | `hidden-draws.test.ts` fails about 1 run in 100. Older than these PRs | measured by C | B / C |
 | REPLAY-1 | Changing `NFL_POOL_PATH` changes the engine stamp: games with stored replay inputs refuse to replay (scores remain); older games might replay differently | code reading | B / C |
 | INT-1 | #166 and #167 conflict (`online/schema.sql`, `risk-map.json`) and have never been tested together | conflict confirmed by trial merge | B / C |
 | BET-1 | On master a due betting window can be skipped if nobody opens the betting page before the block press. In the rehearsal, open it before each press | from #167's text, not reproduced | B / C |

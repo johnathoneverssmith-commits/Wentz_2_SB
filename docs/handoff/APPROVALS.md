@@ -49,6 +49,9 @@ season-length normalization; weekly reward lineup eligibility; participation bon
 
 ## Pending owner decisions
 
+- **The playthrough release** (nothing approved yet): merge #169, #166 and #167 in that order (each deploys; #167 turns
+  fantasy on for new leagues), and set the two server variables. Betting and rewards stay off.
+
 - R167-1, before any market opens: a running season stays off betting until its next preseason (C's recommendation), or
   the commissioner may switch it off while the season has no draft or bet.
 

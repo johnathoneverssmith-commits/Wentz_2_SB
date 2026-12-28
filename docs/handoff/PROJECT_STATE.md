@@ -43,7 +43,7 @@ finished the #166 review and is calibrating. Calibration baseline given to C by 
 `ui-source/src/data/pool-2026.json` (sha256 `136d2e5e284d95edad6b32490cf98376fce97570732f6184da57c686fa4660fa`), results
 labelled by pool.
 
-**[#169](https://github.com/johnathoneverssmith-commits/Wentz_2_SB/pull/169)** (draft, `ee88b3c9`, Agent B): fixes F2, F3 and F7; one new table. B reports 311
+**[#169](https://github.com/johnathoneverssmith-commits/Wentz_2_SB/pull/169)** (draft, `eca5accf`, Agent B): fixes F2, F3 and F7; one new table. B reports 311
 tests passed, 1 skipped, locally; CI was still running when checked. It trial-merges cleanly with #166 and **conflicts
 with #167** (`online/src/fantasy/store.ts`, `docs/fantasy_football.md`). **Reviewed by C: conditionally ready**, on CI green
 for the merged head (CI `test` and both browser jobs passed on `ee88b3c9`; `a4521697` had failed on the database-suite list).
@@ -58,18 +58,23 @@ limit to survive 512 MB (CAP-2).
 B's full version: `docs/review/agent-b/READINESS.md` on `claude/playthrough-integ` (`db56d0bc`). B reports the 3-account
 season passing locally at 0.1 CPU / 512 MB with the heap cap and full pool (38 min, peak 436 MB, one run).
 
-A's recommended smallest set (football and fantasy, betting off):
-1. Merge #169 (new table `betting_season_records`). Each merge deploys.
-2. Merge #166 (new table `block_runs`).
-3. Before creating the league, set `NODE_OPTIONS=--max-old-space-size=256` and
-   `NFL_POOL_PATH=ui-source/src/data/pool-2026.json`; confirm `/version` shows the full player count. Existing leagues
-   change results and stored replays retire.
+**Agent C's final verdict** (`docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`, `c3c1c9fb`), build
+`9cb15f63` = master + #169 `eca5accf` + #166 `86cdbcad` + #167 `eccbcab4`: three-GM fantasy and football with betting off
+**conditionally ready**; betting **blocked**; rewards **blocked**. CI passed on that build.
 
-#167 is left out: the commissioner can turn fantasy on per league without it, and its review is unfinished. #169 + #166
-without #167 has not itself been rehearsed. Not tested: Render, Neon latency, browsers at 0.1 CPU, rollback.
+**A's recommendation (revised): take the tested build.** Leaving #167 out, as earlier advised, would ship a combination
+nobody has tested.
+1. Merge #169 (adds `betting_season_records`). Each merge deploys.
+2. Merge #166 (adds `block_runs`).
+3. Merge #167 with the integration branch's resolution of the fantasy conflict (adds `league_side_games`; turns fantasy on
+   for new leagues). B has to push that resolution to #167 and get CI green first.
+4. Before creating the league: `NODE_OPTIONS=--max-old-space-size=256` and
+   `NFL_POOL_PATH=ui-source/src/data/pool-2026.json`; `BETTING_ENABLED` unset. Confirm `/version` shows the full pool.
 
-[#170](https://github.com/johnathoneverssmith-commits/Wentz_2_SB/pull/170) is B's draft **for CI only, do not merge**: the combined head (#166 + #167 + #169, `9cb15f63`), CI running when
-checked. It does not test the recommended set without #167. Rolling back #169 would bring the fantasy delete back.
+With #167, **do not set `BETTING_ENABLED` later without fixing R167-1** (the playthrough league would get betting
+mid-season). Untested: Render, a second season, GMs acting at once, rollback.
+
+[#170](https://github.com/johnathoneverssmith-commits/Wentz_2_SB/pull/170) is B's draft **for CI only, do not merge**: the combined head (`9cb15f63`); CI passed. Rolling back #169 would bring the fantasy delete back.
 
 Older open PRs, not on the playthrough path: #145, #137 (conflicts and plays unpressed rounds; the audit recommends
 closing), #135, #107, #106, #105, #94, #83, #10, #9, #8, #6, #3. None were changed.
