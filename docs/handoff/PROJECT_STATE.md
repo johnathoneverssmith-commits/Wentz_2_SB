@@ -28,7 +28,7 @@ Nothing was merged, deployed, activated or changed in production while making th
 
 | PR | Purpose | Head | State |
 |---|---|---|---|
-| [#166](https://github.com/johnathoneverssmith-commits/Wentz_2_SB/pull/166) | Play blocks week by week so a 0.1 CPU server can finish them. New table `block_runs`; off switch `STEP_BLOCKS=off` | `86cdbcad9e739660c320e828eef4bbb175f6d70d` | ready, checks passed, **not independently reviewed**, never run on Render. Merging deploys |
+| [#166](https://github.com/johnathoneverssmith-commits/Wentz_2_SB/pull/166) | Play blocks week by week so a 0.1 CPU server can finish them. New table `block_runs`; off switch `STEP_BLOCKS=off` | `86cdbcad9e739660c320e828eef4bbb175f6d70d` | ready, checks passed, **reviewed by C: conditionally ready** (decide C166-1 before betting activation), never run on Render. Merging deploys |
 | [#167](https://github.com/johnathoneverssmith-commits/Wentz_2_SB/pull/167) | Fantasy and betting on by default in **new** leagues, with commissioner opt-outs. New table `league_side_games` | `eccbcab4b81aa7d06ab1ee1f05d11d65d1ce82a4` | **draft**, checks passed, review interrupted 2026-12-28 00:03Z with no verdict. Author says betting odds are uncalibrated |
 
 Both are 0 commits behind master. Each passed CI alone. **They conflict** in `online/schema.sql` and
@@ -39,7 +39,7 @@ Live UI and API were re-verified on 2026-12-28 by Lead 3 (`scripts/verify-deploy
 this folder is the single record going forward.
 
 **Status 2026-12-28 01:17Z:** Agent B is stopped (the owner's interrupt) and waits for the owner to tell it to resume,
-in its own session. C is reviewing #166. Calibration baseline given to C by A, provisional: master `5c9d145` with
+in its own session. C has finished the #166 review and is calibrating. Calibration baseline given to C by A, provisional: master `5c9d145` with
 `ui-source/src/data/pool-2026.json` (sha256 `136d2e5e284d95edad6b32490cf98376fce97570732f6184da57c686fa4660fa`), results
 labelled by pool.
 

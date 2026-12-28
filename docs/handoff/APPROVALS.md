@@ -49,7 +49,8 @@ season-length normalization; weekly reward lineup eligibility; participation bon
 
 ## Pending owner decisions
 
-1. #166: merge? After C's review. Merging deploys.
+1. #166: merge? C's review says conditionally ready. Merging deploys. Rollback is `STEP_BLOCKS=off`.
+   - C166-1: should betting close when the press starts? Needed before betting is activated, not before this merge.
 2. Full reference pool in production (`NFL_POOL_PATH`), and what happens to leagues in progress.
 3. Betting activation in production, and the margin-based calibration rule in `docs/BETTING_CALIBRATION.md`.
 4. #167, after its review and calibration.

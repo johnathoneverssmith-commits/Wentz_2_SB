@@ -29,7 +29,10 @@ Also: `consumeLeague` has no production runner and would back-pay from cursor 0 
 | CAL-1 | Betting odds uncalibrated; with the sample pool a quoted 5% won 25% in #167's diagnostic | author's measurement, not rerun | C / B |
 | UI-1 | Commissioner message says "Nothing changed" when only the reply was lost | Lead 3 report; #166 may change it | B / C |
 | UI-2 | The normal button gives up near 245 s while the server can save until about 270 s | Lead 3 report; same | B / C |
-| REV-166 | #166 has no independent review | open | C / B |
+| REV-166 | Independent review of #166 at `86cdbcad` | **done**: conditionally ready, no blocker or high (`docs/review/agent-c/PR166_REVIEW.md` on `claude/funny-pascal-7pz3rz`, `d8810470`). 0.1 CPU timings not reproduced | C / B |
+| C166-1 | With #166 and betting on, the betting window and draft stay open while the block is played, even after "close betting and advance". Decide before betting is activated | C's probe and code reading; draft picks during a run not exercised | B / C |
+| C166-2 | With #166, a press that did not move the league can be reported as moved if a GM withdraws "ready" mid-run | probe (server), code reading (client) | B / C |
+| C166-3 | With #166, membership changes, seat claims and trade offers are also refused (423) while a block plays | code reading | B / C |
 | REV-167 | #167 review interrupted; open questions: rollover history, stranded stakes, what a pool switch does to replays | open | C / B |
 | INT-1 | #166 and #167 conflict (`online/schema.sql`, `risk-map.json`) and have never been tested together | conflict confirmed by trial merge | B / C |
 | BET-1 | On master a due betting window can be skipped if nobody opens the betting page before the block press. In the rehearsal, open it before each press | from #167's text, not reproduced | B / C |
