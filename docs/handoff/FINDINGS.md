@@ -41,8 +41,8 @@ Also: `consumeLeague` has no production runner and would back-pay from cursor 0 
 
 Owner C, reviewer B. Findings from the balance analyst (`claude/dreamy-wozniak-ksdsf9` `b2960b25`): paying absent
 managers is the biggest balance lever (inactive mean 1652 against 855); a bet has positive value when the true chance
-exceeds the quoted one by more than the hold allows. Raw probe output is **not in the repository**: it was sent to the
-owner as `economy_probe_raw.tar.gz`, sha256 `73533459c2c1fc9602ba5d3db94205d56f0cdba5f15254a4dbe4cd0037b85aea`.
+exceeds the quoted one by more than the hold allows. Raw probe output: `artifacts/economy/economy_probe_raw.tar.gz` at `a44e9669` on that branch, sha256
+`73533459c2c1fc9602ba5d3db94205d56f0cdba5f15254a4dbe4cd0037b85aea`.
 Some JSON outputs were not regenerated after later edits.
 
 ## Earlier core audit (`docs/audit/combined-report.md`, merged by #164)
