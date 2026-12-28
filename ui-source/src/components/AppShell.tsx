@@ -251,15 +251,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return null;
   });
   const session = onlineSession();
-  // points betting is offered only where the server has turned it on
+  // points betting is offered only where the server can run it and this league plays it (or this GM has points or bets to look at)
   const [bettingOffered, setBettingOffered] = useState(false);
   useEffect(() => {
     let live = true;
-    if (session) void session.client.features().then((f) => live && setBettingOffered(!!f.betting), () => undefined);
+    if (session) void session.client.sideGames(session.leagueId).then((v) => live && setBettingOffered(v.betting.page), () => undefined);
     return () => {
       live = false;
     };
-  }, [session?.leagueId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session?.leagueId, stage]); // eslint-disable-line react-hooks/exhaustive-deps
   const step = useStore((st) => stepOf(st, st.viewerGmId));
   const screen = currentScreen(stage, step);
   // the tab title too: a league left open in a background tab is how most

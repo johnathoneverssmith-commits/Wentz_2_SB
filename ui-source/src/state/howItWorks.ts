@@ -385,6 +385,13 @@ export const HOW_IT_WORKS: HowTopic[] = [
     summary: "Online leagues only. Wager points on games and the season. Points have no cash value and cannot be bought, sold or moved between people.",
     sections: [
       {
+        heading: "Whether your league plays it",
+        body: [
+          "Betting is on in a new online league unless whoever creates it switches it off. The commissioner can still switch it on or off, under Side games on the League Setup screen, until the season's first betting draft begins or the regular season starts, whichever is first, and again in the next preseason. A league made before this choice existed has it off.",
+          "The server has its own switch, and opens each kind of bet only once its odds have been checked. Until it opens one, a league with betting on simply has no betting drafts: no points are issued and the league never waits. The same goes for a block whose games cannot fill a complete board.",
+        ],
+      },
+      {
         heading: "What you can bet",
         body: [
           "Moneylines, point spreads and totals on the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
@@ -396,7 +403,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "Betting is a draft, not a free-for-all. When a block of games opens for betting, the league puts up a fixed board of exactly three offerings for every GM in the league, split evenly across three levels of how likely they are to succeed: about three in four, about one in two, and about one in four. A parlay on the board is one offering: taking it counts as one selection, and its legs are not offerings of their own. Each offering shows its estimated chance and its odds.",
           "The GMs take turns. On your turn you take one offering and choose your stake, or you pass. An offering you take leaves the board for everyone else; if someone takes it first, yours is refused, nothing is taken from you, and the turn stays where it was. Taking one side of a game leaves the other side for someone else, and nobody may hold both sides of one game's market. You get three selections. Passing ends all your remaining turns for the block, and the others carry on without waiting for you.",
-          "The order is random for the season's first block, and for every later block it starts with the GM whose betting record is worst, then runs back and forth each round (a snake). The record is the net points on bets whose results the league has disclosed (see How bets settle). There is no timer: the draft waits for each turn. While it is open, the league's checkpoint button waits for it. If a GM is away, the commissioner can close betting and advance: selections already made stand, remaining turns are forfeited, and nothing is bet for anyone.",
+          "The order is random for the season's first block, and for every later block it starts with the GM whose betting record is worst, then runs back and forth each round (a snake). The record is the net points on bets whose results the league has disclosed (see How bets settle). There is no timer: the draft waits for each turn. It opens when a GM first looks at the betting screen for that block or, if nobody has, when someone tries to advance into the block. Until it is finished the league cannot advance into the block it covers (entering the trade deadline plays no games, so that is not held up). If a GM is away, the commissioner can close betting and advance: selections already made stand, remaining turns are forfeited, and nothing is bet for anyone.",
         ],
       },
       {
@@ -514,7 +521,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Who plays",
         body: [
-          "Online leagues only, off unless the commissioner switches it on before the regular season. Up to ten fantasy teams: every enrolled account (one team each) plus named AI managers for the remaining slots. Every NFL team supplies 16 eligible players and a fantasy team needs 12, so a league with ten or more NFL teams plays with ten fantasy teams, and a humans-only league of 8, 6 or 4 teams plays with 8, 6 or 4 (never fewer than four): the roster, lineup and scoring rules are the same. A league cannot enroll more people than it has fantasy teams; the extra person is told the league is full rather than being left out silently. Enrollment closes, and the seeded draft order is fixed, the moment the commissioner starts the draft. Your fantasy team belongs to your account: it does not move if you change NFL teams or are fired, and if you leave the league it keeps playing on autopilot and is yours again if you return. This is separate from the league's own player draft that hands out NFL rosters. In a humans-only league it can be switched on once the league has formed and drafted its players.",
+          "Online leagues only. It is on in a new league unless whoever creates it switches it off; enrollment opens once setup is over (in a humans-only league, after its player draft), and joining is each GM's own choice. The commissioner can switch it off until its draft starts, and on again before the regular season. Later seasons, and leagues made before this choice existed, have it only when the commissioner switches it on in the preseason. If nobody has joined when the regular season starts, there is no competition that season. Up to ten fantasy teams: every enrolled account (one team each) plus named AI managers for the remaining slots. Every NFL team supplies 16 eligible players and a fantasy team needs 12, so a league with ten or more NFL teams plays with ten fantasy teams, and a humans-only league of 8, 6 or 4 teams plays with 8, 6 or 4 (never fewer than four): the roster, lineup and scoring rules are the same. A league cannot enroll more people than it has fantasy teams; the extra person is told the league is full rather than being left out silently. Enrollment closes, and the seeded draft order is fixed, the moment the commissioner starts the draft. Your fantasy team belongs to your account: it does not move if you change NFL teams or are fired, and if you leave the league it keeps playing on autopilot and is yours again if you return. This is separate from the league's own player draft that hands out NFL rosters.",
         ],
       },
       {
@@ -535,7 +542,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
 
 /** Which topics each screen shows, by route. */
 export const HOW_BY_ROUTE: Record<string, string[]> = {
-  "/setup": ["journey", "drafts"],
+  "/setup": ["journey", "drafts", "fantasyFootball", "betting"],
   "/online": ["journey"],
   "/schedule": ["journey", "gameSim"],
   "/history": ["journey", "awards"],

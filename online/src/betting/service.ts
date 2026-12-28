@@ -18,12 +18,13 @@ import { authoritativeStandings } from "@/state/standings.ts";
 import { markRevealed, markRoundRevealed, revealedWeek, visibleBracket, visibleGames } from "@/state/reveal.ts";
 
 import { ActionError, pool, readLeague } from "../db.js";
+import { bettingOnFor } from "../sideGames.js";
 import { BETTING_CONFIG, MAX_PAYOUT, MAX_STAKE, MIN_STAKE, QUOTE_TTL_MS, MAX_PARLAY_LEGS, MIN_PARLAY_LEGS, HOLD, bettingEnabled, enabledMarkets, exposureLimits, gateOfLeg, type MarketKind } from "./config.js";
 import { ACTIVATION_REFUSAL, checkActivation } from "./prerequisites.js";
 import { closeWindow } from "./close.js";
-import { assertTurn, draftView, ensureDraft, exclusivityOn, lockDraft, recordTurn, type DraftHooks, type DraftRow } from "./draft.js";
+import { assertTurn, draftView, ensureDraft, exclusivityOn, lockDraft, recordTurn, type DraftHooks, type DraftRow, type WindowDraft } from "./draft.js";
 import { marketKey, offeringKey } from "./draftRules.js";
-import { TIER_LABEL, buildOfferings, futureCandidates, singleCandidates, type Offering } from "./offerings.js";
+import { TIERS, TIER_LABEL, buildOfferings, futureCandidates, singleCandidates, type Offering } from "./offerings.js";
 import { ECONOMY_CONFIG, allowanceOn } from "../economy/config.js";
 import * as wallet from "../economy/ledger.js";
 import { WalletRefusal } from "../economy/ledger.js";
@@ -217,9 +218,18 @@ async function shareWindows(c: pg.PoolClient, leagueId: string, keys: string[]):
 }
 
 /** Gate and activation checks shared by the quote, the placement and the board. */
-async function activationFor(leagueId: string) {
-  return checkActivation(leagueId);
+async function activationFor(leagueId: string): Promise<{ ok: boolean; status: number; reason: string; missing: string[] }> {
+  if (!(await bettingOnFor(pool, leagueId))) return { ok: false, status: 409, reason: LEAGUE_OFF, missing: ["The commissioner's switch for this league"] };
+  if (enabledMarkets().size === 0) return { ok: false, status: 503, reason: NO_MARKETS, missing: ["At least one kind of market opened by the server"] };
+  const a = await checkActivation(leagueId);
+  return { ok: a.ok, status: 503, reason: a.ok ? "" : ACTIVATION_REFUSAL, missing: a.missing.map((m) => m.label) };
 }
+/** Whether betting is open to this league at all, for the advancement gate and the league's side-game panel. */
+export const bettingAvailability = activationFor;
+
+export const LEAGUE_OFF = "Points betting is switched off in this league. Nothing was placed or debited.";
+export const NO_MARKETS = "Points betting has no markets open on this server yet: a kind of bet opens only once its odds have been checked. No points have been issued, and nothing waits for a betting draft.";
+export const SHORT_BOARD = "This block's games can't fill a complete betting board (three selections for every GM), so there is no betting draft for it. No points were credited for it, and the league doesn't wait for it.";
 function assertMarketsOpen(reqs: readonly LegRequest[]): void {
   const on = enabledMarkets();
   const need = new Set<MarketKind>(reqs.map((r) => gateOfLeg(r.kind)));
@@ -291,7 +301,7 @@ export function discloseBlockResults(state: LeagueState, started: readonly { kin
 }
 
 /** Creates the window's draft (order and the fixed board) if it is not there yet. Public pricing information only. */
-async function ensureWindowDraft(leagueId: string, s: LeagueState, win: Window): Promise<void> {
+export async function ensureWindowDraft(leagueId: string, s: LeagueState, win: Window): Promise<WindowDraft> {
   const gates = enabledMarkets();
   const futuresOn = gates.has("future") && win.futures && futuresOffered(s);
   const hooks: DraftHooks = {
@@ -324,28 +334,18 @@ async function ensureWindowDraft(leagueId: string, s: LeagueState, win: Window):
     // a season's first window is random; every later one goes worst disclosed record first
     records: async (users) => (win.futures ? null : publicRecords(pool, leagueId, s, users)),
     // the window's installment of the seasonal allowance, credited as the window opens (so it can fund this very window)
-    opened: async (users) => {
+    opened: async (c, users) => {
       const plan = windowPlan(s);
       if (!allowanceOn() || plan.index === null) return;
       const amount = installment(ECONOMY_CONFIG.seasonAllowance, plan.index, plan.count);
       if (amount <= 0) return;
       for (const userId of users) {
-        const c = await pool.connect();
-        try {
-          await c.query("BEGIN");
-          await wallet.lockAccount(c, W(leagueId, userId));
-          await wallet.grant(c, W(leagueId, userId), { amount, key: `allowance:${leagueId}:${s.season}:i${plan.index}:${userId}`, kind: "block_allowance", ref: ["allowance", `${s.season}:i${plan.index}`] });
-          await c.query("COMMIT");
-        } catch (err) {
-          await c.query("ROLLBACK").catch(() => undefined);
-          throw err;
-        } finally {
-          c.release();
-        }
+        await wallet.lockAccount(c, W(leagueId, userId));
+        await wallet.grant(c, W(leagueId, userId), { amount, key: `allowance:${leagueId}:${s.season}:i${plan.index}:${userId}`, kind: "block_allowance", ref: ["allowance", `${s.season}:i${plan.index}`] });
       }
     },
   };
-  await ensureDraft(leagueId, s, win.lockKey, hooks);
+  return ensureDraft(leagueId, s, win.lockKey, hooks);
 }
 
 /** The offering a quote names, from the window's frozen board. Refuses what is not on it or has been taken. */
@@ -511,7 +511,7 @@ export function describeWindow(w: Window | null, s: LeagueState) {
 /** Betting does not open on a server that lacks the prerequisites (see prerequisites.ts). 503, nothing written. */
 async function requireActivation(leagueId: string): Promise<void> {
   const a = await activationFor(leagueId);
-  if (!a.ok) throw new ActionError(ACTIVATION_REFUSAL, 503);
+  if (!a.ok) throw new ActionError(a.reason, a.status);
 }
 
 export async function quoteBet(leagueId: string, userId: string, body: { legs?: unknown; offering?: unknown; stake?: unknown }) {
@@ -746,7 +746,7 @@ function explain(r: BetRow, season: number): string {
   const stake = Number(r.stake);
   if (r.status === "sealed") return `Sealed. The ${r.season} season is over, and this bet depended on games you hadn't watched, so its result is being kept from you until you choose to reveal it. Your ${stake} points stay set aside until then. Nothing about the result has been posted.`;
   if (r.status === "open" && r.season < season) return `Unresolved. This bet is from the ${r.season} season, which ended before it could be finalized. It is held, not refunded, until it is finalized.`;
-  if (r.status === "open") return `Open. If it wins it returns ${r.total_return} points (${Number(r.total_return) - stake} profit); it settles when you reveal the result.`;
+  if (r.status === "open") return `Open. If it wins it returns ${r.total_return} points (${Number(r.total_return) - stake} profit); it settles at the league's own checkpoint, whether or not you have watched anything.`;
   const back = Number(r.returned ?? 0);
   if (r.status === "won") return `Won. ${r.legs.length > 1 ? "Every leg won (returned legs drop out at 1.00). " : ""}You staked ${stake} at ${(r.odds_x100 / 100).toFixed(2)} and got ${back} back: ${back - stake} profit.`;
   if (r.status === "lost") return `Lost. ${r.legs.length > 1 ? "At least one leg lost, which loses a parlay. " : ""}The ${stake} points staked are gone.`;
@@ -780,8 +780,9 @@ export async function board(leagueId: string, userId: string) {
   const claimed = new Set<string>();
   let draftRow: DraftRow | null = null;
   const names = new Map<string, string>();
+  let short = false;
   if (open) {
-    await ensureWindowDraft(leagueId, s, win!);
+    short = (await ensureWindowDraft(leagueId, s, win!)) === "short";
     for (const r of (await pool.query<{ offering_key: string }>(`SELECT offering_key FROM betting_claims WHERE league_id = $1 AND window_key = $2`, [leagueId, win!.lockKey])).rows) claimed.add(r.offering_key);
     draftRow = (await pool.query<DraftRow>(`SELECT * FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, win!.lockKey])).rows[0] ?? null;
     if (draftRow) for (const r of (await pool.query<{ id: string; name: string }>(`SELECT id, name FROM users WHERE id = ANY($1)`, [draftRow.cursor.order])).rows) names.set(r.id, r.name);
@@ -840,6 +841,9 @@ export async function board(leagueId: string, userId: string) {
             blocked,
           };
         });
+  // a parlay that could not be made is said out loud, never quietly replaced by a single
+  const noParlay = open && draftRow && gates.has("parlay") ? TIERS.filter((t) => !draftRow.offerings.some((o) => o.tier === t && o.type === "parlay")) : [];
+  const boardNote = noParlay.length > 0 ? `No parlay could be made for ${noParlay.map((t) => `the ${t}% group`).join(", ")} on this board under the rules on betting against your own team, so ${noParlay.length > 1 ? "those groups have" : "that group has"} single selections only.` : null;
   // Looking must never open an account while betting is unavailable: a starting grant is the wallet's first movement.
   const hasAccount = (await pool.query(`SELECT 1 FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [leagueId, userId])).rowCount;
   if (!activation.ok && !hasAccount) {
@@ -850,11 +854,12 @@ export async function board(leagueId: string, userId: string) {
       balance: { available: 0, reserved: 0, settledNet: 0, recoveryDue: 0, maxExposure: lim0.singles, exposureLeft: lim0.singles, futuresExposure: 0, maxFuturesExposure: lim0.futures, futuresExposureLeft: lim0.futures },
       limits: { minStake: MIN_STAKE, maxStake: MAX_STAKE, maxPayout: MAX_PAYOUT, parlayLegs: [MIN_PARLAY_LEGS, MAX_PARLAY_LEGS], startingBalance: ECONOMY_CONFIG.startingBalance, maxParlayStake: BETTING_CONFIG.maxParlayStake, maxShareOfAvailable: BETTING_CONFIG.maxShareOfAvailable, maxFuturesShareOfAvailable: BETTING_CONFIG.maxFuturesShareOfAvailable, hold: HOLD, provisional: true },
       markets: { enabled: [...gates] },
-      activation: { ok: false, missing: activation.missing.map((m) => m.label) },
+      activation: { ok: false, missing: activation.missing },
       window: null,
       draft: null,
       offerings: [] as typeof offerings,
-      closedReason: ACTIVATION_REFUSAL,
+      boardNote: null as string | null,
+      closedReason: activation.reason,
       games: [] as typeof games,
       futures: null as unknown,
       excludedTeams: [] as { team: string; reason: string }[],
@@ -910,14 +915,15 @@ export async function board(leagueId: string, userId: string) {
           return { on: allowanceOn(), total: ECONOMY_CONFIG.seasonAllowance, windows: plan.count, window: plan.index, installment: plan.index === null ? 0 : installment(ECONOMY_CONFIG.seasonAllowance, plan.index, plan.count) };
         })(),
       },
-      activation: { ok: activation.ok, missing: activation.missing.map((m) => m.label) },
-      window: open ? describeWindow(win, s) : null,
+      activation: { ok: activation.ok, missing: activation.missing },
+      window: open && !short ? describeWindow(win, s) : null,
       draft: draftView(draftRow, userId, names),
       offerings,
+      boardNote,
       closedReason: !activation.ok
-        ? ACTIVATION_REFUSAL
+        ? activation.reason
         : open
-          ? null
+          ? short ? SHORT_BOARD : null
           : win
             ? "This block of games has been simulated at its checkpoint, so its markets are closed."
             : "No markets are open at this stage. They open for the next block of games after the previous checkpoint.",

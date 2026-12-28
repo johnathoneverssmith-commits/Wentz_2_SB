@@ -117,8 +117,8 @@ import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
 import { closeWatchersOf, closeWatchersOfSession, openStream, pruneWatchers } from "./stream.js";
 import { registerBettingRoutes } from "./betting/routes.js";
-import { bettingEnabled } from "./betting/config.js";
-import { checkActivation } from "./betting/prerequisites.js";
+import { bettingOnServer, registerSideGameRoutes, sideGamesPatch } from "./sideGamesService.js";
+import { fantasyEnabled } from "./sideGames.js";
 import { isPushService, vapidKeys } from "./push.js";
 import "./fantasy/routes.js"; // optional fantasy football (prototype); a no-op for a league that has not switched it on
 
@@ -133,8 +133,9 @@ const serverStartedAt = new Date().toISOString();
  */
 /** What this server offers a new league. Public; a switch that is off is simply absent from the form. */
 registerBettingRoutes();
+registerSideGameRoutes();
 
-get("/features", async () => ({ scouting: onlineScoutingAllowed(), betting: bettingEnabled() && (await checkActivation(null)).ok }));
+get("/features", async () => ({ scouting: onlineScoutingAllowed(), betting: await bettingOnServer(), fantasy: fantasyEnabled() }));
 
 get("/version", async () => ({
   service: "online-api",
@@ -330,6 +331,7 @@ post("/leagues", async (ctx) => {
     config: optional(ctx, "config"),
     phaseTimeoutHours: optional<number>(ctx, "phaseTimeoutHours"),
     pickTimeoutHours: optional<number>(ctx, "pickTimeoutHours"),
+    sideGames: sideGamesPatch(optional<unknown>(ctx, "sideGames")),
   });
 });
 

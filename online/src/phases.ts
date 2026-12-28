@@ -32,9 +32,7 @@ import { resolveTransition, STAGE_LABEL } from "@/state/stageMachine.ts";
 import { beginTradeDeadline, runCpuTurns as runDeadlineTurns } from "@/state/tradeDeadline.ts";
 import { currentBlock } from "@/state/revealBlocks.ts";
 import { checkpointToken, inSegmentAdvance, segmentEndsFor } from "@/state/seasonSegments.ts";
-import { bettingEnabled } from "./betting/config.js";
-import { bettingDraftBlocks, closeDraftForAdvance } from "./betting/draft.js";
-import { windowOf } from "./betting/windows.js";
+import { NO_DRAFT_DUE, draftHold, openDueDraft } from "./betting/gate.js";
 import { emptyReveal } from "@/state/reveal.ts";
 
 import { readyEliminated, runOrDefer } from "./blockJobs.js";
@@ -188,6 +186,7 @@ export async function readyUp(
   /** The checkpoint the GM saw (`checkpointToken`): a repeat of a press that already moved the league is refused. */
   seenCheckpoint?: string,
 ): Promise<AdvanceOutcome> {
+  const due = ready ? await openDueDraft(leagueId, playsSeasonBlock) : NO_DRAFT_DUE;
   const { result } = await withLeague(leagueId, async ({ state, league }, client) => {
     if (seat) await assertSeatHeld(client, seat, state);
     // A ready is for the stage on the GM's screen. When the league has
@@ -230,12 +229,6 @@ export async function readyUp(
     // The season's own checkpoints (preseason, regular season, playoffs) belong to the commissioner: the GMs agree
     // out loud, and their one press moves the league without waiting on anyone else's check-in.
     const commissionerAdvance = COMMISSIONER_ADVANCE_STAGES.has(state.stage) && !!seat;
-    if (commissionerAdvance && ready && bettingEnabled()) {
-      // the betting draft for the block this press would simulate: ordinary advancement waits for it (betting/draft.ts)
-      const win = windowOf(state);
-      const onClock = win ? await bettingDraftBlocks(client, leagueId, win.lockKey) : null;
-      if (onClock) throw new ActionError(`The betting draft for this block isn't finished: ${onClock} is on the clock. Wait for them, or the commissioner can close betting and advance.`, 409);
-    }
     if (commissionerAdvance && ready) {
       if (seat!.userId !== league.commissioner) {
         throw new ActionError("Only the commissioner advances the league during the season. Tell them you're ready.", 403);
@@ -247,6 +240,11 @@ export async function readyUp(
     // `rosterGate` is what stops one GM starting a league by themselves while
     // the other seats are still empty — see its note in `rules.ts`.
     const gateOpen = ready && humanGate(state) && rosterGate(state);
+    if (gateOpen && playsSeasonBlock(state)) {
+      // the betting draft for the block this press would simulate: ordinary advancement waits for it (betting/gate.ts)
+      const onClock = await draftHold(client, leagueId, state, due);
+      if (onClock) throw new ActionError(`The betting draft for this block isn't finished: ${onClock} is on the clock. Wait for them, or the commissioner can close betting and advance.`, 409);
+    }
     const outcome: { moved: boolean; autopiloted: string[]; playedRound?: boolean; playedSegment?: boolean } = gateOpen
       ? advanceOrTurnDay(state)
       : { moved: false, autopiloted: [] as string[] };
@@ -304,6 +302,17 @@ function inSeasonTransition(state: LeagueState) {
   if (!block) return null;
   const t = resolveTransition({ ...state, week: block.lastWeek }, opts);
   return t.stage === state.stage ? null : t;
+}
+
+/**
+ * Whether advancing this league now plays a block of regular-season games: the checkpoints after weeks 4 and 13, and every stage that
+ * leads INTO the regular season (the preseason, the developments screen after it, the depth chart after the trade deadline). Entering the
+ * trade deadline or the playoffs plays none. It is what the betting draft holds up (`betting/gate.ts`).
+ */
+export function playsSeasonBlock(state: LeagueState): boolean {
+  if (inSegmentAdvance(state, seasonShape(state))) return true;
+  if (state.stage === "regularSeason") return false;
+  return ["preseason", "leagueDevelopments", "midseasonDepthChart"].includes(state.stage) && inSeasonTransition(state)?.stage === "regularSeason";
 }
 
 /**
@@ -1172,6 +1181,7 @@ export async function sweep(): Promise<{ leagueId: string; autopiloted: string[]
   const out: { leagueId: string; autopiloted: string[] }[] = [];
   for (const leagueId of await expiredLeagues()) {
     try {
+      const dueDraft = await openDueDraft(leagueId, playsSeasonBlock);
       const { result } = await withLeague(leagueId, async ({ state, league }, client) => {
         // `expiredLeagues` read the deadline BEFORE this lock. By the time we
         // hold it, another sweep (a second instance during a rolling deploy,
@@ -1194,9 +1204,8 @@ export async function sweep(): Promise<{ leagueId: string; autopiloted: string[]
         }
         // An unfinished betting draft holds the season's checkpoint here too: a phase timeout does not close it (there is no clock on
         // a betting turn). The clock restarts, nothing moves, and only the commissioner's explicit close-and-advance gets past it.
-        if (bettingEnabled() && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
-          const win = windowOf(state);
-          if (win && (await bettingDraftBlocks(client, leagueId, win.lockKey))) {
+        if (playsSeasonBlock(state)) {
+          if (await draftHold(client, leagueId, state, dueDraft)) {
             return {
               result: { autopiloted: [] as string[], moved: false, inSeason: false },
               state,
@@ -1274,6 +1283,14 @@ export function requireStage(value: unknown): string {
  * again past a stage nobody saw.
  */
 export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string, commissionerOnly = false, closeBetting = false): Promise<AdvanceOutcome> {
+  // (opened even when the commissioner is about to close it, so the window's allowance is credited either way; but closing is the way past
+  // a betting fault too, so there a draft that cannot be opened is logged and never refuses the advance)
+  const due = await openDueDraft(leagueId, playsSeasonBlock).catch((err: unknown) => {
+    if (!closeBetting) throw err;
+    // eslint-disable-next-line no-console
+    console.error(`league ${leagueId}: the betting draft could not be opened before it was closed`, err instanceof Error ? err.message : err);
+    return { on: true, window: null, exempt: true };
+  });
   const { result } = await withLeague(leagueId, async ({ state, league }, client) => {
     if (expectedStage !== undefined && expectedStage !== state.stage) {
       throw new ActionError(
@@ -1293,14 +1310,11 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
     // An unfinished betting draft holds ordinary advancement, the commissioner's plain force-advance included. The ONE way past it
     // is this explicit close-and-advance (`closeBetting`): selections already made stand and every remaining turn is forfeited.
     let closedBetting: string | null = null;
-    if (bettingEnabled() && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
-      const win = windowOf(state);
-      if (win) {
-        const closing = closeBetting && !!actorUserId;
-        const onClock = closing ? await closeDraftForAdvance(client, leagueId, win.lockKey) : await bettingDraftBlocks(client, leagueId, win.lockKey);
-        if (onClock && !closing) throw new ActionError(`The betting draft for this block isn't finished: ${onClock} is on the clock. Wait for them, or close betting and advance.`, 409);
-        closedBetting = onClock;
-      }
+    if (playsSeasonBlock(state)) {
+      const closing = closeBetting && !!actorUserId;
+      const onClock = await draftHold(client, leagueId, state, due, closing);
+      if (onClock && !closing) throw new ActionError(`The betting draft for this block isn't finished: ${onClock} is on the clock. Wait for them, or close betting and advance.`, 409);
+      closedBetting = onClock;
     }
     const autopiloted = autopilotAbsent(state);
     const outcome = advanceStage(state);

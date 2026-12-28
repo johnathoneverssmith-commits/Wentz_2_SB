@@ -186,6 +186,8 @@ export interface BettingBoard {
   limits: { minStake: number; maxStake: number; maxPayout: number; parlayLegs: [number, number]; startingBalance: number; provisional: boolean };
   window: { weeks: [number, number]; closesAt: string; rule: string; futures: boolean } | null;
   closedReason: string | null;
+  /** something about this board every GM should know (a tier with no parlay) */
+  boardNote?: string | null;
   /** which kinds of market this server has opened (each has its own gate), and whether betting may be activated here at all */
   markets: { enabled: string[] };
   activation: { ok: boolean; missing: string[] };
@@ -198,6 +200,14 @@ export interface BettingBoard {
   excludedTeams: { team: string; reason: string }[];
   bets: BettingBet[];
   settlement: string[];
+}
+
+export type SideGameKind = "fantasy" | "betting";
+/** `on`: the league's own switch. `available`: this server can run it now. `fixed`: why the switch can't move, or null. */
+export interface SideGamesView {
+  isCommissioner: boolean;
+  fantasy: { on: boolean; available: boolean; status: "enrollment" | "drafting" | "active" | "closed" | null; fixed: string | null };
+  betting: { on: boolean; available: boolean; why: string | null; page: boolean; fixed: string | null };
 }
 
 export class OnlineUnansweredError extends Error {}
@@ -297,6 +307,8 @@ export class OnlineLeagueClient {
     pickTimeoutHours?: number;
     /** League rules. The server merges these over its defaults. */
     config?: Partial<LeagueConfig>;
+    /** Fantasy football and points betting: both on unless sent as false. */
+    sideGames?: { fantasy?: boolean; betting?: boolean };
   }) => this.call<{ leagueId: string; inviteCode: string }>("/leagues", input);
 
   lookUpInvite = (code: string) =>
@@ -328,7 +340,11 @@ export class OnlineLeagueClient {
     this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/draft-target`, { prospectId });
 
   /** What the server offers a new league (a switch that is off is false). */
-  features = () => this.call<{ scouting: boolean; betting?: boolean }>("/features");
+  features = () => this.call<{ scouting: boolean; betting?: boolean; fantasy?: boolean }>("/features");
+
+  /** This league's fantasy football and betting switches, and (commissioner only) changing them. */
+  sideGames = (leagueId: string) => this.call<SideGamesView>(`/leagues/${leagueId}/side-games`);
+  setSideGames = (leagueId: string, patch: Partial<Record<SideGameKind, boolean>>) => this.call<SideGamesView>(`/leagues/${leagueId}/side-games`, patch);
 
   /** Buy scouting reports: a list of prospect ids, or `needs` for the server's own suggestions. */
   scout = (leagueId: string, request: { prospectIds: string[] } | { needs: true }) =>
