@@ -46,7 +46,12 @@ labelled by pool.
 **[#169](https://github.com/johnathoneverssmith-commits/Wentz_2_SB/pull/169)** (draft, `ee88b3c9`, Agent B): fixes F2, F3 and F7; one new table. B reports 311
 tests passed, 1 skipped, locally; CI was still running when checked. It trial-merges cleanly with #166 and **conflicts
 with #167** (`online/src/fantasy/store.ts`, `docs/fantasy_football.md`). **Reviewed by C: conditionally ready**, on CI green
-for the merged head (still running when last checked; `a4521697` had failed on the database-suite list).
+for the merged head (CI `test` and both browser jobs passed on `ee88b3c9`; `a4521697` had failed on the database-suite list).
+
+**Local rehearsal (B's report):** three accounts on `claude/playthrough-integ` (`a8031841`: master plus #166, #167 and
+#169) passed at full CPU, including fantasy season, betting draft, server kills mid-draft and mid-block, and rollover, with
+no open bets or reserved stakes left. The 0.1 CPU run was still in progress. With the full pool the server needs a memory
+limit to survive 512 MB (CAP-2).
 
 Older open PRs, not on the playthrough path: #145, #137 (conflicts and plays unpressed rounds; the audit recommends
 closing), #135, #107, #106, #105, #94, #83, #10, #9, #8, #6, #3. None were changed.

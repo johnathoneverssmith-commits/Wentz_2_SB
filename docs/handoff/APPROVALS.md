@@ -49,6 +49,9 @@ season-length normalization; weekly reward lineup eligibility; participation bon
 
 ## Pending owner decisions
 
+- Full pool in production would also need `NODE_OPTIONS=--max-old-space-size=256` (CAP-2), a production setting change.
+  Do not switch the pool without it.
+
 0. #169 (integrity fixes, draft): merge? C says conditionally ready; CI must be green. It adds a table, `betting_season_records`. Merging deploys.
 
 1. #166: merge? C's review says conditionally ready. Merging deploys. Rollback is `STEP_BLOCKS=off`.
