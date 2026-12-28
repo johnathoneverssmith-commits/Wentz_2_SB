@@ -30,6 +30,8 @@ season (memory and the salary cap); two leagues at once; a humans-only league. T
 production limits.
 
 ## Proposed production changes, in order
+**Every merge to `master` deploys both Render services.** Approving a merge is approving its deploy. The environment variables
+(step 3) can be set at any point before the league is created; no league should be created or played between the steps.
 1. Merge #169 (adds table `betting_season_records`; additive).
 2. Merge #166 (adds `block_runs`; block stepping is on by default). Without it, do not do step 3 on 0.1 CPU.
 3. Before the playthrough league is created, set on the game server:
@@ -40,6 +42,11 @@ production limits.
    `online/src/fantasy/store.ts` and `docs/fantasy_football.md`. #167's own text deletes the fantasy row and would bring back
    the history loss. #167 also adds `league_side_games`. Its review is unfinished.
 5. Leave `BETTING_ENABLED` unset until pricing is fixed and re-measured.
+
+Before any betting market is ever opened (Agent C, R167-1, High; not reproduced by me): with #167, a league created while betting
+is off still stores betting as on, so enabling markets mid-season would start a draft that holds the next block, and the
+commissioner could not switch it off until the next preseason. Owner's call: keep a running season off until its next preseason,
+or allow switch-off while the season has no draft or bet.
 
 `online/DEPLOY.md` warns against a heap cap **above** the instance's memory; this one is below it. That note should be updated with
 whatever is approved. A paid instance (0.5 CPU or more) would remove most of the waiting; it is not required by these results.
@@ -52,7 +59,7 @@ whatever is approved. A paid instance (0.5 CPU or more) would remove most of the
 | Block stepping | `STEP_BLOCKS=off` (then 0.1 CPU cannot finish a season with the full pool) |
 | Fantasy default-on | `FANTASY_ENABLED=0` (drafted competitions play on) |
 | Betting | unset `BETTING_ENABLED`; accepted bets still settle at checkpoints |
-| Code | revert the merge commit and redeploy; the new tables are additive and can stay |
+| Code | revert the merge commit (this deploys); new tables are additive and can stay. Reverting #169 brings back the fantasy history delete |
 
 Rollback was not rehearsed.
 
