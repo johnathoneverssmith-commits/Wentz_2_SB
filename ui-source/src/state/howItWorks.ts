@@ -289,6 +289,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "Recaps and key moments",
         body: [
           "Every finished game has a recap on its box score, written from what was recorded: the final score, how the lead moved, each player's stat line and, for games you watched, the plays. It says nothing the record does not support, and the same game always reads the same.",
+          "A replay opens on key plays: every score, every turnover, the moments that moved the game most, and the last play. Every play is one press away, and the game remembers which you chose for the next one. An injury to one of your own players is always shown, even on a play the key plays pass over; the rest are in the replay's injury report as it goes. Skipping changes what you watch, never the result.",
           "The replay's key moments are ranked by how much each play moved the game, not by yardage: a late go-ahead score or a takeaway near the goal line outranks a long gain in a blowout. The list grows as you watch, so it never gives the result away.",
           "Game History lists every game your team has played, this season and the seasons before it, each with its box score and play-by-play. Play-by-play is the full recorded drive-by-drive transcript, browsable a quarter at a time. Preseason games are kept too, for the last two seasons, without play-by-play. Seasons older than the last one keep their scores, scoring plays and box scores but not the play-by-play, to keep saves small; a game with no recorded plays says so and shows only what was kept. Games you have not watched yet never appear, and in an online league a past game appears only if you had watched it before the year turned over.",
         ],
@@ -300,9 +301,16 @@ export const HOW_IT_WORKS: HowTopic[] = [
         ],
       },
       {
+        heading: "Games behind, and what a week changed",
+        body: [
+          "The hub says how far your team is from the top of its division, in games: half the difference in wins plus half the difference in losses, so a tie counts as half of each. In a league with no divisions it is the distance from the top of the one table. It comes with how many games you have left, and it is not a playoff scenario: nothing says what you or anyone else needs.",
+          "Once you have reached your final, \"What it changed\" compares the standings before and after the week: your record, your place, the race with how the team you are chasing (or the one chasing you) got on, and new injuries. It uses only results you have seen. Preseason games change nothing in the standings.",
+        ],
+      },
+      {
         heading: "Win probability",
         body: [
-          "The win chance on the matchup screen is the standard game plan against the other team's, from the gap in team overall, measured by simulating thousands of games. Home field is included. It is labelled \"with default game strategy\" because the plan you set can move it; in the preseason the Game Plan screen's lab measures exactly how much.",
+          "The win chance on the hub and the matchup screen is the standard game plan against the other team's, from the gap in team overall, measured by simulating thousands of games. Home field is included. It is labelled \"with default game strategy\" because the plan you set can move it; in the preseason the Game Plan screen's lab measures exactly how much.",
         ],
       },
     ],

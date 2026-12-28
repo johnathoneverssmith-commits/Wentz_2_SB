@@ -1,0 +1,50 @@
+/* Position chips with the roster's needs on them, above the draft board. */
+.needsfilter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.needsfilter button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 2px solid var(--gd-rule);
+  border-radius: 0;
+  background: var(--gd-card);
+  color: var(--gd-ink);
+  font: 700 14px/1.2 var(--gd-body);
+}
+.needsfilter button span {
+  color: var(--gd-mute);
+  font-weight: 600;
+}
+/* a need is said by weight and a mark, not by colour alone */
+.needsfilter button.short span {
+  color: var(--gd-ink);
+  font-weight: 800;
+}
+.needsfilter button.short {
+  box-shadow: inset 0 -5px 0 var(--gd-accent);
+}
+.needsfilter button[aria-pressed="true"] {
+  background: var(--gd-ink);
+  color: #fff;
+}
+.needsfilter button[aria-pressed="true"] span {
+  color: #fff;
+}
+.needsfilter button:disabled {
+  opacity: 0.45;
+}
+/* one row to swipe on a phone: three rows of chips pushed the board off the first screen */
+@media (max-width: 699px) {
+  .needsfilter {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 4px 4px 8px;
+    scrollbar-width: thin;
+  }
+}

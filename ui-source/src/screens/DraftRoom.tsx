@@ -22,6 +22,7 @@ import { useLeagueActions } from "@/state/useLeagueActions";
 import { lastLeagueId } from "@/state/online";
 import { Card, CardHeader, Footer, Panel, Tabs, Ticker, useTabs } from "@/components/primitives";
 import { FitTag } from "@/components/FitTag";
+import { NeedsFilter } from "@/components/NeedsFilter";
 import { RosterNeeds } from "@/components/RosterNeeds";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import type { DraftMode, Player, Position } from "@/domain";
@@ -409,6 +410,7 @@ export function DraftRoom() {
 
       {active !== "needs" && (
         <div style={{ padding: "12px 26px 0", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+          {active === "available" && !complete && <NeedsFilter roster={myRoster} positions={market.positions} value={posFilter} onChange={market.setPosition} />}
           {market.controls}<DecisionSortControl value={sort} onChange={setSort} ratingLabel={mode === "rookie" ? "College grade" : undefined}/>
         </div>
       )}

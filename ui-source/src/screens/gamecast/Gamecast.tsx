@@ -31,6 +31,7 @@ import type { BroadcastDrive, BroadcastPlay, GameResult, InjuryEvent } from "@/d
 import { analyzeGame, type Highlight } from "../../../../src/engine/highlights.js";
 import { narrateBroadcast } from "../../../../src/engine/narration.js";
 import { HighlightBadge, KeyMoments } from "./KeyMoments";
+import { keyStops, readReplayMode, saveReplayMode, type ReplayMode } from "./keyPlays";
 import { Narrated } from "./Narrated";
 
 import "./gamecast.css";
@@ -71,7 +72,7 @@ const spot = (ballOn: number): string => {
 const ord = (n: number): string => (n === 1 ? "1st" : n === 2 ? "2nd" : n === 3 ? "3rd" : `${n}th`);
 
 /* ---- step model: one pre-snap beat per drive, then one beat per play ---- */
-type Step =
+export type Step =
   | { type: "presnap"; k: number; quarter: number }
   | { type: "play"; k: number; j: number; p: BroadcastPlay; quarter: number };
 
@@ -256,6 +257,9 @@ export function Gamecast({ game, onBoxScore, onFinal }: {
   const analysis = useMemo(() => (bc && drives.every((d) => d.plays.every((p) => p.scoreAfter)) ? analyzeGame(bc) : null), [bc, drives]);
   const highlightAt = useMemo(() => new Map<string, Highlight>((analysis?.highlights ?? []).map((h) => [`${h.drive}:${h.play}`, h])), [analysis]);
   const total = steps.length;
+  // key plays, or every play: this viewer's own choice, kept for the next game they watch
+  const [mode, setMode] = useState<ReplayMode>(readReplayMode);
+  const stops = useMemo(() => keyStops(steps, driveStart, analysis?.highlights ?? []), [steps, driveStart, analysis]);
 
   const [gi, setGi] = useState(1);
   const [playing, setPlaying] = useState(false);
@@ -286,12 +290,18 @@ export function Gamecast({ game, onBoxScore, onFinal }: {
    */
   const advance = useCallback(() => {
     if (gi >= total) return;
-    const next = gi + 1;
+    const next = mode === "key" ? (stops.find((s) => s > gi) ?? total) : gi + 1;
     const st = steps[next - 1]!;
     const queued: Interstitial[] = [];
     if (st.quarter > lastQuarter) {
-      queued.push({ kind: "quarter", quarter: st.quarter });
+      // between key plays the scoreboard says which quarter it is; a card to dismiss each time would stop the replay
+      if (mode === "every") queued.push({ kind: "quarter", quarter: st.quarter });
       setLastQuarter(st.quarter);
+    }
+    // your own injuries are never skipped over, even on a play that was
+    for (let i = gi; i < next - 1; i++) {
+      const passed = steps[i];
+      if (passed?.type === "play") for (const e of passed.p.injuries) if (e.team === viewer) queued.push({ kind: "injury", event: e });
     }
     if (st.type === "play") {
       const p = st.p;
@@ -333,7 +343,7 @@ export function Gamecast({ game, onBoxScore, onFinal }: {
     }
     setGi(next);
     if (queued.length) setPending((q) => [...q, ...queued]);
-  }, [gi, total, steps, lastQuarter, bc, speed]);
+  }, [gi, total, steps, lastQuarter, bc, speed, mode, stops, viewer]);
 
   /** random access (drive click, scrub): jump, no interstitials */
   const jumpTo = useCallback(
@@ -357,17 +367,17 @@ export function Gamecast({ game, onBoxScore, onFinal }: {
       setPlaying(false);
       return;
     }
-    const t = setTimeout(advance, 1100 / speed);
+    const t = setTimeout(advance, (mode === "key" ? 2600 : 1100) / speed);
     return () => clearTimeout(t);
-  }, [playing, pending.length, gi, total, speed, advance, moment, motion.full]);
+  }, [playing, pending.length, gi, total, speed, advance, moment, motion.full, mode]);
 
   const stepOnce = useCallback(
     (delta: number) => {
       setPlaying(false);
-      if (delta < 0) setGi((g) => Math.max(1, g - 1));
+      if (delta < 0) setGi((g) => (mode === "key" ? Math.max(1, ...stops.filter((s) => s < g)) : Math.max(1, g - 1)));
       else advance();
     },
-    [advance],
+    [advance, mode, stops],
   );
 
   const dismiss = useCallback(() => setPending((q) => q.slice(1)), []);
@@ -757,19 +767,26 @@ export function Gamecast({ game, onBoxScore, onFinal }: {
           </div>
 
           <div className="gc-transport">
-            <button onClick={() => stepOnce(-1)} disabled={gi <= 1} aria-label="previous step">
+            <button onClick={() => stepOnce(-1)} disabled={gi <= 1} aria-label={mode === "key" ? "previous key play" : "previous step"}>
               <svg viewBox="0 0 24 24"><path d={ICON.prev} /></svg>
             </button>
             <button className="gc-play" onClick={togglePlay} aria-label={playing ? "pause" : "play"}>
               <svg viewBox="0 0 24 24"><path d={playing ? ICON.pause : ICON.play} /></svg>
             </button>
-            <button onClick={() => stepOnce(1)} disabled={gi >= total} aria-label="next step">
+            <button onClick={() => stepOnce(1)} disabled={gi >= total} aria-label={mode === "key" ? "next key play" : "next step"}>
               <svg viewBox="0 0 24 24"><path d={ICON.next} /></svg>
             </button>
             <div className="gc-scrub">
               <input type="range" min={1} max={total} value={gi} aria-label="game position"
                 onChange={(e) => jumpTo(Number(e.target.value))} />
               <span className="gc-count">{gi} / {total}</span>
+            </div>
+            <div className="gc-mode" role="group" aria-label="What to watch">
+              {(["key", "every"] as const).map((m) => (
+                <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); saveReplayMode(m); }}>
+                  {m === "key" ? "Key plays" : "Every play"}
+                </button>
+              ))}
             </div>
             <select value={speed} aria-label="playback speed" onChange={(e) => setSpeed(Number(e.target.value))}>
               <option value={0.5}>0.5×</option>
