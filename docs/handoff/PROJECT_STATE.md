@@ -38,8 +38,8 @@ Live UI and API were re-verified on 2026-12-28 by Lead 3 (`scripts/verify-deploy
 `a04b7eeb75fe`). Lead 3's gate register is `docs/audit/playthrough-gates.md` on `claude/cool-shannon-qzwiol` (`e63a45c2`);
 this folder is the single record going forward.
 
-**Status 2026-12-28 01:17Z:** Agent B is stopped (the owner's interrupt) and waits for the owner to tell it to resume,
-in its own session. C has finished the #166 review and is calibrating. Calibration baseline given to C by A, provisional: master `5c9d145` with
+**Status 2026-12-28 about 02:00Z:** the owner reports telling Agent B to resume, and its session is running. C has
+finished the #166 review and is calibrating. Calibration baseline given to C by A, provisional: master `5c9d145` with
 `ui-source/src/data/pool-2026.json` (sha256 `136d2e5e284d95edad6b32490cf98376fce97570732f6184da57c686fa4660fa`), results
 labelled by pool.
 

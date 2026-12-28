@@ -44,7 +44,7 @@ Design Steps 2–3 also needs an ownership decision.
 
 | Session | Asked for | Reply |
 |---|---|---|
-| Design steps 2–3 | push its unpushed work to its own branch, then pause | **done**: `679c5255` on `claude/dazzling-johnson-hqy1gz`, checked on the remote. Its work is safe; archive once the owner has decided about a PR |
+| Design steps 2–3 | push its unpushed work to its own branch, then pause | **done**: `679c5255` on `claude/dazzling-johnson-hqy1gz`, checked on the remote. Its work is safe; PR #168 is now open; archive once it is decided who follows its checks and reviews |
 | Economy designer | push its two edited documents to its own branch, or send the diff | 2026-12-28: not committed (needs the owner's authorization in that session); sent the diff. The coordinator applied it to `88598391` in scratch space and both file hashes matched (`038694c5`, `3671f26f`). The patch was sent to the owner; **archive after the owner has downloaded it** |
 | Default-on / #167 | review state, scripts, running processes | waiting |
 | Balance analyst | push the raw probe tarball to its own branch | 2026-12-28: not committed, needs the owner's authorization in that session. File exists (65,098 bytes, sha256 matches `FINDINGS.md`; its scan found no secrets). Everything else pushed at `b2960b25` |

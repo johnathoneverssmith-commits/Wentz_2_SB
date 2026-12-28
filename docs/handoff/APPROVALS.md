@@ -55,4 +55,4 @@ season-length normalization; weekly reward lineup eligibility; participation bon
 3. Betting activation in production, and the margin-based calibration rule in `docs/BETTING_CALIBRATION.md`.
 4. #167, after its review and calibration.
 5. Server size (paid upgrade not approved).
-6. Design Steps 2–3 (`679c5255`): open a PR? Merging one would deploy.
+6. #168 (design Steps 2–3, `679c5255`): merge? Merging deploys.
