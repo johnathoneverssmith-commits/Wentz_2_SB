@@ -3,7 +3,8 @@
 **No session has been archived by the coordinator.** Archiving releases a session's container, so anything uncommitted or
 only in its scratch space is lost. Preserve branches and worktrees; delete nothing.
 
-Old sessions stop making changes after handoff and stop only their own helpers.
+Old sessions stop making changes after handoff and stop only their own helpers. Owner, 2026-12-28: archive old agents
+only after their artifacts and ownership are safely transferred; keep the coordinator, B and C active.
 
 ## Do not archive yet
 
@@ -37,22 +38,16 @@ Check before archiving (older, waiting or failed, not re-read here): `session_01
 
 Not for retirement: coordinator, Agent B, Agent C.
 
-## Bundled handoff requests (paste one into each; none has been sent)
+## Preservation requests
 
-The owner interrupted several sessions around 2026-12-28 00:04Z, so the coordinator did not wake any.
+Sent by the coordinator on 2026-12-28, one each, to the five sessions under "Do not archive yet". A session is clear to
+archive only when its reply names a pushed branch and SHA (or the owner holds the file) and that has been checked.
+Design Steps 2–3 also needs an ownership decision.
 
-**1. Design steps 2–3**
-> Handoff only. Make no further feature changes. Commit your own uncommitted Step 2/3 work to your own branch and push it
-> (no PR, no merge). Reply once with: branch and SHA, what is done, what is untested, anything not committed and why, and
-> any background process you started (stop only your own).
-
-**2. Economy designer**
-> Handoff only. Your two edited documents are uncommitted. You may commit and push those two files to your own branch
-> (no PR, no merge). Reply once with the branch and SHA and any decision or approval not already in your documents.
-
-**3. Default-on / #167**
-> Handoff only. Do not resume the review or change #167. Reply once with: review points checked so far and their results,
-> what remains, scripts worth keeping (commit them to your branch under `analysis/`, or say they can be discarded), and
-> any server or database you left running (stop only your own).
-
-Request 2 and 1 ask a session to commit its own files; sending them is the owner's permission to do so.
+| Session | Asked for | Reply |
+|---|---|---|
+| Design steps 2–3 | push its unpushed work to its own branch, then pause | waiting |
+| Economy designer | push its two edited documents to its own branch, or send the diff | waiting |
+| Default-on / #167 | review state, scripts, running processes | waiting |
+| Balance analyst | push the raw probe tarball to its own branch | waiting |
+| Lead 3 | push the timing runs to its own branch | waiting |

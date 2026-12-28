@@ -25,7 +25,7 @@ Also: `consumeLeague` has no production runner and would back-pay from cursor 0 
 |---|---|---|---|
 | REL-004 | Production uses the 8-player sample pool | **confirmed live** (`referencePlayers: 8`) | B / C |
 | REL-003 | Render start command should change so deploys stop cleanly (`online/DEPLOY.md`) | production setting unverified | B / C |
-| CAP-1 | Instance below the audit's 0.5 CPU minimum | plan unverified | B / C |
+| CAP-1 | Instance below the audit's 0.5 CPU minimum | confirmed: Free, 0.1 CPU / 512 MB (owner inspected Render) | B / C |
 | CAL-1 | Betting odds uncalibrated; with the sample pool a quoted 5% won 25% in #167's diagnostic | author's measurement, not rerun | C / B |
 | UI-1 | Commissioner message says "Nothing changed" when only the reply was lost | Lead 3 report; #166 may change it | B / C |
 | UI-2 | The normal button gives up near 245 s while the server can save until about 270 s | Lead 3 report; same | B / C |

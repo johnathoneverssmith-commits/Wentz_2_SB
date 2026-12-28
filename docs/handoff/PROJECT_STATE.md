@@ -3,7 +3,8 @@
 Coordinator: session `session_01UpTx1snkwK4A1aiYyfcLYN` ("AGENT A: Project coordinator").
 Verified 2026-12-28 (UTC). Companion files: `APPROVALS.md`, `FINDINGS.md`, `AGENT_RETIREMENT.md`.
 
-**Goal:** a three-person multiplayer playthrough with a fantasy draft and exclusive turn-based betting, on the
+**Goal (owner, 2026-12-28):** a **local** three-account rehearsal with both the fantasy draft and exclusive turn-based
+betting, leaving production unchanged; then the smallest production-change proposal. The live playthrough stays on the
 **existing** infrastructure (owner, 2026-12-27: no new Neon server, nothing that needs infrastructure not already in place).
 
 Nothing was merged, deployed, activated or changed in production while making this record.
@@ -17,7 +18,8 @@ Nothing was merged, deployed, activated or changed in production while making th
 | Live API | `https://wentz-2-sb-1.onrender.com/version`: commit `5c9d145`, service `srv-dak19a6k1f9s73aked20`, **`referencePlayers: 8`** | curl, this session |
 | Live flags | `/features`: `{"scouting":false,"betting":false}` | curl, this session |
 | Live UI | `https://wentz-2-sb-2.onrender.com` (the workflow's `DEPLOY_UI_URL`). Deploy job, 2026-12-24 20:02Z: UI and API serve the expected commit and engine `a04b7eeb75fe`. Not fetched directly since | deploy job log, run `51653928034` |
-| Render plan, env vars, start command | **unverified** (Render API answered 401). Agent sessions report Free, 0.1 CPU / 512 MB, sleeps after ~15 idle minutes, `BETTING_ENABLED` unset | peer reports |
+| Render plan | **Free, 0.1 CPU / 512 MB** (confirmed: owner, 2026-12-28, from direct inspection of Render) | `APPROVALS.md` |
+| Render variables and start command | **unverified**; needs a separate check. Agent sessions report `BETTING_ENABLED` unset | peer reports |
 | Fantasy on master | available; a commissioner turns it on per league (off by default) | `online/src/fantasy/routes.ts` |
 | Betting on master | code merged (#159); off (`BETTING_ENABLED`, `BETTING_MARKETS`) | `online/src/betting/config.ts` |
 | Fantasy/betting wallet rewards | off (`REWARDS_APPROVED = false`) | `online/src/economy/fantasyRewards.ts` |
@@ -36,47 +38,58 @@ closing), #135, #107, #106, #105, #94, #83, #10, #9, #8, #6, #3. None were chang
 
 ## Prioritized playthrough blockers
 
-| # | Blocker | Why it blocks | Owner / reviewer |
+| # | Blocker | Applies to | Owner / reviewer |
 |---|---|---|---|
-| 1 | **Server capacity.** Audit minimum 0.5 CPU; 0.1 CPU does not finish the longest block (local measurement). The plan is unverified, reported Free. Paid upgrades are not approved | A block can fail to advance | B / C (#166) |
-| 2 | **Betting is off in production** and turning it on changes production settings (`BETTING_ENABLED=1`, `BETTING_MARKETS`). Not approved | No betting draft in a live playthrough | A (decision), then B / C |
-| 3 | **Sample reference pool** (`referencePlayers: 8`, REL-004): ratings barely matter and #167's diagnostic shows badly uncalibrated odds | Betting prices are not credible. Changing `NFL_POOL_PATH` changes future results of leagues in progress and breaks their replays | B (pool) / C; C (calibration) / B |
-| 4 | **Integrity F2 and F3** (stranded stakes; re-enabling fantasy deletes prior facts) | F2 can trap stakes in the playthrough; F3 matters before rewards or a second season | B / C |
-| 5 | **No rehearsal has ever run** with three humans through fantasy and the betting draft | Unknown unknowns | B / C |
+| 1 | **Integrity F2 and F3** (stranded stakes; re-enabling fantasy deletes prior facts). Reproduce and fix before the full rehearsal | rehearsal and live | B / C |
+| 2 | **No rehearsal has ever run** with three accounts through fantasy and the betting draft | rehearsal | B / C |
+| 3 | **Betting calibration** not run; needs stable inputs (build SHA and pool) | credible prices | C / B |
+| 4 | **Server capacity.** Render Free, 0.1 CPU / 512 MB; audit minimum 0.5 CPU; the longest block did not finish at 0.1 CPU locally. Paid upgrades are not approved | live only | B / C (#166) |
+| 5 | **Sample reference pool** (`referencePlayers: 8`, REL-004). Changing `NFL_POOL_PATH` changes future results of leagues in progress and breaks their replays | live only | B / C |
+| 6 | **Betting is off in production** (`BETTING_ENABLED`, `BETTING_MARKETS`). Activation is not approved | live only | owner, then B / C |
 
-A route that needs no approval: rehearse the whole flow **locally** (local PostgreSQL, `NODE_ENV=test` or the betting
-variables, full pool) before any production decision. A fantasy-only live playthrough needs no flag change, subject to blocker 1.
+## Sequence (owner, 2026-12-28)
+
+1. A corrects the register and sends assignments to B and C.
+2. Preserve uncommitted work and download temporary artifacts before archiving old chats.
+3. B verifies and fixes integrity blockers; C reviews #166 and receives stable calibration inputs.
+4. Full local three-account rehearsal.
+5. Return to the owner with the smallest production-change proposal.
 
 ## Assignments
 
 Reference SHAs: master `5c9d145`, #166 `86cdbcad`, #167 `eccbcab4`, review report `1ea30bc9`
-(`claude/affectionate-bohr-f6l9p2`, `docs/audit/betting-fantasy-review.md`).
+(`claude/affectionate-bohr-f6l9p2`, `docs/audit/betting-fantasy-review.md`). Full pool:
+`ui-source/src/data/pool-2026.json` (take its hash from the pinned build).
 
 **Agent B** (`session_01UpTx1qTittyjmDpLhYLbjH`): core reliability, hosting/pool assessment, activation engineering,
-fantasy/wallet integrity, rehearsal. Its one run so far was interrupted with no report. First tasks, in order:
-1. Local rehearsal of the three-GM flow on master `5c9d145` with the full pool.
-2. Fix F2, then F3, on its own branch (production code: owner approval needed before starting).
-3. Pool and hosting note: what `NFL_POOL_PATH` changes for existing leagues; whether #166 makes the current instance enough.
-4. After approval, #166 activation plan; later #167.
+fantasy/wallet integrity, rehearsal. In order:
+1. Reproduce F2 and F3 (and any other defect that would break the rehearsal) before attempting a full rehearsal.
+2. Fix confirmed defects **within your existing authorization** (owner's words). No merge or deploy. If your session has
+   no authorization to change production code, ask the owner there.
+3. Give C the calibration inputs: a pinned SHA, the pool file and hash, and the local settings.
+4. Full local rehearsal: three accounts, fantasy and betting, local PostgreSQL, full pool, betting variables set only
+   locally. Record the league format used.
+5. Draft the smallest production-change proposal (pool, server capacity, #166, flags, #167), for A to take to the owner.
 
-**Agent C** (`session_01UpTx1qzji5bdZ3FfBbnXWJ`): economy policy consolidation, betting calibration, independent release
-review. Not started. First tasks, in order:
-1. Independent review of #166 at `86cdbcad` (`db.ts`, `stepRunner.ts`).
-2. Betting calibration with the full pool, from `docs/BETTING_CALIBRATION.md` on `claude/exciting-franklin-ysgrws`
-   (`976dd73b`); the activation rule in it needs owner approval.
-3. Consolidate the economy documents (`claude/dreamy-mendel-jfpg6q` `88598391`, `claude/dreamy-wozniak-ksdsf9` `b2960b25`)
-   into one policy record that marks every number approved or not.
-4. Review of #167 at its head of the day.
+**Agent C** (`session_01UpTx1qzji5bdZ3FfBbnXWJ`): economy, calibration, independent review. In order:
+1. Review #166 at `86cdbcad` (authorized investigation; merging is a separate decision).
+2. Review B's integrity fixes.
+3. Betting calibration once B hands over stable inputs; method in `docs/BETTING_CALIBRATION.md` on
+   `claude/exciting-franklin-ysgrws` (`976dd73b`). Its activation rule needs owner approval.
+4. Inspect and reconcile the economy documents (`claude/dreamy-mendel-jfpg6q` `88598391`,
+   `claude/dreamy-wozniak-ksdsf9` `b2960b25`). **No merge is authorized**; write findings as a new file on your branch.
+5. Review #167 at its head of the day.
 
 **Agent A (coordinator):** owner decisions, scheduling, `docs/handoff/`, final handoff.
 
 **Shared files.** Only one agent edits a shared file at a time. B owns `online/src`, `ui-source`, deploy configuration.
-C owns economy and calibration documents and `analysis/economy`; C writes reviews as new files and does not edit B's code.
-A owns `docs/handoff/`. Anything else: ask A first.
+C owns new review, calibration and reconciliation files and `analysis/economy`; C does not edit B's code.
+A owns `docs/handoff/`. Anything else: ask A first. A, B and C stay active.
 
 ## Separate backlog: Direction C, design steps 2 and 3
 
-Kept, not cancelled, and not on the playthrough path. Owner of the work so far: session
+**Approved to proceed** (owner, 2026-12-28). Kept separate from the playthrough path. Ownership has not been transferred
+to a new agent; it is still held by session
 `session_01UpTx1t1SRtPM8uDeMV55zT`, branch `claude/dazzling-johnson-hqy1gz` (remote `e114d25f`: design documents only,
 `docs/design/home-away/`). Its Step 2/3 implementation was started on `5c9d145` and **is not pushed**.
 
