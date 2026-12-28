@@ -21,7 +21,7 @@ import { prepareDatabase } from "./requireDatabase.js";
 const url = process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL;
 let f: Fixture;
 beforeAll(async () => {
-  f = await makeFixture("integ", prepareDatabase);
+  f = await makeFixture("integ", (db) => prepareDatabase(db));
 });
 afterAll(async () => {
   if (f?.reachable) await f.teardown();
