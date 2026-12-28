@@ -54,7 +54,7 @@ Local, not CI. 4 CPUs, 15 GiB, Node 22.24.0, **PostgreSQL 16.16** (a private clu
 
 GitHub's checks on this head: `test`, both advisory Chromium jobs passed; `deploy` skipped.
 
-The probe is `analysis/review/pr166_probe.test.ts`. To rerun it, copy it into `online/test/` in a checkout of the PR head. Under
+The probe is `analysis/review/pr166_probe.test.ts.txt`. To rerun it, copy it (without `.txt`) into `online/test/` in a checkout of the PR head. Under
 Vitest the simulation worker cannot load, so the probe's blocks ran through the in-process fallback; the real worker path is covered
 by `step-http.test.ts`, which starts a real server.
 
