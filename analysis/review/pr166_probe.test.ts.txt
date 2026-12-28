@@ -1,4 +1,4 @@
-// Agent C review probe for PR #166. Not part of any test run here: copy into online/test/ of a checkout of 86cdbcad.
+// Agent C review probe for PR #166 (scratch only; never committed to the PR branch).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fillRosterGaps } from "@/state/seed.ts";
