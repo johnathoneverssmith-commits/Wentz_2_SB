@@ -1,0 +1,26 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { useStore } from "./store.ts";
+import { MemoryRouter } from "react-router-dom";
+import { goLocal, joinLeague } from "./online.ts";
+import { useLeagueActions, type LeagueActions } from "./useLeagueActions.ts";
+class ES extends EventTarget { static CLOSED = 2; readyState = 1; close() {} }
+let version = 1, cp = "c1", posts: any[] = [], post: () => Promise<Response>;
+beforeEach(async () => { vi.useFakeTimers(); version = 1; cp = "c1"; posts = []; vi.stubGlobal("EventSource", ES);
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") { posts.push(JSON.parse(String(init.body))); return post(); }
+    if (/\/feed|\/events/.test(String(url))) return new Response(JSON.stringify({ events: [] }));
+    return new Response(JSON.stringify({ state: { gms: [], stage: "regularSeason" }, version: String(version), checkpoint: cp, you: { gmId: "g", teamCode: "GB" }, waitingOn: [], league: { name: "L" } })); }));
+  useStore.setState((await joinLeague("l1"), { ...useStore.getState(), stage: "regularSeason" }) as never); });
+afterEach(() => { goLocal(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+function actions(): LeagueActions { let a!: LeagueActions; const C = () => { a = useLeagueActions(); return null; }; renderToString(createElement(MemoryRouter, null, createElement(C))); return a; }
+const commitAt = (ms: number) => setTimeout(() => { version++; cp = "c2"; }, ms);
+const lostAt = (ms: number) => () => new Promise<Response>((_, j) => setTimeout(() => j(new TypeError("network")), ms));
+async function run(p: Promise<any>, ms: number) { const t0 = Date.now(); let out: any, at = 0; void p.then((r) => { out = r; at = Date.now() - t0; }); await vi.advanceTimersByTimeAsync(ms); return { ...out, atS: at / 1000, versionNow: version, tokens: posts.map((b) => b.checkpoint) }; }
+for (const [n, commit] of [["commits at 180 s", 180e3], ["commits at 262 s", 262e3]] as const)
+  it(`ready: reply lost at 5 s, server ${n}`, async () => { commitAt(commit); post = lostAt(5e3); console.log("READY", n, JSON.stringify(await run(actions().readyUp(true), 400e3))); });
+it("ready: duplicate click while in flight", async () => { post = lostAt(5e3); const a = actions(); const p = a.readyUp(true); console.log("DUP", JSON.stringify(await a.readyUp(true)), "posts", posts.length); await run(p, 400e3); });
+it("ready: server answers commit-unknown, league did commit", async () => { post = async () => { version++; cp = "c2"; return new Response(JSON.stringify({ error: "The connection dropped while saving, so we can't tell whether that move went through. Reload to see where things stand before trying again." }), { status: 503 }); }; console.log("UNKNOWN", JSON.stringify(await run(actions().readyUp(true), 5e3))); });
+it("force advance: reply lost at 5 s, server still playing, commits at 60 s", async () => { commitAt(60e3); post = lostAt(5e3); console.log("FORCE", JSON.stringify(await run(actions().forceAdvance(), 20e3))); });
+it("ready: never commits; press again uses the same token", async () => { post = lostAt(5e3); const a = actions(); const r = await run(a.readyUp(true), 400e3); console.log("NEVER", JSON.stringify(r)); await run(a.readyUp(true), 400e3); console.log("TOKENS", posts.map((b) => b.checkpoint)); expect(1).toBe(1); });

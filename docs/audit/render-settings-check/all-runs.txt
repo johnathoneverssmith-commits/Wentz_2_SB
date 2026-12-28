@@ -1,0 +1,146 @@
+== cold cold n=6 fail=0
+   200 59.4 lock 57501 turn 0 join None sims [('worker', 54697, 0, 240000)]  cpu 5.9 mem 267 light 2 1501 full 1621 same False ['miss:no-result'] load 1.65
+   200 69.5 lock 64203 turn 0 join 58098 sims [] prepared cpu 6.9 mem 309 light 3 3310 full 5174 same False ['queued', 'prepared', 'joined', 'hit'] load 1.73
+   200 53.7 lock 50404 turn 0 join 45497 sims [] prepared cpu 5.4 mem 336 light 2 2901 full 3044 same False ['queued', 'prepared', 'joined', 'hit'] load 1.31
+   200 52.7 lock 49210 turn 0 join 44303 sims [] prepared cpu 5.3 mem 337 light 2 2503 full 2972 same False ['queued', 'prepared', 'joined', 'hit'] load 1.33
+   200 48 lock 46204 turn 0 join 41005 sims [] prepared cpu 4.8 mem 338 light 2 2702 full 1765 same False ['queued', 'prepared', 'joined', 'hit'] load 1.11
+   200 50.2 lock 48404 turn 0 join 43204 sims [] prepared cpu 5 mem 342 light 2 1997 full 2068 same False ['queued', 'prepared', 'joined', 'hit'] load 1.59
+== comp bothcold:second n=4 fail=4
+   503 32.7 lock 30303 turn 0 join None sims [('queue-wait-exceeded', None, 30001, None)] refused (queue-wait) cpu 3.4 mem 243 light 3 1598 full 3172 same True ['miss:no-result'] load 1.08
+   503 32.6 lock 30102 turn 0 join None sims [('queue-wait-exceeded', None, 30001, None)] refused (queue-wait) cpu 3.3 mem 331 light 2 398 full 2967 same True ['miss:no-result'] load 1.02
+   503 32.7 lock 30399 turn 0 join None sims [('queue-wait-exceeded', None, 30000, None)] refused (queue-wait) cpu 3.3 mem 330 light 2 1398 full 3066 same True ['miss:no-result'] load 0.31
+   503 32.8 lock 30205 turn 0 join None sims [('queue-wait-exceeded', None, 30001, None)] refused (queue-wait) cpu 3.4 mem 243 light 6 1619 full 3191 same True ['miss:no-result'] load 1.57
+== comp bothcold:first n=4 fail=0
+   200 68.4 lock 59696 turn 0 join None sims [('queue-wait-exceeded', None, 30001, None), ('worker', 56698, 0, 240000)]  cpu 6.9 mem 283 light 3 6999 full 8044 same False ['miss:no-result', 'queued'] load 1.44
+   200 66.1 lock 60902 turn 0 join 1295 sims [('queue-wait-exceeded', None, 30001, None), ('worker', 54299, 1, 240000)]  cpu 6.7 mem 331 light 2 3495 full 3346 same False ['skipped:no-block', 'joined', 'miss:no-result'] load 0.81
+   200 61.5 lock 57100 turn 0 join None sims [('queue-wait-exceeded', None, 30000, None), ('worker', 53705, 0, 240000)]  cpu 6.2 mem 330 light 2 3897 full 3063 same False ['miss:no-result'] load 0.35
+   200 65.4 lock 62699 turn 0 join None sims [('queue-wait-exceeded', None, 30001, None), ('worker', 58999, 0, 240000)]  cpu 6.5 mem 289 light 5 1901 full 3713 same False ['miss:no-result'] load 1.92
+== comp bothcold:second-retry n=4 fail=0
+   200 61.8 lock 57903 turn 0 join 51510 sims [] prepared cpu 6.1 mem 337 light 2 3805 full 3608 same False ['prepared', 'joined', 'hit'] load 1.10
+   200 58.6 lock 54303 turn 0 join 48596 sims [] prepared cpu 5.8 mem 351 light 2 3901 full 3946 same False ['prepared', 'joined', 'hit'] load 0.54
+   200 68.1 lock 63501 turn 0 join 56300 sims [] prepared cpu 6.9 mem 347 light 2 3703 full 4952 same False ['prepared', 'joined', 'hit'] load 0.28
+   200 51.9 lock 48894 turn 0 join None sims [('worker', 41198, 0, 240000)]  cpu 5.3 mem 301 light 3 3998 full 2346 same False ['miss:no-result', 'skipped:no-hidden-key'] load 1.87
+== comp prepB n=3 fail=0
+   200 61.6 lock 57803 turn 0 join None sims [('worker', 51500, 0, 240000)]  cpu 6.2 mem 350 light 3 4407 full 3056 same False ['miss:no-result', 'queued'] load 1.74
+   200 59.7 lock 55305 turn 0 join None sims [('worker', 49202, 96, 240000)]  cpu 6 mem 325 light 2 3695 full 2964 same False ['miss:no-result', 'queued'] load 0.44
+   200 68.8 lock 63305 turn 0 join None sims [('worker', 58299, 0, 240000)]  cpu 7.2 mem 315 light 3 2797 full 8669 same False ['miss:no-result', 'queued'] load 0.20
+== comp hitB:B-prepared n=3 fail=0
+   200 10.7 lock 6004 turn 0 join None sims [] prepared cpu 1.2 mem 327 light 1700 2395 full 10776 same False ['hit'] load 1.54
+   200 13.1 lock 7704 turn 0 join None sims [] prepared cpu 1.4 mem 333 light 1094 3193 full 13373 same False ['hit'] load 1.11
+   200 12.7 lock 7003 turn 0 join None sims [] prepared cpu 1.4 mem 331 light 1495 3296 full 12753 same False ['hit'] load 0.32
+== comp hitB:A-cold n=3 fail=0
+   200 65.8 lock 61500 turn 0 join None sims [('worker', 58800, 0, 240000)]  cpu 6.7 mem 334 light 2 4100 full 5793 same False ['miss:no-result', 'queued'] load 1.02
+   200 66.4 lock 62994 turn 0 join None sims [('worker', 60297, 0, 240000)]  cpu 6.7 mem 333 light 2 3194 full 4788 same False ['miss:no-result'] load 0.67
+   200 70.4 lock 66297 turn 0 join None sims [('worker', 61200, 0, 240000)]  cpu 7.1 mem 338 light 2 3199 full 8481 same False ['miss:no-result'] load 0.16
+== dflt hit n=3 fail=0
+   200 6.8 lock 4996 turn 0 join None sims [] prepared cpu 0.7 mem 295 light 1300 1305 full 6820 same False ['hit'] load 1.85
+   200 6.4 lock 4600 turn 0 join None sims [] prepared cpu 0.6 mem 303 light 1495 2126 full 6545 same False ['hit'] load 1.00
+   200 6.5 lock 4599 turn 0 join None sims [] prepared cpu 0.7 mem 324 light 1299 1300 full 6749 same False ['hit'] load 1.11
+== dflt cold n=3 fail=0
+   200 51.2 lock 49398 turn 0 join 44006 sims [] prepared cpu 5.1 mem 311 light 2 2905 full 1851 same False ['queued', 'prepared', 'joined', 'hit'] load 1.73
+   200 49.1 lock 47302 turn 0 join 42003 sims [] prepared cpu 4.9 mem 319 light 2 2896 full 1773 same False ['queued', 'prepared', 'joined', 'hit'] load 2.22
+   200 50.4 lock 48001 turn 0 join 42599 sims [] prepared cpu 5 mem 321 light 2 2601 full 1959 same False ['queued', 'prepared', 'joined', 'hit'] load 1.02
+== dflt edit@6 n=3 fail=0
+   200 64 lock 58995 turn 0 join 53799 sims [] prepared cpu 6.3 mem 290 light 2 2801 full 4478 same False ['prepared', 'joined', 'hit'] load 1.30
+   200 57.5 lock 54406 turn 0 join 49610 sims [] prepared cpu 5.7 mem 294 light 2 2396 full 2990 same False ['prepared', 'joined', 'hit'] load 0.83
+   200 56.9 lock 52910 turn 0 join 47604 sims [] prepared cpu 5.6 mem 304 light 2 2600 full 4406 same False ['prepared', 'joined', 'hit'] load 0.42
+== edit0 edit@0 n=6 fail=0
+   200 58.8 lock 56911 turn 0 join None sims [('worker', 53998, 0, 240000)]  cpu 5.8 mem 290 light 2 1495 full 1720 same False ['miss:no-result'] load 2.19
+   200 60.2 lock 58294 turn 0 join None sims [('worker', 52599, 1, 240000)]  cpu 6 mem 295 light 2 3590 full 1652 same False ['miss:no-result', 'queued', 'cancelled:inputs-changed@4402'] load 1.31
+   200 55.4 lock 53493 turn 0 join None sims [('worker', 50597, 0, 240000)]  cpu 5.5 mem 314 light 2 1502 full 1960 same False ['miss:no-result'] load 1.24
+   200 54.9 lock 53194 turn 0 join None sims [('worker', 50302, 0, 240000)]  cpu 5.5 mem 316 light 2 1493 full 1764 same False ['miss:no-result'] load 2.47
+   200 54.7 lock 52893 turn 0 join None sims [('worker', 47800, 0, 240000)]  cpu 5.4 mem 308 light 2 2304 full 1766 same False ['miss:no-result', 'queued', 'cancelled:inputs-changed@3594'] load 0.90
+   200 54.7 lock 53096 turn 0 join None sims [('worker', 49697, 0, 240000)]  cpu 5.4 mem 318 light 2 1505 full 2052 same False ['miss:no-result'] load 1.09
+== edit6 edit@6 n=6 fail=0
+   200 66.8 lock 62203 turn 0 join 56998 sims [] prepared cpu 6.6 mem 305 light 3 2504 full 3399 same False ['prepared', 'joined', 'hit'] load 2.01
+   200 64.6 lock 61301 turn 0 join 55609 sims [] prepared cpu 6.4 mem 305 light 3 3204 full 3491 same False ['prepared', 'joined', 'hit'] load 1.08
+   200 61.1 lock 57306 turn 0 join 52503 sims [] prepared cpu 6 mem 311 light 2 2399 full 4393 same False ['prepared', 'joined', 'hit'] load 1.00
+   200 61.3 lock 58698 turn 0 join 53708 sims [] prepared cpu 6.1 mem 311 light 2 2401 full 2391 same False ['prepared', 'joined', 'hit'] load 1.39
+   200 60.8 lock 57800 turn 0 join 52803 sims [] prepared cpu 6 mem 309 light 2 2297 full 2397 same False ['prepared', 'joined', 'hit'] load 1.20
+   200 63.3 lock 59407 turn 0 join 54698 sims [] prepared cpu 6.2 mem 315 light 2 2102 full 3590 same False ['prepared', 'joined', 'hit'] load 0.94
+== hd cold n=2 fail=0
+   200 118.5 lock 116500 turn 0 join None sims [('worker', 113304, 0, 120000)]  cpu 11.8 mem 301 light 48 2477 full 6409 same False ['miss:no-result'] load 0.96
+   200 183.4 lock 179601 turn 0 join 86398 sims [('worker', 89302, 0, 120000)]  cpu 18.2 mem 356 light 5 2976 full 5501 same False ['failed', 'joined', 'miss:no-result'] load 0.37
+== hd edit@6 n=2 fail=0
+   200 182.3 lock 179095 turn 0 join 85900 sims [('worker', 86206, 0, 120000)]  cpu 18.1 mem 339 light 23 6072 full 9115 same False ['failed', 'joined', 'miss:no-result', 'queued', 'cancelled:inputs-changed@5799'] load 0.55
+   200 176 lock 172702 turn 0 join 85303 sims [('worker', 83503, 0, 120000)]  cpu 17.5 mem 344 light 1 2772 full 6408 same False ['failed', 'joined', 'miss:no-result'] load 0.38
+== hd edit@0 n=2 fail=0
+   200 97.1 lock 95001 turn 0 join None sims [('worker', 91504, 0, 120000)]  cpu 9.7 mem 334 light 23 2574 full 4310 same False ['miss:no-result'] load 0.60
+   200 115.6 lock 112702 turn 0 join None sims [('worker', 109896, 1, 120000)]  cpu 11.5 mem 326 light 23 2339 full 3694 same False ['miss:no-result'] load 0.35
+== heavy cold n=2 fail=0
+   200 102.2 lock 100192 turn 1 join None sims [('worker', 96799, 0, 240000)]  cpu 10.2 mem 281 light 49 2579 full 3709 same False ['miss:no-result'] load 2.10
+   200 183.7 lock 180300 turn 0 join 89500 sims [('worker', 87702, 1, 240000)]  cpu 18.1 mem 329 light 1 2053 full 3200 same False ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@89797'] load 1.20
+== heavy edit@6 n=2 fail=0
+   200 186.3 lock 182805 turn 0 join 89400 sims [('worker', 90202, 0, 240000)]  cpu 18.4 mem 331 light 23 2275 full 5100 same False ['joined', 'miss:still-running', 'cancelled:press-simulating@93800'] load 0.91
+   200 179 lock 175298 turn 0 join 89303 sims [('worker', 83601, 0, 240000)]  cpu 17.7 mem 314 light 1 1777 full 4101 same False ['joined', 'miss:still-running', 'cancelled:press-simulating@93606'] load 0.57
+== hit hit n=6 fail=0
+   200 6.7 lock 4810 turn 0 join None sims [] prepared cpu 0.7 mem 298 light 1100 2803 full 5954 same False ['hit'] load 1.85
+   200 6.6 lock 4697 turn 0 join None sims [] prepared cpu 0.7 mem 317 light 1299 1304 full 6646 same False ['hit'] load 1.47
+   200 7.5 lock 4799 turn 0 join None sims [] prepared cpu 0.8 mem 321 light 501 1500 full 7739 same False ['hit'] load 1.08
+   200 7.2 lock 5004 turn 0 join None sims [] prepared cpu 0.7 mem 288 light 1400 1598 full 4061 same False ['hit'] load 1.22
+   200 6.2 lock 4209 turn 1 join None sims [] prepared cpu 0.7 mem 321 light 1101 2317 full 6253 same False ['hit'] load 1.59
+   200 6.3 lock 4498 turn 0 join None sims [] prepared cpu 0.6 mem 310 light 1100 1207 full 3567 same False ['hit'] load 1.51
+== rest restart@0 n=3 fail=0
+   200 59.2 lock 57094 turn 0 join None sims [('worker', 53801, 0, 240000)]  cpu 5.9 mem 237 light 5 1791 full 2134 same False ['miss:no-result'] load 1.92
+   200 58.8 lock 56798 turn 0 join None sims [('worker', 53701, 0, 240000)]  cpu 5.8 mem 237 light 2 1596 full 1761 same False ['miss:no-result'] load 1.22
+   200 55.9 lock 54100 turn 0 join None sims [('worker', 51006, 1, 240000)]  cpu 5.5 mem 233 light 2 1605 full 1558 same False ['miss:no-result'] load 2.22
+== rest restart@6 n=3 fail=0
+   200 64.6 lock 61406 turn 0 join 55799 sims [] prepared cpu 6.5 mem 263 light 3 2798 full 3350 same False ['prepared', 'joined', 'hit'] load 1.24
+   200 61.3 lock 57304 turn 0 join 51901 sims [] prepared cpu 6.1 mem 250 light 2 2100 full 3962 same False ['prepared', 'joined', 'hit'] load 1.11
+   200 58.5 lock 55701 turn 0 join 50403 sims [] prepared cpu 5.8 mem 261 light 2 1900 full 3455 same False ['prepared', 'joined', 'hit'] load 1.26
+== sdcold cold n=2 fail=2
+   503 123.7 lock 120503 turn 0 join None sims [('timeout', 120001, 1, 120000)] timeout after 120000 ms cpu 5 mem 221 light 4 2299 full 5179 same True ['miss:no-result'] load 0.82
+   503 202 lock 195205 turn 0 join 74505 sims [('timeout', 120002, 0, 120000)] timeout after 120000 ms cpu 8.1 mem 296 light 2 4199 full 8858 same True ['failed', 'joined', 'miss:no-result'] load 0.34
+== sdcold edit@0 n=2 fail=2
+   503 213.5 lock 210502 turn 0 join 88700 sims [('timeout', 120001, 0, 120000)] timeout after 120000 ms cpu 8.5 mem 298 light 95 1901 full 5898 same True ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@89598'] load 0.56
+   503 214.1 lock 210003 turn 0 join 88032 sims [('timeout', 120167, 0, 120000)] timeout after 120000 ms cpu 8.6 mem 308 light 3 2301 full 7356 same True ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@88932'] load 0.37
+== sdcold edit@0+retry n=2 fail=2
+   503 210.4 lock 204304 turn 0 join 82302 sims [('timeout', 120001, 0, 120000)] timeout after 120000 ms cpu 8.5 mem 300 light 94 4100 full 9249 same True ['queued', 'failed', 'joined', 'miss:no-result'] load 0.41
+   503 211.5 lock 204701 turn 0 join 84201 sims [('timeout', 120199, 0, 120000)] timeout after 120000 ms cpu 8.5 mem 292 light 3 2998 full 8244 same True ['queued', 'failed', 'joined', 'miss:no-result'] load 0.36
+== sdedit edit@6 n=3 fail=3
+   503 208.8 lock 201205 turn 0 join 80402 sims [('timeout', 120001, 0, 120000)] timeout after 120000 ms cpu 8.3 mem 321 light 93 4398 full 9396 same True ['failed', 'joined', 'miss:no-result'] load 0.48
+   503 208.9 lock 202803 turn 0 join 82401 sims [('timeout', 120001, 0, 120000)] timeout after 120000 ms cpu 8.3 mem 324 light 3 3301 full 7295 same True ['failed', 'joined', 'miss:no-result'] load 0.22
+   503 208.6 lock 201606 turn 0 join 80903 sims [('timeout', 120001, 0, 120000)] timeout after 120000 ms cpu 8.3 mem 344 light 91 3901 full 8577 same True ['failed', 'joined', 'miss:no-result'] load 0.17
+== sdedit edit@6+retry n=3 fail=3
+   503 213.7 lock 210599 turn 0 join 88700 sims [('timeout', 120298, 0, 120000)] timeout after 120000 ms cpu 8.6 mem 294 light 95 1601 full 5146 same True ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@89302'] load 0.49
+   503 213.1 lock 209602 turn 0 join 88733 sims [('timeout', 120067, 0, 120000)] timeout after 120000 ms cpu 8.5 mem 303 light 2 3001 full 6161 same True ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@89434'] load 0.63
+   503 212.9 lock 205000 turn 0 join 84200 sims [('timeout', 120001, 0, 120000)] timeout after 120000 ms cpu 8.5 mem 310 light 2 3699 full 9240 same True ['queued', 'failed', 'joined', 'miss:no-result'] load 0.19
+== sdhit hit n=3 fail=3
+   503 123.7 lock 120502 turn 0 join None sims [('timeout', 120001, 0, 120000)] timeout after 120000 ms cpu 4.9 mem 248 light 96 2218 full 4943 same True ['miss:no-result', 'queued'] load 0.46
+   503 124.1 lock 120303 turn 0 join None sims [('timeout', 120001, 0, 120000)] timeout after 120000 ms cpu 4.9 mem 263 light 98 2803 full 6147 same True ['miss:no-result'] load 0.60
+   503 124.2 lock 120500 turn 0 join None sims [('timeout', 120001, 0, 120000)] timeout after 120000 ms cpu 5 mem 259 light 96 1498 full 4654 same True ['miss:no-result'] load 0.23
+== sna1 cold n=1 fail=0
+   200 205.5 lock 199099 turn 0 join None sims [('worker', 171301, 1, 240000)]  cpu 8.2 mem 264 light 98 16300 full 5535 same False ['miss:no-result', 'queued', 'cancelled:inputs-changed@17399'] load 0.33
+== sna2 cold n=1 fail=0
+   200 200.8 lock 192100 turn 0 join None sims [('worker', 165099, 0, 240000)]  cpu 8.2 mem 269 light 87 22601 full 11165 same False ['miss:no-result', 'queued', 'cancelled:inputs-changed@17299', 'queued'] load 0.33
+== sna3 cold n=1 fail=0
+   200 201.7 lock 196201 turn 0 join None sims [('worker', 167100, 0, 240000)]  cpu 8.1 mem 265 light 95 16898 full 4650 same False ['miss:no-result', 'queued', 'cancelled:inputs-changed@19199'] load 0.36
+== snb1 edit@0 n=1 fail=0
+   200 277.2 lock 267803 turn 0 join 88502 sims [('worker', 162698, 0, 240000)]  cpu 11.1 mem 299 light 97 4800 full 18590 same False ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@89398', 'queued', 'cancelled:inputs-changed@11803', 'queued'] load 0.30
+== snb2 edit@0 n=1 fail=0
+   200 275 lock 268498 turn 0 join 88567 sims [('worker', 163432, 0, 240000)]  cpu 11 mem 298 light 98 9100 full 19481 same False ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@89265', 'queued', 'cancelled:inputs-changed@11198', 'queued'] load 0.30
+== snb3 edit@0 n=1 fail=0
+   200 274.8 lock 268499 turn 0 join 88500 sims [('worker', 163499, 98, 240000)]  cpu 11.1 mem 308 light 96 5401 full 16887 same False ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@89400', 'queued', 'cancelled:inputs-changed@11697', 'queued'] load 0.30
+== snedit edit@6 n=2 fail=0
+   200 255.4 lock 244004 turn 0 join 87898 sims [('worker', 148703, 199, 240000)]  cpu 10.2 mem 318 light 96 4602 full 10898 same False ['joined', 'miss:still-running', 'cancelled:press-simulating@99498'] load 0.43
+   200 252 lock 240301 turn 0 join 87100 sims [('worker', 137304, 1, 240000)]  cpu 10.1 mem 340 light 96 10798 full 10197 same False ['joined', 'miss:still-running', 'cancelled:press-simulating@97899', 'queued', 'cancelled:inputs-changed@12899'] load 0.42
+== srcold cold n=2 fail=1
+   200 250.7 lock 244102 turn 1 join None sims [('worker', 214299, 0, 240000)]  cpu 8.3 mem 264 light 98 25602 full 7336 same False ['miss:no-result', 'queued', 'cancelled:inputs-changed@19997'] load 0.57
+   503 274.5 lock 263300 turn 0 join 87300 sims [('timeout', 174998, 0, 174598)] timeout after 174598 ms cpu 9.1 mem 293 light 96 4199 full 12957 same True ['joined', 'miss:still-running', 'cancelled:press-simulating@100601'] load 0.24
+== srcold edit@0 n=1 fail=1
+   503 270.5 lock 267105 turn 0 join 88200 sims [('timeout', 176801, 0, 176399)] timeout after 176399 ms cpu 8.9 mem 324 light 97 2396 full 7653 same True ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@89103'] load 0.47
+== srcold edit@0+retry n=1 fail=1
+   503 270.8 lock 260902 turn 0 join 86932 sims [('timeout', 173904, 0, 173802)] timeout after 173802 ms cpu 8.9 mem 291 light 98 4512 full 11846 same True ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@93533'] load 0.35
+== sredit edit@6 n=3 fail=3
+   503 270.5 lock 264103 turn 0 join 87233 sims [('timeout', 174468, 0, 174467)] timeout after 174467 ms cpu 8.9 mem 319 light 99 5799 full 9691 same True ['joined', 'miss:still-running', 'cancelled:press-simulating@97332'] load 0.55
+   503 274.3 lock 264800 turn 0 join 87601 sims [('timeout', 175298, 0, 175200)] timeout after 175200 ms cpu 9 mem 324 light 99 5999 full 11697 same True ['joined', 'miss:still-running', 'cancelled:press-simulating@99801'] load 0.65
+   503 272.6 lock 264099 turn 0 join 88195 sims [('worker', 171201, 0, 240000)]  cpu 9 mem 325 light 98 5399 full 10397 same True ['joined', 'miss:still-running', 'cancelled:press-simulating@98298', 'queued'] load 0.06
+== sredit edit@6+retry n=3 fail=3
+   503 270.9 lock 267801 turn 0 join 88326 sims [('worker', 177271, 0, 240000)]  cpu 9 mem 295 light 99 5499 full 6004 same True ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@88926', 'queued'] load 0.36
+   503 274.2 lock 263100 turn 0 join 86933 sims [('timeout', 173965, 0, 173865)] timeout after 173865 ms cpu 9.2 mem 309 light 99 9897 full 14445 same True ['queued', 'joined', 'miss:still-running', 'cancelled:press-simulating@95232', 'queued'] load 0.23
+   503 274.9 lock 264001 turn 0 join 87799 sims [('timeout', 175797, 0, 175597)] timeout after 175597 ms cpu 9.1 mem 316 light 98 3801 full 12724 same True ['joined', 'miss:still-running', 'cancelled:press-simulating@102899'] load 0.43
+== srhit hit n=3 fail=0
+   200 27 lock 20198 turn 0 join None sims [] prepared cpu 0.9 mem 296 light 2599 11500 full 27260 same False ['hit'] load 0.52
+   200 24.2 lock 17901 turn 0 join None sims [] prepared cpu 0.8 mem 311 light 2426 8201 full 24464 same False ['hit'] load 0.46
+   200 22.9 lock 17300 turn 1 join None sims [] prepared cpu 0.8 mem 308 light 2801 7699 full 23661 same False ['hit'] load 0.31
+{'dflt': [('prepared', 53.7, None), ('prepared', 48.0, None), ('prepared', 41.2, None)], 'hit': [('prepared', 53.6, None), ('prepared', 48.3, None), ('prepared', 49.1, None), ('prepared', 49.1, None), ('prepared', 42.0, None), ('prepared', 47.5, None)], 'sdhit': [('failed', 0.0, 'timeout'), ('failed', 0.0, 'timeout'), ('failed', 0.0, 'timeout')], 'srhit': [('prepared', 187.9, None), ('prepared', 166.8, None), ('prepared', 176.2, None)]}

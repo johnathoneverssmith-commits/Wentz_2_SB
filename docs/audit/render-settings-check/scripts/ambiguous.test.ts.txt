@@ -1,0 +1,41 @@
+import pg from "pg";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import type { LeagueState } from "@/domain";
+import { checkpointToken } from "@/state/seasonSegments.ts";
+import { pool } from "../src/db.js";
+import { claimTeam, createOnlineLeague } from "../src/leagues.js";
+import { readyUp } from "../src/phases.js";
+import { prepareDatabase } from "./requireDatabase.js";
+const stamp = Date.now(), u = [`am_a_${stamp}`, `am_b_${stamp}`]; let id = ""; const gm: Record<string, string> = {};
+beforeAll(async () => { const p = await prepareDatabase(pool); if (!p.reachable) throw new Error("no db"); for (const x of u) await pool.query(`INSERT INTO users (id,name,name_folded,password_hash,password_salt) VALUES ($1,$1,$1,'x','y')`, [x]); id = (await createOnlineLeague(u[0]!, { name: "Amb", humanSlots: 2 })).leagueId; gm.GB = (await claimTeam(id, u[0]!, "GB")).gmId; gm.KC = (await claimTeam(id, u[1]!, "KC")).gmId; });
+afterAll(async () => { await pool.query(`DELETE FROM leagues WHERE id=$1`, [id]); await pool.end(); });
+const read = async () => (await pool.query<{ state: LeagueState; version: string }>(`SELECT state, version FROM league_state WHERE league_id=$1`, [id])).rows[0]!;
+const full = async () => (await pool.query(`SELECT version, md5(state::text) d, jsonb_array_length(state->'games') games, (SELECT count(*) FROM events WHERE league_id=$1) ev FROM league_state WHERE league_id=$1`, [id])).rows[0];
+const seat = { get leagueId() { return id; }, userId: u[0]!, teamCode: "GB", get gmId() { return gm.GB!; } };
+const press = (t: string) => readyUp(id, gm.GB!, true, "regularSeason", seat as never, t);
+async function setup() { const { state } = await read(); state.stage = "regularSeason"; state.readiness = {}; state.games = []; state.seasonSegments = { ends: [4, 9, 13, 18], index: 0 }; await pool.query(`UPDATE league_state SET state=$2, stage=$3, version=version+1 WHERE league_id=$1`, [id, JSON.stringify(state), state.stage]); return checkpointToken(state)!; }
+/** the next client to COMMIT loses its connection just after (applied) or just before (never arrives) */
+function breakCommit(when: "after" | "before") {
+  const real = pool.connect.bind(pool) as () => Promise<pg.PoolClient>; let done = false;
+  (pool as any).connect = async (...a: unknown[]) => { if (a.length) return (real as any)(...a); const c = await real(); const q = c.query.bind(c) as any; (c as any).query = async (...x: unknown[]) => { if (x[0] === "COMMIT" && !done) { done = true; const err = new Error("Connection terminated unexpectedly"); if (when === "after") await q(...x); (c as any).connection.stream.destroy(err); throw err; } return q(...x); }; return c; };
+  return () => { (pool as any).connect = real; };
+}
+for (const when of ["after", "before"] as const)
+  it(`advance: connection dies ${when} COMMIT is applied`, async () => {
+    const token = await setup(); const before = await full(); const undo = breakCommit(when);
+    const err: any = await press(token).catch((e) => e); undo(); await new Promise((r) => setTimeout(r, 400));
+    expect(err.status).toBe(503); expect(err.message).toMatch(/can't tell/); expect(err.message).not.toMatch(/nothing was saved|not saved/i);
+    const mid = await full(); console.log(when, before, mid);
+    if (when === "after") { expect(Number(mid.version)).toBe(Number(before.version) + 1); expect(mid.games).toBeGreaterThan(0); await expect(press(token)).rejects.toThrow(/already advanced/); expect(await full()).toEqual(mid); }
+    else { expect(mid).toEqual(before); await press(token); const a = await full(); expect(a.games).toBeGreaterThan(0); await expect(press(token)).rejects.toThrow(/already advanced/); expect(await full()).toEqual(a); }
+  }, 120_000);
+it("backend killed while the games are played: nothing changes; the retry advances once; ten duplicate presses advance once", async () => {
+  let token = await setup(); const before = await full(); const admin = new pg.Client({ connectionString: process.env.DATABASE_URL }); await admin.connect();
+  const real = pool.connect.bind(pool) as any; let pid = 0; let undone = false;
+  (pool as any).connect = async (...a: unknown[]) => { if (a.length) return real(...a); const c = await real(); if (!undone) { const q = c.query.bind(c); c.query = async (...x: any[]) => { if (!pid && /^\s*UPDATE league_state/.test(String(x[0]))) { pid = (await q("select pg_backend_pid() p")).rows[0].p; await admin.query("select pg_terminate_backend($1)", [pid]); } return q(...x); }; } return c; };
+  const err: any = await press(token).catch((e) => e); undone = true; (pool as any).connect = real; await new Promise((r) => setTimeout(r, 400));
+  expect(pid).toBeGreaterThan(0); expect(err.status).toBe(503); expect(err.message).toMatch(/not saved/); expect(await full()).toEqual(before);
+  const all = await Promise.allSettled(Array.from({ length: 10 }, () => press(token)));
+  expect(all.filter((r) => r.status === "fulfilled").length).toBe(1); console.log(all.map((r) => r.status === "rejected" ? r.reason.message : "ok"));
+  const s = await read(); expect(s.state.seasonSegments?.index).toBe(1); expect(Number(s.version)).toBe(Number(before.version) + 1); await admin.end();
+}, 120_000);

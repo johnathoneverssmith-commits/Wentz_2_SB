@@ -1,0 +1,4 @@
+import { readSimLimits } from "../src/simPool.ts"; import { readPrepareConfig } from "../src/prepare.ts";
+for (const v of [undefined, "", "240000", " 240000 ", "240001", "240000.5", "240s", "2.4e5", "240,000"]) { const r = readSimLimits({ SIM_JOB_TIMEOUT_MS: v }); console.log("SIM", JSON.stringify(v), r.limits.jobTimeoutMs, r.warnings.length ? "warned" : ""); }
+for (const v of [undefined, "", "600000", "600001", "10m"]) { const r = readPrepareConfig({ PREPARE_JOB_TIMEOUT_MS: v }); console.log("PREP", JSON.stringify(v), r.config.jobTimeoutMs, r.warnings.length ? "warned" : ""); }
+process.exit(0);

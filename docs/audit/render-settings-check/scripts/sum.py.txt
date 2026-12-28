@@ -1,0 +1,15 @@
+import json,glob,statistics as st,collections
+R=collections.OrderedDict();P=collections.defaultdict(list)
+for f in sorted(glob.glob('/tmp/claude-0/s/140044828849/scratchpad/env_*.jsonl')):
+    if 'smoke' in f: continue
+    for l in open(f):
+        d=json.loads(l)
+        if d.get('case')=='prep': P[d['name']].append((d['event'],round((d.get('transitionMs',0)+d.get('simMs',0))/1000,1),d.get('phase')));continue
+        c=d['case'].split('(')[0]
+        R.setdefault((d['name'],c),[]).append(d)
+for k,v in R.items():
+    print('==',*k,'n=%d'%len(v),'fail=%d'%sum(1 for d in v if d.get('status')!=200))
+    for d in v:
+        if 'harness' in d: print('   HARNESS',d['harness'][:200]);continue
+        print('  ',d['status'],d['s'],'lock',d.get('lock'),'turn',d.get('turn'),'join',d.get('join'),'sims',[(x['o'],x.get('ms'),x.get('q'),x.get('d')) for x in d['sims']],d.get('sim') or '','cpu',d['cpuS'],'mem',d['memMB'],'light',d['lightMed'],d['lightMax'],'full',d['fullMax'],'same',d['same'],[p for p in d['prep'] if 'inval' not in p],'load',d['load'])
+print(dict(P))
