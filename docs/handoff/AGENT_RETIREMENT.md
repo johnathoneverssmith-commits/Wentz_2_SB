@@ -14,7 +14,6 @@ only after their artifacts and ownership are safely transferred; keep the coordi
 | Economy designer, `session_01UpTx1ry9yabR2M3qoL9kcN` | **uncommitted** edits to `docs/points_economy_design.md` and `docs/points_economy_model.py` | bundled request 2 |
 | Default-on / #167, `session_01UpTx1qjEJPfQo2kw9aHX5E` | interrupted review; calibration scripts in its scratch space | bundled request 3, or Agent C takes over |
 | Balance analyst, `session_01UpTx1t4XU27iVWAevg5vg7` | raw probe tarball exists only as an attachment to the owner | owner downloads it |
-| Lead 3, `session_01UpTx1qyH9VASVUXUBtXk3k` | timing runs in its scratch space (conclusions recorded here) | archive if the raw runs are not wanted |
 
 ## Can be archived once the owner accepts this record
 
@@ -50,4 +49,4 @@ Design Steps 2–3 also needs an ownership decision.
 | Economy designer | push its two edited documents to its own branch, or send the diff | 2026-12-28: not committed (needs the owner's authorization in that session); sent the diff. The coordinator applied it to `88598391` in scratch space and both file hashes matched (`038694c5`, `3671f26f`). The patch was sent to the owner; **archive after the owner has downloaded it** |
 | Default-on / #167 | review state, scripts, running processes | waiting |
 | Balance analyst | push the raw probe tarball to its own branch | 2026-12-28: not committed, needs the owner's authorization in that session. File exists (65,098 bytes, sha256 matches `FINDINGS.md`; its scan found no secrets). Everything else pushed at `b2960b25` |
-| Lead 3 | push the timing runs to its own branch | waiting |
+| Lead 3 | push the timing runs to its own branch | **done**: `6aabd0f0` (`docs/audit/render-settings-check/`) and gate register `e63a45c2` on `claude/cool-shannon-qzwiol`, both checked on the remote. Can be archived |

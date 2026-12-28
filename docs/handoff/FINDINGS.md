@@ -31,7 +31,8 @@ Also: `consumeLeague` has no production runner and would back-pay from cursor 0 
 | UI-2 | The normal button gives up near 245 s while the server can save until about 270 s | Lead 3 report; same | B / C |
 | REV-166 | #166 has no independent review | open | C / B |
 | REV-167 | #167 review interrupted; open questions: rollover history, stranded stakes, what a pool switch does to replays | open | C / B |
-| INT-1 | #166 and #167 never tested together | open | B / C |
+| INT-1 | #166 and #167 conflict (`online/schema.sql`, `risk-map.json`) and have never been tested together | conflict confirmed by trial merge | B / C |
+| BET-1 | On master a due betting window can be skipped if nobody opens the betting page before the block press. In the rehearsal, open it before each press | from #167's text, not reproduced | B / C |
 
 ## Economy (analysis, not defects)
 
