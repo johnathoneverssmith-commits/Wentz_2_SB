@@ -50,3 +50,9 @@ Its conclusion on betting agrees with the calibration here. Gaps to close before
 Local, not CI, PostgreSQL 16.16, at `eccbcab4`, one file at a time: the online `side-games`, `betting*`, `fantasy*`,
 `economy*`, `prepare-db` and `no-schema` suites: 24 files passed, 498 tests passed, 1 skipped. Engine, UI and browser
 suites were not run here (CI covers them on this head).
+
+## Update: the combined build (`9cb15f63`, draft PR #170, CI only)
+
+- Gaps 1 and 3 are now stated in Agent B's `READINESS.md` (`9cb15f63`, documentation only over `db56d0bc`), with R167-1.
+- Gap 2 is closed: CI's `test` job and both advisory browser jobs passed on `9cb15f63`; `deploy` skipped.
+
