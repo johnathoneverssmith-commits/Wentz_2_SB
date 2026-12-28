@@ -10,6 +10,7 @@ appended to `online/schema.sql`, UI in `ui-source/src/screens/FantasyFootball.ts
 ## Rules
 
 - A new season's enrollment (and switching off before its draft) replaces only the working tables: events, cursors, week and season facts, journals and repairs are kept, and event keys carry the season.
+- A competition that has locked no block follows the league when its season number rolls over, drafted or not (a new league drafts before its first rollover).
 - **On by default in a new league** (`league_side_games.fantasy`; a league from before the switch has no row, which means off, and nothing is
   back-filled). On means the first season's enrollment **opens by itself** once setup closes (in a humans-only league, after its player draft).
   It enrolls nobody: each GM still chooses. The creator can leave it out and the commissioner can switch it off until the fantasy draft
