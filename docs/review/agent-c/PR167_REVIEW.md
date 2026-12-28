@@ -47,4 +47,6 @@ Its conclusion on betting agrees with the calibration here. Gaps to close before
 
 ## Tests run
 
-See below.
+Local, not CI, PostgreSQL 16.16, at `eccbcab4`, one file at a time: the online `side-games`, `betting*`, `fantasy*`,
+`economy*`, `prepare-db` and `no-schema` suites: 24 files passed, 498 tests passed, 1 skipped. Engine, UI and browser
+suites were not run here (CI covers them on this head).
