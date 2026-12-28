@@ -1042,6 +1042,67 @@ export async function settleAtCheckpoint(c: pg.PoolClient, leagueId: string, s: 
   return settled;
 }
 
+/** The facts a season's open bets are judged by once its games and bracket are gone. */
+interface SeasonRecord {
+  scores: Record<string, { homeScore: number; awayScore: number }>;
+  divisionWinners: string[];
+  champion: string | null;
+  voids: string[];
+}
+
+/** Saves the ending season's facts, only if a bet of it is still open (finalization failed). Returns whether it did. */
+export async function recordUnfinishedSeason(c: pg.PoolClient, leagueId: string, s: LeagueState): Promise<boolean> {
+  const open = await c.query(`SELECT 1 FROM bets WHERE league_id = $1 AND status = 'open' AND season = $2 LIMIT 1`, [leagueId, s.season]);
+  if (!open.rowCount) return false;
+  const standings = authoritativeStandings({ teams: s.teams, config: s.config, games: s.games });
+  const record: SeasonRecord = {
+    scores: Object.fromEntries(s.games.filter((g) => g.phase === "REG" && g.played).map((g) => [gameKey(g.week, g.homeTeam, g.awayTeam), { homeScore: g.homeScore, awayScore: g.awayScore }])),
+    divisionWinners: standings ? [...standings.AFC.divisionWinners, ...standings.NFC.divisionWinners] : [],
+    champion: s.bracket?.champion ?? null,
+    voids: (await c.query<{ game_key: string }>(`SELECT game_key FROM betting_game_voids WHERE league_id = $1 AND season = $2`, [leagueId, s.season])).rows.map((r) => r.game_key),
+  };
+  await c.query(`INSERT INTO betting_season_records (league_id, season, record) VALUES ($1,$2,$3) ON CONFLICT (league_id, season) DO NOTHING`, [leagueId, s.season, JSON.stringify(record)]);
+  return true;
+}
+
+/** The same outcome finalizing the season would have given: what was never decided is void. */
+function recordedLegResult(leg: Leg, r: SeasonRecord): LegResult {
+  if (leg.game) {
+    const key = gameKey(leg.game.week, leg.game.home, leg.game.away);
+    const score = r.voids.includes(key) ? undefined : r.scores[key];
+    return score ? settleGameLeg(leg, score) : "void";
+  }
+  if (leg.kind === "division") return r.divisionWinners.length ? (r.divisionWinners.includes(leg.team!) ? "won" : "lost") : "void";
+  return r.champion ? (r.champion === leg.team ? "won" : "lost") : "void";
+}
+
+/** Retries, at any later checkpoint, the bets a failed finalization left open. Idempotent; a season with none costs one query. */
+export async function settleEndedSeasons(c: pg.PoolClient, leagueId: string, currentSeason: number): Promise<number> {
+  const due = await c.query<BetRow & { user_id: string; record: SeasonRecord }>(
+    `SELECT b.*, r.record FROM bets b JOIN betting_season_records r ON r.league_id = b.league_id AND r.season = b.season
+      WHERE b.league_id = $1 AND b.status = 'open' AND b.season < $2 ORDER BY b.user_id, b.placed_at`,
+    [leagueId, currentSeason],
+  );
+  let settled = 0;
+  for (const b of due.rows) {
+    // each bet stands alone: one that cannot be posted never holds the others
+    await c.query("SAVEPOINT betting_held_bet");
+    try {
+      await wallet.lockAccount(c, W(leagueId, b.user_id));
+      const results = b.legs.map((l) => recordedLegResult(l, b.record));
+      const out = settleFromLegs(Number(b.stake), b.legs, results);
+      const posted = await applySettlement(c, leagueId, b.user_id, b.id, Number(b.stake), out.status, out.totalReturn, results);
+      await c.query("RELEASE SAVEPOINT betting_held_bet");
+      if (posted) settled++;
+    } catch (err) {
+      await c.query("ROLLBACK TO SAVEPOINT betting_held_bet");
+      // eslint-disable-next-line no-console
+      console.error(`league ${leagueId}: held bet ${b.id} could not be settled (it stays held)`, err instanceof Error ? err.message : err);
+    }
+  }
+  return settled;
+}
+
 /** Kept for callers that settle "what is decided now" without a block (tests, tools). */
 export const settleOpenBets = (c: pg.PoolClient, leagueId: string, s: LeagueState): Promise<number> => settleAtCheckpoint(c, leagueId, s);
 

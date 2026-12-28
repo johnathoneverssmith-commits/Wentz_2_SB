@@ -227,7 +227,7 @@ async function membership(c: Pick<pg.Pool, "query">, leagueId: string, userId: s
   return { member: !!row.gm_id || row.commissioner === userId, gmId: row.gm_id };
 }
 
-async function requireMember(c: Pick<pg.Pool, "query">, leagueId: string, userId: string): Promise<{ gmId: string | null }> {
+export async function requireMember(c: Pick<pg.Pool, "query">, leagueId: string, userId: string): Promise<{ gmId: string | null }> {
   const m = await membership(c, leagueId, userId);
   if (!m.member) throw new ActionError("You are not a member of this league.", 403);
   return { gmId: m.gmId };
@@ -249,6 +249,21 @@ const refusePaused = (info: LeagueInfo) => {
 // ---------------------------------------------------------------------------------------------
 // enable / enroll
 
+/** `season` of a row that was switched off but kept for the history that hangs from it (every fantasy table cascades from it). */
+const SWITCHED_OFF = 0;
+const isOff = (f: FantasyRow | null): f is null => !f || (f.status === "closed" && f.season === SWITCHED_OFF);
+
+/**
+ * Drops one season's working tables, never its record: the outbox (with its gapless `seq` and the consumers' cursors), the week
+ * and season facts, the checkpoint journal and the repair log all stay.
+ */
+async function clearSeason(c: pg.PoolClient, leagueId: string): Promise<void> {
+  // picks and lineups cascade from the teams
+  for (const table of ["fantasy_teams", "fantasy_players", "fantasy_blocks", "fantasy_week_stats"]) await c.query(`DELETE FROM ${table} WHERE league_id = $1`, [leagueId]);
+}
+const hasHistory = async (c: pg.PoolClient, leagueId: string): Promise<boolean> =>
+  ((await c.query(`SELECT 1 FROM fantasy_events WHERE league_id = $1 UNION ALL SELECT 1 FROM fantasy_week_facts WHERE league_id = $1 LIMIT 1`, [leagueId])).rowCount ?? 0) > 0;
+
 export async function enableFantasy(leagueId: string, userId: string, on: boolean): Promise<{ ok: true }> {
   // Fantasy's switch is fantasy's own row (`fantasy_leagues`): it never touches the NFL document, so switching it on or off
   // cannot unprepare a block. Only the commissioner may, re-checked under the row locks (fantasyTx takes them).
@@ -257,9 +272,12 @@ export async function enableFantasy(leagueId: string, userId: string, on: boolea
     if (!lg.rows[0] || lg.rows[0].archived_at) throw new ActionError("No such league.", 404);
     if (lg.rows[0].commissioner !== userId) throw new ActionError("Only the commissioner can switch fantasy football on or off.", 403);
     if (!on) {
-      if (!f) return { ok: true } as const;
+      if (isOff(f)) return { ok: true } as const;
       if (f.status !== "enrollment") throw new ActionError("The fantasy draft has started, so it can no longer be switched off this season. It simply ends with the season.", 409);
-      await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]);
+      if (await hasHistory(c, leagueId)) {
+        await clearSeason(c, leagueId);
+        await c.query(`UPDATE fantasy_leagues SET status = 'closed', season = $2 WHERE league_id = $1`, [leagueId, SWITCHED_OFF]);
+      } else await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]);
       return { ok: true } as const;
     }
     if (f && f.season === info.season) return { ok: true } as const; // idempotent
@@ -275,19 +293,29 @@ export async function enableFantasy(leagueId: string, userId: string, on: boolea
     }
     const size = sizeCompetition(buildPool(live));
     if ("refusal" in size) throw new ActionError(size.refusal, 409);
-    if (f) await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]); // last season's, finished
     // hook_version = the live NFL version: nothing has been played that fantasy would have to catch up on
-    await c.query(
-      `INSERT INTO fantasy_leagues (league_id, season, status, hook_version, team_count) SELECT $1, $2, 'enrollment', s.version::text, $3 FROM league_state s WHERE s.league_id = $1`,
-      [leagueId, info.season, size.teams],
-    );
+    if (f) {
+      // last season's, finished: the row is reset in place. Deleting it would cascade its facts and unconsumed events away.
+      await clearSeason(c, leagueId);
+      await c.query(
+        `UPDATE fantasy_leagues SET season = $2, status = 'enrollment', team_count = $3, hook_version = (SELECT version::text FROM league_state WHERE league_id = $1),
+           draft_seed = NULL, draft_completion = NULL, pick_no = 0, pick_deadline = NULL, plan = NULL, note = NULL, completed_at = NULL, season_revision = 0, created_at = now()
+         WHERE league_id = $1`,
+        [leagueId, info.season, size.teams],
+      );
+    } else {
+      await c.query(
+        `INSERT INTO fantasy_leagues (league_id, season, status, hook_version, team_count) SELECT $1, $2, 'enrollment', s.version::text, $3 FROM league_state s WHERE s.league_id = $1`,
+        [leagueId, info.season, size.teams],
+      );
+    }
     return { ok: true } as const;
   }, "none");
 }
 
 export async function enroll(leagueId: string, userId: string): Promise<{ ok: true; teamId: string }> {
   return fantasyTx(leagueId, async (c, info, f) => {
-    if (!f) throw new ActionError("Fantasy football is not switched on in this league.", 404);
+    if (isOff(f)) throw new ActionError("Fantasy football is not switched on in this league.", 404);
     refusePaused(info);
     await requireMember(c, leagueId, userId);
     const teamId = `u-${userId}`;
@@ -924,7 +952,7 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
   const fr = await pool.query<FantasyRow>(`SELECT * FROM fantasy_leagues WHERE league_id = $1`, [leagueId]);
   const f = fr.rows[0];
   const base = { rules: RULES_TEXT, scoring: SCORING.map((s) => ({ label: s.label })), season: lrow.season };
-  if (!f) {
+  if (!f || isOff(f)) {
     const lg = await pool.query<{ commissioner: string }>(`SELECT commissioner FROM leagues WHERE id = $1`, [leagueId]);
     return { enabled: false, isCommissioner: lg.rows[0]?.commissioner === userId, canEnable: ENROLL_STAGES.has(lrow.stage), ...base };
   }
@@ -1164,7 +1192,7 @@ async function discloseExitedBlocks(c: pg.PoolClient, leagueId: string, f: Fanta
       const rows = (await c.query<SeasonFactRow>(`SELECT DISTINCT ON (team_id) * FROM fantasy_season_facts WHERE league_id = $1 AND season = $2 ORDER BY team_id, revision DESC`, [leagueId, f.season])).rows;
       facts.push(...rows.map((r) => seasonFactFromRow(r, plan.weeks)));
     }
-    await appendEvent(c, { leagueId, season: f.season, kind: "block.disclosable", week: null, batchId: `${leagueId}:${f.season}:block${b.first_week}:disclosed`, dedupeKey: `disc:${b.first_week}`, facts, block: { first: b.first_week, last: b.last_week }, exitVersion: version });
+    await appendEvent(c, { leagueId, season: f.season, kind: "block.disclosable", week: null, batchId: `${leagueId}:${f.season}:block${b.first_week}:disclosed`, dedupeKey: `${f.season}:disc:${b.first_week}`, facts, block: { first: b.first_week, last: b.last_week }, exitVersion: version });
     await c.query(`UPDATE fantasy_blocks SET exit_version = $3, exited_at = now() WHERE league_id = $1 AND first_week = $2`, [leagueId, b.first_week, version ?? "unversioned"]);
   }
 }
@@ -1179,7 +1207,7 @@ async function finalizeBlockWeeks(c: pg.PoolClient, leagueId: string, f: Fantasy
     const batchId = `${leagueId}:${f.season}:w${week}:r1`;
     const facts = buildWeekFacts(leagueId, f.season, week, tw, { batchId, finalisedAt: now, prevRevision: new Map() });
     await insertWeekFacts(c, facts);
-    await appendEvent(c, { leagueId, season: f.season, kind: "week.finalized", week, batchId, dedupeKey: `w${week}:r1`, facts });
+    await appendEvent(c, { leagueId, season: f.season, kind: "week.finalized", week, batchId, dedupeKey: `${f.season}:w${week}:r1`, facts });
   }
 }
 
@@ -1229,7 +1257,7 @@ async function completeSeasonIfDone(c: pg.PoolClient, leagueId: string, f: Fanta
   const members = new Map(sc.teams.map((t) => [t.team_id, t.kind === "human" && t.user_id ? current.has(t.user_id) : null] as const));
   const facts = await seasonFactsNow(c, leagueId, f, plan, sc, 1, batchId, new Date().toISOString(), { members, checkpoint: `${leagueId}:${f.season}:v${version ?? "unversioned"}` });
   await insertSeasonFacts(c, facts);
-  await appendEvent(c, { leagueId, season: f.season, kind: "season.completed", week: null, batchId, dedupeKey: "season:r1", facts });
+  await appendEvent(c, { leagueId, season: f.season, kind: "season.completed", week: null, batchId, dedupeKey: `${f.season}:season:r1`, facts });
   await c.query(`UPDATE fantasy_leagues SET completed_at = now(), season_revision = 1 WHERE league_id = $1`, [leagueId]);
 }
 
