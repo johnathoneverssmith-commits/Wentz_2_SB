@@ -16,7 +16,7 @@ Nothing was merged, deployed, activated or changed in production while making th
 | Deploy of `5c9d145` | workflow run `51653928034` succeeded 2026-12-24 19:35Z; no later master push | GitHub |
 | Live API | `https://wentz-2-sb-1.onrender.com/version`: commit `5c9d145`, service `srv-dak19a6k1f9s73aked20`, **`referencePlayers: 8`** | curl, this session |
 | Live flags | `/features`: `{"scouting":false,"betting":false}` | curl, this session |
-| Live UI | not read directly (this session's proxy blocks `wentz-2-sb.onrender.com`). Inferred: the deploy job checks that UI and API serve the commit | indirect |
+| Live UI | `https://wentz-2-sb-2.onrender.com` (the workflow's `DEPLOY_UI_URL`). Deploy job, 2026-12-24 20:02Z: UI and API serve the expected commit and engine `a04b7eeb75fe`. Not fetched directly since | deploy job log, run `51653928034` |
 | Render plan, env vars, start command | **unverified** (Render API answered 401). Agent sessions report Free, 0.1 CPU / 512 MB, sleeps after ~15 idle minutes, `BETTING_ENABLED` unset | peer reports |
 | Fantasy on master | available; a commissioner turns it on per league (off by default) | `online/src/fantasy/routes.ts` |
 | Betting on master | code merged (#159); off (`BETTING_ENABLED`, `BETTING_MARKETS`) | `online/src/betting/config.ts` |
