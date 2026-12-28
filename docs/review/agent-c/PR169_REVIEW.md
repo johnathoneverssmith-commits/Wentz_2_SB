@@ -49,5 +49,5 @@ Not run: full online suite, engine suite, UI, browser, anything on Render.
 
 The one-line rule change restores the old behaviour for an enrolled competition and keeps the kickoff limit for a drafted
 one; a test covers it. Local, PostgreSQL 16.16: fantasy and integrity suites 125 passed (11 files), `verify-selector`
-219 passed. CI on `eca5accf` was still running when this was written. **R169-2 is closed.** The verdict is otherwise
+219 passed. CI on `eca5accf` later passed (`test` and both advisory browser jobs; `deploy` skipped). **R169-2 is closed.** The verdict is otherwise
 unchanged; R169-1 (the #167 conflict) still stands for whoever merges second.

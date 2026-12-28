@@ -1,7 +1,6 @@
 # Betting calibration results (Agent C) — interim
 
-Written 2026-12-28 after the first batch. **Interim:** the realistic-talent, second-window and futures arms are still to
-run. Nothing here changes production or approves anything.
+Written 2026-12-28 after the second batch. **Interim:** the futures arm is still running. Nothing here changes production or approves anything.
 
 **Method:** `analysis/economy/betting/PROTOCOL.md`, committed before any held-out league was simulated (`50f66770`).
 Code `5c9d145`; rosters `ui-source/src/data/pool-2026.json` (sha256 `136d2e5e…`). 4 CPUs, 15 GiB, Node 22.24.0.
@@ -12,6 +11,8 @@ production reports today.
 |---|---|---|---|---|
 | main (full) | 7101-7112 | 400 | amplified | weeks 1-4 |
 | sample | 7401-7404 | 300 | amplified | weeks 1-4 |
+| realistic (full) | 7201-7208 | 400 | realistic | weeks 1-4 |
+| window2 (full) | 7301-7308 | 400 | amplified | second window |
 
 ## Result so far: keep every market off
 
@@ -42,6 +43,21 @@ Against the draft rule (upper 95% bound of expected value at or below zero, on a
 Parlays built from those legs (the board's own, 36 in the full arm) lose 14% on average and the best-priced on each
 board is +4% (-11 to +21); they cannot be opened while their legs fail.
 
+## The two further arms agree
+
+| measure | realistic talent | second window (amplified) |
+|---|---|---|
+| every over | **+20.0%** (19.5 to 20.5) | **+31.1%** (30.2 to 32.3) |
+| every moneyline underdog | **+4.5%** (2.4 to 6.6) | **+17.5%** (15.2 to 19.6) |
+| every under / favourite / home spread | -29.0 / -10.4 / +1.5% | -40.0 / -13.2 / +4.6% |
+| moneyline: abs error, best 3 | 8.0 pts, +69% | 10.9 pts, +140% |
+| spread: abs error, best 3 | 8.8 pts, +41% | 14.1 pts, +60% |
+| total: abs error, best 3 | 13.8 pts, +55% | 19.6 pts, +72% |
+
+Realistic talent narrows the error but does not remove it, and the second window is no better than the first. The
+moneyline average is slightly against the bettor under realistic talent (-2.2%, -2.9 to -1.3); its best picks still are
+not, so it fails the rule there too.
+
 ## Why
 
 1. **Totals are posted too low.** The model's average is 40.9 points; replayed games average about **46.8** (full pool,
@@ -54,5 +70,5 @@ board is +4% (-11 to +21); they cannot be opened while their legs fail.
 
 ## Not covered
 
-Later windows than the first (window 2 and realistic talent are running), futures (to run), humans-only formats,
+Windows after the second, futures (running), humans-only formats,
 fantasy-drafted rosters, the deadline window, a GM's own information.
