@@ -850,7 +850,8 @@ export async function processCheckpoints(c: pg.PoolClient, leagueId: string, sta
   // does both in the offseason of the year before its first season; a continuing one in the preseason). A competition that has
   // locked no block has scored nothing, so it follows the league into the season that is about to be played. (Without this the
   // journal of every block of that season is for "a season fantasy is not enrolled in" and nothing is ever captured.)
-  if (f.status !== "closed" && state.season > f.season && !f.completed_at && !regSeasonStarted(state)) {
+  // One still in enrollment follows even after kickoff; a drafted one only until then.
+  if (f.status !== "closed" && state.season > f.season && !f.completed_at && (f.status === "enrollment" || !regSeasonStarted(state))) {
     const locked = await c.query(`SELECT 1 FROM fantasy_blocks WHERE league_id = $1 LIMIT 1`, [leagueId]);
     if (f.status === "enrollment" || !locked.rowCount) {
       await c.query(`UPDATE fantasy_leagues SET season = $2 WHERE league_id = $1`, [leagueId, state.season]);

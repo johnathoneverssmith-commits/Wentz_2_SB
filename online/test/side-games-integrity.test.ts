@@ -145,3 +145,19 @@ describe("F8: a new league drafts its fantasy teams before its season number rol
     expect((await pool.query(`SELECT 1 FROM fantasy_blocks WHERE league_id = $1`, [f.leagueId])).rowCount).toBeGreaterThan(0);
   });
 });
+
+describe("R169-2: a competition still in enrollment", () => {
+  maybe("follows the league even once games have been played", async () => {
+    await f.restore();
+    await pool.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [f.leagueId]);
+    await enableFantasy(f.leagueId, f.users.a, true);
+    await enroll(f.leagueId, f.users.a);
+    await pool.query(`UPDATE fantasy_leagues SET season = season - 1 WHERE league_id = $1`, [f.leagueId]);
+    await f.mutate((s) => {
+      s.stage = "regularSeason";
+      simulateBlock(s, "REG", 1, 4);
+    });
+    const row = (await pool.query<{ season: number }>(`SELECT season FROM fantasy_leagues WHERE league_id = $1`, [f.leagueId])).rows[0]!;
+    expect(row.season).toBe((await f.raw()).season);
+  });
+});
