@@ -13,7 +13,7 @@ it on the database-suite list). The remaining condition: R169-1 handled if #167 
 | id | severity | finding | evidence |
 |---|---|---|---|
 | R169-1 | Medium (with #167) | #169 and #167 conflict in `online/src/fantasy/store.ts` and `docs/fantasy_football.md`. #167's side still **deletes** the `fantasy_leagues` row when a new season is opened and when it is switched off, which cascades the history away. Resolving the conflict with #167's text brings F3 back. The resolution must keep the reset in place, and `side-games-integrity.test.ts` must pass on the merged tree | trial merge of `ee88b3c9` with `eccbcab4`; #166 merges cleanly |
-| R169-2 | Low | The new season-follow rule requires `!regSeasonStarted`, which the old enrollment rule did not. If every fantasy commit hook from the rollover to kickoff failed, a catch-up run after kickoff no longer moves an enrolled competition into the season, and nothing is captured for it. Before, it did | code reading, not reproduced |
+| R169-2 | Low | The new season-follow rule requires `!regSeasonStarted`, which the old enrollment rule did not. If every fantasy commit hook from the rollover to kickoff failed, a catch-up run after kickoff no longer moves an enrolled competition into the season, and nothing is captured for it. Before, it did | code reading, not reproduced. **Fixed at `eca5accf`** (verified below) |
 | R169-3 | Low now; decide before rewards | Keeping history means the first reward consumer, starting at cursor 0, would pay **every** retained past season, not only the current one. The start cursor needs a decision before rewards are switched on | code reading (`consumeLeague`) |
 | R169-4 | Info | A competition drafted before a new league's first rollover carries its pre-offseason player pool into the season; drafted players may retire or move in between. A product choice | code reading |
 | R169-5 | Info | `fantasy_corrections` and repair request ids carry no season. The fact readers `currentSeasonFacts` (uses the current plan's week count for old seasons) and `weekFactHistory` (mixes seasons) are now wrong across seasons, but only tests call them | code search |
@@ -44,3 +44,10 @@ My probe (`analysis/review/pr169_two_seasons_probe.test.ts.txt`) plays two real 
 both seasons' week and season facts are present.
 
 Not run: full online suite, engine suite, UI, browser, anything on Render.
+
+## Re-check at `eca5accf` (R169-2)
+
+The one-line rule change restores the old behaviour for an enrolled competition and keeps the kickoff limit for a drafted
+one; a test covers it. Local, PostgreSQL 16.16: fantasy and integrity suites 125 passed (11 files), `verify-selector`
+219 passed. CI on `eca5accf` was still running when this was written. **R169-2 is closed.** The verdict is otherwise
+unchanged; R169-1 (the #167 conflict) still stands for whoever merges second.
