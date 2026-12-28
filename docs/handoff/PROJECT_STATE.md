@@ -98,14 +98,14 @@ A owns `docs/handoff/`. Anything else: ask A first. A, B and C stay active.
 
 ## Separate backlog: Direction C, design steps 2 and 3
 
-**Approved to proceed** (owner, 2026-12-28). Kept separate from the playthrough path. Ownership has not been transferred
-to a new agent; it is still held by session
-`session_01UpTx1t1SRtPM8uDeMV55zT`, branch `claude/dazzling-johnson-hqy1gz` (remote `e114d25f`: design documents only,
-`docs/design/home-away/`). Its Step 2/3 implementation was started on `5c9d145` and **is not pushed**.
+**Approved to proceed** (owner, 2026-12-28). Kept separate from the playthrough path. **Built and pushed**:
+`claude/dazzling-johnson-hqy1gz` at `679c5255` (8 commits ahead of master, 0 behind; trial merges with #166 and #167
+show no conflicts). No PR, merge or deploy. The design session (`session_01UpTx1t1SRtPM8uDeMV55zT`) reports UI tests,
+typechecks and browser specs passing locally; online suite, engine suite and CI not run; not independently reviewed.
+It waits for the owner to decide about a PR.
 
 Owner choices (2026-12-27): key plays is the first-time Game Day default and the last choice is remembered; keep today's
 side menu; the matchup header's playoff picture is games behind only.
 
-It edits screens (`WeeklyTeamHub`, `GameDay`, `Gamecast`, `DraftRoom`, bracket, season end), so it does not resume while
-B is editing `ui-source` without A scheduling it. Keep results hidden behind `useFinalReached`, and keep
-`e2e/specs/design-step-1.spec.ts` passing.
+It changes screens (`WeeklyTeamHub`, `GameDay`, `Gamecast`, `DraftRoom`, bracket, season end), so whoever edits
+`ui-source` next should know it is pending.

@@ -10,7 +10,6 @@ only after their artifacts and ownership are safely transferred; keep the coordi
 
 | Session | What would be lost or is missing | Needed first |
 |---|---|---|
-| Design steps 2–3, `session_01UpTx1t1SRtPM8uDeMV55zT` | unpushed Step 2/3 work | bundled request 1 |
 | Economy designer, `session_01UpTx1ry9yabR2M3qoL9kcN` | **uncommitted** edits to `docs/points_economy_design.md` and `docs/points_economy_model.py` | bundled request 2 |
 | Default-on / #167, `session_01UpTx1qjEJPfQo2kw9aHX5E` | interrupted review; calibration scripts in its scratch space | bundled request 3, or Agent C takes over |
 | Balance analyst, `session_01UpTx1t4XU27iVWAevg5vg7` | raw probe tarball exists only as an attachment to the owner | owner downloads it |
@@ -45,7 +44,7 @@ Design Steps 2–3 also needs an ownership decision.
 
 | Session | Asked for | Reply |
 |---|---|---|
-| Design steps 2–3 | push its unpushed work to its own branch, then pause | waiting |
+| Design steps 2–3 | push its unpushed work to its own branch, then pause | **done**: `679c5255` on `claude/dazzling-johnson-hqy1gz`, checked on the remote. Its work is safe; archive once the owner has decided about a PR |
 | Economy designer | push its two edited documents to its own branch, or send the diff | 2026-12-28: not committed (needs the owner's authorization in that session); sent the diff. The coordinator applied it to `88598391` in scratch space and both file hashes matched (`038694c5`, `3671f26f`). The patch was sent to the owner; **archive after the owner has downloaded it** |
 | Default-on / #167 | review state, scripts, running processes | waiting |
 | Balance analyst | push the raw probe tarball to its own branch | 2026-12-28: not committed, needs the owner's authorization in that session. File exists (65,098 bytes, sha256 matches `FINDINGS.md`; its scan found no secrets). Everything else pushed at `b2960b25` |
