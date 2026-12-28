@@ -53,6 +53,7 @@
     "prepare-db.test.ts",
     "prepare-http.test.ts",
     "side-games.test.ts",
+    "step-db.test.ts",
     "sim-timeout-db.test.ts",
     "sim-timeout-http.test.ts",
     "commissioner-advance.test.ts",
