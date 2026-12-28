@@ -1,7 +1,8 @@
 /**
  * Integrity of the two side games across failures and season boundaries, on a real PostgreSQL (docs/audit/betting-fantasy-review.md):
  * F2 a season that cannot be finalized must not strand stakes; F3 a new fantasy season must not erase the last one;
- * F7 a non-member's request must not move the draft.
+ * F7 a non-member's request must not move the draft;
+ * F8 (found in the rehearsal) a competition drafted before a new league's first rollover must still score the season that follows.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -115,5 +116,32 @@ describe("F7: the fantasy page", () => {
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
+  });
+});
+
+describe("F8: a new league drafts its fantasy teams before its season number rolls over", () => {
+  maybe("scores the season that follows", async () => {
+    await f.restore();
+    await pool.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [f.leagueId]);
+    await f.mutate((s) => void (s.stage = "trainingCamp"));
+    await enableFantasy(f.leagueId, f.users.a, true);
+    await enroll(f.leagueId, f.users.a);
+    await startDraft(f.leagueId, f.users.a);
+    const row = async () => (await pool.query<{ season: number; status: string }>(`SELECT season, status FROM fantasy_leagues WHERE league_id = $1`, [f.leagueId])).rows[0]!;
+    const drafted = await row();
+    expect(drafted.status).not.toBe("enrollment");
+    // the rollover into the first season that is actually played
+    await f.mutate((s) => {
+      s.season += 1;
+      s.stage = "preseason";
+      s.schedule = new MockSimulationService().generateSchedule(s.season, Object.keys(s.teams));
+    });
+    expect((await row()).season).toBe(drafted.season + 1);
+    await f.mutate((s) => {
+      s.stage = "regularSeason";
+      simulateBlock(s, "REG", 1, 4);
+    });
+    expect((await row()).status).toBe("active");
+    expect((await pool.query(`SELECT 1 FROM fantasy_blocks WHERE league_id = $1`, [f.leagueId])).rowCount).toBeGreaterThan(0);
   });
 });

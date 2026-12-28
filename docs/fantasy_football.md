@@ -10,6 +10,7 @@ appended to `online/schema.sql`, UI in `ui-source/src/screens/FantasyFootball.ts
 ## Rules
 
 - A new season's enrollment (and switching off before its draft) replaces only the working tables: events, cursors, week and season facts, journals and repairs are kept, and event keys carry the season.
+- A competition that has locked no block follows the league when its season number rolls over, drafted or not (a new league drafts before its first rollover).
 - Off by default; the commissioner enables it per league. 10 fantasy teams: 1-10 human accounts
   (one team each) and named AI managers fill the rest to exactly 10. Ownership belongs to the
   account, not the NFL seat, so a seat change, leave/rejoin or GM firing never moves a team.

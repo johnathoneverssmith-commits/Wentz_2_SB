@@ -821,13 +821,16 @@ async function catchUp(c: pg.PoolClient, leagueId: string, f: FantasyRow, versio
  * but the document's journal and fantasy's own tables, so a late run reaches the same answer an on-time one would.
  */
 export async function processCheckpoints(c: pg.PoolClient, leagueId: string, state: LeagueState, f: FantasyRow, version: string | null): Promise<void> {
-  // The league's season number rolls over in the offseason, AFTER enrollment may open (a new league enrolls in the offseason of the year
-  // before its first season; a continuing one in the preseason). A row still in enrollment has drafted, scored and locked nothing, so
-  // it simply follows the league into the season that is about to be played. (Without this the journal of every block of that season
-  // is for "a season fantasy is not enrolled in" and nothing is ever captured.)
-  if (f.status === "enrollment" && state.season > f.season) {
-    await c.query(`UPDATE fantasy_leagues SET season = $2 WHERE league_id = $1`, [leagueId, state.season]);
-    f.season = state.season;
+  // The league's season number rolls over in the offseason, AFTER enrollment may open and the draft may be held (a new league
+  // does both in the offseason of the year before its first season; a continuing one in the preseason). A competition that has
+  // locked no block has scored nothing, so it follows the league into the season that is about to be played. (Without this the
+  // journal of every block of that season is for "a season fantasy is not enrolled in" and nothing is ever captured.)
+  if (f.status !== "closed" && state.season > f.season && !f.completed_at && !regSeasonStarted(state)) {
+    const locked = await c.query(`SELECT 1 FROM fantasy_blocks WHERE league_id = $1 LIMIT 1`, [leagueId]);
+    if (f.status === "enrollment" || !locked.rowCount) {
+      await c.query(`UPDATE fantasy_leagues SET season = $2 WHERE league_id = $1`, [leagueId, state.season]);
+      f.season = state.season;
+    }
   }
   if (f.status !== "closed" && f.season === state.season && regSeasonStarted(state)) {
     const hours = (await c.query<{ pick_timeout_hours: number }>(`SELECT pick_timeout_hours FROM leagues WHERE id = $1`, [leagueId])).rows[0]?.pick_timeout_hours ?? 12;
