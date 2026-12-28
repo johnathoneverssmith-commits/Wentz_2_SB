@@ -9,14 +9,14 @@ The wallet owner found all of F1–F7 present on master `5c9d145` (2026-12-27).
 
 | ID | Severity | Defect | Evidence | Owner / reviewer |
 |---|---|---|---|---|
-| F2 | Medium | A season that cannot be finalized strands reserved stakes | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready, CI passed | B / C |
-| F3 | Medium before rewards | Enabling fantasy next season deletes prior fantasy tables and outbox; event dedupe keys also lack the season | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready, CI passed | B / C |
+| F2 | Medium | A season that cannot be finalized strands reserved stakes | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready, CI passed; remaining condition is the #167 merge of `store.ts` | B / C |
+| F3 | Medium before rewards | Enabling fantasy next season deletes prior fantasy tables and outbox; event dedupe keys also lack the season | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready, CI passed; remaining condition is the #167 merge of `store.ts` | B / C |
 | F1 | Medium | Declining the Hooded Figure records a season-long own-team betting exclusion | read by the verifier; #167 says it fixes this, not yet verified | B / C |
 | F4 | Low–Medium | No production path to void or correct a bet, though the rules text says corrections re-settle | read | B / C |
 | F5 | Low | Retrying an accepted wager after the window locks errors (charged once) | reproduced | B / C |
 | F6 | Low | An allowance installment is credited only if someone opens betting | read | B / C (policy: A) |
 | F8 | Live fantasy on master | A new league's fantasy season never scores: drafted before the season number rolls over, it stays a season behind | reproduced by B's test; fix in draft #169 (`ee88b3c9`, the head C reviewed) | B / C |
-| F7 | **Higher than first rated**: one non-member request ran a fantasy draft from pick 5 to 120 after a pick clock expired | `GET /leagues/:id/fantasy` runs `settleDraft` before the membership check | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready, CI passed | B / C |
+| F7 | **Higher than first rated**: one non-member request ran a fantasy draft from pick 5 to 120 after a pick clock expired | `GET /leagues/:id/fantasy` runs `settleDraft` before the membership check | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready, CI passed; remaining condition is the #167 merge of `store.ts` | B / C |
 
 Also: `consumeLeague` has no production runner and would back-pay from cursor 0 if enabled. B / C.
 
@@ -28,7 +28,7 @@ Also: `consumeLeague` has no production runner and would back-pay from cursor 0 
 | REL-003 | Render start command should change so deploys stop cleanly (`online/DEPLOY.md`) | production setting unverified | B / C |
 | CAP-2 | **With the full pool, the server is killed for memory at 512 MB in the first season**, on master too and with betting and fantasy off. `NODE_OPTIONS=--max-old-space-size=256` completed the season (peak 402–410 MB, 2 of 2 at full CPU) | B's local measurement; 0.1 CPU run, second season, two leagues, Render and the 8-player pool not tested | B / C |
 | CAP-1 | Instance below the audit's 0.5 CPU minimum | confirmed: Free, 0.1 CPU / 512 MB (owner inspected Render) | B / C |
-| CAL-1 | Betting odds uncalibrated; with the sample pool a quoted 5% won 25% in #167's diagnostic | author's measurement, not rerun | C / B |
+| CAL-1 | **Betting odds are exploitable with no knowledge**: every over returns +27.9% per unit, every moneyline underdog +13.5% (full pool; sample pool also fails). Totals posted near 40.9 while replays average about 46.8; favourites overrated | C's interim calibration, window 1 only (`BETTING_CALIBRATION_RESULTS.md` on `claude/funny-pascal-7pz3rz`, `0cedb16b`). Pricing fix not assigned | C (calibration), B (any fix) / the other |
 | UI-1 | Commissioner message says "Nothing changed" when only the reply was lost | Lead 3 report; #166 may change it | B / C |
 | UI-2 | The normal button gives up near 245 s while the server can save until about 270 s | Lead 3 report; same | B / C |
 | REV-166 | Independent review of #166 at `86cdbcad` | **done**: conditionally ready, no blocker or high (`docs/review/agent-c/PR166_REVIEW.md` on `claude/funny-pascal-7pz3rz`, `d8810470`). 0.1 CPU timings not reproduced | C / B |

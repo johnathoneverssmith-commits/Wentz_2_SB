@@ -49,6 +49,9 @@ season-length normalization; weekly reward lineup eligibility; participation bon
 
 ## Pending owner decisions
 
+- Betting odds (CAL-1): keep every production market off (C's recommendation). Should B correct the pricing, or is the
+  playthrough acceptable with points-only odds that can be beaten by always taking overs and underdogs?
+
 - Full pool in production would also need `NODE_OPTIONS=--max-old-space-size=256` (CAP-2), a production setting change.
   Do not switch the pool without it.
 
