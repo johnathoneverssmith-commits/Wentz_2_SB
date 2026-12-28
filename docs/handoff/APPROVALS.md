@@ -49,7 +49,7 @@ season-length normalization; weekly reward lineup eligibility; participation bon
 
 ## Pending owner decisions
 
-0. #169 (integrity fixes, draft): merge? After C's review. It adds a table, `betting_season_records`. Merging deploys.
+0. #169 (integrity fixes, draft): merge? C says conditionally ready; CI must be green. It adds a table, `betting_season_records`. Merging deploys.
 
 1. #166: merge? C's review says conditionally ready. Merging deploys. Rollback is `STEP_BLOCKS=off`.
    - C166-1: should betting close when the press starts? Needed before betting is activated, not before this merge.

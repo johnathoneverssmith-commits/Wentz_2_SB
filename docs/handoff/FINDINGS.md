@@ -9,13 +9,13 @@ The wallet owner found all of F1–F7 present on master `5c9d145` (2026-12-27).
 
 | ID | Severity | Defect | Evidence | Owner / reviewer |
 |---|---|---|---|---|
-| F2 | Medium | A season that cannot be finalized strands reserved stakes | reproduced by B; fix in draft #169 (`a4521697`), awaiting C's review | B / C |
-| F3 | Medium before rewards | Enabling fantasy next season deletes prior fantasy tables and outbox; event dedupe keys also lack the season | reproduced by B; fix in draft #169 (`a4521697`), awaiting C's review | B / C |
+| F2 | Medium | A season that cannot be finalized strands reserved stakes | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready | B / C |
+| F3 | Medium before rewards | Enabling fantasy next season deletes prior fantasy tables and outbox; event dedupe keys also lack the season | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready | B / C |
 | F1 | Medium | Declining the Hooded Figure records a season-long own-team betting exclusion | read by the verifier; #167 says it fixes this, not yet verified | B / C |
 | F4 | Low–Medium | No production path to void or correct a bet, though the rules text says corrections re-settle | read | B / C |
 | F5 | Low | Retrying an accepted wager after the window locks errors (charged once) | reproduced | B / C |
 | F6 | Low | An allowance installment is credited only if someone opens betting | read | B / C (policy: A) |
-| F7 | **Higher than first rated**: one non-member request ran a fantasy draft from pick 5 to 120 after a pick clock expired | `GET /leagues/:id/fantasy` runs `settleDraft` before the membership check | reproduced by B; fix in draft #169 (`a4521697`), awaiting C's review | B / C |
+| F7 | **Higher than first rated**: one non-member request ran a fantasy draft from pick 5 to 120 after a pick clock expired | `GET /leagues/:id/fantasy` runs `settleDraft` before the membership check | reproduced by B; fix in draft #169 (`ee88b3c9`), reviewed by C: conditionally ready | B / C |
 
 Also: `consumeLeague` has no production runner and would back-pay from cursor 0 if enabled. B / C.
 
@@ -34,11 +34,17 @@ Also: `consumeLeague` has no production runner and would back-pay from cursor 0 
 | C166-2 | With #166, a press that did not move the league can be reported as moved if a GM withdraws "ready" mid-run | probe (server), code reading (client) | B / C |
 | C166-3 | With #166, membership changes, seat claims and trade offers are also refused (423) while a block plays | code reading | B / C |
 | REV-167 | #167 review stopped, unfinished, no verdict. Code reading: F1 stops writing new exclusions (old rows stay), F6 addressed for a due draft, F2 and F7 unchanged, F3's delete predates it. F2/F3 not reproduced there | open | C / B |
+| R169-1 | #167 conflicts with #169 in `fantasy/store.ts`; taking #167's text brings F3 back. Keep #169's in-place reset and run `side-games-integrity.test.ts` on the merged tree | trial merge | B / C |
+| R169-2 | After #169, if every fantasy commit hook from rollover to kickoff fails, an enrolled competition no longer moves into the new season | code reading | B / C |
+| R169-3 | With history kept, a first reward consumer starting at cursor 0 would pay every past season. Decide the start cursor before rewards | code reading | B / C |
 | REPLAY-1 | Changing `NFL_POOL_PATH` changes the engine stamp: games with stored replay inputs refuse to replay (scores remain); older games might replay differently | code reading | B / C |
 | INT-1 | #166 and #167 conflict (`online/schema.sql`, `risk-map.json`) and have never been tested together | conflict confirmed by trial merge | B / C |
 | BET-1 | On master a due betting window can be skipped if nobody opens the betting page before the block press. In the rehearsal, open it before each press | from #167's text, not reproduced | B / C |
 
 ## Economy (analysis, not defects)
+
+C's approved-versus-pending reconciliation: `docs/review/agent-c/ECONOMY_RECONCILIATION.md` on
+`claude/funny-pascal-7pz3rz` (`6442c407`). No document was merged.
 
 Owner C, reviewer B. Findings from the balance analyst (`claude/dreamy-wozniak-ksdsf9` `b2960b25`): paying absent
 managers is the biggest balance lever (inactive mean 1652 against 855); a bet has positive value when the true chance
