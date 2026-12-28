@@ -32,7 +32,7 @@ Merging either one deploys. Merging #167 would turn fantasy enrollment on for ne
 | 4 | Integrity: F2 stranded stakes, F3 fantasy history erased (first); F1 declined-offer exclusion, F4 no correction path, F5 retry error, F6 allowance only if someone opens betting, F7 non-member page request runs due picks | review `1ea30bc9` of `ad4177d`; wallet owner's check of `5c9d145`: F3, F5 reproduced, rest by reading (F2 was reproduced on `ad4177d`) | open, **blocks rehearsal**; B is stopped | B (C reviews) | owner tells B to resume, and authorizes code changes there | reproduce F2, F3 on `5c9d145` | owner: B's authorization; F6 and back-pay policy |
 | 7 | Three-account local rehearsal: fantasy draft and turn-based betting | never run; #167 author's three-browser journey is not this | not started | B | gate 4 | local PostgreSQL, full pool, flags set locally. On master, open the betting page before each block press or the window can be skipped | none |
 | 5 | Betting calibration on stable inputs | #167 diagnostic: quoted 5% won 25% with the 8-player pool, 5% with the full pool; not rerun | not started; inputs not sent | C | B sends SHA and pool | B sends: `5c9d145`, `pool-2026.json` sha256 `136d2e5e284d95edad6b32490cf98376fce97570732f6184da57c686fa4660fa`, labelled by pool | owner: the margin-based pass rule (`976dd73b`) |
-| 6 | Activation policy and numbers | A's `APPROVALS.md` | approved for playtest only: shared disclosure, 240 allowance, 50% recovery, placement rewards, equal-area mapping. Pending list below | A | economy designer's confirmation (asked today, no reply yet) | A records the confirmed list | owner, only for numbers activation needs |
+| 6 | Activation policy and numbers | A's `APPROVALS.md` | approved for playtest only: shared disclosure, 240 allowance, 50% recovery, placement rewards, equal-area mapping. Pending list below | A | nothing | A corrects `APPROVALS.md` with the economy designer's reply | owner, only for numbers activation needs |
 | 1 | Hosting capacity | Lead 3 `6aabd0f0`: current limits pass at 0.1 CPU locally, fail on slower; #166 author: 72-114 s unprepared, 5-19 s prepared, full pool, local | live only; never measured on Render | B | C's #166 review | after the review, one proposal: #166 yes or no; no paid upgrade | owner: merge (deploys) |
 | 2 | 8-player pool and replays | live `/version`; `online/DEPLOY.md`: changing the pool changes results in progress and retires stored replays; Lead 1 report: older games replay differently without saying so | live only | B | gate 1; owner says whether any production league must be kept | propose full pool for a new league or between seasons, not mid-season | owner: variable change and timing |
 | 3 | #167 schema and default-on review | PR #167 | interrupted | C | C's #166 review | review at head; check conflicts with #166 and the three open questions | owner: schema, merge |
@@ -42,13 +42,24 @@ Merging either one deploys. Merging #167 would turn fantasy enrollment on for ne
 findings. It refuses roster and game-plan edits while a press waits, but not bets or fantasy moves: include that in
 the rehearsal if #166 is in the build.
 
-## Policy not approved (from A's record)
+## Policy: approved and pending
 
-Starting balance 600; price 160; limit 3; margin; stake, exposure and futures numbers (250 / 200, ±0.10, 3 or more
-participants); carryover; cap 2000; relief; late-join or inactive allowance; competition sizing; odd F and byes;
-season-length normalization; weekly reward lineup eligibility; participation bonus; small-format parlays; production
-activation of betting or rewards. **Reported approved, not restated by the owner:** weekly 20/10/5 plus 10, no clamp;
-three picks in the betting draft.
+From the economy designer's reply today, which quotes direct owner messages in that session (not re-read by Lead 3).
+All amounts are playtest and modelling values; none enables anything.
+
+**Approved:** exclusive turn-based betting draft, at most three picks each (a parlay counts as one), fixed 3N board,
+pass withdraws, commissioner may close; shared checkpoint disclosure; no cash value, purchase or transfer; own-team
+backing only to win; 240 seasonal allowance; 50% recovery, never from wagers or refunds, no expiry; weekly 20 win /
+10 tie / 5 loss / +10 high score, unchanged in every format; placement 200/120/70/70/40/20/10/10/0/0, ranked among all
+teams, AI awards unissued; futures in the first window from a separate seasonal budget; no issuance clamp; equal-area
+mapping when F < 10; enrollment first come first served.
+
+**Correction to A's `APPROVALS.md`:** weekly amounts, three picks and no clamp are owner-stated, not just "reported".
+
+**Pending:** starting balance 600; price 160, limit 3; margins; stake, exposure, futures and payout-cap numbers; relief;
+carryover; balance cap 2,000; late-join, inactive or departed allowance; weekly reward lineup rule; betting record
+metric; parlay overlap; competition sizing, odd F and byes; season-length normalisation; +300 top-up; small-format
+parlays; **enabling rewards, payouts or betting**.
 
 ## Sessions
 
@@ -64,5 +75,5 @@ three picks in the betting draft.
 
 ## Missing
 
-Render variables, start command and logs; production league data; any run of #166 on Render; a rehearsal; economy
-designer's reply; reproductions of F4 and F6.
+Render variables, start command and logs; production league data; any run of #166 on Render; a rehearsal; reproductions
+of F4 and F6.
