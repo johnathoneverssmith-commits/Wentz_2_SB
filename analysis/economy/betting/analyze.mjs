@@ -73,6 +73,15 @@ for (const [arm, { meta, leagues }] of Object.entries(arms)) {
     const s = summarise(leagues.map((l) => (l.futures ?? []).filter((o) => o.kind === kind)));
     if (s) r.markets[`${kind} future`] = s;
   }
+  // POST HOC (added after seeing batch a, not in PROTOCOL.md): rules that need no estimate at all
+  const rules = {
+    "every over": (o) => o.kind === "total" && o.key.endsWith("|over"),
+    "every under": (o) => o.kind === "total" && o.key.endsWith("|under"),
+    "every moneyline underdog (quoted < 50%)": (o) => o.kind === "moneyline" && o.q < 0.5,
+    "every moneyline favourite": (o) => o.kind === "moneyline" && o.q >= 0.5,
+    "every home spread": (o) => o.kind === "spread" && o.key.endsWith("|home"),
+  };
+  r.rules = Object.fromEntries(Object.entries(rules).map(([name, f]) => [name, boot(leagues.map((l) => avg(l.singles.filter(f).map((o) => both(o, "ev")))))]));
   for (const name of Object.keys(leagues[0].boards)) {
     const per = leagues.map((l) => l.boards[name]);
     const tiers = {};
@@ -92,6 +101,7 @@ for (const [arm, r] of Object.entries(report)) {
   console.log("|---|---|---|---|---|---|---|---|");
   const rows = [...Object.entries(r.markets), ...Object.entries(r.boards).map(([k, v]) => [`board: ${k}`, v])];
   for (const [k, s] of rows) if (s?.offerings) console.log(`| ${k} | ${s.offerings} | ${pc(s.signedError)} | ${pc(s.absError)} (${(100 * s.noiseFloor.mean).toFixed(1)}) | ${pc(s.evAll)} | ${pc(s.evBest1)} | ${pc(s.evBest3)} | ${pc(s.positive)} |`);
+  console.log("\nBlind rules (post hoc), EV per unit staked: " + Object.entries(r.rules).map(([k, v]) => `${k} ${pc(v)}`).join("; "));
   console.log("\n| board | tier | quoted | replayed | abs error | within 5 | within 10 | quoted >10 from tier |");
   console.log("|---|---|---|---|---|---|---|---|");
   for (const [name, b] of Object.entries(r.boards)) for (const [tier, t] of Object.entries(b.tiers)) console.log(`| ${name} | ${tier} | ${pc(t.quoted)} | ${pc(t.replayed)} | ${pc(t.absError)} | ${pc(t.replayedWithin5)} | ${pc(t.replayedWithin10)} | ${pc(t.quotedMoreThan10FromTier)} |`);
