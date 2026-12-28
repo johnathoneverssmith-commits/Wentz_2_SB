@@ -34,10 +34,11 @@ Only a **direct** owner message counts as approval. A peer session reporting one
 - Placement rewards. The recorded schedule is 200/120/70/70/40/20/10/10/0/0, AI ranked but unpaid (F4 = 142/58/14/2).
 - Equal-area playtest mapping when F < 10.
 
-**Reported approved by the economy sessions, not restated by the owner:**
-
-- Weekly 20/10/5, plus 10 per week, every format; no issuance clamp.
-- Three picks in the exclusive betting draft (`docs/POINTS_BETTING.md` marks the draft itself owner-approved).
+**Approved earlier, stated by the owner to the economy design session (2026-12-22):** weekly win 20 / tie 10 / loss 5
+and high score +10, the same per week in every format; three picks per betting draft window (a parlay counts as one); no
+issuance clamp. Source: the approved-decision register (§14.0) in `docs/points_economy_design.md` at `88598391`, and the
+economy designer, who cites messages at 12-22 03:32, 04:42 and 13:41 (relayed by Lead 3; the coordinator has not read
+those messages themselves).
 
 ## Not approved
 
@@ -45,10 +46,6 @@ Starting balance 600; price 160; limit 3; margin; stake, exposure and futures nu
 participants); carryover; cap 2000; relief; late-join or inactive allowance; competition sizing; odd F and byes;
 season-length normalization; weekly reward lineup eligibility; participation bonus; small-format parlays
 (`BETTING_SMALL_FORMAT_PARLAYS`, off); **production activation of betting or rewards**.
-
-## Unconfirmed
-
-- The two "reported approved" items above.
 
 ## Pending owner decisions
 
