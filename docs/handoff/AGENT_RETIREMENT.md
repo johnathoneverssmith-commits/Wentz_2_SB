@@ -49,5 +49,5 @@ Design Steps 2–3 also needs an ownership decision.
 | Design steps 2–3 | push its unpushed work to its own branch, then pause | waiting |
 | Economy designer | push its two edited documents to its own branch, or send the diff | waiting |
 | Default-on / #167 | review state, scripts, running processes | waiting |
-| Balance analyst | push the raw probe tarball to its own branch | waiting |
+| Balance analyst | push the raw probe tarball to its own branch | 2026-12-28: not committed, needs the owner's authorization in that session. File exists (65,098 bytes, sha256 matches `FINDINGS.md`; its scan found no secrets). Everything else pushed at `b2960b25` |
 | Lead 3 | push the timing runs to its own branch | waiting |
