@@ -5,8 +5,8 @@ No fix was authored here. Written 2026-12-28.
 
 ## Verdict: CONDITIONALLY READY
 
-No blocker or high finding. The conditions: CI green on the head that is merged (it was still running when this was
-written; `a4521697` failed it on the database-suite list), and R169-1 handled if #167 is also merged. Merging deploys.
+No blocker or high finding. CI (`test` and both advisory browser jobs) later passed on `ee88b3c9` (`a4521697` had failed
+it on the database-suite list). The remaining condition: R169-1 handled if #167 is also merged. Merging deploys.
 
 ## Findings
 
