@@ -14,6 +14,14 @@ export const ECONOMY_CONFIG = {
   recoveryRate: 0.5,
 } as const;
 
+/**
+ * Whether a team's WEEKLY fantasy pay (result and top-score bonus) needs a lineup its owner set or explicitly delegated for that block.
+ * NOT APPROVED BY THE OWNER: undecided, and on by default because the calibration review recommended it (a GM who never opens fantasy
+ * would otherwise earn every week). `FANTASY_REWARDS_PAY_UNSET_LINEUP=1` pays every human team instead. It only matters once rewards
+ * are on, which they are not. Season placement is not affected.
+ */
+export const weeklyPayNeedsLineup = (env: NodeJS.ProcessEnv = process.env): boolean => env.FANTASY_REWARDS_PAY_UNSET_LINEUP !== "1";
+
 /** Grant categories that collect general recovery. Refunds, released reservations, wager payouts, relief grants and unrelated corrections never do. */
 export const RECOVERY_ELIGIBLE = new Set(["block_allowance", "fantasy_weekly", "fantasy_placement"]);
 

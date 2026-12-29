@@ -62,6 +62,10 @@ const ALL_USERS = new Set<string>();
 const USER_OF = new Map<string, string>();
 const madeLeagues: string[] = [];
 
+// these GMs never set a fantasy lineup, and this test is about the producer and the wallet agreeing on every amount: pay every
+// human team (the unapproved default, no weekly pay without a lineup, is tested in fantasy-rewards-runner.test.ts)
+beforeAll(() => void (process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP = "1"));
+afterAll(() => void delete process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP);
 beforeAll(async () => {
   if (!url) return requireDatabaseInCi("DATABASE_URL is not set");
   const attempt = await prepareDatabase(pool);

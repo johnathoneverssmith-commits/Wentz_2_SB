@@ -252,13 +252,22 @@ journey runs by hand (`online/dev/betting-browser-journey.ts`), not in CI.
 
 `online/src/economy/fantasyRewards.ts` is the wallet's side of fantasy's facts outbox (#157: `fantasy_events`, read through
 `readEvents` / `getCursor` / `advanceCursor`). Fantasy states facts only; this module computes Credit entitlements under pinned playtest
-rules and posts them to the one shared wallet. **Nothing is enabled**: `REWARDS_APPROVED` is `false` and `consumeLeague` neither reads
-the outbox nor moves a cursor unless it is flipped and the server sets `FANTASY_REWARDS_ENABLED=1`. Activation needs the owner's approval of
+rules and posts them to the one shared wallet. **Nothing is enabled**: `REWARDS_APPROVED` is `false`, and neither `consumeLeague` nor the
+runner reads the outbox or moves a cursor unless it is flipped and the server sets `FANTASY_REWARDS_ENABLED=1`. Activation needs the owner's approval of
 the reward rules; agreeing the interface changes nothing.
 
 - **Rules (approved for playtesting only):** a human's week win 20 / tie 10 / loss 5, +10 for every holder of the week's top score; season
   placement 200 120 70 70 40 20 10 10 0 0 by the unique rank, only for an account that was a member at the completion checkpoint
   (`memberAtCompletion`, frozen by fantasy). AI and ownerless teams never create an entitlement; their share is unissued, not redistributed.
+- **The runner** (`economy/rewardsRunner.ts`): a pass once a minute, started only when rewards are on, over every league with unread events.
+  A league that fails is logged and retried; the others are paid. Repeating or overlapping passes change no balance.
+- **No back pay:** the first time a league is seen with rewards on, its current season is written to `reward_floors` and never moved; events of
+  earlier seasons are passed over. Turning rewards on mid-season therefore pays that whole season, including weeks already played. Turning them
+  off and on again later keeps the first floor (delete the league's row to reset it, before turning them on).
+- **Unset lineups: NOT APPROVED, the owner has not decided.** By default a week earns weekly pay (result and top score) only if the owner
+  submitted that block's lineup or switched autopilot on themselves; a carried-over or default lineup, and the autopilot the server switches on
+  after a missed draft clock, earn nothing (rule `fantasy-playtest-v2-set-lineup`). `FANTASY_REWARDS_PAY_UNSET_LINEUP=1` pays every human team
+  (rule `fantasy-playtest-v2`). The rule is pinned per reward, so a correction uses the rule it was first computed under. Placement is unaffected.
 - **Disclosure, not availability:** `week.finalized` / `season.completed` only record the entitlement as pending. The credit is made when
   `block.disclosable` arrives (the checkpoint that leaves the block, including the deadline entry and the advance to the playoffs), so a balance
   never moves before the league has moved past the block. A `*.revised` batch for a block already disclosed applies at once.

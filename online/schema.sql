@@ -336,6 +336,16 @@ CREATE TABLE IF NOT EXISTS reward_applications (
   PRIMARY KEY (league_id, key)
 );
 
+-- The first season a reward consumer may pay in a league: written the first time it reads the league with rewards on, never moved, so
+-- turning rewards on never pays the seasons already played (fantasyRewards.ts).
+CREATE TABLE IF NOT EXISTS reward_floors (
+  league_id   TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  consumer    TEXT NOT NULL,
+  from_season INTEGER NOT NULL,
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, consumer)
+);
+
 -- What an ended season really was, kept ONLY when a bet of it was still open at rollover (finalizing it failed): the games and
 -- bracket are cleared by the rollover, so without this a later checkpoint could not settle it and the stake would stay reserved.
 CREATE TABLE IF NOT EXISTS betting_season_records (

@@ -120,6 +120,7 @@ import { registerBettingRoutes } from "./betting/routes.js";
 import { bettingEnabled } from "./betting/config.js";
 import { checkActivation } from "./betting/prerequisites.js";
 import { isPushService, vapidKeys } from "./push.js";
+import { startRewardsRunner } from "./economy/rewardsRunner.js";
 import "./fantasy/routes.js"; // optional fantasy football (prototype); a no-op for a league that has not switched it on
 
 const serverStartedAt = new Date().toISOString();
@@ -1156,6 +1157,7 @@ if (process.env.NODE_ENV !== "test") {
       });
   }, 60_000);
   sweeper.unref();
+  startRewardsRunner(); // fantasy rewards: does nothing unless rewards are approved AND switched on (economy/rewardsRunner.ts)
 
   // A deploy or a restart sends SIGTERM and, on Render, waits 30 seconds before killing the process.
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
