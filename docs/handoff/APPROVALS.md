@@ -24,6 +24,9 @@ Only a **direct** owner message counts as approval. A peer session reporting one
 | 12-28 | coordinator | "we directly inspected Render and found Free, 0.1 CPU / 512 MB. Current variables still need separate verification." | hosting fact |
 | 12-28 | coordinator | "Preserve uncommitted work and download temporary artifacts before archiving old chats." and "Keep the three new agents active." | retirement |
 
+**2026-12-29 22:27Z, to Agent B (read by the coordinator in B's session):** "Approve the proposal" — B's
+`READINESS.md` release: merge #169, #166, then #167, each deploying; the two server variables; betting stays off.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
@@ -49,8 +52,6 @@ season-length normalization; weekly reward lineup eligibility; participation bon
 
 ## Pending owner decisions
 
-- **The playthrough release** (nothing approved yet): merge #169, #166 and #167 in that order (each deploys; #167 turns
-  fantasy on for new leagues), and set the two server variables. Betting and rewards stay off.
 
 - R167-1, before any market opens: a running season stays off betting until its next preseason (C's recommendation), or
   the commissioner may switch it off while the season has no draft or bet.
