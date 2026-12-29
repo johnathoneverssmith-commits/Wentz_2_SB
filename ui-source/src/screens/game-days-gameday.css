@@ -617,3 +617,23 @@
 .gdy.gd-tabbed .gd-hub {
   background: var(--gd-paper);
 }
+
+/* ---- what the week changed ---------------------------------------------------- */
+.gdy-changed h2 {
+  margin: 0 0 10px;
+  font: 900 30px/1 var(--gd-display);
+  text-transform: uppercase;
+}
+.gdy-changed ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gdy-changed li {
+  padding: 9px 0;
+  border-top: 1px solid var(--gd-soft);
+  font: 600 16px/1.45 var(--gd-body);
+}
+.gdy-results .gdy-changed {
+  margin-bottom: 16px;
+}

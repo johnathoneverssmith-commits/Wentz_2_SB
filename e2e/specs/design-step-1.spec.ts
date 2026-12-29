@@ -193,7 +193,7 @@ test.describe("Game Day: nothing is given away before your final", () => {
     await expect(page.getByText("Around the league")).toBeVisible();
     await expect(page.locator(".gdy-row").first()).toBeVisible();
     await expect(page.getByText("Your injury report", { exact: true })).toBeVisible();
-    await expect(page.getByText("Injured Testman")).toBeVisible();
+    await expect(page.locator(".neg-row .pname", { hasText: "Injured Testman" })).toBeVisible();
   };
 
   test("your injuries and the other scores wait for it, then stay", async ({ page }) => {

@@ -8,6 +8,7 @@ import { pressable } from "@/components/bits";
 import { OffseasonRounds } from "@/components/OffseasonRounds";
 import { ScoreTrackerTable } from "@/components/ScoreTrackerTable";
 import { Footer, Panel } from "@/components/primitives";
+import { NextStep } from "@/components/NextStep";
 import { ReadinessGate } from "@/components/ReadinessGate";
 import { TEAMS_BY_CODE, teamFullName } from "@/data/teams";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
@@ -45,10 +46,14 @@ export function EndOfSeasonAnnounce() {
       return;
     }
     await actions.stepForward("awardsSeen");
-    setReady(s.viewerGmId, true);
-    autoReady();
-    const { moved, route } = await tryAdvance();
-    if (moved) nav(route);
+    if (s.stage === "endOfSeasonAnnounce") {
+      setReady(s.viewerGmId, true);
+      autoReady();
+      if (!(await tryAdvance()).moved) return;
+    }
+    // Named here, not taken from the move: the next stage's home is this same page, so the press looked like it did
+    // nothing and a second one went past the season report to the hot seat.
+    nav("/season-complete");
   };
 
   // the champion's colours, once this GM has watched the title game; their own
@@ -76,11 +81,11 @@ export function EndOfSeasonAnnounce() {
         )}
         <p className="se-stage__hint">Tap or click anywhere to see how the season graded out.</p>
       </div>
-      <Footer>
-        <button className="btn-primary" onClick={goOn}>
+      <NextStep title={`The ${s.season} season is over`} note="Next: how it graded out.">
+        <button type="button" className="btn-primary" onClick={goOn}>
           Continue
         </button>
-      </Footer>
+      </NextStep>
     </GdPage>
   );
 }
@@ -272,7 +277,10 @@ export function SeasonComplete() {
         </button>
       </Footer>
 
-      <ReadinessGate title="End of season readiness" onAdvance={(r) => nav(r)} />
+      {/* online the gate also carries the check-ins and the commissioner's controls, which need the room of the page */}
+      <div className={isOnline() ? undefined : "gd-next"}>
+        <ReadinessGate title="End of season readiness" onAdvance={(r) => nav(r)} />
+      </div>
     </GdPage>
   );
 }
