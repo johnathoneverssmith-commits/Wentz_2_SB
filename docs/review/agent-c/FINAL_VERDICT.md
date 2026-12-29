@@ -6,7 +6,14 @@ Proposed build: `claude/playthrough-integ` `9cb15f63` = `master` `5c9d145` + #16
 ## Owner decision, 2026-12-29: betting off
 
 The owner first chose a spread-only trial, then withdrew it ("wait pause. betting off"). Leave `BETTING_ENABLED` and
-`BETTING_MARKETS` unset. The spread-only check that was started for the trial was stopped unfinished.
+`BETTING_MARKETS` unset. The spread-only check started for the trial was stopped then. The owner later asked for it as a test only, with betting
+still off for the playthrough (below).
+
+**Spread-only test run** (local, not CI, `eccbcab4`, full player pool, `BETTING_MARKETS=spread`, three GMs, one season;
+`analysis/review/pr167_spread_only_probe.test.ts.txt`): passed. Four windows, each with a board of 9 spread selections and
+no other kind; 36 bets placed, all settled (22 won, 14 lost, none left open); no errors; the season reached the playoffs.
+It tests that the flow works, not that the odds are fair (they are not: `BETTING_CALIBRATION_RESULTS.md`), and 36 bets
+say nothing about returns.
 
 ## Verdict
 
