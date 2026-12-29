@@ -30,6 +30,8 @@ Only a **direct** owner message counts as approval. A peer session reporting one
 **2026-12-29, to Agent C (as C reports it):** betting stays off; a spread-only trial was chosen and then withdrawn.
 See `docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`.
 
+**2026-12-29, to the coordinator:** "168 was supposed to merge." (#168, design Steps 2-3, master `1f8d50f4`.)
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
@@ -71,4 +73,3 @@ season-length normalization; weekly reward lineup eligibility; participation bon
 3. Betting activation in production, and the margin-based calibration rule in `docs/BETTING_CALIBRATION.md`.
 4. #167, after its review and calibration.
 5. Server size (paid upgrade not approved).
-6. #168 (design Steps 2–3, `679c5255`): merge? Merging deploys.
