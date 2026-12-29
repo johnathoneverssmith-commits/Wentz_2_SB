@@ -190,6 +190,7 @@ export function accrueSeasonStats(state: LeagueState, results: GameResult[]): vo
 /** Wipe every player's accumulating season stats (regular-season week 1). */
 export function resetSeasonStats(state: LeagueState): void {
   for (const p of Object.values(state.players)) p.season_stats = { gamesPlayed: 0 };
+  if (state.statLedger) state.statLedger = {}; // its weeks are no longer in the stats
 }
 
 /**
@@ -201,14 +202,25 @@ export function resetSeasonStats(state: LeagueState): void {
 export function rewindSeasonStats(state: LeagueState, throughWeek: number): void {
   const ledger = state.statLedger;
   if (!ledger) return;
+  // Each player's hidden weeks are summed before any of them comes off, and
+  // nothing is clamped: a week can be negative (passing or rushing yards), and
+  // flooring a running total at zero left a remainder behind.
+  const hidden = new Map<string, Record<string, number>>();
   for (const [weekKey, lines] of Object.entries(ledger)) {
     if (Number(weekKey) <= throughWeek) continue;
     for (const [playerId, d] of Object.entries(lines)) {
-      const st = state.players[playerId]?.season_stats as unknown as Record<string, number> | undefined;
-      if (!st) continue;
+      const sum = hidden.get(playerId) ?? {};
       for (const [k, v] of Object.entries(d)) {
-        if (typeof v === "number") st[k] = Math.max(0, (st[k] ?? 0) - v);
+        if (typeof v === "number") sum[k] = (sum[k] ?? 0) + v;
       }
+      hidden.set(playerId, sum);
     }
+  }
+  for (const [playerId, sum] of hidden) {
+    const st = state.players[playerId]?.season_stats as unknown as Record<string, number> | undefined;
+    // more hidden games than the season holds: a ledger from before the stats
+    // were reset (saves written before the reset cleared it)
+    if (!st || (sum.gamesPlayed ?? 0) > (st.gamesPlayed ?? 0)) continue;
+    for (const [k, v] of Object.entries(sum)) st[k] = (st[k] ?? 0) - v;
   }
 }
