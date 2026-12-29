@@ -62,6 +62,7 @@ export const allPrerequisites = async (): Promise<Prerequisite[]> => [
 ];
 
 beforeAll(async () => {
+  process.env.BETTING_ENABLED = "1"; // off by default, under test too
   setPrerequisitesForTest(allPrerequisites);
   if (!url) return requireDatabaseInCi("DATABASE_URL is not set");
   const attempt = await prepareDatabase(pool);

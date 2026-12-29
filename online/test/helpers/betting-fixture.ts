@@ -41,6 +41,7 @@ export interface Fixture {
 export async function makeFixture(tag: string, prepare: typeof prepareDatabase): Promise<Fixture> {
   const stamp = Date.now();
   const f = { reachable: false, leagueId: "", users: { a: `${tag}_a_${stamp}`, b: `${tag}_b_${stamp}`, out: `${tag}_out_${stamp}` }, aTeam: "GB", bTeam: "KC", aGm: "", baseline: "" } as Fixture;
+  process.env.BETTING_ENABLED = "1"; // the server's switch is off by default, under test too
   setPrerequisitesForTest(allPrerequisites);
   const url = process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL;
   if (!url) {

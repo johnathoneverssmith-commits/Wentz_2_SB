@@ -627,6 +627,16 @@ ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS decided_by TEXT NOT NU
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS member_at_completion BOOLEAN;
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS completion_checkpoint TEXT NOT NULL DEFAULT '';
 
+-- The two side games' per-league switches (online/src/sideGames.ts). Every league made from now on gets a row (both on unless its creator
+-- opted out). NOTHING is back-filled: a league without a row was made before this table, and its betting stays off.
+CREATE TABLE IF NOT EXISTS league_side_games (
+  league_id  TEXT PRIMARY KEY REFERENCES leagues(id) ON DELETE CASCADE,
+  fantasy    BOOLEAN NOT NULL,
+  betting    BOOLEAN NOT NULL,
+  updated_by TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- A block of games being played week by week, ahead of the transaction that commits it (online/src/stepRunner.ts). One row per
 -- league, removed by that commit. `data` is the league after `done` weeks, compressed: results nobody has seen, so no route
 -- reads it. `sealed_until` closes the league to changes that would alter the games while a press waits for them; `press` is
