@@ -1,6 +1,7 @@
 import { SetupCreationNotice } from "./journey/SetupCreationNotice";
 // shell-wide: setup, the how-it-works drawer and the 44px phone tap targets live here
 import "./journey/journey.css";
+import { playingText, usePlaying } from "@/state/playing";
 import { leaveForDynasty } from "@/state/leagueOrigin";
 import { useEffect, useRef, useState } from "react";
 import { goLocal, lastLeagueId, onlineSession } from "@/state/online";
@@ -143,6 +144,18 @@ function useGameDayArrival(): void {
     }
     seen.current = key;
   }, [key, nav, pathname]);
+}
+
+/** The league server is playing a block: every GM sees how far along it is, and why a roster change has to wait. */
+function LeaguePlaying() {
+  const now = usePlaying();
+  if (!now) return null;
+  return (
+    <div className="notice" role="status" data-testid="league-playing" style={{ maxWidth: 820, margin: "0 auto 16px" }}>
+      <strong>{playingText(now)}</strong> The results arrive together when the last game is done. Roster and game-plan changes wait
+      until then; you can leave this page.
+    </div>
+  );
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -392,6 +405,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             moves are held until they resume. Your decisions so far are safe.
           </div>
         )}
+        {session && <LeaguePlaying />}
         {!creatingSetup && <EngineProgressLine className="notice" />}
         {engineUpgrade && (
           <div className="notice bad" role="alert" data-testid="engine-upgrade" style={{ maxWidth: 820, margin: "0 auto 16px" }}>

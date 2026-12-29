@@ -18,6 +18,7 @@
  * moved on since, and the client is told to reload rather than silently
  * clobbering somebody.
  */
+import { type Playing, type PlayingAnswer, untilPlayed } from "@/state/playing";
 import type { ContractOffer, GameBroadcast, LeagueConfig, LeagueState, Position } from "@/domain";
 import type { DeadlineMove } from "@/state/tradeDeadline";
 
@@ -579,10 +580,19 @@ export class OnlineLeagueClient {
   pushUnsubscribe = (endpoint: string) => this.call<{ ok: true }>("/push/unsubscribe", { endpoint });
 
   readyUp = (leagueId: string, ready = true, stage?: string, checkpoint?: string | null) =>
-    this.call<{ moved: boolean; stage: string; autopiloted: string[] }>(
-      `/leagues/${leagueId}/actions/ready`,
-      { ready, stage, ...(checkpoint ? { checkpoint } : {}) },
-    );
+    this.press(leagueId, `/leagues/${leagueId}/actions/ready`, { ready, stage, ...(checkpoint ? { checkpoint } : {}) });
+
+  /**
+   * A press that may need a block of games played. The server answers a long one early, with how far along it is; this then
+   * waits until the league has moved (or says why it did not), so a caller sees one press with one outcome either way.
+   */
+  private async press(leagueId: string, path: string, body: unknown): Promise<{ moved: boolean; stage: string | null; autopiloted: string[] }> {
+    const res = await this.call<{ moved: boolean; stage: string | null; autopiloted: string[]; playing?: Playing }>(path, body);
+    if (!res.playing) return res;
+    const { failed } = await untilPlayed(res.playing, () => this.call<PlayingAnswer>(`/leagues/${leagueId}/playing`));
+    if (failed) throw new OnlineError(failed, 503);
+    return { moved: true, stage: null, autopiloted: [] };
+  }
 
   simulateWeek = (leagueId: string) =>
     this.call<{ played: boolean; reason: string | null; week: number; results: number }>(
@@ -608,6 +618,8 @@ export class OnlineLeagueClient {
     leagueId: string,
     on: {
       change?: (news: StreamChange) => void;
+      /** games are being played (null: they no longer are) */
+      playing?: (playing: Playing | null) => void;
       open?: (version: string) => void;
       /** `closed`: an error response ended the stream, rather than a dropped connection. */
       error?: (closed: boolean) => void;
@@ -633,6 +645,7 @@ export class OnlineLeagueClient {
       const s = new EventSource(`${this.baseUrl}/leagues/${leagueId}/stream`, { withCredentials: true });
       source = s;
       s.addEventListener("change", parse(on.change) as EventListener);
+      s.addEventListener("playing", parse(((m: { playing: Playing | null }) => on.playing?.(m.playing)) as never) as EventListener);
       s.addEventListener(
         "hello",
         parse(((h: { version: string }) => {
@@ -724,8 +737,9 @@ export class OnlineLeagueClient {
    * so a double press cannot skip one.
    */
   forceAdvance = (leagueId: string, stage: string, checkpoint?: string, opts: { closeBetting?: boolean } = {}) =>
-    this.call<{ moved: boolean; stage: string; autopiloted: string[] }>(
-      `/leagues/${leagueId}/admin/advance`,
-      { stage, ...(checkpoint ? { checkpoint } : {}), ...(opts.closeBetting ? { closeBetting: true } : {}) },
-    );
+    this.press(leagueId, `/leagues/${leagueId}/admin/advance`, {
+      stage,
+      ...(checkpoint ? { checkpoint } : {}),
+      ...(opts.closeBetting ? { closeBetting: true } : {}),
+    });
 }

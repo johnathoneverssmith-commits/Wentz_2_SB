@@ -17,6 +17,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import { playingText, usePlaying } from "@/state/playing";
 import { openSlots as countOpenSlots, rosterGate } from "@/state/rules";
 import { lastLeagueId, onlineSession } from "@/state/online";
 import { CopyButton } from "@/components/CopyButton";
@@ -107,6 +108,7 @@ export function ReadinessGate({
   const [busy, setBusy] = useState(false);
   // a block of games takes a while on the league server; after a few
   // seconds of "Simulating…" say so, rather than look stuck
+  const nowPlaying = usePlaying();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!busy) {
@@ -355,7 +357,9 @@ export function ReadinessGate({
             // before a block — that one takes a while, and "Saving…" for
             // fifteen seconds read as stuck
             isInSeason(stage) || (lastIn && BLOCK_GATES.has(stage))
-            ? "Simulating…"
+            ? nowPlaying
+              ? playingText(nowPlaying)
+              : "Simulating…"
             : "Saving…"
           : disabled
             ? (disabledHint ?? "Not ready yet")
