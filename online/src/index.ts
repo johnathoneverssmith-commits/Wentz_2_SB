@@ -103,7 +103,8 @@ import {
   touchSeen,
 } from "./leagues.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
-import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn } from "./phases.js";
+import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn, pressAgain } from "./phases.js";
+import { loadProgress, noteFailure, playingAnywhere, playingNow, resumePresses, saveProgress, startStepping, steppingOn } from "./stepRunner.js";
 import { admitNameAttempt, clearAttempts, clientAddressOf, refundNameAttempt, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
 import { simulateWeekForLeague } from "./simulate.js";
 import type { LeagueState } from "@/domain";
@@ -866,8 +867,53 @@ post("/leagues/:id/actions/contract", async (ctx) =>
   ),
 );
 
+/** How long a press waits for its games before it is answered with "they are being played". */
+const ANSWER_AFTER_MS = positiveMs(process.env.STEP_ANSWER_MS, 15_000);
+function positiveMs(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return raw && Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+/**
+ * A press whose games take a while is answered before they are done: `playing` says how far along they are, the work carries
+ * on here, and the screen asks `/playing` until it is over (stepRunner.ts). No request has to stay open for minutes, and
+ * none is told "nothing was saved" about games that are still being played.
+ */
+async function orPlaying<T extends object>(leagueId: string, press: () => Promise<T>): Promise<T | { moved: false; stage: null; autopiloted: string[]; playing: object }> {
+  const work = press();
+  let detached = false;
+  work.catch((err: unknown) => {
+    // refused as out of date: a second press for the same block, and the first one moved the league. That is not a failure.
+    if (!detached || (err instanceof ActionError && err.status === 409)) return;
+    noteFailure(leagueId, err instanceof ActionError ? err.message : "Something went wrong on our side while the games were being played. Press again.");
+    // eslint-disable-next-line no-console
+    if (!(err instanceof ActionError)) console.error(`league ${leagueId}: a press failed after it was answered`, err);
+  });
+  for (;;) {
+    const waited = new Promise<null>((r) => setTimeout(r, ANSWER_AFTER_MS, null));
+    const done = await Promise.race([work, waited]);
+    if (done) return done;
+    const playing = playingNow(leagueId);
+    if (!playing) continue; // slow for some other reason: the answer is still the press's own
+    detached = true;
+    return { moved: false, stage: null, autopiloted: [], playing };
+  }
+}
+
+// How far along a block being played is: what a waiting screen asks instead of downloading the league.
+get("/leagues/:id/playing", async (ctx) => {
+  const user = requireUser(ctx);
+  const id = ctx.params.id!;
+  if (!(await franchiseOf(id, user.id)) && !(await isCommissioner(id, user.id))) throw new ActionError("You're not in that league.", 403);
+  return playingAnywhere(id);
+});
+
 post("/leagues/:id/actions/ready", async (ctx) => {
   const a = await actor(ctx);
+  return orPlaying(a.leagueId, () => pressReady(ctx, a));
+});
+
+async function pressReady(ctx: Ctx, a: Awaited<ReturnType<typeof actor>>) {
   const res = await readyUp(
     a.leagueId,
     a.gmId,
@@ -898,7 +944,7 @@ post("/leagues/:id/actions/ready", async (ctx) => {
     if (week?.played) return { ...res, week };
   }
   return res;
-});
+}
 
 post("/leagues/:id/actions/simulate-week", async (ctx) => {
   const a = await actor(ctx);
@@ -1057,7 +1103,8 @@ post("/leagues/:id/admin/advance", async (ctx) => {
   if (!(await isCommissioner(ctx.params.id!, user.id))) {
     throw new ActionError("Only the commissioner can do that.", 403);
   }
-  return forceAdvance(ctx.params.id!, user.id, requireStage(optional<unknown>(ctx, "stage")), optional<string>(ctx, "checkpoint"), true, optional<unknown>(ctx, "closeBetting") === true);
+  const stage = requireStage(optional<unknown>(ctx, "stage"));
+  return orPlaying(ctx.params.id!, () => forceAdvance(ctx.params.id!, user.id, stage, optional<string>(ctx, "checkpoint"), true, optional<unknown>(ctx, "closeBetting") === true));
 });
 
 // The commissioner has an absent GM's staff take the turn they're holding up.
@@ -1085,7 +1132,10 @@ if (process.env.NODE_ENV !== "test") {
   // blocks of games play on a worker thread, not the event loop (blockJobs.ts)
   deferBlockJobs(true);
   // background precomputation of the preseason / regular-season blocks (prepare.ts); PREPARE_BLOCKS=off turns it off
+  // and are played week by week, each week kept, ahead of the press that commits them (stepRunner.ts); STEP_BLOCKS=off turns it off
+  startStepping();
   startPreparation({
+    ...(steppingOn() ? { progress: { load: loadProgress, save: saveProgress } } : {}),
     readLeague: (id) => readLeague(id),
     readKey: async (id) => (await readHiddenKey(pool, id))?.toString("hex") ?? null,
     listCandidates: async (stages, limit) =>
@@ -1113,12 +1163,17 @@ if (process.env.NODE_ENV !== "test") {
   // trying once: a free-tier Postgres that is waking up refuses the first
   // connection, and a single failed attempt left the server up but unable
   // to serve a single league until someone restarted it.
+  // presses whose games were being played when a server stopped, this one's predecessor or another
+  const finishOwedPresses = (): void => {
+    resumePresses(pressAgain).catch((err: unknown) => console.error("could not look for unfinished presses; retrying next minute", err));
+  };
   const migrateWithRetry = (attempt: number): void => {
     migrate()
       .then(() => {
         // eslint-disable-next-line no-console
         console.log("schema ready");
         void scanForCandidates();
+        finishOwedPresses();
         // A server woken from sleep has deadlines that passed while it was
         // down; resolve them now rather than a minute after the GM arrived.
         sweep().catch((err: unknown) => {
@@ -1144,6 +1199,7 @@ if (process.env.NODE_ENV !== "test") {
   // on this — `sweep` re-checks each deadline under the league's row lock.)
   let sweeping = false;
   const sweeper = setInterval(() => {
+    finishOwedPresses();
     if (sweeping) return;
     sweeping = true;
     sweep()
