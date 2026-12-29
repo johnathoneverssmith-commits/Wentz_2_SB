@@ -13,7 +13,7 @@ import { upgradeLeagueState } from "@/state/saveMigration.ts";
 import { takeBlockJobs, takeStartedBlocks } from "./blockJobs.js";
 import { closeMarketsForJobs } from "./betting/close.js";
 import { bettingEnabled } from "./betting/config.js";
-import { discloseBlockResults, finalizeEndedSeason, settleAtCheckpoint } from "./betting/service.js";
+import { discloseBlockResults, finalizeEndedSeason, recordUnfinishedSeason, settleAtCheckpoint, settleEndedSeasons } from "./betting/service.js";
 import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
 import { applyDelta, invalidate as invalidatePrepared, joinRunning, noteCommit, takePrepared } from "./prepare.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
@@ -621,6 +621,16 @@ async function withLeagueLocked<T>(
         // eslint-disable-next-line no-console
         console.error(`league ${leagueId}: betting could not finalize the ending season (its bets are held, not refunded)`, err instanceof Error ? err.message : err);
       }
+      // whatever is still open is about to lose the games and bracket it is judged by: keep them, so a later checkpoint can settle it
+      await client.query("SAVEPOINT betting_record");
+      try {
+        await recordUnfinishedSeason(client, leagueId, loaded.state);
+        await client.query("RELEASE SAVEPOINT betting_record");
+      } catch (err) {
+        await client.query("ROLLBACK TO SAVEPOINT betting_record");
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: betting could not record the ending season`, err instanceof Error ? err.message : err);
+      }
     }
     const scout = await scoutContextFor(client, leagueId, loaded.state, isConnectionError);
     const stageBefore = loaded.state.stage; // the action may change the state in place, so the stage is read before it runs
@@ -649,6 +659,15 @@ async function withLeagueLocked<T>(
         await client.query("ROLLBACK TO SAVEPOINT betting_settle");
         // eslint-disable-next-line no-console
         console.error(`league ${leagueId}: betting could not settle at this checkpoint (bets stay open until the next one)`, err instanceof Error ? err.message : err);
+      }
+      await client.query("SAVEPOINT betting_ended");
+      try {
+        await settleEndedSeasons(client, leagueId, out.state.season);
+        await client.query("RELEASE SAVEPOINT betting_ended");
+      } catch (err) {
+        await client.query("ROLLBACK TO SAVEPOINT betting_ended");
+        // eslint-disable-next-line no-console
+        console.error(`league ${leagueId}: betting could not settle an earlier season's held bets (they stay held)`, err instanceof Error ? err.message : err);
       }
       // The same checkpoint discloses the block it leaves to every GM (watching is optional). Pure and in-memory: it moves reveal markers
       // forward on the state this transaction writes.

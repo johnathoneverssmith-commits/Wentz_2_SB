@@ -336,6 +336,16 @@ CREATE TABLE IF NOT EXISTS reward_applications (
   PRIMARY KEY (league_id, key)
 );
 
+-- What an ended season really was, kept ONLY when a bet of it was still open at rollover (finalizing it failed): the games and
+-- bracket are cleared by the rollover, so without this a later checkpoint could not settle it and the stake would stay reserved.
+CREATE TABLE IF NOT EXISTS betting_season_records (
+  league_id TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  season    INTEGER NOT NULL,
+  record    JSONB NOT NULL,
+  at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, season)
+);
+
 CREATE TABLE IF NOT EXISTS betting_drafts (
   league_id       TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
   window_key      TEXT NOT NULL,

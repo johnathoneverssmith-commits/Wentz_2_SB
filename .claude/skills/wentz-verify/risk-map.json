@@ -39,6 +39,7 @@
     "playoff-checkpoint-http.test.ts",
     "db-resilience.test.ts",
     "betting.test.ts",
+    "side-games-integrity.test.ts",
     "betting-gates.test.ts",
     "betting-locking.test.ts",
     "betting-prepare-compat.test.ts",
