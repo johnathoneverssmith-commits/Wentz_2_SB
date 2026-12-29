@@ -15,6 +15,7 @@ import { findGame, archivedSeasonOf, archivedGameView, describeTrace } from "@/s
 import { Gamecast } from "./gamecast/Gamecast";
 import { PlayByPlayLog, ScoringSummary } from "./gamecast/PlayByPlayLog";
 import "./gamecast/gamecast-gameday.css";
+import "@/design/game-dark.css";
 
 /**
  * Watch a game that has already been played.
@@ -95,7 +96,7 @@ export function WatchGame() {
 
   if (!game || !game.played) {
     return (
-      <GdPage code={viewerCode} className="wg">
+      <GdPage code={viewerCode} className="wg gd-dark">
         <GameDayMasthead code={viewerCode ?? ""} compact title="Play-by-Play" sub="Nothing to watch" />
         <section className="wg-panel">
           <div className="emptystate">
@@ -120,7 +121,7 @@ export function WatchGame() {
         : roundLabelFor(bracket, game.phase as PlayoffRound);
 
   return (
-    <GdPage code={game.homeTeam} className="wg">
+    <GdPage code={game.homeTeam} className="wg gd-dark">
       <GameDayMasthead
         code={game.homeTeam}
         compact

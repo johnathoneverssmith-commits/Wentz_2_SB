@@ -140,7 +140,8 @@ test.describe("the offseason", () => {
     // ---- the end-of-season screens and the hot seat
     await lastRole(page, CONTINUE).first().click();
     await stageIs(page, "endOfSeasonConsolation", "endOfSeasonWin");
-    await lastRole(page, CONTINUE).first().click();
+    await expect(page, "the season report comes next, and is not skipped").toHaveURL(/#\/season-complete$/);
+    await lastRole(page, "Ready to advance to the offseason").click();
     await stageIs(page, "offseasonHotSeat");
     await expect(page).toHaveURL(/#\/hot-seat$/);
     const hotSeat = await reloadChangesNothing(page, /#\/hot-seat$/, "on the hot seat");

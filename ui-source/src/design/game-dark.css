@@ -1,0 +1,91 @@
+/*
+ * The game after dark: watching a game is the one place the page goes dark (Game Day and Watch a game). It turns the
+ * neutral tokens over for `.gd-dark` pages and then corrects the few rules that paint with the ink itself, which on a
+ * dark page would be white on near-white. Team colours and the field are untouched.
+ */
+.gd-dark {
+  --gd-paper: #07101b;
+  --gd-card: #0d1a29;
+  --gd-ink: #eef3f8;
+  --gd-mute: #a9b9c9;
+  --gd-rule: #33475c;
+  --gd-soft: #24374a;
+  --gd-link: #eef3f8;
+  --gd-accent-text: var(--gd-accent);
+  --gd-raised: #16283b;
+  --gdy-win: #5fd39a;
+  --gdy-bad: #ff9a85;
+}
+.app-main:has(.gd-dark) {
+  background: #07101b;
+}
+.gd-dark .gd-page > :not(.modal-scrim) {
+  --panel-raised: #16283b;
+  --panel-sunken: #0a1522;
+  --line: rgba(238, 243, 248, 0.18);
+  --line-strong: rgba(238, 243, 248, 0.38);
+  --ink-dim: #c9d5e1;
+  --good: #5fd39a;
+  --bad: #ff9a85;
+  --notice: #ffcf70;
+  color-scheme: dark;
+}
+.gd-dark .notice.bad {
+  background: #2c1614;
+}
+.gd-dark .gc {
+  --gc-special: #4fd1d3;
+}
+
+/* what was ink with white type on it: a raised panel, or the accent under a pointer */
+.gd-dark .gd-btn:hover:not(:disabled),
+.gd-dark .footer button:hover:not(:disabled),
+.gd-dark .btnlink:hover:not(:disabled),
+.gd-dark .btnlink.btn-primary:hover:not(:disabled),
+.gd-dark .btn-primary:hover:not(:disabled),
+.gd-dark .gd-next .readiness button:hover:not(:disabled) {
+  background: var(--gd-ink);
+  color: #07101b;
+}
+.gd-dark .gdy-row--open:hover,
+.gd-dark .gdy-final--open:hover,
+.gd-dark .gc .gc-drive:hover,
+.gd-dark .gc .gc-hl-item:hover {
+  background: var(--gd-raised);
+}
+.gd-dark .gdy-row--mine,
+.gd-dark .gdy-row--human,
+.gd-dark .gc .gc-phead,
+.gd-dark .gc .gc-drive[aria-current="true"] {
+  background: var(--gd-raised);
+  color: #fff;
+}
+.gd-dark .gc .gc-stage {
+  background: #0a1522;
+}
+.gd-dark .gc .gc-transport button:hover:not(:disabled),
+.gd-dark .gc .gc-transport button.gc-play:hover:not(:disabled) {
+  color: #07101b;
+}
+.gd-dark .gc .gc-transport select {
+  background-color: #0a1522;
+}
+.gd-dark .gc .gc-transport select option {
+  background: #0a1522;
+  color: #fff;
+}
+.gd-dark .gc .gc-dtag.to,
+.gd-dark .gc .gc-dtag.against {
+  background: var(--gd-ink);
+  color: #07101b;
+}
+.gd-dark .gc .gc-dtag.special {
+  background: transparent;
+  color: var(--gd-ink);
+}
+.gd-dark .gc .gc-veil {
+  background: rgba(7, 16, 27, 0.86);
+}
+.gd-dark .gd-next {
+  border-top-color: var(--gd-accent);
+}
