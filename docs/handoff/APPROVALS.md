@@ -27,6 +27,9 @@ Only a **direct** owner message counts as approval. A peer session reporting one
 **2026-12-29 22:27Z, to Agent B (read by the coordinator in B's session):** "Approve the proposal" — B's
 `READINESS.md` release: merge #169, #166, then #167, each deploying; the two server variables; betting stays off.
 
+**2026-12-29, to Agent C (as C reports it):** betting stays off; a spread-only trial was chosen and then withdrawn.
+See `docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
@@ -56,8 +59,6 @@ season-length normalization; weekly reward lineup eligibility; participation bon
 - R167-1, before any market opens: a running season stays off betting until its next preseason (C's recommendation), or
   the commissioner may switch it off while the season has no draft or bet.
 
-- Betting odds (CAL-1): keep every production market off (C's recommendation). Should B correct the pricing, or is the
-  playthrough acceptable with points-only odds that can be beaten by always taking overs and underdogs?
 
 - Full pool in production would also need `NODE_OPTIONS=--max-old-space-size=256` (CAP-2), a production setting change.
   Do not switch the pool without it.
