@@ -145,6 +145,8 @@ re-simulation. A game that was never played in a block that was simulated is voi
 decide when the regular season is complete, title futures from the saved bracket's champion. Before the rollover clears the
 games, `finalizeEndedSeason` forces whatever was never decided to void. No stake is left reserved indefinitely.
 
+If finalizing fails at rollover (the fault is logged and the league still advances), the ended season's scores, division winners and champion are saved (`betting_season_records`) and the open bets are settled from them at a later checkpoint. A bet left open by a rollover made before this record existed has nothing to be judged by and stays held.
+
 ### Disclosure, settlement and spendability: exactly where each happens
 
 All three happen in ONE transaction, the advance that leaves a block (`withLeagueLocked` in `db.ts`, under the league row lock), in this
