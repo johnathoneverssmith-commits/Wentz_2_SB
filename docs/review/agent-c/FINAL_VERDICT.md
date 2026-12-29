@@ -3,6 +3,11 @@
 Proposed build: `claude/playthrough-integ` `9cb15f63` = `master` `5c9d145` + #169 `eca5accf` + #166 `86cdbcad` +
 #167 `eccbcab4` (draft PR #170, CI only, not for merging). Nothing was merged, deployed or enabled.
 
+## Owner decision, 2026-12-29: betting off
+
+The owner first chose a spread-only trial, then withdrew it ("wait pause. betting off"). Leave `BETTING_ENABLED` and
+`BETTING_MARKETS` unset. The spread-only check that was started for the trial was stopped unfinished.
+
 ## Verdict
 
 | what | verdict |
