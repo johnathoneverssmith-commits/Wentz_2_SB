@@ -32,6 +32,9 @@ See `docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`.
 
 **2026-12-29, to the coordinator:** "168 was supposed to merge." (#168, design Steps 2-3, master `1f8d50f4`.)
 
+**2026-12-29, to the coordinator:** "Test the final build" — B rehearses and C checks the final master SHA
+before the playthrough. Local testing only. Sent to both.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
