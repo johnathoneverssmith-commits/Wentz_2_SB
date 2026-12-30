@@ -71,6 +71,11 @@ limits unchanged.
 
 **2026-12-30, to the coordinator:** "Merge 173 too". Passed to Agent B.
 
+**2026-12-30, to the coordinator:** (shop) "the shop should influence the likelihood of random events being
+positive/negative and their magnitude, but should NOT replace. for instance, if nobody invests in one user's random
+events, that player should receive the event default odds." (fantasy) "yes. Lineups will be set at each block of games
+and should NOT be updated week to week" — weekly pay is paid with no lineup set.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
