@@ -98,3 +98,22 @@ UI tests, full suites or CI. Other changes merged from master (stat rewind, repe
 until the odds are ready and the betting draft is done, with a commissioner skip. Being built; pricing stays frozen.
 To check on review: the league can never be stuck (an unwatched GM, an empty or short board, a failed or sleeping book,
 betting switched off mid-wait), the skip is commissioner-only, and waiting reveals nothing about unwatched games.
+
+## The league waits for betting (01be2531: 0f22f911): no blocker
+
+**Disclosure on leaving the preseason: no leak found.** It marks the preseason watched only on the move to the
+developments screen, where the app offers no preseason viewing (`revealBlocks.ts`), and only in a betting league. It
+reveals nothing from a block still to be watched. The wait message names who has not watched and counts replays only.
+
+**Skip:** commissioner only, logged, reachable before and after the draft opens; betting switched off mid-wait also
+releases the league. Sweeper and phase timeouts hold, as before for a draft.
+
+| # | severity | finding |
+|---|---|---|
+| W-1 | Medium | While odds are pending, only the commissioner can move the league. A failing or slow book, a sleeping server or one absent GM stops it until the commissioner acts, every block it happens. This is what the chosen rule does; say it to the commissioner. |
+| W-2 | Low | A roster change before the draft opens restarts all 400 replays (`advanceBook`), so the wait starts again (about an hour). |
+| W-3 | Low | `GET /betting/wait` is asked every 30 s by every viewer and reads the whole league (and can create the draft). On the small server this competes with the replays. Not measured. |
+| W-4 | Low | One book runs at a time, lowest league id first: a second betting league waits for the first. |
+
+Checks (local, worktree at 01be2531): online `betting*` 164 passed, 3 skipped; online typecheck passed. No UI tests, UI
+typecheck, full suites or CI. #176 and #177, merged from master, not reviewed. Pricing unchanged: confirmation stands.
