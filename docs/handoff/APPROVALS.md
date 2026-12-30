@@ -87,6 +87,9 @@ block it lands in.
 **2026-12-30, to Agent C (as C reports it, verbatim):** "shoiuld not have weekly pay, should only be block based." Replaces
 the weekly fantasy amounts. New amounts not decided.
 
+**2026-12-30, to the coordinator:** "Add weekly results": one fantasy payment per block, the sum of its weekly results at the
+current amounts.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
