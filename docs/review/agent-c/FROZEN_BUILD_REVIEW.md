@@ -50,3 +50,14 @@ No finding. Matches the owner's approval, the old behaviour is one environment s
 
 Online `fortune-shop` and `fantasy-rewards*`: 34 passed. UI `fortune` and `randomEvents` tests: 62 passed. No typecheck,
 no full suites, no CI.
+
+## Owner decision, 2026-12-30: no weekly pay; fantasy pay is block based
+
+The owner said to this session: "shoiuld not have weekly pay, should only be block based." This replaces the per-week
+rules that 512cb829 keeps (`fantasyRewards.ts`: each week win 20, tie 10, loss 5, top score +10, only released at the
+block's end). Season placement is not mentioned and is unchanged. Payment to a GM who set no lineup still applies.
+
+Not yet decided: the size and basis of the block payment. Paying today's numbers once per block would cut that income
+to about a quarter (roughly 54 instead of 243 a season for an average team), which the shop ladder was sized against.
+My recommendation: one payment per block, from the team's points over the whole block, sized so a season totals the
+same as now. Rewards are off, so nothing has been paid under the weekly rules. Runtime change is Agent B's.
