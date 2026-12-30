@@ -66,6 +66,9 @@ that works". Betting is required for the alpha. Not an approval to merge, deploy
 
 **2026-12-30 16:02Z, to Agent B (read by the coordinator in B's session):** "merge 174 and 175". #173 was not named.
 
+**2026-12-30, to Agent C (as C reports it):** confirm betting on more leagues: main arm 48, game arms 1-3 24, one look,
+limits unchanged.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
