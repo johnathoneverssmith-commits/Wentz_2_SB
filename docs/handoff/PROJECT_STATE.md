@@ -83,6 +83,10 @@ division winner; champion undecided. The simulating book (`ef290c89`, study only
 (spread passed; moneyline, total, parlay narrowly missed). C: keep betting off. Owner decisions open: betting for the
 playtest; merging #173/#174/#175; shop ladder (C's F1); shop vs random events; unset-lineup weekly pay.
 
+**2026-12-30 18:30Z:** API live on `41c8bfd1` (#174, #173). The `ebf42d67` deploy failed: `NODE_OPTIONS`
+(256 MB heap) also applied to the build, and vite ran out of memory. Fix, set by the owner in Render: Build Command
+`env -u NODE_OPTIONS npm install` (`online/DEPLOY.md` still says `npm install`). Next: #175, then #176, #177.
+
 **Agent C's final verdict** (`docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`, `c3c1c9fb`), build
 `9cb15f63` = master + #169 `eca5accf` + #166 `86cdbcad` + #167 `eccbcab4`: three-GM fantasy and football with betting off
 **conditionally ready**; betting **blocked**; rewards **blocked**. CI passed on that build.
