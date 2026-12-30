@@ -21,7 +21,7 @@ import { ActionError, pool, readLeague } from "../db.js";
 import { bettingOnFor } from "../sideGames.js";
 import { BETTING_CONFIG, MAX_PAYOUT, MAX_STAKE, MIN_STAKE, QUOTE_TTL_MS, MAX_PARLAY_LEGS, MIN_PARLAY_LEGS, HOLD, bettingEnabled, enabledMarkets, exposureLimits, gateOfLeg, type MarketKind } from "./config.js";
 import { ACTIVATION_REFUSAL, checkActivation } from "./prerequisites.js";
-import { closeWindow } from "./close.js";
+import { blockBeingPlayed, closeWindow, missedThisSeason } from "./close.js";
 import { assertTurn, draftView, ensureDraft, exclusivityOn, lockDraft, recordTurn, type DraftHooks, type DraftRow, type WindowDraft } from "./draft.js";
 import { marketKey, offeringKey } from "./draftRules.js";
 import { TIERS, TIER_LABEL, buildOfferings, futureCandidates, singleCandidates, type Offering } from "./offerings.js";
@@ -221,12 +221,15 @@ async function shareWindows(c: pg.PoolClient, leagueId: string, keys: string[]):
 async function activationFor(leagueId: string): Promise<{ ok: boolean; status: number; reason: string; missing: string[] }> {
   if (!(await bettingOnFor(pool, leagueId))) return { ok: false, status: 409, reason: LEAGUE_OFF, missing: ["The commissioner's switch for this league"] };
   if (enabledMarkets().size === 0) return { ok: false, status: 503, reason: NO_MARKETS, missing: ["At least one kind of market opened by the server"] };
+  if (await missedThisSeason(pool, leagueId)) return { ok: false, status: 409, reason: MISSED_SEASON, missing: ["The next preseason"] };
   const a = await checkActivation(leagueId);
   return { ok: a.ok, status: 503, reason: a.ok ? "" : ACTIVATION_REFUSAL, missing: a.missing.map((m) => m.label) };
 }
 /** Whether betting is open to this league at all, for the advancement gate and the league's side-game panel. */
 export const bettingAvailability = activationFor;
 
+export const MISSED_SEASON = "This season started without points betting, so it begins at the next preseason. Nothing was placed or debited.";
+export const BEING_PLAYED = "This block of games is being played right now, so its markets are closed. Nothing was placed or debited.";
 export const LEAGUE_OFF = "Points betting is switched off in this league. Nothing was placed or debited.";
 export const NO_MARKETS = "Points betting has no markets open on this server yet: a kind of bet opens only once its odds have been checked. No points have been issued, and nothing waits for a betting draft.";
 export const SHORT_BOARD = "This block's games can't fill a complete betting board (three selections for every GM), so there is no betting draft for it. No points were credited for it, and the league doesn't wait for it.";
@@ -536,6 +539,7 @@ export async function quoteBet(leagueId: string, userId: string, body: { legs?: 
     checkSlip(slip, seat, excluded);
     const { terms, type, window } = slip;
     checkStakeFor(type, stake, null);
+    if (await blockBeingPlayed(pool, leagueId)) throw new Refusal(BEING_PLAYED, "market_closed");
     const taken = !exclusivityOn() ? { rowCount: 0 } : await pool.query(`SELECT 1 FROM betting_claims WHERE league_id = $1 AND window_key = $2 AND offering_key = $3`, [leagueId, window!.lockKey, offering?.id ?? ""]);
     if (taken.rowCount) throw new Refusal("Someone else already took that selection.", "taken");
     if (await isLocked(pool, leagueId, [window!.lockKey, futuresLockKey(s.season)].filter((k) => k !== futuresLockKey(s.season) || type === "future"))) throw new Refusal("That market has closed.", "market_closed");
@@ -597,6 +601,7 @@ export async function passDraftTurn(leagueId: string, userId: string, body: { tu
     try {
       await c.query("BEGIN");
       await shareWindows(c, leagueId, [window.lockKey]);
+      if (await blockBeingPlayed(c, leagueId)) throw new Refusal(BEING_PLAYED, "market_closed");
       const draft = await lockDraft(c, leagueId, window.lockKey);
       assertTurn(draft, userId, body.turn);
       const next = await recordTurn(c, draft, "pass");
@@ -651,6 +656,7 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
         await c.query("COMMIT");
         return { bet: betView(prior.rows[0], s.season), balance: replayBalance, replay: true };
       }
+      if (await blockBeingPlayed(c, leagueId)) throw new Refusal(BEING_PLAYED, "market_closed");
       const excluded = await exclusionsOf(c, leagueId, s.season, userId);
       checkSlip(slip, seat, excluded);
       // THE DRAFT: it must be this user's turn, at the version they were shown, and every offering the slip names must still be
@@ -762,7 +768,8 @@ export async function board(leagueId: string, userId: string) {
   const gates = enabledMarkets();
   const win = windowOf(s);
   const locked = win ? await isLocked(pool, leagueId, [win.lockKey]) : true;
-  const open = !!win && !locked && activation.ok;
+  const playing = !!win && (await blockBeingPlayed(pool, leagueId));
+  const open = !!win && !locked && !playing && activation.ok;
   const excluded = await exclusionsOf(pool, leagueId, s.season, userId);
   const input = pricingInputOf(leagueId, s);
   const ctx = { ownTeam: seat.teamCode, excluded, teams: input.teams };
@@ -924,6 +931,8 @@ export async function board(leagueId: string, userId: string) {
         ? activation.reason
         : open
           ? short ? SHORT_BOARD : null
+          : playing
+            ? BEING_PLAYED
           : win
             ? "This block of games has been simulated at its checkpoint, so its markets are closed."
             : "No markets are open at this stage. They open for the next block of games after the previous checkpoint.",
