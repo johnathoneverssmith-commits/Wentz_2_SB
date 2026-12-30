@@ -74,6 +74,26 @@ three offerings a player would pick after simulating the block himself (picked o
 - Division futures: error 7 points (before 10); every offering -18% (before -4%). Champion futures: error 1.4; every offering -46%.
 - Quoted chances still favour long shots a little, so underdogs are the worse buy.
 
+### Against Agent C's pass bar (2026-12-30): not met, game markets stay off
+
+The linear model above fails the bar (`BETTING_PASS_RESULTS.md` on `claude/funny-pascal-7pz3rz`). No hold fixes it: its
+error alone fails the bar's accuracy test (4.7 to 7.6 points above replay noise, limit 2). Simulation-based pricing was
+measured with `analysis/economy/betting-fit/sim-bar.mjs` in its **best case** (the book replays the very document the block
+is played from, so no model error and nothing left out; a real book may not read private plans or depth charts). Own leagues
+9801-9808, amplified, first window, 64 games, three GMs; "best 3" is the bar's test 4 (upper bound, limit +15%).
+
+| replays per game | moneyline best 3 | spread best 3 | total best 3 | one window at 0.1 CPU |
+|---|---|---|---|---|
+| 100 | +40% | +49% | +46% | 0.9 h |
+| 200 | +20% | +24% | +28% | 1.7 h |
+| 400 | +15% (passes, barely) | +18% (fails) | +14% (passes) | 3.4 h |
+
+Measured cost: one 64-game block replay takes 2.4 s on one core and 30-34 s held to 0.1 CPU. About 500-800 replays would
+be needed to pass with any margin (4 to 7 hours of the server's whole CPU for every window, before the season futures).
+That is not "fast enough for a 0.1 CPU server", so it was not built. Even at 400, a few test 2 board-tier upper bounds and
+the parlay's signed error (2.2 points; legs are priced as independent) still fail. Spread and total could fill the 25 and 75
+tiers with alternate lines (test 6 passes in the study); the product offers none today, since a bet request names no line.
+
 ### Correlation
 
 Refused rather than multiplied: two legs on one game, any future in a parlay.
