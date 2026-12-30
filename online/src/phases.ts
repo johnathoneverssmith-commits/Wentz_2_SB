@@ -244,8 +244,8 @@ export async function readyUp(
     const gateOpen = ready && humanGate(state) && rosterGate(state);
     if (gateOpen && playsSeasonBlock(state)) {
       // the betting draft for the block this press would simulate: ordinary advancement waits for it (betting/gate.ts)
-      const onClock = await draftHold(client, leagueId, state, due);
-      if (onClock) throw new ActionError(`The betting draft for this block isn't finished: ${onClock} is on the clock. Wait for them, or the commissioner can close betting and advance.`, 409);
+      const hold = await draftHold(client, leagueId, state, due);
+      if (hold) throw new ActionError(`${hold} Nothing was advanced; the commissioner can skip betting for this block and advance.`, 409);
     }
     const outcome: { moved: boolean; autopiloted: string[]; playedRound?: boolean; playedSegment?: boolean } = gateOpen
       ? advanceOrTurnDay(state)
@@ -1211,8 +1211,8 @@ export async function sweep(): Promise<{ leagueId: string; autopiloted: string[]
             unchanged: true,
           } satisfies { result: { autopiloted: string[]; moved: boolean; inSeason: boolean } } & Applied;
         }
-        // An unfinished betting draft holds the season's checkpoint here too: a phase timeout does not close it (there is no clock on
-        // a betting turn). The clock restarts, nothing moves, and only the commissioner's explicit close-and-advance gets past it.
+        // Betting holds the season's checkpoint here too (betting/gate.ts): a phase timeout does not skip it. The clock restarts,
+        // nothing moves, and only the commissioner's explicit skip gets past it.
         if (playsSeasonBlock(state)) {
           if (await draftHold(client, leagueId, state, dueDraft)) {
             return {
@@ -1316,14 +1316,14 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
         throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
       }
     }
-    // An unfinished betting draft holds ordinary advancement, the commissioner's plain force-advance included. The ONE way past it
-    // is this explicit close-and-advance (`closeBetting`): selections already made stand and every remaining turn is forfeited.
+    // Betting holds ordinary advancement, the commissioner's plain force-advance included (the rule: betting/gate.ts). The ONE way
+    // past it is this explicit skip (`closeBetting`): selections already made stand and nothing more is offered for the block.
     let closedBetting: string | null = null;
     if (playsSeasonBlock(state)) {
       const closing = closeBetting && !!actorUserId;
-      const onClock = await draftHold(client, leagueId, state, due, closing);
-      if (onClock && !closing) throw new ActionError(`The betting draft for this block isn't finished: ${onClock} is on the clock. Wait for them, or close betting and advance.`, 409);
-      closedBetting = onClock;
+      const hold = await draftHold(client, leagueId, state, due, closing);
+      if (hold && !closing) throw new ActionError(`${hold} Wait, or skip betting for this block and advance.`, 409);
+      closedBetting = hold;
     }
     const autopiloted = autopilotAbsent(state);
     const outcome = advanceStage(state);
@@ -1337,7 +1337,7 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
       events: [
         {
           kind: "phase.forced",
-          summary: `The commissioner moved the league on to ${stageName(state.stage)}${closedBetting ? `, closing the betting draft with ${closedBetting} still on the clock` : ""}.`,
+          summary: `The commissioner moved the league on to ${stageName(state.stage)}${closedBetting ? `, ${closedBetting}` : ""}.`,
         },
       ],
     } satisfies { result: AdvanceOutcome } & Applied;

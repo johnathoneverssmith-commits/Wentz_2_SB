@@ -12,8 +12,9 @@ import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs, takeStartedBlocks } from "./blockJobs.js";
 import { closeMarketsForJobs } from "./betting/close.js";
-import { bettingEnabled } from "./betting/config.js";
+import { bettingEnabled, enabledMarkets } from "./betting/config.js";
 import { discloseBlockResults, finalizeEndedSeason, recordUnfinishedSeason, settleAtCheckpoint, settleEndedSeasons } from "./betting/service.js";
+import { bettingOnFor } from "./sideGames.js";
 import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
 import { loadFortune, markRolled, refundDue, withFortune } from "./fortune/store.js";
 import { buildTag, takeMatching, applyDelta, invalidate as invalidatePrepared, joinRunning, noteCommit, takePrepared } from "./prepare.js";
@@ -720,8 +721,12 @@ async function withLeagueLocked<T>(
       // The same checkpoint discloses the block it leaves to every GM (watching is optional). Pure and in-memory: it moves reveal markers
       // forward on the state this transaction writes.
       try {
-        // only a league that is actually betting (betting on for the server, and a draft or a bet exists): every other league's reveals are untouched
-        const betting = bettingEnabled() && ((await client.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 UNION ALL SELECT 1 FROM bets WHERE league_id = $1 LIMIT 1`, [leagueId])).rowCount ?? 0) > 0;
+        // only a league that is actually betting (betting on for the server, and either its switch and a market, or a draft or bet on
+        // file): every other league's reveals are untouched
+        const betting =
+          bettingEnabled() &&
+          ((enabledMarkets().size > 0 && (await bettingOnFor(client, leagueId))) ||
+            ((await client.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 UNION ALL SELECT 1 FROM bets WHERE league_id = $1 LIMIT 1`, [leagueId])).rowCount ?? 0) > 0);
         if (betting) discloseBlockResults(out.state, startedBlocks, stageBefore);
       } catch (err) {
         // eslint-disable-next-line no-console

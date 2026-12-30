@@ -1,11 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { checkpointToken } from "@/state/seasonSegments.ts";
+
 import { advanceBook, waitingOnViewers } from "../src/betting/book.js";
 import { publicCopy } from "../src/betting/bookSim.js";
 import { BETTING_CONFIG } from "../src/betting/config.js";
 import { setExclusivityForTest } from "../src/betting/draft.js";
+import { bettingWait } from "../src/betting/gate.js";
 import { board, placeBet, quoteBet } from "../src/betting/service.js";
 import { pool, readLeague, withLeague } from "../src/db.js";
+import { forceAdvance, playsSeasonBlock } from "../src/phases.js";
 import { makeFixture, type Fixture } from "./helpers/betting-fixture.js";
 import { prepareDatabase } from "./requireDatabase.js";
 
@@ -32,6 +36,11 @@ afterAll(async () => {
   if (f.reachable) await f.teardown();
   await pool.end().catch(() => {});
 });
+/** the commissioner's advance, plain or with the skip */
+async function press(skip: boolean): Promise<unknown> {
+  const state = (await readLeague(f.leagueId))!.state;
+  return forceAdvance(f.leagueId, f.users.a, state.stage, checkpointToken(state) ?? undefined, true, skip);
+}
 const maybe = (name: string, fn: () => Promise<void>, ms = 120_000) =>
   it(process.env.DATABASE_URL ? name : `${name} — SKIPPED, no DATABASE_URL`, async () => {
     if (!f.reachable) return;
@@ -60,6 +69,7 @@ describe("the simulating book", () => {
     expect(await advanceBook(f.leagueId)).toBe(false);
     expect(await rows()).toEqual([]);
     expect((await view(f.users.a)).preparing).toMatchObject({ done: 0, waiting: true });
+    expect(await bettingWait(f.leagueId, playsSeasonBlock)).toMatch(/still to watch the games already played/);
     await set(1);
     expect(waitingOnViewers((await readLeague(f.leagueId))!.state)).toBe(false);
     await withLeague(f.leagueId, async ({ state }) => {
@@ -77,6 +87,9 @@ describe("the simulating book", () => {
     expect((await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1`, [f.leagueId])).rowCount).toBe(0);
     expect(await advanceBook(f.leagueId)).toBe(true);
     expect((await rows())[0]!.replays).toBe(1);
+    // the league waits, says for what and how far it is, and only the commissioner's skip would pass
+    expect(await bettingWait(f.leagueId, playsSeasonBlock)).toMatch(/odds are being worked out \(1 of 4 replays\)/);
+    await expect(press(false)).rejects.toThrow(/1 of 4 replays.*skip betting/);
     expect((await view(f.users.a)).preparing).toEqual({ done: 1, total: 4 });
     while (await advanceBook(f.leagueId));
     const [row] = await rows();
@@ -95,6 +108,9 @@ describe("the simulating book", () => {
     const [row] = await rows();
     for (const leg of quote.legs) if (leg.kind !== "moneyline") expect(Math.abs(leg.line! % 1)).toBe(0.5);
     expect(row!.week).toBeGreaterThan(0);
+    // the draft is open: the league waits for whoever is on the clock
+    expect(await bettingWait(f.leagueId, playsSeasonBlock)).toMatch(/is on the clock/);
+    await expect(press(false)).rejects.toThrow(/is on the clock/);
     const placed = await placeBet(f.leagueId, user, { token: quote.token, key: f.idem(), turn: v.draft!.turn });
     expect(placed.replay).toBe(false);
   });
@@ -124,4 +140,15 @@ describe("the simulating book", () => {
     expect(await advanceBook(f.leagueId)).toBe(false);
     expect((await rows())[0]!.replays).toBe(4);
   });
+
+  maybe("the commissioner's skip passes an unfinished book: the block is played, with no draft and no allowance", async () => {
+    await f.restore();
+    await pool.query(`DELETE FROM betting_books WHERE league_id = $1`, [f.leagueId]);
+    await expect(press(false)).rejects.toThrow(/being worked out \(0 of 4 replays\)/);
+    await press(true);
+    const s = (await readLeague(f.leagueId))!.state;
+    expect(s.games.some((g) => g.phase === "REG" && g.played)).toBe(true);
+    expect((await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1`, [f.leagueId])).rowCount).toBe(0);
+    expect((await pool.query(`SELECT 1 FROM points_ledger WHERE league_id = $1`, [f.leagueId])).rowCount).toBe(0);
+  }, 240_000);
 });

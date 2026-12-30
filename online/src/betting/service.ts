@@ -22,7 +22,7 @@ import { bettingOnFor } from "../sideGames.js";
 import { BETTING_CONFIG, MAX_PAYOUT, MAX_STAKE, MIN_STAKE, QUOTE_TTL_MS, MAX_PARLAY_LEGS, MIN_PARLAY_LEGS, HOLD, bettingEnabled, enabledMarkets, exposureLimits, gateOfLeg, type MarketKind } from "./config.js";
 import { ACTIVATION_REFUSAL, checkActivation } from "./prerequisites.js";
 import { blockBeingPlayed, closeWindow, missedThisSeason } from "./close.js";
-import { assertTurn, draftView, ensureDraft, exclusivityOn, lockDraft, recordTurn, type DraftHooks, type DraftRow, type WindowDraft } from "./draft.js";
+import { assertTurn, draftView, ensureDraft, seatedHumans, exclusivityOn, lockDraft, recordTurn, type DraftHooks, type DraftRow, type WindowDraft } from "./draft.js";
 import { marketKey, offeringKey } from "./draftRules.js";
 import { TIERS, TIER_LABEL, buildOfferings, futureCandidates, singleCandidates, type Offering } from "./offerings.js";
 import { ECONOMY_CONFIG, allowanceOn } from "../economy/config.js";
@@ -331,7 +331,8 @@ export function betDisclosed(b: { season: number; legs: Leg[]; status?: string }
 /**
  * Discloses the block just left to EVERY human GM: their regular-season reveal marker moves to the end of the saved weeks that
  * belong to blocks already left (never the block this very checkpoint starts), and when the league leaves the playoffs every
- * round is disclosed. Markers only move forward. Football a GM has not watched is simply shown from here on; nothing else changes.
+ * round is disclosed. The preseason is left (and disclosed) when the league moves to the developments screen, where it can no
+ * longer be watched and the next block's book is worked out from the injuries it left. Markers only move forward. Football a GM has not watched is simply shown from here on; nothing else changes.
  */
 export function discloseBlockResults(state: LeagueState, started: readonly { kind: string; phase?: string; from?: number }[], stageBefore: string): void {
   const humans = state.gms.filter((g) => g.isHuman);
@@ -339,6 +340,10 @@ export function discloseBlockResults(state: LeagueState, started: readonly { kin
   const savedWeeks = state.games.filter((g) => g.phase === "REG" && g.played).map((g) => g.week);
   const through = regStarted.length ? Math.min(...regStarted.map((j) => j.from as number)) - 1 : Math.max(0, ...savedWeeks);
   for (const g of humans) if (through > 0) markRevealed(state, g.id, "REG", through);
+  if (stageBefore === "preseason" && state.stage === "leagueDevelopments") {
+    const last = Math.max(0, ...state.games.filter((g) => g.phase === "PRE" && g.played).map((g) => g.week));
+    for (const g of humans) if (last > 0) markRevealed(state, g.id, "PRE", last);
+  }
   if (stageBefore === "playoffs" && state.stage !== "playoffs") {
     const rounds = new Set(state.games.filter((g) => g.phase !== "REG" && g.phase !== "PRE" && g.played).map((g) => g.phase as string));
     for (const g of humans) for (const r of rounds) markRoundRevealed(state, g.id, r);
@@ -355,8 +360,8 @@ export async function ensureWindowDraft(leagueId: string, s: LeagueState, win: W
     const there = await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, win.lockKey]);
     if (there.rowCount) return "open";
     book = await bookFor(leagueId, s, win);
-    // no draft, no allowance and nothing waiting until the lines exist
-    if (!book?.done || book.changed.size) return "pending";
+    // no draft and no allowance until the lines exist (the league waits: `gate.ts`), unless nobody is seated to bet
+    if (!book?.done || book.changed.size) return (await seatedHumans(pool, leagueId, s)).size ? "pending" : "none";
   }
   const hooks: DraftHooks = {
     offerings: (n, teams) => {

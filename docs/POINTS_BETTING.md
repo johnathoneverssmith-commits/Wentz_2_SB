@@ -91,8 +91,13 @@ is left in place for season futures and behind `BETTING_BOOK=linear`.
   checkpoint's events (`waitingOnViewers`). Waiting, not pricing without them: a GM who has watched would otherwise hold an edge.
   Accuracy is unchanged, but betting opens only in a block where everyone watches before the league advances.
 * **When it runs.** In the background, one replay at a time in the simulation worker while that worker is idle, saved after each
-  (`betting_books`), so a restart carries on. A press waits for at most one replay. Until the replays are done there is **no draft and no
-  allowance, and the league does not wait**: a league that advances first has no betting that block.
+  (`betting_books`), so a restart carries on. A press waits for at most one replay. Until the replays are done there is no draft and no
+  allowance.
+* **The league waits** (owner: "League should wait"; the one rule is `betting/gate.ts`). A press that plays a block is held
+  while the book is not ready, a draft is due, or someone is on the clock. The commissioner's skip passes it: selections made
+  stand; a block skipped before its draft opened has no draft and no allowance. No wait with betting off, no market, a season that
+  started without betting, nobody seated, or a board that cannot be filled. `GET /leagues/:id/betting/wait` gives every GM the
+  sentence shown beside the advance button. Leaving the preseason for the developments screen now discloses the preseason.
 * **Rosters.** A trade or injury change before the board is frozen starts the book again; afterwards the changed teams' games are taken
   off the board.
 
