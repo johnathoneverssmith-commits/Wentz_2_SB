@@ -81,6 +81,8 @@ export async function sideGamesView(leagueId: string, userId: string) {
       on: on.fantasy || status !== null,
       available: fantasyEnabled(),
       status,
+      /** a competition ran in an earlier season and this one has not been opened: it never opens by itself, the commissioner does it */
+      again: !!row && !status,
       fixed: status && status !== "enrollment" ? "The fantasy draft has started, so this is fixed for the season." : before ? null : TOO_LATE,
     },
     betting: {

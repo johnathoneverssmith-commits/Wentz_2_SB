@@ -185,7 +185,7 @@ function Overview({ view, busy, act, leagueId }: { view: FantasyView; busy: bool
           {view.isCommissioner && !view.canStartDraft && <p className="fb-note">The draft can start once NFL rosters are set (training camp or later) and at least one person has enrolled. If it has not started when the regular season is advanced into, the server finishes it then.</p>}
         </div>
       )}
-      {view.status === "enrollment" && view.isCommissioner && <SideGamesPanel kinds={["fantasy"]} onChanged={() => void act(async () => undefined)} />}
+      {view.isCommissioner && view.status !== "drafting" && <SideGamesPanel kinds={["fantasy"]} onlyToReopen={view.status !== "enrollment"} onChanged={() => void act(async () => undefined)} />}
       <h3>Teams</h3>
       <table className="stbl fb-table">
         <caption className="sr-only">Fantasy teams</caption>
