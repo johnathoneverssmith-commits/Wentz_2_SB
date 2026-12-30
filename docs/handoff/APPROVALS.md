@@ -90,6 +90,9 @@ the weekly fantasy amounts. New amounts not decided.
 **2026-12-30, to the coordinator:** "Add weekly results": one fantasy payment per block, the sum of its weekly results at the
 current amounts.
 
+**2026-12-30, to the coordinator:** "League should wait": the next block waits for the odds and the betting draft. (Told to
+the owner as part of the option: the commissioner can skip.)
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
