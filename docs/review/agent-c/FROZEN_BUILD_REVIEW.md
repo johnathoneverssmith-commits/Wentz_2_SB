@@ -132,3 +132,20 @@ typecheck, full suites or CI. #176 and #177, merged from master, not reviewed. P
   small server's CPU with them.
 
 Checks (local, worktree at 036b931c): online `betting*` 166 passed, 3 skipped; online typecheck passed. No UI tests or CI.
+
+## Confirmation, main setting (48 leagues 759384-431, amplified, first window, 400 replays; 2026-12-30)
+
+**Tests 2, 4, 5 and 6: moneyline, spread, total and parlay all clear every line.** Not a pass of the bar yet: the
+realistic, extreme and later-window settings and test 3 are still to come.
+
+| market | accuracy above noise, upper bound (limit 2) | signed error (limit 1.5) | full board, 3 GMs |
+|---|---|---|---|
+| moneyline | 1.9 | -0.3 | **5 of 48** |
+| spread | 1.7 | 0.0 | 48 of 48 |
+| total | 1.3 | 0.0 | 48 of 48 |
+| parlay | 1.7 | 0.1 | 48 of 48 |
+
+With 2 to 6 GMs, spread, total, parlay and the mixed board fill in 48 of 48 leagues at every count (my scratch copy of
+`week-score.mjs` with that many teams' exclusions). A moneyline-only board fills 19, 5, 1, 0, 0 of 48 at 2-6 GMs, so
+under the bar it is "passing but unusable" on its own; moneylines still appear on the mixed board. Moneyline's tier
+lines rest on those 5 leagues.
