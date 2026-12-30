@@ -205,11 +205,15 @@ test.describe("the game", () => {
       await page.mouse.move(0, 0);
       await expect.poll(() => fill(go), "the next step is the loud one once the game is over").toBe(loud);
       // no team's name is broken in the middle of a word
-      const broken = await page.locator(".gdy-row .gdy-side > span:last-child").evaluateAll((names) => names.flatMap((el) => {
+      const broken = () => page.locator(".gdy-row .gdy-side > span:last-child").evaluateAll((names) => names.flatMap((el) => {
         const text = el.firstChild as Text;
         return [...text.data.matchAll(/\S+/g)].filter((m) => { const r = document.createRange(); r.setStart(text, m.index!); r.setEnd(text, m.index! + m[0].length); return r.getClientRects().length > 1; }).map((m) => m[0]);
       }));
-      expect(broken).toEqual([]);
+      expect(await broken()).toEqual([]);
+      // nor in the wide font a phone falls back to when the web font does not load
+      const wide = await page.addStyleTag({ content: '.gdy-row * { font-family: "DejaVu Sans", Verdana, sans-serif !important; }' });
+      expect(await broken(), "in the fallback font").toEqual([]);
+      await wide.evaluate((el) => (el as unknown as HTMLElement).remove());
       await expect(page.locator(".gdy-changed")).toBeVisible();
       await expect(page.locator(".gd-next")).toContainText("What it changed is below the game.");
       expect(await page.locator(".app-main").evaluate((e) => getComputedStyle(e).backgroundColor)).toBe("rgb(7, 16, 27)");
