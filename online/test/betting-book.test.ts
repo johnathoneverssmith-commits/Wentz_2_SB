@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { checkpointToken } from "@/state/seasonSegments.ts";
 
-import { advanceBook, waitingOnViewers } from "../src/betting/book.js";
+import { advanceBook, startBookRunner, waitingOnViewers } from "../src/betting/book.js";
 import { bookKey, publicCopy, replayWeek } from "../src/betting/bookSim.js";
 import { BETTING_CONFIG } from "../src/betting/config.js";
 import { setExclusivityForTest } from "../src/betting/draft.js";
@@ -141,6 +141,16 @@ describe("the simulating book", () => {
     for (const other of Object.keys(before).filter((g) => g !== game)) expect(after[other]).toEqual(before[other]);
   }, 240_000);
 
+  maybe("the runner says when it made a replay and when no book has any left", async () => {
+    const heard: string[] = [];
+    await pool.query(`DELETE FROM betting_books WHERE league_id = $1`, [f.leagueId]);
+    const stop = startBookRunner(async (id) => id === f.leagueId, 20, (state) => heard.push(state));
+    for (let i = 0; i < 600 && !heard.includes("none"); i++) await new Promise((r) => setTimeout(r, 100));
+    stop();
+    // the replay that finishes the book says "none" itself: there is nothing left to stay awake for
+    expect(heard.slice(0, 4)).toEqual(["replayed", "replayed", "replayed", "none"]);
+  }, 240_000);
+
   maybe("then puts up a board priced from them and takes a bet at the listed line", async () => {
     const v = await view(f.users.a);
     expect(v.preparing).toBeNull();
@@ -181,7 +191,7 @@ describe("the simulating book", () => {
     await expect(quoteBet(f.leagueId, user, { offering: open[0]!.id, stake: 20 })).rejects.toThrow(/suspended/);
     // the frozen board keeps its lines: nothing is replayed over them
     expect(await advanceBook(f.leagueId)).toBe(false);
-    expect((await rows())[0]!.replays).toBe(8); // four to begin with, four more for the game that was replayed again
+    expect((await rows())[0]!.replays).toBe(4);
   });
 
   maybe("the commissioner's skip passes an unfinished book: the block is played, with no draft and no allowance", async () => {

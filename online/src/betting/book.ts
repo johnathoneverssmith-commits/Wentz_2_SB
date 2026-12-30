@@ -16,6 +16,7 @@ import { revealedWeek } from "@/state/reveal.ts";
 import { inSegmentAdvance } from "@/state/seasonSegments.ts";
 
 import { pool, readLeague } from "../db.js";
+import type { BookState } from "../keepAwake.js";
 import { bettingOnFor } from "../sideGames.js";
 import { runBookReplay, simIdle } from "../simPool.js";
 import type { BookScores } from "./bookPrice.js";
@@ -103,7 +104,7 @@ export async function bookFor(leagueId: string, s: LeagueState, win: Window): Pr
   return { week: row.week, done: have >= needed, replays: Math.min(have, needed), needed, scores: row.scores, changed };
 }
 
-/** One replay of one window's book. Returns whether there is more to do. */
+/** One replay of one window's book. Returns whether there is more to do; a replay that finishes the book returns false. */
 export async function advanceBook(leagueId: string): Promise<boolean> {
   if (!(await bettingOnFor(pool, leagueId))) return false;
   const loaded = await readLeague(leagueId);
@@ -144,9 +145,10 @@ export async function advanceBook(leagueId: string): Promise<boolean> {
 
 /**
  * The server's background loop: one replay at a time, for one league after another, only while the worker is idle. `ready` says
- * whether betting can open here at all (switches, markets). Returns the stop function.
+ * whether betting can open here at all (switches, markets). `note` hears how each pass went (`keepAwake.ts`), except a pass the
+ * busy worker put off, which says nothing either way. Returns the stop function.
  */
-export function startBookRunner(ready: (leagueId: string) => Promise<boolean>, everyMs = 5_000): () => void {
+export function startBookRunner(ready: (leagueId: string) => Promise<boolean>, everyMs = 5_000, note: (state: BookState) => void = () => {}): () => void {
   let stopped = false;
   let timer: NodeJS.Timeout;
   const again = (ms: number) => {
@@ -156,6 +158,7 @@ export function startBookRunner(ready: (leagueId: string) => Promise<boolean>, e
   };
   const pass = async () => {
     let more = false;
+    let failed = false;
     try {
       if (simulatingBook() && simIdle()) {
         const ids = (await pool.query<{ league_id: string }>(`SELECT g.league_id FROM league_side_games g JOIN leagues l ON l.id = g.league_id WHERE g.betting AND l.archived_at IS NULL ORDER BY g.league_id`)).rows;
@@ -163,6 +166,7 @@ export function startBookRunner(ready: (leagueId: string) => Promise<boolean>, e
           // one league's fault must not keep the next one's book from being worked out
           const worked = await ready(league_id).then((ok) => ok && advanceBook(league_id)).catch((err: unknown) => {
             console.error(`betting book: league ${league_id}: a replay failed; trying again shortly`, err instanceof Error ? err.message : err);
+            failed = true;
             return false;
           });
           if (worked) {
@@ -170,6 +174,7 @@ export function startBookRunner(ready: (leagueId: string) => Promise<boolean>, e
             break;
           }
         }
+        note(more ? "replayed" : failed ? "stuck" : "none");
       }
     } catch (err) {
       console.error("betting book: a replay failed; trying again shortly", err instanceof Error ? err.message : err);
