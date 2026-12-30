@@ -58,6 +58,9 @@ playtest starting point, with no good or bad chance above 75%. Ladder (cost: cha
 75%, all severe. Protect: 100 halves, 300 quarters the bad chance. Raise the stakes: about 50. The 1000 price (was 1200)
 is the coordinator's adjustment, reported to the owner and not yet confirmed.
 
+**2026-12-30, to the coordinator:** after a Boost or Jinx the buyer gets a die roll or animation, then waits for the reveal
+at the next checkpoint. (Coordinator's reading: the roll never shows or changes the outcome.)
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
