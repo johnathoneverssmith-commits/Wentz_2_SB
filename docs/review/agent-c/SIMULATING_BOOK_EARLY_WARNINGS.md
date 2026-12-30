@@ -24,9 +24,8 @@ these figures.
 | moneyline test 5, error above noise (points) | 1.7 | 2 | 7 | 14 |
 | spread test 2, board 25 | -6.9% | 0 | at most 8 | 10 |
 
-**Proposed, for the owner, to be fixed before the frozen version is run:** main arm 48 leagues instead of 12, the other
-game arms 24 instead of 8; one look, no adding leagues after seeing results. No limit changes. Cost on this container:
-about 21 hours plus futures. The bar file is unchanged until the owner decides.
+**Decided (owner, 2026-12-30):** main arm 48 leagues, other game arms 24, one look, no limit changes; recorded in
+BETTING_PASS_BAR.md. Cost on this container: about 21 hours plus futures.
 
 ## 3. GM counts (test 6): pass so far
 

@@ -63,3 +63,12 @@ wide margin (test 3 has not been run on it).
 
 R167-1 (a running season must not be given betting mid-way) and C166-1 (no picks after betting is closed while games are
 played) fixed and verified.
+
+## Change, 2026-12-30: more leagues (approved by the owner)
+
+Arm 0 (main) is **48 leagues** instead of 12; arms 1, 2 and 3 are **24** instead of 8. Arm 4 (futures), the replays per
+arm, the seed rule, the tests and every limit are unchanged. **One look:** the counts are fixed before a version is run,
+and no leagues are added after seeing its results. Made after the 16-league results on the simulating book (ef290c89),
+which showed that 8 leagues would often fail a price with no fault on that line, and before any frozen version was
+received. It applies to every frozen version from now on; earlier verdicts stand as run.
+
