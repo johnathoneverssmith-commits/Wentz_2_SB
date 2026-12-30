@@ -637,3 +637,70 @@
 .gdy-results .gdy-changed {
   margin-bottom: 16px;
 }
+
+/* ---- a game to watch ----------------------------------------------------------- */
+/* The page's name on one line, so the field and its controls are on the first screen; a tall window has room for the
+   stadium as well. The photo is not shown here, so there is no credit to give. */
+.gdy--cast .gc .gc-transport {
+  gap: 8px;
+}
+@media (min-width: 761px) {
+  .gdy--cast .gc .gc-scrub {
+    flex-basis: 110px;
+  }
+}
+@media (max-width: 760px), (max-height: 1000px) {
+  .gdy--cast .gd-mast {
+    display: block;
+    min-height: 0;
+    padding: 10px 16px;
+  }
+  .gdy--cast .gd-mast h1 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 12px;
+  }
+  .gdy--cast .gd-kicker {
+    order: 1;
+    margin: 0;
+  }
+  .gdy--cast .gd-team {
+    font-size: 30px;
+  }
+  .gdy--cast .gd-mast-photo,
+  .gdy--cast .gd-mast-sub,
+  .gdy--cast .gd-credit {
+    display: none;
+  }
+}
+/* a phone: the badge goes above the name, which then has the room to stay in one piece, in the fallback font too */
+@media (max-width: 480px) {
+  .gdy-row .gdy-side {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .gdy-row .gdy-side--away {
+    align-items: flex-end;
+  }
+  .gdy-side > span:last-child {
+    max-width: 100%;
+  }
+}
+@media (max-width: 380px) {
+  .gdy-row {
+    gap: 6px;
+    padding-inline: 0;
+  }
+  .gdy-row .gdy-score {
+    font-size: 19px;
+  }
+  .gdy-row--mine {
+    padding-inline: 4px;
+  }
+  .gdy-side > span:last-child {
+    font-size: 13px;
+  }
+}
