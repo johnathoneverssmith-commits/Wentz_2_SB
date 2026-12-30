@@ -272,14 +272,46 @@ export function wedgesFor(checkpoint: EventCheckpoint, slot: number): Wedge[] {
   return out;
 }
 
-function drawTier(rng: () => number): EventTier {
+function drawTier(rng: () => number, odds: readonly (readonly [EventTier, number])[] = TIER_ODDS): EventTier {
   const r = rng();
   let acc = 0;
-  for (const [tier, p] of TIER_ODDS) {
+  for (const [tier, p] of odds) {
     acc += p;
     if (r < acc) return tier;
   }
   return "minor";
+}
+
+/**
+ * What a fortune shop purchase (`fortune.ts`) does to one event: it moves the chance of its being good, and may change how big it
+ * is when it falls on the bought side. It never adds an event, and without one the draw is exactly the ordinary draw.
+ */
+export interface EventTilt {
+  /** added to the chance the event is good (negative: to the chance it is bad) */
+  delta: number;
+  goodSizes?: readonly (readonly [EventTier, number])[];
+  badSizes?: readonly (readonly [EventTier, number])[];
+}
+
+/** No purchase moves the chance of a good event past these (a chance already past one is left where it is). */
+export const TILT_LIMITS = { floor: 0.25, cap: 0.75 } as const;
+/** Never tilted: a bad turn here can get a GM fired. Their chance is what it always was. */
+const UNTILTED: ReadonlySet<EventCategory> = new Set(["owner", "fans"]);
+
+/** The wedges with `delta` of probability moved between good and bad, out of the categories that may be tilted. */
+export function tiltWedges(open: readonly Wedge[], delta: number): Wedge[] {
+  const total = open.reduce((a, w) => a + w.weight, 0);
+  const good = open.reduce((a, w) => a + (w.sign === 1 ? w.weight : 0), 0) / total;
+  const target = delta > 0 ? Math.min(good + delta, Math.max(good, TILT_LIMITS.cap)) : Math.max(good + delta, Math.min(good, TILT_LIMITS.floor));
+  const toward = target > good ? 1 : -1;
+  const sum = (sign: number) => open.reduce((a, w) => a + (!UNTILTED.has(w.category) && w.sign === sign ? w.weight : 0), 0);
+  const from = sum(-toward);
+  const to = sum(toward);
+  const moved = Math.min(Math.abs(target - good) * total, from);
+  if (moved <= 0 || to <= 0) return [...open];
+  return open
+    .map((w) => (UNTILTED.has(w.category) ? w : { ...w, weight: w.weight * (w.sign === toward ? (to + moved) / to : (from - moved) / from) }))
+    .filter((w) => w.weight > 0);
 }
 
 const between = (rng: () => number, [lo, hi]: [number, number]): number => lo + Math.floor(rng() * (hi - lo + 1));
@@ -297,8 +329,8 @@ export function drawEvent(
   team: string,
   slot: number,
   squad: Player[],
-  /** a fortune roll (`fortune.ts`) has already decided which way it goes and how hard, and what it may touch */
-  forced?: { sign: 1 | -1; tier: EventTier; categories: readonly EventCategory[] },
+  /** what was bought on this event in the fortune shop */
+  tilt?: EventTilt,
 ): RandomEvent | null {
   const rng = streamFor(state, season, checkpoint, team, `slot${slot}`);
   const from = firstWeekAfter(state, checkpoint);
@@ -320,15 +352,14 @@ export function drawEvent(
   const sore = free.filter((p) => leftOut(p) >= 1 && !justHurt.has(p.id));
   const figured = figureHitThisSeason(state, team);
   const open = wedgesFor(checkpoint, slot).filter((w) => {
-    if (forced && (w.sign !== forced.sign || !forced.categories.includes(w.category))) return false;
     if (figured && w.sign === -1) return false;
     if (w.category === "availability") return w.sign === -1 ? fit.length > 0 : sore.length > 0;
     if (w.category === "ratings") return usable.length > 0;
     return true;
   });
-  const wedge = pickWeighted(rng, open, (w) => w.weight);
+  const wedge = pickWeighted(rng, tilt ? tiltWedges(open, tilt.delta) : open, (w) => w.weight);
   if (!wedge) return null;
-  const tier = forced?.tier ?? drawTier(rng);
+  const tier = drawTier(rng, (wedge.sign === 1 ? tilt?.goodSizes : tilt?.badSizes) ?? TIER_ODDS);
   const variant = Math.floor(rng() * VARIANTS_PER_SIDE);
   const base = { id: `${season}|${checkpoint}|${team}|${slot}`, season, checkpoint, teamCode: team, slot, category: wedge.category, sign: wedge.sign, tier, variant };
 
@@ -357,15 +388,18 @@ export function drawEvent(
   }
 }
 
+/** For one team at one checkpoint: the tilt on each of its events, told how many it gets. */
+export type TeamTilts = (slot: number, count: number) => EventTilt | undefined;
+
 /** The count die, then each event; written down and applied once. */
-function rollTeam(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, freq: EventFrequency): TeamEventRoll {
+function rollTeam(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, freq: EventFrequency, tilts?: TeamTilts): TeamEventRoll {
   const die = streamFor(state, season, checkpoint, team, "count");
   const countRoll = 1 + Math.floor(die() * 6);
   const count = BASE_COUNT[freq] + Math.floor((countRoll - 1) / 2);
   const squad = squadOf(state, team);
   const events: RandomEvent[] = [];
   for (let slot = 1; slot <= count; slot++) {
-    const e = drawEvent(state, season, checkpoint, team, slot, squad);
+    const e = drawEvent(state, season, checkpoint, team, slot, squad, tilts?.(slot, count));
     if (!e) continue;
     events.push(e);
     applyEvent(state, e);
@@ -381,7 +415,7 @@ function rollTeam(state: LeagueState, season: number, checkpoint: EventCheckpoin
  * setting on later cannot roll a checkpoint that has already gone by. Returns
  * the rolls, or an empty record when events are off.
  */
-export function rollCheckpointEvents(state: LeagueState, checkpoint: EventCheckpoint): Record<string, TeamEventRoll> {
+export function rollCheckpointEvents(state: LeagueState, checkpoint: EventCheckpoint, tiltsOf?: (team: string) => TeamTilts | undefined): Record<string, TeamEventRoll> {
   const re = ensure(state);
   const key = checkpointKey(state.season, checkpoint);
   const done = re.rolls[key];
@@ -390,7 +424,7 @@ export function rollCheckpointEvents(state: LeagueState, checkpoint: EventCheckp
   const rolls: Record<string, TeamEventRoll> = {};
   if (freq !== "off") {
     // teams in a fixed order, so the order of play cannot matter even in principle
-    for (const team of Object.keys(state.teams).sort()) rolls[team] = rollTeam(state, state.season, checkpoint, team, freq);
+    for (const team of Object.keys(state.teams).sort()) rolls[team] = rollTeam(state, state.season, checkpoint, team, freq, tiltsOf?.(team));
   }
   re.rolls[key] = rolls;
   return rolls;

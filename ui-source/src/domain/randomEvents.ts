@@ -112,7 +112,7 @@ export interface Reputation {
 /** A shop purchase that took part in a team's fortune roll (`state/fortune.ts`). Named to the league only once the roll is revealed. */
 export interface FortuneApplied {
   id: string;
-  kind: "boost" | "jinx" | "protect" | "raise";
+  kind: "boost" | "jinx" | "protect";
   buyer: string;
   price: number;
 }

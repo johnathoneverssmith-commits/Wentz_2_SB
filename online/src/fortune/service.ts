@@ -10,8 +10,10 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 
 import type { LeagueState } from "@/domain";
-import { FORTUNE, FORTUNE_KINDS, pricesFor, raisable, shieldedAt, type FortuneKind, type FortuneWindow } from "@/state/fortune.ts";
-import { checkpointRevealedFor, checkpointRolled } from "@/state/randomEvents.ts";
+import { FORTUNE_KINDS, pricesFor, shieldedAt, tierOf, type FortuneKind, type FortuneWindow } from "@/state/fortune.ts";
+import { encountersRevealed } from "@/state/hoodedFigure.ts";
+import { engineOf } from "@/sim/engineMode.ts";
+import { checkpointRevealedFor, checkpointRolled, eventFrequencyOf, figureHitThisSeason } from "@/state/randomEvents.ts";
 import { revealedWeek } from "@/state/reveal.ts";
 
 import { assertNoDependentOpenBets, recordEventPurchaseExclusion } from "../betting/service.js";
@@ -79,9 +81,11 @@ export async function buy(leagueId: string, userId: string, body: BuyRequest): P
     if (before) {
       const balance = (await wallet.balanceOf(c, w)).available;
       await c.query("COMMIT");
-      return { purchase: { id: before.id, window: before.win, kind: before.kind, target: before.target_team, price: before.price }, balance, replay: true };
+      return { purchase: { id: before.id, window: before.win, kind: before.kind, target: before.target_team, price: tierOf(before.price)?.windows === 2 && before.kind === "boost" ? tierOf(before.price)!.price : before.price }, balance, replay: true };
     }
     if (!fortuneEnabled() || !(await fortuneSwitch(c, leagueId))) throw new ActionError("The fortune shop is not open in this league.", 409);
+    if (engineOf(state) === "mock") throw new ActionError("This league plays on the simplified simulator, which has no random events, so there is nothing to buy.", 409);
+    if (eventFrequencyOf(state) === "off") throw new ActionError("This league has random events Off, so there is nothing for the shop to tilt. Nothing was bought.", 409);
     if (state.pause) throw new ActionError("The commissioner has paused this league, so nothing was bought.", 423);
     const win = windowFor(state);
     if (!win || (body.window !== undefined && body.window !== win)) throw new ActionError("That fortune roll is closed, so nothing was bought.", 409);
@@ -90,17 +94,22 @@ export async function buy(leagueId: string, userId: string, body: BuyRequest): P
     if ((kind === "boost" || kind === "protect") && target !== me.teamCode) throw new ActionError("That one is only for your own team.", 400);
     if (kind === "jinx" && target === me.teamCode) throw new ActionError("You can't jinx your own team.", 400);
 
+    // a tier that covers both of a season's checkpoints is bought before the first, as one row and one spend for each
+    const windows: FortuneWindow[] = kind !== "protect" && tierOf(price)!.windows === 2 ? ["preseason", "deadline"] : [win];
+    if (windows.length === 2 && win !== "preseason") throw new ActionError("That one covers both of a season's rolls, so it is only sold before the first.", 409);
+
     // only the buyer's own purchases are ever grounds for a refusal: anything else would tell them what another GM bought
-    const mine = (await c.query<Row>(`SELECT * FROM fortune_purchases WHERE league_id = $1 AND user_id = $2 AND season = $3 AND win = $4 AND status = 'open' AND target_team = $5`, [leagueId, userId, state.season, win, target])).rows;
-    if (mine.some((p) => p.kind === kind)) throw new ActionError("You have already bought that for this team on this roll.", 409);
-    // Raise the stakes does not go with a roll that is already all severe (it would only raise the other side), in either order
-    const main = target === me.teamCode ? "boost" : "jinx";
-    const held = kind === "raise" ? mine.find((p) => p.kind === main)?.price : kind === main && mine.some((p) => p.kind === "raise") ? price : undefined;
-    if (held !== undefined && !raisable(FORTUNE.ladder.find((t) => t.price === held)!.sizes)) {
-      throw new ActionError("An all-severe roll and Raise the stakes can't both be bought for one team: raising would only move the other side.", 409);
-    }
+    const mine = await c.query(
+      `SELECT 1 FROM fortune_purchases WHERE league_id = $1 AND user_id = $2 AND season = $3 AND win = ANY($4::text[]) AND status = 'open' AND target_team = $5 AND kind = $6`,
+      [leagueId, userId, state.season, windows, target, kind],
+    );
+    if (mine.rowCount) throw new ActionError("You have already bought that for this team on this roll.", 409);
+    // what could not possibly land is refused, as far as the buyer may know it; the rest is refunded at the reveal
     if (kind === "jinx" && shieldedAt(state, state.season, win, target) && checkpointRevealedFor(state, me.gmId, previousSeason(state.season, win), win === "deadline" ? "preseason" : "deadline", (phase) => revealedWeek(state, me.gmId, phase))) {
       throw new ActionError("A jinx landed on that team at the last roll, so it is shielded from jinxes this time.", 409);
+    }
+    if (kind !== "boost" && encountersRevealed(state, state.season - 1) && figureHitThisSeason(state, target)) {
+      throw new ActionError("That team can get no bad event this season, so this could not do anything. Nothing was bought.", 409);
     }
 
     const id = randomUUID();
@@ -108,16 +117,20 @@ export async function buy(leagueId: string, userId: string, body: BuyRequest): P
       await assertNoDependentOpenBets(c, leagueId, userId, [target], state.season);
       await recordEventPurchaseExclusion(c, { leagueId, season: state.season, userId, teams: [{ team: target, relation: "against" }], sourceRef: spendKey(id) });
     }
-    try {
-      await wallet.spend(c, w, { amount: price, key: spendKey(id), ref: ["fortune", id] });
-    } catch (err) {
-      if (err instanceof wallet.WalletRefusal) throw new ActionError(err.message, 409);
-      throw err;
+    for (const [i, rollAt] of windows.entries()) {
+      const rowId = i === 0 ? id : randomUUID();
+      const paid = price / windows.length;
+      try {
+        await wallet.spend(c, w, { amount: paid, key: spendKey(rowId), ref: ["fortune", rowId] });
+      } catch (err) {
+        if (err instanceof wallet.WalletRefusal) throw new ActionError(err.message, 409);
+        throw err;
+      }
+      await c.query(
+        `INSERT INTO fortune_purchases (id, league_id, season, win, user_id, buyer_team, target_team, kind, price, client_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [rowId, leagueId, state.season, rollAt, userId, me.teamCode, target, kind, paid, i === 0 ? key : `${key}#${i + 1}`],
+      );
     }
-    await c.query(
-      `INSERT INTO fortune_purchases (id, league_id, season, win, user_id, buyer_team, target_team, kind, price, client_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [id, leagueId, state.season, win, userId, me.teamCode, target, kind, price, key],
-    );
     const balance = (await wallet.balanceOf(c, w)).available;
     await c.query("COMMIT");
     return { purchase: { id, window: win, kind, target, price }, balance, replay: false };
@@ -137,7 +150,9 @@ export async function shopView(leagueId: string, userId: string) {
   if (!loaded) throw new ActionError("No such league.", 404);
   const state = loaded.state;
   const me = await seatOf(pool, leagueId, userId);
-  const on = fortuneEnabled() && (await fortuneSwitch(pool, leagueId));
+  const noEvents = eventFrequencyOf(state) === "off";
+  const switched = fortuneEnabled() && (await fortuneSwitch(pool, leagueId));
+  const on = switched && !noEvents;
   const revealed = (season: number, win: FortuneWindow) => checkpointRevealedFor(state, me.gmId, season, win, (phase) => revealedWeek(state, me.gmId, phase));
   const rows = (await pool.query<Row>(`SELECT * FROM fortune_purchases WHERE league_id = $1 AND user_id = $2 ORDER BY seq DESC LIMIT 60`, [leagueId, userId])).rows;
 
@@ -145,6 +160,7 @@ export async function shopView(leagueId: string, userId: string) {
   const window = on ? windowFor(state) : null;
   return {
     on,
+    why: switched && noEvents ? "This league has random events Off (or plays on the simplified simulator), so there is nothing for the shop to tilt." : null,
     window,
     season: state.season,
     ownTeam: me.teamCode,

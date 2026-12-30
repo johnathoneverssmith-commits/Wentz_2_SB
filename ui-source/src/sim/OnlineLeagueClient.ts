@@ -205,7 +205,7 @@ export interface BettingBoard {
 
 export type SideGameKind = "fantasy" | "betting" | "fortune";
 
-export type ShopKind = "boost" | "jinx" | "protect" | "raise";
+export type ShopKind = "boost" | "jinx" | "protect";
 export type ShopWindow = "preseason" | "deadline";
 export interface ShopPurchase {
   id: string;
@@ -219,6 +219,8 @@ export interface ShopPurchase {
 }
 export interface ShopView {
   on: boolean;
+  /** why a switched-on shop is not open, or null */
+  why?: string | null;
   window: ShopWindow | null;
   season: number;
   ownTeam: string;

@@ -877,7 +877,7 @@ export function swindleLineFor(teamCode: string, season: number): string {
  * season number turns over on the way into the preseason, so they stay private
  * through that preseason and are public from League Developments on.
  */
-function encountersRevealed(s: Pick<LeagueState, "season" | "stage">, year: number): boolean {
+export function encountersRevealed(s: Pick<LeagueState, "season" | "stage">, year: number): boolean {
   return year < s.season - 1 || (year < s.season && s.stage !== "preseason");
 }
 

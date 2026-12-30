@@ -366,17 +366,21 @@ likely leg, so it adds nothing between evenly matched teams. The first window se
   GMs may take (at least one); eligibility is still evaluated for the selecting user at selection and own-team restrictions are unchanged. 3N offerings and N per
   band are preserved. Needs an owner decision before it is turned on anywhere.
 
-## Fortune shop (odds tilting)
+## Fortune shop (tilts on the random events)
 
 Built for the playtest, **off** unless the server sets `FORTUNE_SHOP_ENABLED=1` and the commissioner switches it on before the season
-(`POST /leagues/:id/side-games {"fortune": true}`). Rules and every number: `ui-source/src/state/fortune.ts` (`FORTUNE`; the ladder and
-rolls per tier are one table). Server: `online/src/fortune/`. The ladder is approved as a playtest starting point; the Protect and
-Raise numbers are proposals.
+(`POST /leagues/:id/side-games {"fortune": true}`). Rules and every number: `ui-source/src/state/fortune.ts` (`FORTUNE`) and
+`TILT_LIMITS` in `randomEvents.ts`. Server: `online/src/fortune/`. The ladder is approved as a playtest starting point (spec: Agent C's
+`SHOP_SPEC_SMALLEST.md`, revision 3).
 
-* A purchase is a row in `fortune_purchases`, not part of the league document. The roll happens in the advance that enters the regular
+* A purchase tilts the league's **existing** random events at the end of the preseason or the trade deadline: how likely a team's events
+  are to be good or bad, and how big. It adds no event. A team nobody bought anything on draws exactly what it would with no shop.
+* There is no shop where there are no events: random events Off, or the simplified simulator. Turned Off mid-season, unresolved
+  purchases are refunded. On Low a team can draw no event at all (1 in 3); everything bought on it is then refunded at the reveal.
+* The 1100 Boost covers both rolls of a season as two rows of 550, so one empty roll returns half.
+* A purchase is a row in `fortune_purchases`, not part of the league document. The draw happens in the advance that enters the regular
   season or the trade deadline, before the next block, with dice from the league's hidden key. Buyers are told after the reveal.
-* The fortune roll is separate from the random-events setting: a league with events on still gets those too.
 * Only a Jinx bars betting (on its target, for that season). A Boost or Protect does not, though its buyer knows about it before the
   league does.
 * Background preparation does not know about purchases, so in a shop league the press that rolls plays its block itself.
-
+* Not measured: what each tier is worth in wins.
