@@ -24,6 +24,13 @@ export function moneylineChance(flat: readonly number[], side: "home" | "away"):
   return share(side === "home" ? home : away, home + away);
 }
 
+/** Whether a game's moneyline is offered at all (both sides or neither). */
+export function moneylineListed(flat: readonly number[]): boolean {
+  const [low, high] = BETTING_CONFIG.book.moneylineRange;
+  const p = moneylineChance(flat, "home");
+  return p >= low && p <= high;
+}
+
 /** `line` is the home team's number, a half point: home covers when margin + line > 0. */
 export function spreadChance(flat: readonly number[], line: number, side: "home" | "away"): number {
   const m = margins(flat);
@@ -67,7 +74,7 @@ export function bookCandidates(scores: BookScores, kinds: ReadonlySet<string>): 
       const leg = { kind, game: g, side, ...(line !== undefined ? { line } : {}), oddsX100: 100, affects: [g.home, g.away], text: `${kind} ${side}` };
       out.push({ req: { kind, game, side, ...(line !== undefined ? { line } : {}) }, key: offeringKey(leg), game, market: `${kind}|${game}`, p, future: false, leg });
     };
-    if (kinds.has("moneyline")) for (const side of ["home", "away"] as const) push("moneyline", side, moneylineChance(flat, side));
+    if (kinds.has("moneyline") && moneylineListed(flat)) for (const side of ["home", "away"] as const) push("moneyline", side, moneylineChance(flat, side));
     if (kinds.has("spread")) for (const line of spreadLines(flat)) for (const side of ["home", "away"] as const) push("spread", side, spreadChance(flat, line, side), line);
     if (kinds.has("total")) for (const line of totalLines(flat)) for (const side of ["over", "under"] as const) push("total", side, totalChance(flat, line, side), line);
   }

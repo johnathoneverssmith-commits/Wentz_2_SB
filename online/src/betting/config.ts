@@ -74,6 +74,8 @@ export const BETTING_CONFIG = {
     hold: 0.1,
     /** the chances spread and total lines are set at (and their complements): the three tiers, and two parlay legs */
     lineTargets: [0.25, 0.293, 0.5, 0.707, 0.75],
+    /** a moneyline is listed only while the chance is inside this: a long shot's few wins cannot be estimated from the replays */
+    moneylineRange: [0.3, 0.7] as readonly [number, number],
     /** an offering is shown under a tier only within this of it */
     maxTierGap: 0.08,
     /** offerings this close to a tier are equally good, so the board mixes kinds of bet instead of always taking the exact line */

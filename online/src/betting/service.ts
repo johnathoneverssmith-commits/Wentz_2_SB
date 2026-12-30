@@ -60,7 +60,7 @@ import {
 import { fundsTimeline, futuresLockKey, installment, isBeforePlayoffs, windowOf, windowPlan, type Window } from "./windows.js";
 export { closeMarketsForJobs } from "./close.js";
 import { bookFor, simulatingBook, type Book } from "./book.js";
-import { bookCandidates, bookOddsX100, mainSpreadLine, mainTotalLine, moneylineChance, spreadChance, spreadLines, totalChance, totalLines } from "./bookPrice.js";
+import { bookCandidates, bookOddsX100, mainSpreadLine, mainTotalLine, moneylineChance, moneylineListed, spreadChance, spreadLines, totalChance, totalLines } from "./bookPrice.js";
 
 /* ------------------------------ public pricing inputs ------------------------------ */
 
@@ -154,6 +154,7 @@ function bookLeg(req: LegRequest, game: { week: number; home: string; away: stri
   if (req.side !== "home" && req.side !== "away") throw new Refusal("Pick home or away.", "bad_request");
   const team = label(req.side === "home" ? game.home : game.away);
   if (req.kind === "moneyline") {
+    if (!moneylineListed(flat)) throw new Refusal("That game is too one-sided for a moneyline.", "market_closed");
     return { kind: "moneyline", game, side: req.side, oddsX100: bookOddsX100(moneylineChance(flat, req.side)), affects, text: `${team} to win ${where}` };
   }
   const line = req.line ?? mainSpreadLine(flat);
