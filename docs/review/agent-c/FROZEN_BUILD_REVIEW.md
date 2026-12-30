@@ -117,3 +117,18 @@ releases the league. Sweeper and phase timeouts hold, as before for a draft.
 
 Checks (local, worktree at 01be2531): online `betting*` 164 passed, 3 skipped; online typecheck passed. No UI tests, UI
 typecheck, full suites or CI. #176 and #177, merged from master, not reviewed. Pricing unchanged: confirmation stands.
+
+## Early start (7a2d7dc1, at 036b931c): no finding
+
+- **Nothing book-derived before all have watched.** `bookFor` is the only read that serves a book, and it still answers
+  nothing while anyone has something to watch; the replays only run earlier. The wait sentence then names GMs and gives
+  no progress.
+- **Keeping unaffected games is not a bias.** Checked in one league, first window, 8 dice: games replayed alone equal the
+  same games in a full replay (16 of 16), and removing the best player of one team changed none of the other teams' games
+  (0 of 120). Changed games draw new dice, never reused ones. Nothing is visible before the draft, so a roster move cannot
+  be used to shop for a better price. Not checked: windows after the first.
+- W-2 and W-3 are addressed (only changed games replay; one league read per 20 s). W-4: a failing league no longer blocks
+  the next, but books still run one at a time. New, Low, not measured: replays now run while GMs are watching and share the
+  small server's CPU with them.
+
+Checks (local, worktree at 036b931c): online `betting*` 166 passed, 3 skipped; online typecheck passed. No UI tests or CI.
