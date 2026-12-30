@@ -36,5 +36,6 @@ export function wipePreseason(state: LeagueState): void {
   for (const p of Object.values(state.players)) {
     if (p.season_stats) p.season_stats = { gamesPlayed: 0 };
   }
+  if (state.statLedger) state.statLedger = {};
   recomputeStandings(state);
 }
