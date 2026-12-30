@@ -17,6 +17,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import { playingText, usePlaying } from "@/state/playing";
 import { openSlots as countOpenSlots, rosterGate } from "@/state/rules";
 import { lastLeagueId, onlineSession } from "@/state/online";
 import { CopyButton } from "@/components/CopyButton";
@@ -37,6 +38,7 @@ export function ReadinessGate({
   disabled: disabledProp = false,
   disabledHint: hintProp,
   secondary,
+  note,
 }: {
   title?: string;
   onAdvance: (route: string) => void;
@@ -51,6 +53,8 @@ export function ReadinessGate({
   disabledHint?: string;
   /** a related control shown beside the main button (stacked below on a phone) */
   secondary?: ReactNode;
+  /** said in place of "Ready when you are": what this GM is ready with */
+  note?: ReactNode;
 }) {
   const actions = useLeagueActions();
   const hintId = useId();
@@ -107,6 +111,7 @@ export function ReadinessGate({
   const [busy, setBusy] = useState(false);
   // a block of games takes a while on the league server; after a few
   // seconds of "Simulating…" say so, rather than look stuck
+  const nowPlaying = usePlaying();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!busy) {
@@ -185,14 +190,14 @@ export function ReadinessGate({
         <p>{title ?? "Readiness"}</p>
         {/* the one thing on the page that changes without the player doing
             anything — other GMs readying up — so it's worth announcing */}
-        <span aria-live="polite">
+        <span aria-live="polite" className={note ? "gd-next-note" : undefined}>
           {heldForSeats
             ? `Waiting on ${seatsOpen} more ${seatsOpen === 1 ? "GM" : "GMs"} to join`
             : waiting === 0
               ? "All GMs ready"
               : // a solo dynasty: "Waiting on 1 of 1 GM", meaning you
                 humans.length === 1 && humans[0]!.id === viewerGmId
-                ? "Ready when you are"
+                ? (note ?? "Ready when you are")
                 : `Waiting on ${waiting} of ${humans.length} GM${humans.length === 1 ? "" : "s"}`}
         </span>
       </div>
@@ -355,7 +360,9 @@ export function ReadinessGate({
             // before a block — that one takes a while, and "Saving…" for
             // fifteen seconds read as stuck
             isInSeason(stage) || (lastIn && BLOCK_GATES.has(stage))
-            ? "Simulating…"
+            ? nowPlaying
+              ? playingText(nowPlaying)
+              : "Simulating…"
             : "Saving…"
           : disabled
             ? (disabledHint ?? "Not ready yet")

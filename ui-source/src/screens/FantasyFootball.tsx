@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Footer, Ticker } from "@/components/primitives";
+import { SideGamesPanel } from "@/components/SideGamesPanel";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
 import "@/design/gameday.css";
@@ -147,19 +148,10 @@ function Overview({ view, busy, act, leagueId }: { view: FantasyView; busy: bool
   if (!view.enabled) {
     return (
       <div>
-        <h2>Fantasy football is off in this league</h2>
+        <h2>{view.pending ? "Fantasy football is on, and hasn\u2019t opened yet" : "Fantasy football isn\u2019t running in this league"}</h2>
         <p>It is an optional extra: a competition of up to ten fantasy teams (fewer in a league with fewer NFL teams) scored from the NFL games this league plays. It never affects the NFL league itself.</p>
-        {view.isCommissioner ? (
-          <>
-            <p>Only the commissioner can switch it on, and only before the regular season starts.</p>
-            <button className="gd-btn gd-go" disabled={busy || view.canEnable === false} onClick={() => act(() => fantasyApi.enable(leagueId, true), "Fantasy football is on. Enrollment is open.")}>
-              Switch fantasy football on
-            </button>
-            {view.canEnable === false && <p className="fb-note">The regular season has started; try again next preseason.</p>}
-          </>
-        ) : (
-          <p>Ask your commissioner to switch it on.</p>
-        )}
+        {!view.isCommissioner && !view.pending && <p>Ask your commissioner to switch it on before the regular season starts.</p>}
+        <SideGamesPanel kinds={["fantasy"]} onChanged={() => void act(async () => undefined)} />
       </div>
     );
   }
@@ -193,6 +185,7 @@ function Overview({ view, busy, act, leagueId }: { view: FantasyView; busy: bool
           {view.isCommissioner && !view.canStartDraft && <p className="fb-note">The draft can start once NFL rosters are set (training camp or later) and at least one person has enrolled. If it has not started when the regular season is advanced into, the server finishes it then.</p>}
         </div>
       )}
+      {view.status === "enrollment" && view.isCommissioner && <SideGamesPanel kinds={["fantasy"]} onChanged={() => void act(async () => undefined)} />}
       <h3>Teams</h3>
       <table className="stbl fb-table">
         <caption className="sr-only">Fantasy teams</caption>

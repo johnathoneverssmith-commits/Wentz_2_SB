@@ -48,6 +48,15 @@ export function positionMatches(filter: string, position: string | null | undefi
   return position === filter;
 }
 
+/** The filter value for a roster group ("OL" is three positions), or null when the list holds nobody in it. */
+export function needFilter(members: readonly string[], positions: readonly string[]): string | null {
+  const here = members.filter((p) => positions.includes(p));
+  if (here.length === 0) return null;
+  if (here.length === 1) return here[0]!;
+  const group = POSITION_GROUPS.find((g) => g.positions.length === members.length && members.every((p) => g.positions.includes(p)));
+  return group ? GROUP_PREFIX + group.id : here[0]!;
+}
+
 /** What to call a filter value in a sentence. */
 export function positionFilterLabel(filter: string): string {
   if (filter === "ALL") return "players";
@@ -73,6 +82,10 @@ export function useListFilter<T extends Filterable>(
   controls: ReactNode;
   query: string;
   position: string;
+  /** Choose a position or group (see `needFilter`). */
+  setPosition: (value: string) => void;
+  /** The single positions the list holds. */
+  positions: readonly string[];
   /** Whether a search or position is hiding part of the list. */
   filtering: boolean;
   /** Back to the whole list. */
@@ -162,6 +175,8 @@ export function useListFilter<T extends Filterable>(
     controls,
     query,
     position,
+    setPosition,
+    positions,
     filtering: query.trim() !== "" || position !== "ALL",
     clear: forget,
   };
