@@ -188,6 +188,7 @@ describe("betting starts only at a preseason, and is shut while a block plays", 
     expect(await board(l.id, onClock)).toMatchObject({ closedReason: BEING_PLAYED, offerings: [] });
     await expect(passDraftTurn(l.id, onClock, { turn: b.draft!.turn })).rejects.toThrow(BEING_PLAYED);
     await expect(quoteBet(l.id, onClock, { offering: b.offerings[0]!.id, stake: 10 })).rejects.toThrow(BEING_PLAYED);
+    expect((await sideGamesView(l.id, U[0]!)).betting.fixed).toContain("being played");
     await pool.query(`DELETE FROM block_runs WHERE league_id = $1`, [l.id]);
     await passDraftTurn(l.id, onClock, { turn: b.draft!.turn });
   });

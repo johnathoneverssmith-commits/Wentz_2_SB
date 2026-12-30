@@ -8,6 +8,7 @@
  */
 import type pg from "pg";
 
+import { blockBeingPlayed } from "./betting/close.js";
 import { bettingEnabled, enabledMarkets } from "./betting/config.js";
 import { checkActivation } from "./betting/prerequisites.js";
 import { bettingAvailability } from "./betting/service.js";
@@ -58,6 +59,8 @@ const TOO_LATE = "The season has started, so this is fixed until the next presea
 /** Why betting's switch cannot move now, or null. */
 async function bettingFixed(db: Pick<pg.Pool, "query">, leagueId: string, lg: League): Promise<string | null> {
   if (!BEFORE_SEASON_STAGES.has(lg.stage)) return TOO_LATE;
+  // a block still being played has not been judged yet: a switch moved now would count as if it had been there when it started
+  if (await blockBeingPlayed(db, leagueId)) return "Games are being played right now. Try again when they are done.";
   const begun = await db.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 AND season = $2 LIMIT 1`, [leagueId, lg.season]);
   return begun.rowCount ? "This season's first betting draft has begun, so betting stays as it is until the next preseason." : null;
 }
