@@ -412,6 +412,38 @@
   /* no text-transform: a name's innerText must stay its accessible name */
 }
 
+/* what is under a name, and the Draft buttons: readable on a phone */
+.decision-gd .draft-avail .draft-sub {
+  font-size: 13px;
+  line-height: 1.3;
+}
+/* a prospect's two lines of notes wrap on a phone: a step smaller keeps his row short */
+@media (max-width: 699px) {
+  .decision-gd .draft-avail--prospects .draft-sub {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+}
+@media (max-width: 359px) {
+  .decision-gd .draft-avail--prospects .draft-sub {
+    font-size: 11px;
+  }
+}
+.decision-gd .draft-pick {
+  padding: 8px 12px;
+  font-size: 14px;
+}
+/* your turn: a square card like the rest of the page, marked in the team's accent */
+.decision-gd .team-callout {
+  padding: 12px 14px;
+  border: 2px solid var(--gd-rule);
+  border-left: 8px solid var(--gd-accent);
+  border-radius: 0;
+  background: var(--gd-card);
+  color: var(--gd-ink);
+  font-size: 15px;
+}
+
 /* trade assets */
 .decision-gd .decision-asset {
   min-height: 52px;
