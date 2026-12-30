@@ -279,8 +279,11 @@ describe("a three-GM NFL season with both on", () => {
       const all = (await pool.query(`SELECT offerings FROM betting_drafts WHERE league_id = $1 AND season = $2 ORDER BY turn_started_at DESC LIMIT 1`, [l.id, s.season])).rows[0].offerings as { tier: number; type: string }[];
       expect(all, `window ${first}`).toHaveLength(9);
       for (const t of [75, 50, 25]) expect(all.filter((o) => o.tier === t), `window ${first}, tier ${t}`).toHaveLength(3);
-      expect(all.filter((o) => o.type === "parlay").length).toBe(3);
-      expect(b.boardNote).toBeNull();
+      // at most one parlay a tier; the 3-in-4 one needs two likely legs, which closely matched rosters may not offer
+      for (const t of [75, 50, 25]) expect(all.filter((o) => o.tier === t && o.type === "parlay").length, `window ${first}, tier ${t} parlays`).toBeLessThanOrEqual(1);
+      for (const t of [50, 25]) expect(all.filter((o) => o.tier === t && o.type === "parlay").length, `window ${first}, tier ${t} parlays`).toBe(1);
+      // (the board says so when the 3-in-4 parlay is the one missing)
+      if (b.boardNote !== null) expect(b.boardNote).toMatch(/No parlay could be made for the 75%/);
       expect(b.draft!.order).toHaveLength(3);
 
       if (windows.length === 1) {
