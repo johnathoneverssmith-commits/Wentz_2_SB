@@ -11,7 +11,7 @@ the previous one is still undisclosed (`discloseBlockResults` discloses a block 
 book's copy has 52 injured players, the view served to such a GM has 34, and 29 of 32 teams' roster marks differ.
 So lines, odds, and which games get suspended carry information about unwatched games. The old linear model did not
 read injuries. This applies to every window that follows a simulated, undisclosed block; the first window is not
-affected. My pass bar called arm 3's injuries "public", which was wrong.
+affected. **Correction:** that was wrong, the first window leaks too; see the re-check below. My pass bar called arm 3's injuries "public", which was wrong.
 
 Fixing it is Agent B's work. Whether odds may instead be allowed to show this, or betting should wait for the block to
 be watched, is the owner's decision. Verification needed after a fix: the same comparison must show no difference.
@@ -69,3 +69,27 @@ recommendation. The exact amounts per block need setting and checking by format,
 **Relayed by Agent A (2026-12-30), not heard by this session:** the owner chose "Add weekly results" (one fantasy
 payment per block, the sum of that block's weekly results at current amounts; supersedes my basis recommendation) and,
 for C-SB2, "Block own-team bets". Both are being built by B; I will verify each when it arrives.
+
+## Re-check at 46a5b612 (fixes acf5a7c1, 63306549, ed4cb7f5)
+
+**Correction to C-SB1:** the builder is right and I was wrong. The preseason block is simulated before the first window;
+in one league the injured players went from 2 to 32 at that step, unwatched. I had only checked the second window.
+
+**C-SB1: fixed.** The book neither replays nor quotes while any human GM has a played preseason or regular-season game,
+or a rolled event checkpoint, left to watch. That covers both windows. Test 1 passes as far as I have read it.
+Consequence for the owner: betting cannot start until **every** GM has watched, and the replays then take about 65-70
+minutes on the live server (the builder's figure). If the league advances first there is no betting that block, and one
+GM who does not watch blocks it for everyone. This may make betting rarely available in play.
+
+**C-SB2: fixed.** A Boost or Protect bars bets that depend on the buyer's team in the window the roll lands in, and is
+refused while such a bet (or a season future) is open. Later windows price the drawn events from the public league, so
+no further bar is needed.
+
+**Block pay: no finding.** One posting per GM per block, the sum of the weeks; a corrected week posts the difference;
+placement is separate. Rewards stay off.
+
+**Confirmation run still valid:** pricing is unchanged, the run does not go through the changed gate, and nothing under
+`src/` or `artifacts/` changed.
+
+Checks (local, worktree at 46a5b612): online `betting-book`, `fortune-shop`, `fantasy-rewards*` 41 passed. No typecheck,
+UI tests, full suites or CI. Other changes merged from master (stat rewind, repeat clicks) not reviewed here.
