@@ -97,6 +97,8 @@ the owner as part of the option: the commissioner can skip.)
 compute the odds right after each block, show them only once all GMs have watched. Paying the allowance on an emergency
 skip is proposed, not confirmed.
 
+**2026-12-30, to the coordinator:** "fix extreme to[o]": rather than gate moneyline, spread and parlay off at Extreme.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
