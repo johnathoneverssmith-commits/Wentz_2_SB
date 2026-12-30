@@ -156,3 +156,17 @@ describe("the roll", () => {
     expect(kc.superseded).toEqual([]);
   });
 });
+
+describe("preseason events after the preseason is wiped", () => {
+  it("become visible to a GM who has watched a regular-season week (their preseason marker is gone by then)", () => {
+    secret(4);
+    const s = league();
+    rollCheckpointEvents(s, "preseason");
+    const unwatched = structuredClone(s);
+    redactRandomEventsFor(unwatched, "x", "KC", () => 0);
+    expect(unwatched.randomEvents!.rolls[KEY(s)]).toBeUndefined();
+    const watched = structuredClone(s);
+    redactRandomEventsFor(watched, "x", "KC", (phase) => (phase === "REG" ? 1 : 0));
+    expect(watched.randomEvents!.rolls[KEY(s)]).toBeDefined();
+  });
+});

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { advanceBook } from "../src/betting/book.js";
+import { advanceBook, waitingOnViewers } from "../src/betting/book.js";
 import { publicCopy } from "../src/betting/bookSim.js";
 import { BETTING_CONFIG } from "../src/betting/config.js";
 import { setExclusivityForTest } from "../src/betting/draft.js";
@@ -43,6 +43,33 @@ const view = async (user: string) => (await board(f.leagueId, user)) as unknown 
 const rows = async () => (await pool.query<{ replays: number; scores: Record<string, number[]>; week: number }>(`SELECT replays, scores, week FROM betting_books WHERE league_id = $1`, [f.leagueId])).rows;
 
 describe("the simulating book", () => {
+  maybe("neither replays nor quotes while a GM has not watched a game already played: its injuries are in the league", async () => {
+    const original = (await readLeague(f.leagueId))!.state;
+    const [home, away] = Object.keys(original.teams);
+    const hurt = Object.values(original.players).find((p) => p.nfl_team === home && !p.injury_status)!.id;
+    const set = (watched: number) =>
+      withLeague(f.leagueId, async ({ state }) => {
+        state.games = [{ id: "unwatched", season: state.season, week: 1, phase: "PRE", homeTeam: home!, awayTeam: away!, homeScore: 7, awayScore: 3, played: true }] as unknown as typeof state.games;
+        state.players[hurt]!.injury_status = { status: "out", weeks_out_est: [6, 6], description: "knee" };
+        state.reveal ??= { preseasonWeek: {}, regularWeek: {}, playoffRounds: {}, step: {} };
+        for (const [i, g] of state.gms.filter((x) => x.isHuman && x.teamCode).entries()) state.reveal.preseasonWeek[g.id] = i === 0 ? watched : 1;
+        return { result: null, state, events: [] };
+      });
+    // one GM has watched it, one has not: the book must not move for either
+    await set(0);
+    expect(await advanceBook(f.leagueId)).toBe(false);
+    expect(await rows()).toEqual([]);
+    expect((await view(f.users.a)).preparing).toMatchObject({ done: 0, waiting: true });
+    await set(1);
+    expect(waitingOnViewers((await readLeague(f.leagueId))!.state)).toBe(false);
+    await withLeague(f.leagueId, async ({ state }) => {
+      state.games = original.games;
+      state.reveal = original.reveal as typeof state.reveal;
+      state.players[hurt]!.injury_status = null;
+      return { result: null, state, events: [] };
+    });
+  });
+
   maybe("opens no draft and credits nothing until its replays are done, saving each one", async () => {
     const before = await view(f.users.a);
     expect(before.preparing).toEqual({ done: 0, total: 4 });

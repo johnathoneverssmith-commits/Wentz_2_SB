@@ -59,7 +59,7 @@ import {
 } from "./rules.js";
 import { fundsTimeline, futuresLockKey, installment, isBeforePlayoffs, windowOf, windowPlan, type Window } from "./windows.js";
 export { closeMarketsForJobs } from "./close.js";
-import { bookFor, simulatingBook, type Book } from "./book.js";
+import { bookFor, simulatingBook, waitingOnViewers, type Book } from "./book.js";
 import { bookCandidates, bookOddsX100, mainSpreadLine, mainTotalLine, moneylineChance, moneylineListed, spreadChance, spreadLines, totalChance, totalLines } from "./bookPrice.js";
 
 /* ------------------------------ public pricing inputs ------------------------------ */
@@ -831,11 +831,11 @@ export async function board(leagueId: string, userId: string) {
   let draftRow: DraftRow | null = null;
   const names = new Map<string, string>();
   let short = false;
-  let preparing: { done: number; total: number } | null = null;
+  let preparing: { done: number; total: number; waiting?: boolean } | null = null;
   if (open) {
     const made = await ensureWindowDraft(leagueId, s, win!);
     short = made === "short";
-    if (made === "pending") preparing = { done: book?.replays ?? 0, total: BETTING_CONFIG.book.replays };
+    if (made === "pending") preparing = { done: book?.replays ?? 0, total: BETTING_CONFIG.book.replays, ...(waitingOnViewers(s) ? { waiting: true } : {}) };
     for (const r of (await pool.query<{ offering_key: string }>(`SELECT offering_key FROM betting_claims WHERE league_id = $1 AND window_key = $2`, [leagueId, win!.lockKey])).rows) claimed.add(r.offering_key);
     draftRow = (await pool.query<DraftRow>(`SELECT * FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, win!.lockKey])).rows[0] ?? null;
     if (draftRow) for (const r of (await pool.query<{ id: string; name: string }>(`SELECT id, name FROM users WHERE id = ANY($1)`, [draftRow.cursor.order])).rows) names.set(r.id, r.name);

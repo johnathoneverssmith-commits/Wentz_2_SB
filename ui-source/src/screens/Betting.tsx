@@ -236,7 +236,7 @@ export function Betting() {
               />
               <Panel open={tabs.active === "games"} id="games">
                 {board.boardNote && draft?.status === "open" && <p className="bet-note">{board.boardNote}</p>}
-                {board.offerings.length === 0 && <p className="bet-note">{draft?.status === "complete" ? "Nothing is left on the board for this block." : (board.preparing ? `The odds for this block are still being worked out (${board.preparing.done} of ${board.preparing.total} replays). The draft opens when they are ready; nothing waits for it.` : (board.closedReason ?? "The board opens with the betting draft."))}</p>}
+                {board.offerings.length === 0 && <p className="bet-note">{draft?.status === "complete" ? "Nothing is left on the board for this block." : (board.preparing?.waiting ? "The odds are worked out once every GM has watched the games already played. Nothing waits for that: a league that advances first has no betting this block." : board.preparing ? `The odds for this block are still being worked out (${board.preparing.done} of ${board.preparing.total} replays). The draft opens when they are ready; nothing waits for it.` : (board.closedReason ?? "The board opens with the betting draft."))}</p>}
                 {([75, 50, 25] as const).map((tier) => {
                   const rows = board.offerings.filter((o) => o.tier === tier);
                   if (rows.length === 0) return null;

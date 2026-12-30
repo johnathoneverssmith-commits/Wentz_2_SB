@@ -86,6 +86,10 @@ is left in place for season futures and behind `BETTING_BOOK=linear`.
 * **What is offered.** Moneylines between 30% and 70%; spreads and totals at half-point lines set near 25, 29, 50, 71 and 75%; parlays
   of two of those from different games. A bet request may name a listed line. Only the window's first week is on the board.
 * **Settings** (`BETTING_CONFIG.book`, none owner-approved): 400 replays, 10% margin, a board offering within 9.5 points of its tier.
+* **Unwatched results.** A block's injuries are written to the players the moment it is simulated, and a preseason's carry into the
+  season, so the book neither replays nor quotes until every human GM has watched every game already played and can see every
+  checkpoint's events (`waitingOnViewers`). Waiting, not pricing without them: a GM who has watched would otherwise hold an edge.
+  Accuracy is unchanged, but betting opens only in a block where everyone watches before the league advances.
 * **When it runs.** In the background, one replay at a time in the simulation worker while that worker is idle, saved after each
   (`betting_books`), so a restart carries on. A press waits for at most one replay. Until the replays are done there is **no draft and no
   allowance, and the league does not wait**: a league that advances first has no betting that block.
