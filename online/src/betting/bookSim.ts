@@ -51,13 +51,15 @@ export interface BookReplayInput {
   week: number;
   /** the replay's dice, hex */
   key: string;
+  /** play only these games of the week (a book whose other games already have their samples) */
+  only?: readonly string[];
 }
 
 /**
  * One replay of the first week of the block that starts at `week`, from the text of a public copy.
  * Throws if the league's next presses do not open that block.
  */
-export function replayWeek(publicText: string, week: number, key: Buffer): BookGame[] {
+export function replayWeek(publicText: string, week: number, key: Buffer, only?: readonly string[]): BookGame[] {
   const s = JSON.parse(publicText) as LeagueState;
   return withHiddenDraws(key, () =>
     withBlocksDeferred(() => {
@@ -69,6 +71,8 @@ export function replayWeek(publicText: string, week: number, key: Buffer): BookG
         opened = takeBlockJobs(s).some((j) => j.kind === "block" && j.phase === "REG" && j.from === week);
       }
       if (!opened) throw new Error(`the book could not open the block at week ${week}`);
+      // a game's dice come from its own identity, so leaving others out changes nothing about the ones played
+      if (only) s.schedule = s.schedule.filter((g) => g.phase !== "REG" || g.week !== week || only.includes(`${g.week}:${g.homeTeam}:${g.awayTeam}`));
       simulateBlock(s, "REG", week, week, { from: week, to: week + 1 });
       return s.games
         .filter((g) => g.phase === "REG" && g.week === week)

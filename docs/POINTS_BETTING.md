@@ -86,10 +86,13 @@ is left in place for season futures and behind `BETTING_BOOK=linear`.
 * **What is offered.** Moneylines between 30% and 70%; spreads and totals at half-point lines set near 25, 29, 50, 71 and 75%; parlays
   of two of those from different games. A bet request may name a listed line. Only the window's first week is on the board.
 * **Settings** (`BETTING_CONFIG.book`, none owner-approved): 400 replays, 10% margin, a board offering within 9.5 points of its tier.
-* **Unwatched results.** A block's injuries are written to the players the moment it is simulated, and a preseason's carry into the
-  season, so the book neither replays nor quotes until every human GM has watched every game already played and can see every
-  checkpoint's events (`waitingOnViewers`). Waiting, not pricing without them: a GM who has watched would otherwise hold an edge.
-  Accuracy is unchanged, but betting opens only in a block where everyone watches before the league advances.
+* **Unwatched results, and the early start** (owner: "Start odds early"). A block's injuries are written to the players the moment it
+  is simulated, and a preseason's carry into the season, so **nothing** of a book is read (lines, odds, progress, suspensions,
+  draft, allowance) until every human GM has watched every game already played and can see every checkpoint's events
+  (`bookFor` is the one read). The replays themselves run from the moment the block is played; a test shows an early replay equals
+  the one made at publish time. The window after the trade deadline cannot start early: its rosters are not set until the midseason
+  depth chart. A server that sleeps when idle works only while somebody's page keeps it awake; progress is saved per replay.
+* **A roster change before the draft** replays only the games of the teams that changed (about a fifth of the cost of a full replay).
 * **When it runs.** In the background, one replay at a time in the simulation worker while that worker is idle, saved after each
   (`betting_books`), so a restart carries on. A press waits for at most one replay. Until the replays are done there is no draft and no
   allowance.
@@ -98,8 +101,8 @@ is left in place for season futures and behind `BETTING_BOOK=linear`.
   stand; a block skipped before its draft opened has no draft and no allowance. No wait with betting off, no market, a season that
   started without betting, nobody seated, or a board that cannot be filled. `GET /leagues/:id/betting/wait` gives every GM the
   sentence shown beside the advance button. Leaving the preseason for the developments screen now discloses the preseason.
-* **Rosters.** A trade or injury change before the board is frozen starts the book again; afterwards the changed teams' games are taken
-  off the board.
+* **Rosters.** A trade or injury change before the draft opens starts that team's game again (above); once the board is frozen the
+  changed teams' games are taken off it.
 
 **Cost.** One replay is about 1 s of CPU (16 games), about 10 s on a server held to 0.1 CPU, so **a window takes about 65 to 70 minutes of the
 server's whole CPU**. A server that sleeps when idle only works while awake. Fewer replays fail the accuracy test (below).

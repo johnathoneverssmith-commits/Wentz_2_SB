@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 
 import { advanceBook, waitingOnViewers } from "../src/betting/book.js";
-import { publicCopy } from "../src/betting/bookSim.js";
+import { bookKey, publicCopy, replayWeek } from "../src/betting/bookSim.js";
 import { BETTING_CONFIG } from "../src/betting/config.js";
 import { setExclusivityForTest } from "../src/betting/draft.js";
 import { bettingWait } from "../src/betting/gate.js";
@@ -52,7 +52,7 @@ const view = async (user: string) => (await board(f.leagueId, user)) as unknown 
 const rows = async () => (await pool.query<{ replays: number; scores: Record<string, number[]>; week: number }>(`SELECT replays, scores, week FROM betting_books WHERE league_id = $1`, [f.leagueId])).rows;
 
 describe("the simulating book", () => {
-  maybe("neither replays nor quotes while a GM has not watched a game already played: its injuries are in the league", async () => {
+  maybe("works the book out before everyone has watched, and serves nothing derived from it until they have", async () => {
     const original = (await readLeague(f.leagueId))!.state;
     const [home, away] = Object.keys(original.teams);
     const hurt = Object.values(original.players).find((p) => p.nfl_team === home && !p.injury_status)!.id;
@@ -64,12 +64,24 @@ describe("the simulating book", () => {
         for (const [i, g] of state.gms.filter((x) => x.isHuman && x.teamCode).entries()) state.reveal.preseasonWeek[g.id] = i === 0 ? watched : 1;
         return { result: null, state, events: [] };
       });
-    // one GM has watched it, one has not: the book must not move for either
+    // one GM has watched it, one has not: the replays run, all of them, and none of it shows
     await set(0);
-    expect(await advanceBook(f.leagueId)).toBe(false);
-    expect(await rows()).toEqual([]);
-    expect((await view(f.users.a)).preparing).toMatchObject({ done: 0, waiting: true });
-    expect(await bettingWait(f.leagueId, playsSeasonBlock)).toMatch(/still to watch the games already played/);
+    while (await advanceBook(f.leagueId));
+    expect((await rows())[0]!.replays).toBe(4);
+    for (const user of [f.users.a, f.users.b]) {
+      const v = (await board(f.leagueId, user)) as unknown as { preparing: unknown; offerings: unknown[]; games: unknown[]; draft: unknown };
+      expect(v.preparing).toEqual({ done: 0, total: 4, waiting: true });
+      expect([v.offerings, v.games, v.draft]).toEqual([[], [], null]);
+    }
+    const game = Object.keys((await rows())[0]!.scores)[0]!;
+    const [week, h, a] = game.split(":");
+    await expect(quoteBet(f.leagueId, f.users.a, { legs: [{ kind: "moneyline", game: { week: Number(week), home: h!, away: a! }, side: "home" }], stake: 20 })).rejects.toThrow();
+    const wait = await bettingWait(f.leagueId, playsSeasonBlock);
+    expect(wait).toMatch(/still to watch the games already played/);
+    expect(wait).not.toMatch(/replays|\d+ of \d+/);
+    expect((await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1`, [f.leagueId])).rowCount).toBe(0);
+    // (opening the page may open a wallet with its starting balance; no window's allowance is paid)
+    expect((await pool.query(`SELECT 1 FROM points_ledger WHERE league_id = $1 AND kind = 'block_allowance'`, [f.leagueId])).rowCount).toBe(0);
     await set(1);
     expect(waitingOnViewers((await readLeague(f.leagueId))!.state)).toBe(false);
     await withLeague(f.leagueId, async ({ state }) => {
@@ -78,7 +90,19 @@ describe("the simulating book", () => {
       state.players[hurt]!.injury_status = null;
       return { result: null, state, events: [] };
     });
-  });
+    await pool.query(`DELETE FROM betting_books WHERE league_id = $1`, [f.leagueId]);
+  }, 240_000);
+
+  maybe("a replay worked out early is the replay it would be at publish time, alone or with the week's other games", async () => {
+    const s = (await readLeague(f.leagueId))!.state;
+    const watched = structuredClone(s);
+    watched.reveal = { preseasonWeek: {}, regularWeek: {}, playoffRounds: {}, step: {} };
+    for (const g of watched.gms) watched.reveal.preseasonWeek[g.id] = 3;
+    const key = bookKey(Buffer.alloc(32, 7), 0);
+    const early = replayWeek(JSON.stringify(publicCopy(s)), 1, key);
+    expect(replayWeek(JSON.stringify(publicCopy(watched)), 1, key)).toEqual(early);
+    expect(replayWeek(JSON.stringify(publicCopy(s)), 1, key, [early[1]!.game])).toEqual([early[1]]);
+  }, 240_000);
 
   maybe("opens no draft and credits nothing until its replays are done, saving each one", async () => {
     const before = await view(f.users.a);
@@ -96,6 +120,25 @@ describe("the simulating book", () => {
     expect(row!.replays).toBe(4);
     for (const flat of Object.values(row!.scores)) expect(flat).toHaveLength(8);
     expect(await advanceBook(f.leagueId)).toBe(false);
+  }, 240_000);
+
+  maybe("a roster change before the draft replays only that team's game; the rest keep their samples", async () => {
+    const before = (await rows())[0]!.scores;
+    const game = Object.keys(before)[0]!;
+    const team = game.split(":")[1]!;
+    await withLeague(f.leagueId, async ({ state }) => {
+      const p = Object.values(state.players).find((x) => x.nfl_team === team && !x.free_agent)!;
+      p.overall = Math.max(1, p.overall - 1);
+      return { result: null, state, events: [] };
+    });
+    expect(await advanceBook(f.leagueId)).toBe(true);
+    const mid = (await rows())[0]!.scores;
+    expect(mid[game]).toHaveLength(2);
+    for (const other of Object.keys(before).filter((g) => g !== game)) expect(mid[other]).toEqual(before[other]);
+    while (await advanceBook(f.leagueId));
+    const after = (await rows())[0]!.scores;
+    expect(after[game]).toHaveLength(8);
+    for (const other of Object.keys(before).filter((g) => g !== game)) expect(after[other]).toEqual(before[other]);
   }, 240_000);
 
   maybe("then puts up a board priced from them and takes a bet at the listed line", async () => {
@@ -138,7 +181,7 @@ describe("the simulating book", () => {
     await expect(quoteBet(f.leagueId, user, { offering: open[0]!.id, stake: 20 })).rejects.toThrow(/suspended/);
     // the frozen board keeps its lines: nothing is replayed over them
     expect(await advanceBook(f.leagueId)).toBe(false);
-    expect((await rows())[0]!.replays).toBe(4);
+    expect((await rows())[0]!.replays).toBe(8); // four to begin with, four more for the game that was replayed again
   });
 
   maybe("the commissioner's skip passes an unfinished book: the block is played, with no draft and no allowance", async () => {

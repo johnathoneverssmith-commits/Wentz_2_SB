@@ -11,7 +11,7 @@ import { playStep, type StepRequest } from "./stepCore.js";
 parentPort?.on("message", (msg: { id: number; state: LeagueState; jobs: BlockJob[]; preview?: PreviewInput; step?: StepRequest; replay?: BookReplayInput }) => {
   try {
     if (msg.replay) {
-      parentPort!.postMessage({ id: msg.id, book: replayWeek(msg.replay.text, msg.replay.week, Buffer.from(msg.replay.key, "hex")) });
+      parentPort!.postMessage({ id: msg.id, book: replayWeek(msg.replay.text, msg.replay.week, Buffer.from(msg.replay.key, "hex"), msg.replay.only) });
       return;
     }
     if (msg.preview) {

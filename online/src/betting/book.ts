@@ -3,14 +3,17 @@
  * `BETTING_CONFIG.book.replays` times (`bookSim.ts`), one replay at a time in the simulation worker and only while that worker is
  * idle, saving after every one, so a restart carries on. Prices are read from the finished replays (`bookPrice.ts`).
  *
- * A team whose public roster changes after the replays began has its games suspended and the book starts again, so a price is
- * never offered on a roster that no longer exists.
+ * The work starts as soon as the rosters are there to replay, before GMs have watched what was played; nothing of it is read
+ * (`bookFor`) until every one of them has. A team whose public roster changes before the board is frozen has only its own game
+ * replayed again; afterwards that game is suspended. So a price is never offered on a roster that no longer exists.
  */
 import { createHash, randomBytes } from "node:crypto";
 
 import type { LeagueState } from "@/domain";
+import { seasonShape } from "@/state/leagueFormat.ts";
 import { checkpointRevealedFor, checkpointRolled, EVENT_CHECKPOINTS } from "@/state/randomEvents.ts";
 import { revealedWeek } from "@/state/reveal.ts";
+import { inSegmentAdvance } from "@/state/seasonSegments.ts";
 
 import { pool, readLeague } from "../db.js";
 import { bettingOnFor } from "../sideGames.js";
@@ -73,7 +76,22 @@ interface Row {
 const rowOf = async (leagueId: string, windowKey: string): Promise<Row | undefined> =>
   (await pool.query<Row>(`SELECT week, secret, replays, rosters, scores FROM betting_books WHERE league_id = $1 AND window_key = $2`, [leagueId, windowKey])).rows[0];
 
-/** The window's book as it stands, or null before its first replay and while anyone has something left to watch. */
+/** How many samples every game has: the book's progress, and what it is done by. */
+const samples = (scores: BookScores): number => {
+  const all = Object.values(scores);
+  return all.length ? Math.min(...all.map((x) => x.length / 2)) : 0;
+};
+
+/**
+ * Whether the next press from here (after at most a few) plays the window's block. Inside the regular season only a segment
+ * advance does: with the trade deadline still ahead, the rosters that will play the block do not exist yet.
+ */
+export const bookable = (s: LeagueState): boolean => BOOK_STAGES.has(s.stage) && (s.stage !== "regularSeason" || inSegmentAdvance(s, seasonShape(s)));
+
+/**
+ * The window's book as it stands, or null before its first replay and while anyone has something left to watch. The ONLY read of
+ * a book that serves anything (lines, odds, progress, suspensions, the draft): the replays may exist long before it answers.
+ */
 export async function bookFor(leagueId: string, s: LeagueState, win: Window): Promise<Book | null> {
   if (waitingOnViewers(s)) return null;
   const row = await rowOf(leagueId, win.lockKey);
@@ -81,7 +99,8 @@ export async function bookFor(leagueId: string, s: LeagueState, win: Window): Pr
   const now = rosterMarks(s);
   const changed = new Set(Object.keys(now).filter((t) => now[t] !== row.rosters[t]));
   const needed = BETTING_CONFIG.book.replays;
-  return { week: row.week, done: row.replays >= needed, replays: row.replays, needed, scores: row.scores, changed };
+  const have = samples(row.scores);
+  return { week: row.week, done: have >= needed, replays: Math.min(have, needed), needed, scores: row.scores, changed };
 }
 
 /** One replay of one window's book. Returns whether there is more to do. */
@@ -91,22 +110,26 @@ export async function advanceBook(leagueId: string): Promise<boolean> {
   if (!loaded) return false;
   const s = loaded.state;
   const win = windowOf(s);
-  if (!win || s.pause || !BOOK_STAGES.has(s.stage) || waitingOnViewers(s)) return false;
+  if (!win || s.pause || !bookable(s)) return false;
   const marks = rosterMarks(s);
   let row = await rowOf(leagueId, win.lockKey);
   const drafted = !!(await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, win.lockKey])).rowCount;
-  const stale = !!row && Object.keys(marks).some((t) => marks[t] !== row!.rosters[t]);
-  // a roster moved: replay again from nothing. Once the board is frozen its lines stay, and the changed teams' games are suspended
-  if (!row || (stale && !drafted)) {
+  const moved = row ? Object.keys(marks).filter((t) => marks[t] !== row!.rosters[t]) : [];
+  if (!row) {
     row = { week: win.firstWeek, secret: randomBytes(32), replays: 0, rosters: marks, scores: {} };
-    await pool.query(
-      `INSERT INTO betting_books (league_id, window_key, week, secret, rosters) VALUES ($1,$2,$3,$4,$5)
-       ON CONFLICT (league_id, window_key) DO UPDATE SET week = $3, secret = $4, rosters = $5, replays = 0, scores = '{}'::jsonb, updated_at = now()`,
-      [leagueId, win.lockKey, row.week, row.secret, JSON.stringify(marks)],
-    );
+    await pool.query(`INSERT INTO betting_books (league_id, window_key, week, secret, rosters) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [leagueId, win.lockKey, row.week, row.secret, JSON.stringify(marks)]);
+  } else if (moved.length && !drafted) {
+    // a roster moved: that team's game starts again from nothing, the others keep their samples. `replays` goes on counting, so
+    // no game is ever given the same dice twice. (Once the board is frozen its lines stay and the changed games are suspended.)
+    for (const game of Object.keys(row.scores)) if (game.split(":").slice(1).some((t) => moved.includes(t))) row.scores[game] = [];
+    row.rosters = marks;
+    await pool.query(`UPDATE betting_books SET rosters = $3, scores = $4, updated_at = now() WHERE league_id = $1 AND window_key = $2 AND replays = $5`, [leagueId, win.lockKey, JSON.stringify(marks), JSON.stringify(row.scores), row.replays]);
   }
-  if (row.replays >= BETTING_CONFIG.book.replays) return false;
-  const games = await runBookReplay({ text: JSON.stringify(publicCopy(s)), week: row.week, key: bookKey(row.secret, row.replays).toString("hex") });
+  const needed = BETTING_CONFIG.book.replays;
+  if (samples(row.scores) >= needed) return false;
+  const short = Object.keys(row.scores).filter((g) => row!.scores[g]!.length / 2 < needed);
+  const only = short.length && short.length < Object.keys(row.scores).length ? short : undefined;
+  const games = await runBookReplay({ text: JSON.stringify(publicCopy(s)), week: row.week, key: bookKey(row.secret, row.replays).toString("hex"), ...(only ? { only } : {}) });
   for (const g of games) (row.scores[g.game] ??= []).push(g.home, g.away);
   await pool.query(`UPDATE betting_books SET replays = $3, scores = $4, updated_at = now() WHERE league_id = $1 AND window_key = $2 AND replays = $5 AND secret = $6`, [
     leagueId,
@@ -116,7 +139,7 @@ export async function advanceBook(leagueId: string): Promise<boolean> {
     row.replays,
     row.secret,
   ]);
-  return row.replays + 1 < BETTING_CONFIG.book.replays;
+  return samples(row.scores) < needed;
 }
 
 /**
@@ -137,8 +160,12 @@ export function startBookRunner(ready: (leagueId: string) => Promise<boolean>, e
       if (simulatingBook() && simIdle()) {
         const ids = (await pool.query<{ league_id: string }>(`SELECT g.league_id FROM league_side_games g JOIN leagues l ON l.id = g.league_id WHERE g.betting AND l.archived_at IS NULL ORDER BY g.league_id`)).rows;
         for (const { league_id } of ids) {
-          if (!(await ready(league_id))) continue;
-          if (await advanceBook(league_id)) {
+          // one league's fault must not keep the next one's book from being worked out
+          const worked = await ready(league_id).then((ok) => ok && advanceBook(league_id)).catch((err: unknown) => {
+            console.error(`betting book: league ${league_id}: a replay failed; trying again shortly`, err instanceof Error ? err.message : err);
+            return false;
+          });
+          if (worked) {
             more = true;
             break;
           }
