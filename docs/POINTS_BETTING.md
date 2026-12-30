@@ -335,7 +335,10 @@ the reward rules; agreeing the interface changes nothing.
 - **No back pay:** the first time a league is seen with rewards on, its current season is written to `reward_floors` and never moved; events of
   earlier seasons are passed over. Turning rewards on mid-season therefore pays that whole season, including weeks already played. Turning them
   off and on again later keeps the first floor (delete the league's row to reset it, before turning them on).
-- **Unset lineups are paid (owner-approved, 2026-12-30).** A GM who set no lineup still earns that week's pay (result and top score): the
+- **One payment per game block (owner-approved, 2026-12-30: "Add weekly results").** A block pays each GM once, the sum of its weeks'
+  results at the amounts above, so the season total is unchanged. Entitlements are still recorded per week; `block_first` (a new column on
+  `reward_entitlements`) groups them. A later correction of a week posts the block's difference once.
+- **Unset lineups are paid (owner-approved, 2026-12-30).** A GM who set no lineup still earns those weeks' results (and top scores): the
   carried-over or default lineup counts (rule `fantasy-playtest-v2`). `FANTASY_REWARDS_PAY_UNSET_LINEUP=0` withholds it unless the owner
   submitted that block's lineup or switched autopilot on themselves (rule `fantasy-playtest-v2-set-lineup`). The rule is pinned per reward,
   so a correction uses the rule it was first computed under. Placement is unaffected. Lineups are one per game block, never weekly.
