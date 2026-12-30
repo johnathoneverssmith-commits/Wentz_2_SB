@@ -5,6 +5,7 @@ const pctOf = (x: number): string => `${Math.round(x * 1000) / 10}%`;
 import { DRAFT_ROUNDS } from "./draftPicks.ts";
 import { FIRE_BELOW } from "./hotSeat.ts";
 import { FORTUNE } from "./fortune.ts";
+import { TILT_LIMITS } from "./randomEvents.ts";
 import { FA_ROUNDS_MAX } from "./rules.ts";
 import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 
@@ -391,20 +392,21 @@ export const HOW_IT_WORKS: HowTopic[] = [
   {
     id: "fortuneShop",
     title: "Fortune shop",
-    summary: "Online leagues whose commissioner switched it on, on a server that has it. Spend points to tilt luck: you buy odds, never a result.",
+    summary: "Online leagues whose commissioner switched it on, on a server that has it. Spend points to tilt your league's random events: you buy odds, never a result.",
     sections: [
       {
-        heading: "The fortune roll",
+        heading: "What a purchase does",
         body: [
-          `At the end of the preseason and at the trade deadline every team gets one fortune roll, apart from the league's random events: ${FORTUNE.base.chance * 100}% good luck and ${FORTUNE.base.chance * 100}% bad luck, rolled separately. It can sit a player or bring one back, move a player's rating, or move cap room. It never touches your standing with the owner or the fans.`,
+          "It tilts the random events your league already draws at the end of the preseason and at the trade deadline: how likely a team's events are to be good or bad, and how big they are. It never adds an event, and a team nobody buys anything on keeps the ordinary odds. Events that move your standing with the owner or the fans are never tilted.",
+          `No purchase takes the chance of a good event below ${TILT_LIMITS.floor * 100}% or above ${TILT_LIMITS.cap * 100}%. There is no shop in a league with random events Off. On the Low setting a team can draw no event at all, and then everything bought on it is returned.`,
         ],
       },
       {
         heading: "What you can buy",
         body: [
-          `A Boost tilts your own team's good luck and a Jinx another team's bad luck: ${FORTUNE.ladder.map((t) => `${t.price} points${t.jinx ? "" : " (Boost only)"} gives ${t.rolls > 1 ? `${t.rolls} rolls at ` : ""}${t.chance * 100}% (${t.sizes.minor}/${t.sizes.moderate}/${t.sizes.major} minor/moderate/severe)`).join("; ")}. No chance ever passes ${FORTUNE.cap * 100}%.`,
-          `Protect (${FORTUNE.protect.map((p) => `${p.price} points`).join(" or ")}) halves or quarters your own bad-luck chance. Raise the stakes (${FORTUNE.raise.price} points) moves ${FORTUNE.raise.points} points of size odds toward severe for one team, good and bad alike. It can't be bought together with an all-severe roll for the same team.`,
-          "One Boost, one Protect and one Raise per team per roll. If two GMs jinx one team, only the dearer counts and the other is refunded when the roll is revealed. A team a jinx has just landed on can't be jinxed at the next roll. There is no refund when a roll simply misses. A purchase that could not have done anything (a jinx on a team the hooded figure has already hit, say), or whose roll never ran because the shop was switched off, is refunded. Points never expire and carry over between seasons.",
+          `A Boost makes your own team's events more likely to be good and a Jinx makes another team's more likely to be bad: ${FORTUNE.ladder.map((t) => `${t.price} points${t.jinx ? "" : " (Boost only)"} adds ${Math.round(t.add * 100)} points of chance${t.jinx && t.jinxAdd !== t.add ? ` (${Math.round(t.jinxAdd * 100)} for a Jinx)` : ""} to ${t.all ? "every event" : "one event"}${t.windows > 1 ? " at both rolls of a season (only sold before the first)" : ""}, sized ${t.sizes.minor}/${t.sizes.moderate}/${t.sizes.major} minor/moderate/severe`).join("; ")}. Sizes change only when the event lands on the side you bought.`,
+          `Protect (your own team) adds ${FORTUNE.protect.map((p) => `${Math.round(p.add * 100)} points for ${p.price}`).join(" or ")} to the chance that each of your events is good.`,
+          "One Boost and one Protect per team per roll. If two GMs jinx one team, only the dearer counts and the other is refunded when the roll is revealed. A team jinxed at one roll can't be jinxed at the next. There is no refund when a tilt simply fails to change the result. A purchase that could not have done anything (a jinx on a team the hooded figure has already hit, say), or whose roll never ran because the shop or random events were switched off, is refunded. Points never expire and carry over between seasons.",
         ],
       },
       {
@@ -431,7 +433,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What you can bet",
         body: [
-          "Moneylines, point spreads and totals on the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
+          "Moneylines, point spreads and totals on the first week of the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
           "Everyone starts with the same points, and every season each GM also receives the same allowance (240 points), split exactly across that format's betting windows and credited as each window opens. Stakes, how much you can have at risk, and the most any bet can pay are limited, and the betting screen shows the current limits. A season future counts toward BOTH your at-risk limit and a separate seasonal budget for futures (what you have staked on futures this season, which does not fall when one settles). Those numbers are provisional. Each kind of market can be switched on separately by the server.",
         ],
       },
@@ -447,7 +449,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "When betting closes",
         body: [
           "The draft for a block ends when everyone has finished, or the moment the league advances past the checkpoint that simulates it, whichever comes first. A selection is either accepted before that, with its odds fixed, or refused with no points taken, and a refused selection leaves the offering available.",
-          "Prices come only from public rosters and the schedule. They never depend on results, and a price you were quoted holds only while nothing it was built from has changed.",
+          "Prices for games come from the book's own replays of them: the game itself, played many times with public rosters, staffs, injuries and the schedule, and dice that have nothing to do with your league's. The book never reads anyone's game plan or depth chart; it plays every team with the default. Working the replays out takes a while after a block opens, and the betting draft opens only when they are done: the league does not wait, so a league that advances first has no betting that block. A price you were quoted holds only while nothing it was built from has changed, and a game whose rosters change after the lines are set is taken off the board.",
         ],
       },
       {

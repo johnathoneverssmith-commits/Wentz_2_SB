@@ -74,7 +74,7 @@ afterEach(async () => {
 });
 beforeEach(async () => {
   setRewardsEnabledForTest(true);
-  delete process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP;
+  process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP = "0"; // most cases here watch who is NOT paid: the lineup rule, when a server sets it
   if (!reachable) return;
   if (LEAGUE) await pool.query(`DELETE FROM leagues WHERE id = $1`, [LEAGUE]);
   LEAGUE = (await createOnlineLeague(U.set, { name: "Payout runner", humanSlots: 4 })).leagueId;
@@ -100,19 +100,22 @@ const maybe = (name: string, fn: () => Promise<void>) =>
 /** a pass over this file's league only: with rewards on, an unscoped one would consume other suites' leagues */
 const pass = () => runRewardsPass(pool, undefined, [LEAGUE]);
 
-describe("who is paid a week (pure; the lineup rule is NOT owner-approved)", () => {
+describe("who is paid a week (pure; a GM with no lineup is paid: owner-approved)", () => {
   const f = (provenance: Provenance, at: string | null) => ({ ...fact(2026, 1, "u", provenance, at), leagueId: "x" }) as unknown as RewardWeekFact;
-  it("by default needs a lineup the owner submitted or delegated", () => {
-    expect(currentRuleVersion({})).toBe("fantasy-playtest-v2-set-lineup");
+  it("by default pays every human team, lineup or not", () => {
     const v = currentRuleVersion({});
+    expect(v).toBe("fantasy-playtest-v2");
+    expect(weekEntitlement(f("human_submitted", "t"), v)).toBe(20);
+    expect(weekEntitlement(f("human_delegated", null), v)).toBe(20);
+    expect(weekEntitlement(f("automatic_fallback", "t"), v)).toBe(20);
+  });
+  it("can be set to need a lineup the owner submitted or delegated", () => {
+    const v = currentRuleVersion({ FANTASY_REWARDS_PAY_UNSET_LINEUP: "0" });
+    expect(v).toBe("fantasy-playtest-v2-set-lineup");
     expect(weekEntitlement(f("human_submitted", "t"), v)).toBe(20);
     expect(weekEntitlement(f("human_delegated", "t"), v)).toBe(20);
     expect(weekEntitlement(f("human_delegated", null), v)).toBe(0);
     expect(weekEntitlement(f("automatic_fallback", "t"), v)).toBe(0);
-  });
-  it("can be set to pay every human team", () => {
-    const v = currentRuleVersion({ FANTASY_REWARDS_PAY_UNSET_LINEUP: "1" });
-    expect(weekEntitlement(f("automatic_fallback", "t"), v)).toBe(20);
   });
 });
 
@@ -170,12 +173,12 @@ describe("the payout step", () => {
     expect(await count(`SELECT count(*) AS n FROM points_ledger WHERE league_id = $1 AND idempotency_key LIKE 'reward:%'`)).toBe(4);
   });
 
-  maybe("with the setting reversed, every human team is paid; a correction keeps the rule it was first paid under", async () => {
-    process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP = "1";
+  maybe("by default every human team is paid; a correction keeps the rule it was first paid under", async () => {
+    delete process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP;
     await emit(season, week(season, 1));
     await pass();
     expect(await available(U.idle)).toBe(START + 20);
-    delete process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP;
+    process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP = "0";
     await emit(season, [fact(season, 1, U.idle, "automatic_fallback", "t", 2, "L")]);
     await pass();
     expect(await available(U.idle)).toBe(START + 5);

@@ -53,8 +53,8 @@ export interface DraftHooks {
   opened?: (c: pg.PoolClient, users: string[]) => Promise<void>;
 }
 
-/** `open`: the window has its draft. `none`: betting is off for the league, or nobody is seated. `short`: no full board could be made, so there is no draft. */
-export type WindowDraft = "open" | "none" | "short";
+/** `open`: the window has its draft. `none`: betting is off for the league, or nobody is seated. `short`: no full board could be made, so there is no draft. `pending`: the book is still working out its lines. */
+export type WindowDraft = "open" | "none" | "short" | "pending";
 
 /**
  * Creates the window's draft row (order and fixed board) if it does not exist yet. Idempotent and race-safe; reads only committed rows and the document.

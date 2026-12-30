@@ -26,8 +26,8 @@
  * NO BACK PAY. The first time a league is read with rewards on, its current season is written to `reward_floors`; events of earlier
  * seasons are passed over (the cursor moves, nothing is posted). Without it, a cursor starting at 0 would pay every retained season.
  *
- * UNSET LINEUPS (NOT APPROVED, see `weeklyPayNeedsLineup`): by default a week whose lineup the owner neither submitted nor explicitly
- * delegated earns no weekly pay. The choice is part of the pinned rule version, so a correction is computed as the reward first was.
+ * UNSET LINEUPS (owner-approved, see `weeklyPayNeedsLineup`): every human team is paid its week, whether or not its owner set a lineup.
+ * The server can be set to withhold it; the choice is part of the pinned rule version, so a correction is computed as the reward first was.
  */
 import type pg from "pg";
 
@@ -70,9 +70,9 @@ export function placementTable(F: number): number[] {
 /** The reward rules, by version. A reward keeps the version it was first recognised under; a later revision never changes it. */
 const PLAYTEST = { weekly: { W: 20, T: 10, L: 5 } as const, highScoreBonus: 10, placement: placementTable };
 export const RULE_VERSIONS = {
-  /** every human team is paid its week */
+  /** every human team is paid its week (owner-approved, the default) */
   "fantasy-playtest-v2": { ...PLAYTEST, weeklyNeedsLineup: false },
-  /** NOT APPROVED (the default while the owner has not decided): no weekly pay without a lineup the owner set or delegated */
+  /** only if a server is set to it: no weekly pay without a lineup the owner set or delegated */
   "fantasy-playtest-v2-set-lineup": { ...PLAYTEST, weeklyNeedsLineup: true },
 } as const;
 export type RuleVersion = keyof typeof RULE_VERSIONS;

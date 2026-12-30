@@ -123,6 +123,8 @@ import { bettingOnServer, registerSideGameRoutes, sideGamesPatch } from "./sideG
 import { fantasyEnabled } from "./sideGames.js";
 import { isPushService, vapidKeys } from "./push.js";
 import { startRewardsRunner } from "./economy/rewardsRunner.js";
+import { startBookRunner } from "./betting/book.js";
+import { bettingAvailability } from "./betting/service.js";
 import "./fantasy/routes.js"; // optional fantasy football (prototype); a no-op for a league that has not switched it on
 
 const serverStartedAt = new Date().toISOString();
@@ -1217,6 +1219,7 @@ if (process.env.NODE_ENV !== "test") {
       });
   }, 60_000);
   sweeper.unref();
+  startBookRunner(async (id) => (await bettingAvailability(id)).ok); // the simulating book: idle unless betting can open for a league
   startRewardsRunner(); // fantasy rewards: does nothing unless rewards are approved AND switched on (economy/rewardsRunner.ts)
 
   // A deploy or a restart sends SIGTERM and, on Render, waits 30 seconds before killing the process.

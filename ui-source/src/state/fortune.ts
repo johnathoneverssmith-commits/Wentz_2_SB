@@ -1,55 +1,65 @@
 /**
- * The fortune shop's rules (odds tilting): one fortune roll per team at the end of the preseason and at the trade deadline,
- * which GMs can pay points to tilt. Spec: Agent C's `SHOP_SPEC_SMALLEST.md`; the ladder is approved as a PLAYTEST starting
- * point, the Protect and Raise numbers are proposals. Every number lives in `FORTUNE` below and nowhere else.
+ * The fortune shop's rules (odds tilting): GMs pay points to tilt the league's EXISTING random events (`randomEvents.ts`), at the
+ * end of the preseason and at the trade deadline. A purchase changes how likely a team's events are to be good or bad, and how
+ * big they are; it never adds an event, and a team nobody bought anything on draws exactly what it would have drawn with no shop.
+ * Spec: Agent C's `SHOP_SPEC_SMALLEST.md`, revision 3; the ladder is approved as a PLAYTEST starting point. Every number lives in
+ * `FORTUNE` below and in `TILT_LIMITS`, and nowhere else.
  *
  * Pure rules. The server supplies the purchases (`setFortuneProvider`) for the length of a league transaction and the dice
- * come off the league's hidden key (`hiddenDraws.ts`), so nothing here can be predicted or replayed by a client. Good and bad
- * are two separate rolls; a purchase only ever raises or lowers the chance its own roll is compared with, so buying never
- * re-draws anything.
+ * come off the league's hidden key (`hiddenDraws.ts`), so nothing here can be predicted or replayed by a client.
  */
-import type { EventCheckpoint, EventTier, FortuneApplied, LeagueState, RandomEvent } from "@/domain";
-import { engineOf } from "@/sim/engineMode.ts";
-import { applyEvent, checkpointKey, drawEvent, emptyRandomEvents, streamFor } from "./randomEvents.ts";
+import type { EventCheckpoint, EventTier, FortuneApplied, LeagueState } from "@/domain";
+import {
+  checkpointKey,
+  checkpointOnEntry,
+  checkpointRolled,
+  eventFrequencyOf,
+  figureHitThisSeason,
+  rollCheckpointEvents,
+  streamFor,
+  type TeamTilts,
+} from "./randomEvents.ts";
 
 /** Percent of the time each size is drawn. "major" is what the shop calls severe. */
 export type Sizes = Record<EventTier, number>;
 
 export interface Tier {
   price: number;
-  /** chance of each roll this tier buys */
-  chance: number;
+  /** added to the chance of the bought side (good for a Boost) */
+  add: number;
+  /** the same for a Jinx (the bad side) */
+  jinxAdd: number;
+  /** every one of the team's events at the checkpoint, or one of them */
+  all: boolean;
+  /** how big a tilted event is when it falls on the bought side */
   sizes: Sizes;
-  rolls: number;
   /** may it be bought against another team */
   jinx: boolean;
+  /** how many of a season's checkpoints it covers, paid in equal parts */
+  windows: 1 | 2;
 }
 
 const sizes = (minor: number, moderate: number, major: number): Sizes => ({ minor, moderate, major });
 
 export const FORTUNE = {
-  base: { chance: 0.15, sizes: sizes(50, 35, 15) },
-  /** no good or bad chance is ever above this */
-  cap: 0.75,
   ladder: [
-    { price: 100, chance: 0.35, sizes: sizes(50, 35, 15), rolls: 1, jinx: true },
-    { price: 300, chance: 0.6, sizes: sizes(20, 60, 20), rolls: 1, jinx: true },
-    { price: 500, chance: 0.75, sizes: sizes(10, 45, 45), rolls: 1, jinx: true },
-    { price: 750, chance: 0.75, sizes: sizes(0, 25, 75), rolls: 1, jinx: true },
-    { price: 1000, chance: 0.75, sizes: sizes(0, 0, 100), rolls: 1, jinx: true },
-    { price: 2000, chance: 0.75, sizes: sizes(0, 0, 100), rolls: 2, jinx: false },
+    { price: 100, add: 0.06, jinxAdd: 0.06, all: false, sizes: sizes(50, 35, 15), jinx: true, windows: 1 },
+    { price: 250, add: 0.21, jinxAdd: 0.21, all: false, sizes: sizes(50, 35, 15), jinx: true, windows: 1 },
+    { price: 500, add: 0.21, jinxAdd: 0.21, all: true, sizes: sizes(35, 45, 20), jinx: true, windows: 1 },
+    { price: 750, add: 0.26, jinxAdd: 0.24, all: true, sizes: sizes(10, 45, 45), jinx: true, windows: 1 },
+    { price: 1100, add: 0.26, jinxAdd: 0, all: true, sizes: sizes(10, 45, 45), jinx: false, windows: 2 },
   ] as readonly Tier[],
+  /** own team, bought blind: added to the chance that every event is good */
   protect: [
-    { price: 100, factor: 0.5 },
-    { price: 300, factor: 0.25 },
+    { price: 100, add: 0.05 },
+    { price: 300, add: 0.15 },
   ],
-  raise: { price: 50, points: 20 },
 } as const;
 
 export const FORTUNE_WINDOWS = ["preseason", "deadline"] as const;
 export type FortuneWindow = (typeof FORTUNE_WINDOWS)[number];
-export type FortuneKind = "boost" | "jinx" | "protect" | "raise";
-export const FORTUNE_KINDS: readonly FortuneKind[] = ["boost", "jinx", "protect", "raise"];
+export type FortuneKind = "boost" | "jinx" | "protect";
+export const FORTUNE_KINDS: readonly FortuneKind[] = ["boost", "jinx", "protect"];
 
 export interface FortunePurchase {
   id: string;
@@ -57,6 +67,7 @@ export interface FortunePurchase {
   kind: FortuneKind;
   buyer: string;
   target: string;
+  /** what was paid for this checkpoint (half the price of a two-checkpoint purchase) */
   price: number;
   /** order of purchase, smaller first */
   seq: number;
@@ -65,74 +76,55 @@ export interface FortunePurchase {
 /** The prices each kind can be bought at. */
 export function pricesFor(kind: FortuneKind): number[] {
   if (kind === "protect") return FORTUNE.protect.map((p) => p.price);
-  if (kind === "raise") return [FORTUNE.raise.price];
   return FORTUNE.ladder.filter((t) => kind === "boost" || t.jinx).map((t) => t.price);
 }
 
-const tierAt = (price: number): Tier | undefined => FORTUNE.ladder.find((t) => t.price === price);
+/** The tier a row was bought at, whether it holds the whole price or one checkpoint's part of it. */
+export const tierOf = (paid: number): Tier | undefined => FORTUNE.ladder.find((t) => t.price === paid) ?? FORTUNE.ladder.find((t) => t.windows > 1 && t.price / t.windows === paid);
 
-/** Would a Raise change anything on a roll with these sizes? */
-export const raisable = (s: Sizes): boolean => s.minor > 0 || s.moderate > 0;
-
-function raise(s: Sizes, points: number): Sizes {
-  const fromMinor = Math.min(points, s.minor);
-  const fromModerate = Math.min(points - fromMinor, s.moderate);
-  return sizes(s.minor - fromMinor, s.moderate - fromModerate, s.major + fromMinor + fromModerate);
-}
-
-export interface Odds {
-  chance: number;
-  sizes: Sizes;
-  rolls: number;
-}
-
-export interface Tilt {
-  good: Odds;
-  bad: Odds;
-  applied: FortunePurchase[];
-  /** bought but not used (a dearer jinx, a second raise, a shielded target, nothing that could happen): refunded at the reveal */
+export interface Plan {
+  boost?: FortunePurchase | undefined;
+  jinx?: FortunePurchase | undefined;
+  protect?: FortunePurchase | undefined;
+  /** bought but of no use (a cheaper jinx, a shielded team, a team that can get no bad event): refunded at the reveal */
   superseded: FortunePurchase[];
 }
 
-/** One team's odds from what was bought on it. Order: tier, then Raise, then Protect, then the cap. */
-export function tiltFor(purchases: readonly FortunePurchase[], shielded: boolean): Tilt {
-  const applied: FortunePurchase[] = [];
-  const superseded: FortunePurchase[] = [];
-  const of = (kind: FortuneKind) => purchases.filter((p) => p.kind === kind).sort((a, b) => b.price - a.price || a.seq - b.seq);
-  const take = (list: FortunePurchase[], use: boolean): FortunePurchase | undefined => {
-    const [first, ...rest] = list;
-    superseded.push(...rest);
-    if (first) (use ? applied : superseded).push(first);
-    return use ? first : undefined;
-  };
-  const boost = take(of("boost"), true);
-  const jinx = take(of("jinx"), !shielded);
-  const protect = take(of("protect"), true);
-  const oddsOf = (p: FortunePurchase | undefined): Odds => {
-    const t = p && tierAt(p.price);
-    return t ? { chance: t.chance, sizes: t.sizes, rolls: t.rolls } : { chance: FORTUNE.base.chance, sizes: FORTUNE.base.sizes, rolls: 1 };
-  };
-  const good = oddsOf(boost);
-  const bad = oddsOf(jinx);
-  if (take(of("raise"), raisable(good.sizes) || raisable(bad.sizes))) {
-    good.sizes = raise(good.sizes, FORTUNE.raise.points);
-    bad.sizes = raise(bad.sizes, FORTUNE.raise.points);
+/** Which of the purchases on one team count. `shielded`: jinxed at the last checkpoint. `figured`: the hooded figure hit it. */
+export function planFor(purchases: readonly FortunePurchase[], shielded: boolean, figured: boolean): Plan {
+  const plan: Plan = { superseded: [] };
+  for (const kind of FORTUNE_KINDS) {
+    const [first, ...rest] = purchases.filter((p) => p.kind === kind).sort((a, b) => b.price - a.price || a.seq - b.seq);
+    plan.superseded.push(...rest);
+    if (!first) continue;
+    // a team the figure hit gets no bad event at all, so there is nothing to jinx or protect against
+    if ((kind === "jinx" && (shielded || figured)) || (kind === "protect" && figured)) plan.superseded.push(first);
+    else plan[kind] = first;
   }
-  const factor = FORTUNE.protect.find((p) => p.price === protect?.price)?.factor ?? 1;
-  good.chance = Math.min(FORTUNE.cap, good.chance);
-  bad.chance = Math.min(FORTUNE.cap, bad.chance * factor);
-  return { good, bad, applied, superseded };
+  return plan;
 }
 
-export function sizeFrom(s: Sizes, u: number): EventTier {
-  const x = u * (s.minor + s.moderate + s.major);
-  return x < s.minor ? "minor" : x < s.minor + s.moderate ? "moderate" : "major";
-}
+const odds = (s: Sizes): [EventTier, number][] => [["minor", s.minor / 100], ["moderate", s.moderate / 100], ["major", s.major / 100]];
 
-/** What a fortune roll may hit: never an owner's or the fans' standing (it could get a GM fired). */
-const CATEGORIES = ["availability", "ratings", "cap"] as const;
-/** Fortune events sit beside the ordinary ones, in slots the count die never reaches. */
-export const FORTUNE_SLOT = { good: 11, bad: 21 } as const;
+/** The tilt on each of a team's events. A tier that covers one event picks it with its own hidden draw. */
+export function tiltsFor(plan: Plan, pick: (kind: "boost" | "jinx", count: number) => number): TeamTilts | undefined {
+  if (!plan.boost && !plan.jinx && !plan.protect) return undefined;
+  const protect = FORTUNE.protect.find((p) => p.price === plan.protect?.price)?.add ?? 0;
+  return (slot, count) => {
+    const on = (kind: "boost" | "jinx"): Tier | undefined => {
+      const t = plan[kind] && tierOf(plan[kind]!.price);
+      return t && (t.all || slot === pick(kind, count)) ? t : undefined;
+    };
+    const boost = on("boost");
+    const jinx = on("jinx");
+    if (!boost && !jinx && !protect) return undefined;
+    return {
+      delta: (boost?.add ?? 0) - (jinx?.jinxAdd ?? 0) + protect,
+      ...(boost ? { goodSizes: odds(boost.sizes) } : {}),
+      ...(jinx ? { badSizes: odds(jinx.sizes) } : {}),
+    };
+  };
+}
 
 let provider: ((season: number) => readonly FortunePurchase[] | null) | null = null;
 /** Installed by the server. Null (from the call, or no provider) means this league has no fortune shop. */
@@ -147,55 +139,39 @@ export const shieldedAt = (state: LeagueState, season: number, window: FortuneWi
   !!state.randomEvents?.fortune?.[previousKey(season, window)]?.[team]?.jinxLanded;
 
 /**
- * Roll the fortune of every team for this checkpoint, once. Does nothing outside the two windows, without a shop, or a second
- * time. Call right after the checkpoint's ordinary events (`runCheckpointOnEntry`) and before the block is simulated.
+ * The checkpoint's random events, tilted by what was bought, and the record of which purchases took part. Without a shop, outside
+ * the two windows or a second time it is exactly `rollCheckpointEvents`. Call where the stage entry's events are rolled.
  */
-export function rollFortune(state: LeagueState, checkpoint: EventCheckpoint | null): void {
-  if (checkpoint !== "preseason" && checkpoint !== "deadline") return;
+export function rollEventsWithFortune(state: LeagueState, from: string, to: string): EventCheckpoint | null {
+  const cp = checkpointOnEntry(from, to);
+  if (!cp) return null;
   const season = state.season;
-  const bought = provider?.(season);
-  if (!bought || engineOf(state) === "mock") return;
-  const re = (state.randomEvents ??= emptyRandomEvents());
-  const key = checkpointKey(season, checkpoint);
-  if (re.fortune?.[key]) return;
-  const out: NonNullable<typeof re.fortune>[string] = {};
-  const rolls = (re.rolls[key] ??= {});
-  for (const team of Object.keys(state.teams).sort()) {
-    const tilt = tiltFor(
-      bought.filter((p) => p.window === checkpoint && p.target === team),
-      shieldedAt(state, season, checkpoint, team),
-    );
-    const squad = Object.values(state.players).filter((p) => p.nfl_team === team && !p.retired && !p.free_agent);
-    const events: RandomEvent[] = [];
-    let jinxLanded = false;
-    const nothingCanHappen = new Set<"good" | "bad">();
-    for (const [name, sign] of [["good", 1], ["bad", -1]] as const) {
-      const odds = tilt[name];
-      // asked before the die, so a purchase that could not land is refunded whether or not its roll would have hit
-      // (e.g. the hooded figure has already hit this team, so nothing bad can). A probe: it applies and draws nothing shared.
-      if (!drawEvent(state, season, checkpoint, team, FORTUNE_SLOT[name], squad, { sign, tier: "minor", categories: CATEGORIES })) nothingCanHappen.add(name);
-      for (let k = 0; k < odds.rolls; k++) {
-        const die = streamFor(state, season, checkpoint, team, `fortune-${name}-${k}`);
-        if (die() >= odds.chance) continue;
-        const e = drawEvent(state, season, checkpoint, team, FORTUNE_SLOT[name] + k, squad, { sign, tier: sizeFrom(odds.sizes, die()), categories: CATEGORIES });
-        if (!e) continue;
-        events.push(e);
-        applyEvent(state, e);
-        if (sign === -1 && tilt.applied.some((p) => p.kind === "jinx")) jinxLanded = true;
-      }
-    }
-    if (events.length) {
-      const roll = (rolls[team] ??= { teamCode: team, countRoll: 0, count: 0, events: [] });
-      roll.events = [...roll.events, ...events];
-    }
-    const wasted = (p: FortunePurchase): boolean =>
-      p.kind === "boost" ? nothingCanHappen.has("good") : p.kind === "raise" ? nothingCanHappen.size === 2 : nothingCanHappen.has("bad");
-    tilt.superseded.push(...tilt.applied.filter(wasted));
-    tilt.applied = tilt.applied.filter((p) => !wasted(p));
-    if (tilt.applied.length || tilt.superseded.length) {
-      const applied: FortuneApplied[] = tilt.applied.map((p) => ({ id: p.id, kind: p.kind, buyer: p.buyer, price: p.price }));
-      out[team] = { applied, superseded: tilt.superseded.map((p) => p.id), jinxLanded };
-    }
+  const bought = cp === "season" ? null : provider?.(season);
+  if (!bought || cp === "season" || eventFrequencyOf(state) === "off" || checkpointRolled(state, season, cp)) {
+    rollCheckpointEvents(state, cp);
+    return cp;
   }
-  (re.fortune ??= {})[key] = out;
+  const plans = new Map<string, Plan>();
+  for (const team of Object.keys(state.teams)) {
+    const own = bought.filter((p) => p.window === cp && p.target === team);
+    if (own.length) plans.set(team, planFor(own, shieldedAt(state, season, cp, team), figureHitThisSeason(state, team)));
+  }
+  const rolls = rollCheckpointEvents(state, cp, (team) => {
+    const plan = plans.get(team);
+    return plan && tiltsFor(plan, (kind, count) => 1 + Math.floor(streamFor(state, season, cp, team, `tilt-pick-${kind}`)() * count));
+  });
+  const out: NonNullable<NonNullable<LeagueState["randomEvents"]>["fortune"]>[string] = {};
+  for (const [team, plan] of [...plans].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    let used = [plan.boost, plan.jinx, plan.protect].filter((p): p is FortunePurchase => !!p);
+    const superseded = [...plan.superseded];
+    // no event this time (only the Low setting can give none): everything bought on the team goes back
+    if (!rolls[team]?.events.length) {
+      superseded.push(...used);
+      used = [];
+    }
+    const applied: FortuneApplied[] = used.map((p) => ({ id: p.id, kind: p.kind, buyer: p.buyer, price: p.price }));
+    out[team] = { applied, superseded: superseded.map((p) => p.id), jinxLanded: used.some((p) => p.kind === "jinx") };
+  }
+  (state.randomEvents!.fortune ??= {})[checkpointKey(season, cp)] = out;
+  return cp;
 }

@@ -261,7 +261,7 @@ describe("the reader against the wallet", () => {
     expect((await bal(U.a))!.available).toBe(START + 58);
     expect((await bal(U.b))!.available).toBe(START + 14);
     const pinned = (await pool.query(`SELECT rule_version, formula_version, competition_size, competition_format FROM reward_entitlements WHERE league_id=$1 AND user_id=$2`, [LEAGUE, U.a])).rows[0];
-    expect(pinned).toMatchObject({ rule_version: "fantasy-playtest-v2-set-lineup", formula_version: "equal-area-v1", competition_size: 4, competition_format: "fantasy-comp-1" });
+    expect(pinned).toMatchObject({ rule_version: "fantasy-playtest-v2", formula_version: "equal-area-v1", competition_size: 4, competition_format: "fantasy-comp-1" });
     // a correction restates the whole competition: U.a moves 2nd -> 1st (142), the AI 2nd, U.b stays 3rd: only +84 posts for U.a, nothing for U.b
     const r2 = comp(4, { 1: ["ta", user(U.a), true], 3: ["tb", user(U.b), true], 2: ["tai", { kind: "ai" }, null] }, 2);
     events.push(ev("season.revised", r2));

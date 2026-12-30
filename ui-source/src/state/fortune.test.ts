@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { LeagueState } from "@/domain";
 
-import { FORTUNE, pricesFor, rollFortune, setFortuneProvider, tiltFor, type FortuneKind, type FortunePurchase } from "./fortune";
+import { FORTUNE, planFor, pricesFor, rollEventsWithFortune, setFortuneProvider, tierOf, tiltsFor, type FortuneKind, type FortunePurchase } from "./fortune";
 import { setHiddenDrawProvider } from "./hiddenDraws";
-import { redactRandomEventsFor } from "./randomEvents";
+import { BASE_WEIGHTS, redactRandomEventsFor, rollCheckpointEvents, TILT_LIMITS, tiltWedges, wedgesFor } from "./randomEvents";
 import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "./seed";
 
 let seq = 0;
@@ -15,78 +15,118 @@ afterEach(() => {
   setHiddenDrawProvider(null);
 });
 
-describe("the odds a purchase buys", () => {
-  it("is the base without a purchase, and never above the cap with any combination", () => {
-    expect(tiltFor([], false).good).toEqual({ chance: 0.15, sizes: FORTUNE.base.sizes, rolls: 1 });
-    const prices = [undefined, ...pricesFor("boost")];
-    for (const b of prices) for (const j of [undefined, ...pricesFor("jinx")]) for (const pr of [undefined, 100, 300]) for (const r of [false, true]) {
-      const t = tiltFor([...(b ? [buy("boost", b)] : []), ...(j ? [buy("jinx", j, "KC", "GB")] : []), ...(pr ? [buy("protect", pr)] : []), ...(r ? [buy("raise", 50)] : [])], false);
-      for (const o of [t.good, t.bad]) {
-        expect(o.chance).toBeLessThanOrEqual(FORTUNE.cap);
-        expect(o.sizes.minor + o.sizes.moderate + o.sizes.major).toBe(100);
+const league = (frequency: "off" | "low" | "medium" | "high" = "medium"): LeagueState => {
+  const s = createLeague(7, { ...DEFAULT_CONFIG, humanGmCount: 1, eventFrequency: frequency });
+  fillRosterGaps(s);
+  s.gms.find((g) => g.isHuman)!.teamCode = "KC";
+  s.stage = "regularSeason";
+  return s;
+};
+const secret = (salt: number) => setHiddenDrawProvider((label) => [...`${salt}|${label}`].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193), 0x811c9dc5) >>> 0);
+const KEY = (s: LeagueState) => `${s.season}|preseason`;
+const roll = (s: LeagueState) => rollEventsWithFortune(s, "preseason", "regularSeason");
+
+const goodShare = (list: { sign: number; weight: number }[]) => list.filter((w) => w.sign === 1).reduce((a, w) => a + w.weight, 0) / list.reduce((a, w) => a + w.weight, 0);
+
+describe("the tilt", () => {
+  it("moves the chance of a good event by what was bought, within the limits, and never touches owner or fans", () => {
+    const open = wedgesFor("preseason", 2);
+    const base = goodShare(open);
+    for (const delta of [-0.24, -0.21, -0.06, 0.05, 0.21, 0.26, 0.41, -0.5]) {
+      const tilted = tiltWedges(open, delta);
+      expect(goodShare(tilted)).toBeCloseTo(Math.max(TILT_LIMITS.floor, Math.min(TILT_LIMITS.cap, base + delta)), 6);
+      const total = tilted.reduce((a, w) => a + w.weight, 0);
+      for (const category of ["owner", "fans"] as const) {
+        for (const w of tilted.filter((x) => x.category === category)) expect(w.weight / total).toBeCloseTo(open.find((x) => x.category === category && x.sign === w.sign)!.weight / open.reduce((a, x) => a + x.weight, 0), 9);
       }
     }
+    expect(Object.keys(BASE_WEIGHTS)).toContain("owner");
   });
-  it("protect halves or quarters the bad chance, after the jinx", () => {
-    expect(tiltFor([buy("protect", 100)], false).bad.chance).toBeCloseTo(0.075);
-    expect(tiltFor([buy("jinx", 1000, "KC", "GB"), buy("protect", 300)], false).bad.chance).toBeCloseTo(0.1875);
-  });
-  it("raise moves odds to severe, and is refunded where everything is severe already", () => {
-    expect(tiltFor([buy("boost", 750), buy("raise", 50)], false).good.sizes).toEqual({ minor: 0, moderate: 5, major: 95 });
-    const all = tiltFor([buy("boost", 1000), buy("jinx", 1000, "KC", "GB"), buy("raise", 50)], false);
-    expect(all.superseded.map((p) => p.kind)).toEqual(["raise"]);
-  });
-  it("only the dearer of two jinxes counts, and a shielded team takes none", () => {
+  it("counts only the dearer of two jinxes, and gives no tilt to a shielded or already-hit team", () => {
     const small = buy("jinx", 100, "KC", "GB");
     const big = buy("jinx", 500, "KC", "NE");
-    const t = tiltFor([small, big], false);
-    expect(t.applied).toEqual([big]);
-    expect(t.superseded).toEqual([small]);
-    const s = tiltFor([big], true);
-    expect(s.applied).toEqual([]);
-    expect(s.bad.chance).toBe(0.15);
+    expect(planFor([small, big], false, false)).toMatchObject({ jinx: big, superseded: [small] });
+    expect(planFor([big], true, false)).toEqual({ superseded: [big] });
+    const protect = buy("protect", 100);
+    expect(planFor([big, protect], false, true)).toEqual({ superseded: [big, protect] });
+    expect(tiltsFor(planFor([], false, false), () => 1)).toBeUndefined();
+  });
+  it("tilts one event or all of them, as the tier says", () => {
+    const one = tiltsFor(planFor([buy("boost", 250)], false, false), () => 2)!;
+    expect([one(1, 3), one(2, 3)?.delta, one(3, 3)]).toEqual([undefined, 0.21, undefined]);
+    const all = tiltsFor(planFor([buy("boost", 750), buy("jinx", 750, "KC", "GB"), buy("protect", 100)], false, false), () => 1)!;
+    expect(all(3, 3)!.delta).toBeCloseTo(0.26 - 0.24 + 0.05);
+    expect(tierOf(550)!.price).toBe(1100);
+    expect(pricesFor("jinx")).not.toContain(1100);
+    expect(FORTUNE.ladder.map((t) => t.price)).toEqual([100, 250, 500, 750, 1100]);
   });
 });
 
 describe("the roll", () => {
-  const league = (): LeagueState => {
-    const s = createLeague(7, { ...DEFAULT_CONFIG, humanGmCount: 1 });
-    fillRosterGaps(s);
-    s.gms.find((g) => g.isHuman)!.teamCode = "KC";
-    s.stage = "regularSeason";
-    return s;
-  };
-  const secret = (salt: number) => setHiddenDrawProvider((label) => [...`${salt}|${label}`].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193), 0x811c9dc5) >>> 0);
-
-  it("does nothing without a shop", () => {
-    const s = league();
-    rollFortune(s, "preseason");
-    expect(s.randomEvents?.fortune).toBeUndefined();
+  it("with nothing bought is byte for byte the ordinary events, and a purchase changes only its target's", () => {
+    for (let salt = 0; salt < 12; salt++) {
+      secret(salt);
+      const frequency = (["low", "medium", "high"] as const)[salt % 3]!;
+      const plain = league(frequency);
+      rollCheckpointEvents(plain, "preseason");
+      const empty = league(frequency);
+      setFortuneProvider(() => []);
+      roll(empty);
+      expect(JSON.stringify(empty.randomEvents!.rolls)).toBe(JSON.stringify(plain.randomEvents!.rolls));
+      expect(JSON.stringify(empty.players)).toBe(JSON.stringify(plain.players));
+      const bought = league(frequency);
+      setFortuneProvider(() => [buy("boost", 750), buy("jinx", 750, "GB", "KC")]);
+      roll(bought);
+      for (const team of Object.keys(bought.teams)) {
+        const [a, b] = [bought.randomEvents!.rolls[KEY(bought)]![team]!, plain.randomEvents!.rolls[KEY(plain)]![team]!];
+        expect([a.countRoll, a.count]).toEqual([b.countRoll, b.count]);
+        if (team !== "KC" && team !== "GB") expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+      }
+      setFortuneProvider(null);
+    }
   });
 
-  it("runs once, lands about as often as the odds say, and never touches owner or fan standing", () => {
-    let boosted = 0;
-    let base = 0;
-    let n = 0;
-    for (let salt = 0; salt < 40; salt++) {
+  it("runs once, and a tilted team's events are good about as often as bought", () => {
+    let good = 0;
+    let all = 0;
+    for (let salt = 0; salt < 80; salt++) {
       secret(salt);
-      const s = league();
-      setFortuneProvider(() => [buy("boost", 500)]);
-      rollFortune(s, "preseason");
+      const s = league("high");
+      setFortuneProvider(() => [buy("boost", 750)]);
+      roll(s);
       const once = JSON.stringify(s.randomEvents);
-      rollFortune(s, "preseason");
+      roll(s);
       expect(JSON.stringify(s.randomEvents)).toBe(once);
-      for (const [team, roll] of Object.entries(s.randomEvents!.rolls[`${s.season}|preseason`]!)) {
-        for (const e of roll.events) expect(["availability", "ratings", "cap"]).toContain(e.category);
-        const good = roll.events.some((e) => e.sign === 1);
-        if (team === "KC") boosted += good ? 1 : 0;
-        else base += good ? 1 : 0;
-      }
-      n++;
+      const events = s.randomEvents!.rolls[KEY(s)]!["KC"]!.events;
+      good += events.filter((e) => e.sign === 1).length;
+      all += events.length;
     }
-    expect(boosted / n).toBeGreaterThan(0.55);
-    expect(base / (n * 31)).toBeGreaterThan(0.11);
-    expect(base / (n * 31)).toBeLessThan(0.19);
+    expect(good / all).toBeGreaterThan(0.64);
+    expect(good / all).toBeLessThan(0.76);
+  });
+
+  it("draws nothing and records nothing with events Off", () => {
+    secret(2);
+    const s = league("off");
+    setFortuneProvider(() => [buy("boost", 500)]);
+    roll(s);
+    expect(s.randomEvents!.rolls[KEY(s)]).toEqual({});
+    expect(s.randomEvents!.fortune).toBeUndefined();
+  });
+
+  it("returns everything bought on a team that draws no event", () => {
+    let checked = 0;
+    for (let salt = 0; salt < 30 && !checked; salt++) {
+      secret(salt);
+      const s = league("low");
+      const b = buy("boost", 500);
+      setFortuneProvider(() => [b]);
+      roll(s);
+      if (s.randomEvents!.rolls[KEY(s)]!["KC"]!.events.length) continue;
+      expect(s.randomEvents!.fortune![KEY(s)]!["KC"]).toEqual({ applied: [], superseded: [b.id], jinxLanded: false });
+      checked++;
+    }
+    expect(checked).toBe(1);
   });
 
   it("supersedes (so refunds) a jinx that could not land: the hooded figure already hit that team", () => {
@@ -94,39 +134,24 @@ describe("the roll", () => {
     const s = league();
     const hit = { resolved: true, branch: "negative", outcome: { targetTeam: "GB" } };
     s.hoodedFigure = { ...s.hoodedFigure, unavailable: [], encountersBySeason: { [s.season - 1]: { x: hit } } } as unknown as LeagueState["hoodedFigure"];
-    const jinx = buy("jinx", 1000, "GB", "KC");
+    const jinx = buy("jinx", 750, "GB", "KC");
     setFortuneProvider(() => [jinx]);
-    rollFortune(s, "preseason");
-    const gb = s.randomEvents!.fortune![`${s.season}|preseason`]!["GB"]!;
-    expect(gb.applied).toEqual([]);
-    expect(gb.superseded).toEqual([jinx.id]);
-  });
-
-  it("buying can only add to a team's luck: a roll that hit at the base odds still hits", () => {
-    for (let salt = 0; salt < 20; salt++) {
-      secret(salt);
-      const hit = (bought: FortunePurchase[]) => {
-        const s = league();
-        setFortuneProvider(() => bought);
-        rollFortune(s, "preseason");
-        return !!s.randomEvents!.rolls[`${s.season}|preseason`]!["KC"]?.events.some((e) => e.sign === 1);
-      };
-      if (hit([])) expect(hit([buy("boost", 100)])).toBe(true);
-    }
+    roll(s);
+    expect(s.randomEvents!.fortune![KEY(s)]!["GB"]).toEqual({ applied: [], superseded: [jinx.id], jinxLanded: false });
   });
 
   it("says who bought what only once the roll is revealed, and never who was not used", () => {
     secret(3);
     const s = league();
-    setFortuneProvider(() => [buy("jinx", 1000, "KC", "GB"), buy("jinx", 100, "KC", "NE")]);
-    rollFortune(s, "preseason");
+    setFortuneProvider(() => [buy("jinx", 750, "KC", "GB"), buy("jinx", 100, "KC", "NE")]);
+    roll(s);
     const hidden = structuredClone(s);
     redactRandomEventsFor(hidden, "x", "KC", () => 0);
     expect(hidden.randomEvents!.fortune).toEqual({});
     expect(JSON.stringify(hidden)).not.toContain('"buyer"');
     const seen = structuredClone(s);
     redactRandomEventsFor(seen, "x", "KC", () => 99);
-    const kc = seen.randomEvents!.fortune![`${s.season}|preseason`]!["KC"]!;
+    const kc = seen.randomEvents!.fortune![KEY(s)]!["KC"]!;
     expect(kc.applied.map((a) => a.buyer)).toEqual(["GB"]);
     expect(kc.superseded).toEqual([]);
   });

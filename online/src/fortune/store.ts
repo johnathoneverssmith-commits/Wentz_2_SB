@@ -11,7 +11,7 @@ import type pg from "pg";
 
 import type { LeagueState } from "@/domain";
 import { setFortuneProvider, type FortunePurchase } from "@/state/fortune.ts";
-import { checkpointRevealedFor, checkpointRolled } from "@/state/randomEvents.ts";
+import { checkpointRevealedFor, checkpointRolled, eventFrequencyOf } from "@/state/randomEvents.ts";
 import { revealedWeek } from "@/state/reveal.ts";
 
 import * as wallet from "../economy/ledger.js";
@@ -38,7 +38,7 @@ export const spendKey = (id: string): string => `fortune:${id}`;
 /**
  * Gives back what is owed, in the caller's transaction. It asks neither switch: points spent while the shop was on come back
  * even after it is turned off. Owed: a purchase whose roll has gone by without it, one the roll did not use (only once the
- * buyer has seen that roll, so the refund says nothing early), and with `shopClosed`, every purchase still open.
+ * buyer has seen that roll, so the refund says nothing early), and with `shopClosed` (or random events Off), every purchase still open.
  */
 export async function refundDue(c: pg.PoolClient, leagueId: string, state: LeagueState, shopClosed = false): Promise<void> {
   const rows = (
@@ -49,11 +49,12 @@ export async function refundDue(c: pg.PoolClient, leagueId: string, state: Leagu
       [leagueId],
     )
   ).rows;
+  const closed = shopClosed || eventFrequencyOf(state) === "off";
   for (const p of rows) {
     const seen = (gm: string) => checkpointRevealedFor(state, gm, p.season, p.win, (phase) => revealedWeek(state, gm, phase));
     const due =
       p.status === "open"
-        ? shopClosed || p.season < state.season || checkpointRolled(state, p.season, p.win)
+        ? closed || p.season < state.season || checkpointRolled(state, p.season, p.win)
         : // a buyer who has left the league has nothing to be told early
           p.gm_id === null || seen(p.gm_id);
     if (!due) continue;

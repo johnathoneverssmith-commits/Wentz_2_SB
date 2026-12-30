@@ -76,8 +76,8 @@ import { applyRosterRepair, authorizeRosterRepair, type RepairCheckpoint } from 
 import { describeRepair, runRepairCheckpoint } from "@/state/rosterRepair.ts";
 import { openTrainingCamp, runCpuTrainingCamps } from "@/state/trainingCamp.ts";
 import { clearInjuries, healOneWeek } from "@/state/injuries.ts";
-import { rolloverRandomEvents, runCheckpointOnEntry } from "@/state/randomEvents.ts";
-import { rollFortune } from "@/state/fortune.ts";
+import { rolloverRandomEvents } from "@/state/randomEvents.ts";
+import { rollEventsWithFortune } from "@/state/fortune.ts";
 import { ensureHoodedFigureEncounters, hoodedFigureEncounterFor } from "@/state/hoodedFigure.ts";
 import { ensureDraftPicks, forgetSpentPicks } from "@/state/draftPicks.ts";
 import { applySeasonAging, forgetOldRetirees, pruneFreeAgentMarket } from "@/state/seed.ts";
@@ -586,7 +586,7 @@ export function onStageEntered(state: LeagueState, from?: string): void {
   // before the block it affects is simulated (`runOrDefer` below, and the worker it hands to, see
   // the state this leaves). Stored, so a retry, a duplicate request or a restart that replays this
   // entry reads the same events back. Rosters are final here: camp cuts ran when the preseason opened.
-  if (from) rollFortune(state, runCheckpointOnEntry(state, from, state.stage)); // the fortune shop's roll, where the league has one
+  if (from) rollEventsWithFortune(state, from, state.stage); // the checkpoint's random events, tilted by the fortune shop where there is one
   // leaving setup in a humans-only league: the league becomes the claimed
   // teams plus the fewest CPU teams that make it even (and at least four),
   // before the draft builds anyone's roster — the same step the local store

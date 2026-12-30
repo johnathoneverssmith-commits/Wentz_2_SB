@@ -9,30 +9,29 @@ import "./fortune-shop.css";
 import { useMotionLevel } from "@/motion/level";
 import type { ShopKind, ShopPurchase, ShopView } from "@/sim/OnlineLeagueClient";
 import { eventEffect, eventLine } from "@/state/eventNarrative";
-import { FORTUNE, FORTUNE_KINDS, FORTUNE_SLOT, pricesFor } from "@/state/fortune";
+import { FORTUNE, FORTUNE_KINDS, pricesFor, tierOf } from "@/state/fortune";
+import { TILT_LIMITS } from "@/state/randomEvents";
 import { onlineSession } from "@/state/online";
 import { useStore } from "@/state/store";
 
 const label = (c: string) => TEAMS_BY_CODE[c]?.label ?? c;
 const WINDOW = { preseason: "end of preseason", deadline: "trade deadline" } as const;
 const KIND: Record<ShopKind, { name: string; does: string }> = {
-  boost: { name: "Boost", does: "Better odds of good luck for your own team." },
-  jinx: { name: "Jinx", does: "Better odds of bad luck for another team. You can't bet on that team for the rest of the season." },
-  protect: { name: "Protect", does: "Lower odds of bad luck for your own team." },
-  raise: { name: "Raise the stakes", does: "Makes a severe result more likely, good or bad." },
+  boost: { name: "Boost", does: "Makes your own team's random events more likely to be good." },
+  jinx: { name: "Jinx", does: "Makes another team's random events more likely to be bad. You can't bet on that team for the rest of the season." },
+  protect: { name: "Protect", does: "Makes every one of your team's random events a little more likely to be good." },
 };
 
-const pct = (x: number) => `${Math.round(x * 100)}%`;
+const points = (x: number) => Math.round(x * 100);
 
-/** What a price buys, from the one table the server rolls with. */
+/** What a price buys, from the one table the server draws with. */
 function describe(kind: ShopKind, price: number): string {
-  if (kind === "protect") {
-    const f = FORTUNE.protect.find((p) => p.price === price)!.factor;
-    return `${f === 0.5 ? "halves" : "quarters"} your bad-luck chance`;
-  }
-  if (kind === "raise") return `moves ${FORTUNE.raise.points} points of size odds to severe`;
-  const t = FORTUNE.ladder.find((x) => x.price === price)!;
-  return `${t.rolls > 1 ? `${t.rolls} rolls at ` : ""}${pct(t.chance)} chance: minor ${t.sizes.minor}%, moderate ${t.sizes.moderate}%, severe ${t.sizes.major}%`;
+  if (kind === "protect") return `adds ${points(FORTUNE.protect.find((p) => p.price === price)!.add)} points to the chance that each of your events is good`;
+  const t = tierOf(price)!;
+  const side = kind === "boost" ? "good" : "bad";
+  const which = t.all ? "every event" : "one event";
+  const when = t.windows > 1 ? " at both of this season's rolls" : "";
+  return `adds ${points(kind === "boost" ? t.add : t.jinxAdd)} points to the chance that ${which} is ${side}${when}; a ${side} one is minor ${t.sizes.minor}%, moderate ${t.sizes.moderate}%, severe ${t.sizes.major}%`;
 }
 
 /** A die that tumbles and lands on a sealed card. It is theatre: nothing has been drawn when it plays, and it never shows a result. */
@@ -95,7 +94,7 @@ export function FortuneShop() {
   const own = view?.ownTeam ?? session.teamCode;
   const ownOnly = kind === "boost" || kind === "protect";
   const others = (view?.teams ?? []).filter((t) => t !== own);
-  const aim = ownOnly ? own : kind === "jinx" ? (others.includes(target) ? target : (others[0] ?? "")) : target || own;
+  const aim = ownOnly ? own : others.includes(target) ? target : (others[0] ?? "");
 
   const pick = (k: ShopKind) => {
     setKind(k);
@@ -105,7 +104,7 @@ export function FortuneShop() {
 
   const buy = async () => {
     if (!view?.window) return;
-    if (!confirm(`Spend ${price} points on ${KIND[kind].name} (${label(aim)})? There is no refund if the roll misses.`)) return;
+    if (!confirm(`Spend ${price} points on ${KIND[kind].name} (${label(aim)})? It tilts the odds; it does not guarantee a result.`)) return;
     setBusy(true);
     setError(null);
     key.current ??= crypto.randomUUID();
@@ -125,11 +124,11 @@ export function FortuneShop() {
   /** what a revealed roll did to a team, and who tilted it: read from the league document, which holds only what has been revealed */
   const outcome = (p: ShopPurchase) => {
     const k = `${p.season}|${p.window}`;
-    const events = (state.randomEvents?.rolls[k]?.[p.target]?.events ?? []).filter((e) => e.slot >= FORTUNE_SLOT.good);
-    return events.length ? events.map((e) => `${eventLine(state, e)} (${eventEffect(e)})`).join(" ") : "Nothing happened.";
+    const events = state.randomEvents?.rolls[k]?.[p.target]?.events ?? [];
+    return events.length ? `Their events at that roll: ${events.map((e) => `${eventLine(state, e)} (${eventEffect(e)})`).join(" ")}` : "No events.";
   };
   const aimedAtMe = Object.entries(state.randomEvents?.fortune ?? {}).flatMap(([k, teams]) =>
-    (teams[own]?.applied ?? []).filter((a) => a.kind === "jinx" || (a.kind === "raise" && a.buyer !== own)).map((a) => ({ k, ...a })),
+    (teams[own]?.applied ?? []).filter((a) => a.kind === "jinx").map((a) => ({ k, ...a })),
   );
 
   const sealed = view?.purchases.filter((p) => p.status === "sealed") ?? [];
@@ -139,7 +138,7 @@ export function FortuneShop() {
     <GdPage code={own} className="fortune-shop">
       <GameDayMasthead code={own} title="Fortune shop" heading="Fortune Shop" sub="Points only. You buy odds, never a result." compact />
       {error && <p role="alert" className="shop-error">{error}</p>}
-      {view && !view.on && <p className="shop-note">The fortune shop is not open in this league.</p>}
+      {view && !view.on && <p className="shop-note">{view.why ?? "The fortune shop is not open in this league."}</p>}
       {view?.on && (
         <>
           <p><strong>Points:</strong> {view.balance ?? "your starting balance"} · {view.window ? `Open for the ${WINDOW[view.window]} roll.` : "Closed until the next fortune roll opens."}</p>
@@ -156,7 +155,7 @@ export function FortuneShop() {
                 <label>
                   Team{" "}
                   <select value={aim} onChange={(e) => setTarget(e.target.value)}>
-                    {(kind === "raise" ? view.teams : others).map((t) => <option key={t} value={t}>{label(t)}</option>)}
+                    {others.map((t) => <option key={t} value={t}>{label(t)}</option>)}
                   </select>
                 </label>
               )}
@@ -165,7 +164,7 @@ export function FortuneShop() {
                   <button key={n} type="button" className="gd-btn" aria-pressed={price === n} onClick={() => setPrice(n)}>{n} points</button>
                 ))}
               </p>
-              <p className="shop-note">{describe(kind, price)}. Without a purchase each roll is {pct(FORTUNE.base.chance)} good and {pct(FORTUNE.base.chance)} bad; no chance ever passes {pct(FORTUNE.cap)}.</p>
+              <p className="shop-note">This {describe(kind, price)}. It tilts the events the league draws anyway and never adds one; no chance goes below {points(TILT_LIMITS.floor)}% or above {points(TILT_LIMITS.cap)}%.</p>
               <button type="button" className="gd-btn gd-go" disabled={busy || !aim || (view.balance !== null && view.balance < price)} onClick={() => void buy()}>
                 Buy for {price} points
               </button>

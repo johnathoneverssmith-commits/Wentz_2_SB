@@ -31,7 +31,7 @@ beforeAll(async () => {
   leagueId = (await createOnlineLeague(users[0]!, { name: "Fortune", humanSlots: 3, sideGames: { betting: false, fantasy: false } })).leagueId;
   for (let i = 0; i < 3; i++) await claimTeam(leagueId, users[i]!, teams[i]!);
   await withLeague(leagueId, async ({ state }) => {
-    state.config = { ...state.config, leagueFormat: "humansOnly", humanGmCount: 3 };
+    state.config = { ...state.config, leagueFormat: "humansOnly", humanGmCount: 3, eventFrequency: "medium" };
     formHumansOnlyLeague(state);
     fillRosterGaps(state);
     state.stage = "preseason";
@@ -84,23 +84,23 @@ describe("the fortune shop", () => {
   it("charges once however often the same purchase is sent, moves no league version and says nothing about the outcome", async () => {
     if (!reachable) return;
     const before = (await readLeague(leagueId))!.version;
-    const sent = await Promise.all([0, 1, 2, 3].map(() => buy(leagueId, users[0]!, req("boost", 300, "GB", "boost-1"))));
+    const sent = await Promise.all([0, 1, 2, 3].map(() => buy(leagueId, users[0]!, req("boost", 250, "GB", "boost-1"))));
     expect(new Set(sent.map((r) => r.purchase.id)).size).toBe(1);
-    expect(await balance(users[0]!)).toBe(300);
+    expect(await balance(users[0]!)).toBe(350);
     expect((await readLeague(leagueId))!.version).toBe(before);
     await expect(buy(leagueId, users[0]!, req("boost", 100, "GB", "boost-2"))).rejects.toThrow(/already bought/);
     await expect(buy(leagueId, users[0]!, req("boost", 100, "KC", "x"))).rejects.toThrow(/own team/);
     await expect(buy(leagueId, users[0]!, req("jinx", 2000, "KC", "x"))).rejects.toThrow(/sells/);
     await expect(buy(leagueId, users[0]!, req("jinx", 500, "KC", "x"))).rejects.toThrow(/enough/);
     const view = await shopView(leagueId, users[0]!);
-    expect(view.purchases).toMatchObject([{ kind: "boost", price: 300, status: "sealed" }]);
+    expect(view.purchases).toMatchObject([{ kind: "boost", price: 250, status: "sealed" }]);
     expect((await shopView(leagueId, users[1]!)).purchases).toEqual([]);
   });
 
   it("a jinx bars the buyer from betting on the target, and a second buyer of the same target is not told", async () => {
     if (!reachable) return;
     await buy(leagueId, users[1]!, req("jinx", 100, "GB", "j1"));
-    await buy(leagueId, users[2]!, req("jinx", 300, "GB", "j2"));
+    await buy(leagueId, users[2]!, req("jinx", 250, "GB", "j2"));
     const ex = await pool.query(`SELECT user_id, relation FROM betting_team_exclusions WHERE league_id = $1 AND team_code = 'GB' ORDER BY user_id`, [leagueId]);
     expect(ex.rows).toEqual([{ user_id: users[1], relation: "against" }, { user_id: users[2], relation: "against" }]);
   });
@@ -112,9 +112,9 @@ describe("the fortune shop", () => {
     const s = loaded.state;
     expect(s.stage).toBe("regularSeason");
     const gb = s.randomEvents!.fortune![`${s.season}|preseason`]!["GB"]!;
-    expect(gb.applied.map((a) => [a.kind, a.buyer, a.price]).sort()).toEqual([["boost", "GB", 300], ["jinx", "PIT", 300]]);
+    expect(gb.applied.map((a) => [a.kind, a.buyer, a.price]).sort()).toEqual([["boost", "GB", 250], ["jinx", "PIT", 250]]);
     const rows = await pool.query(`SELECT kind, price, status FROM fortune_purchases WHERE league_id = $1 ORDER BY seq`, [leagueId]);
-    expect(rows.rows).toEqual([{ kind: "boost", price: 300, status: "applied" }, { kind: "jinx", price: 100, status: "superseded" }, { kind: "jinx", price: 300, status: "applied" }]);
+    expect(rows.rows).toEqual([{ kind: "boost", price: 250, status: "applied" }, { kind: "jinx", price: 100, status: "superseded" }, { kind: "jinx", price: 250, status: "applied" }]);
     // nobody has watched the preseason: nothing is told and nothing is refunded
     const copy = structuredClone(s);
     redactRandomEventsFor(copy, "nobody", "KC", () => 0);
@@ -151,7 +151,7 @@ describe("the fortune shop", () => {
     expect(await balance(users[0]!)).toBe(had + 100);
   }, 120_000);
 
-  it("refunds what is open when the commissioner switches the shop off, and refuses Raise with an all-severe roll in either order", async () => {
+  it("sells the two-roll boost as two halves, sells nothing with events Off, and refunds what is open when the shop is switched off", async () => {
     if (!reachable) return;
     await withLeague(leagueId, async ({ state }) => {
       state.season += 1;
@@ -160,11 +160,24 @@ describe("the fortune shop", () => {
     });
     await pool.query(`UPDATE points_accounts SET available = available + 2000 WHERE league_id = $1 AND user_id = $2`, [leagueId, users[2]]);
     const had = await balance(users[2]!);
-    await buy(leagueId, users[2]!, req("raise", 50, "PIT", "r1"));
-    await expect(buy(leagueId, users[2]!, req("boost", 1000, "PIT", "b1"))).rejects.toThrow(/all-severe/);
-    await buy(leagueId, users[2]!, req("boost", 100, "PIT", "b2"));
-    await buy(leagueId, users[2]!, req("jinx", 1000, "KC", "j3"));
-    await expect(buy(leagueId, users[2]!, req("raise", 50, "KC", "r2"))).rejects.toThrow(/all-severe/);
+    const first = await buy(leagueId, users[2]!, req("boost", 1100, "PIT", "b1100"));
+    expect(await buy(leagueId, users[2]!, req("boost", 1100, "PIT", "b1100"))).toMatchObject({ replay: true, purchase: { id: first.purchase.id, price: 1100 } });
+    expect(await balance(users[2]!)).toBe(had - 1100);
+    expect((await pool.query(`SELECT win, price FROM fortune_purchases WHERE league_id = $1 AND user_id = $2 AND price = 550 ORDER BY seq`, [leagueId, users[2]])).rows).toEqual([{ win: "preseason", price: 550 }, { win: "deadline", price: 550 }]);
+    await expect(buy(leagueId, users[2]!, req("boost", 100, "PIT", "again"))).rejects.toThrow(/already bought/);
+    await buy(leagueId, users[2]!, req("jinx", 750, "KC", "j3"));
+    const setFrequency = (eventFrequency: "off" | "medium") =>
+      withLeague(leagueId, async ({ state }) => {
+        state.config = { ...state.config, eventFrequency };
+        return { result: null, state, events: [] };
+      });
+    // turning events off refunds what had not been drawn, with that very save, and nothing more can be bought
+    await setFrequency("off");
+    expect(await balance(users[2]!)).toBe(had);
+    await expect(buy(leagueId, users[2]!, req("protect", 100, "PIT", "p-off"))).rejects.toThrow(/random events Off/);
+    expect(await shopView(leagueId, users[2]!)).toMatchObject({ on: false });
+    await setFrequency("medium");
+    await buy(leagueId, users[2]!, req("protect", 300, "PIT", "p1"));
     await setSideGames(leagueId, users[0]!, { fortune: false });
     expect(await balance(users[2]!)).toBe(had);
     expect((await pool.query(`SELECT 1 FROM fortune_purchases WHERE league_id = $1 AND status = 'open'`, [leagueId])).rowCount).toBe(0);
