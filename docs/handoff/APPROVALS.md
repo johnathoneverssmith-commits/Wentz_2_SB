@@ -61,6 +61,9 @@ is the coordinator's adjustment, reported to the owner and not yet confirmed.
 **2026-12-30, to the coordinator:** after a Boost or Jinx the buyer gets a die roll or animation, then waits for the reveal
 at the next checkpoint. (Coordinator's reading: the roll never shows or changes the outcome.)
 
+**2026-12-30, to the coordinator:** "keep working on the betting until they work. betting will be on. need to make it so
+that works". Betting is required for the alpha. Not an approval to merge, deploy or set the production switches.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
