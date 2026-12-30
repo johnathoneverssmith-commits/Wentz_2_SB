@@ -3,7 +3,11 @@
 Build: `master` `45328b7c` (#169, #168, #166 as #171, #167 as #172). Betting stays off (owner). Report only: nothing was
 fixed, merged or changed in production by this check.
 
-## Result: code checks pass; playthrough go/no-go still waits on two things
+## Verdict: GO for the three-GM playthrough, betting off (2026-12-30, 01:04Z)
+
+The sections below "Update" were written before this; both open items are now closed as noted there.
+
+## Code checks
 
 | check | where | result |
 |---|---|---|
@@ -35,4 +39,20 @@ Fantasy is now on for every new league. Untested: Render itself under play, a se
 `/version`: commit `45328b7c`, `referencePlayers` 1987. `/features`: `betting: false`, `fantasy: true`.
 `NODE_OPTIONS` cannot be read from outside; the owner says it was saved and deployed. Open item 2 is closed on that
 basis. Only Agent B's rehearsal (item 1) remains.
+
+## Update, 2026-12-30 01:04Z: Agent B's rehearsal (reported, not verified by me)
+
+Agent B's message: on `45328b7c`, betting unset, capped season (0.1 CPU / 512 MB, heap 256, full pool) took 22 minutes,
+peak 419 MB, no failures; browser pass of 123 screen visits and 13 play-by-plays, no errors. No log or script for this
+run is in the repository (the published driver switches betting on, so this run differed from it). I accept it as a
+report; I did not rerun it.
+
+## Conditions of the GO
+
+1. Keep `BETTING_ENABLED` unset. Keep both server settings.
+2. Treat it as a first live test: 93 MB of memory headroom in the rehearsal, and Render itself, a second season, GMs
+   acting at once and rollback are untested. Expect slow actions on 0.1 CPU (up to 39 s in the earlier rehearsal).
+3. If the server restarts or runs out of memory, or a league cannot advance, stop and report before retrying a fix.
+   `STEP_BLOCKS=off` is not a way out on 0.1 CPU with the full pool.
+4. Do not revert #169 once a league exists: it brings back the fantasy history delete.
 
