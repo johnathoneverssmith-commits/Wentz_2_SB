@@ -64,6 +64,8 @@ at the next checkpoint. (Coordinator's reading: the roll never shows or changes 
 **2026-12-30, to the coordinator:** "keep working on the betting until they work. betting will be on. need to make it so
 that works". Betting is required for the alpha. Not an approval to merge, deploy or set the production switches.
 
+**2026-12-30 16:02Z, to Agent B (read by the coordinator in B's session):** "merge 174 and 175". #173 was not named.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
