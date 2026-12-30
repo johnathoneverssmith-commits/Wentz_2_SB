@@ -418,6 +418,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "When betting closes",
         body: [
           "The draft for a block ends when everyone has finished, or the moment the league advances past the checkpoint that simulates it, whichever comes first. A selection is either accepted before that, with its odds fixed, or refused with no points taken, and a refused selection leaves the offering available.",
+          "While the games of a block are being played, nothing can be quoted, taken or passed. A season that started without points betting (the server or the league had it off when the first games were played) stays without it: betting begins at the next preseason.",
           "Prices come only from public rosters and the schedule. They never depend on results, and a price you were quoted holds only while nothing it was built from has changed.",
         ],
       },
