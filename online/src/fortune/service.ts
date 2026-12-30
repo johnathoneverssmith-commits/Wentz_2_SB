@@ -18,7 +18,7 @@ import { assertNoDependentOpenBets, recordEventPurchaseExclusion } from "../bett
 import { ActionError, pool, readLeague } from "../db.js";
 import * as wallet from "../economy/ledger.js";
 import { get, post, requireUser } from "../http.js";
-import { fortuneEnabled, fortuneSwitch, gamesBeingPlayed } from "./store.js";
+import { fortuneEnabled, fortuneSwitch, gamesBeingPlayed, spendKey } from "./store.js";
 
 /** The window a purchase would be for, or null when the shop is closed. */
 export function windowFor(state: LeagueState): FortuneWindow | null {
@@ -44,8 +44,6 @@ async function seatOf(db: Pick<pg.Pool, "query">, leagueId: string, userId: stri
   if (!r.rows[0]) throw new ActionError("You need a team in this league to use the shop.", 403);
   return { teamCode: r.rows[0].team_code, gmId: r.rows[0].gm_id };
 }
-
-const spendKey = (id: string): string => `fortune:${id}`;
 
 export interface BuyRequest {
   kind?: unknown;
@@ -95,9 +93,11 @@ export async function buy(leagueId: string, userId: string, body: BuyRequest): P
     // only the buyer's own purchases are ever grounds for a refusal: anything else would tell them what another GM bought
     const mine = (await c.query<Row>(`SELECT * FROM fortune_purchases WHERE league_id = $1 AND user_id = $2 AND season = $3 AND win = $4 AND status = 'open' AND target_team = $5`, [leagueId, userId, state.season, win, target])).rows;
     if (mine.some((p) => p.kind === kind)) throw new ActionError("You have already bought that for this team on this roll.", 409);
-    const own = mine.find((p) => p.kind === (target === me.teamCode ? "boost" : "jinx"));
-    if (kind === "raise" && own && !raisable(FORTUNE.ladder.find((t) => t.price === own.price)!.sizes)) {
-      throw new ActionError("What you bought for that team is already all severe, so raising the stakes would change nothing.", 409);
+    // Raise the stakes does not go with a roll that is already all severe (it would only raise the other side), in either order
+    const main = target === me.teamCode ? "boost" : "jinx";
+    const held = kind === "raise" ? mine.find((p) => p.kind === main)?.price : kind === main && mine.some((p) => p.kind === "raise") ? price : undefined;
+    if (held !== undefined && !raisable(FORTUNE.ladder.find((t) => t.price === held)!.sizes)) {
+      throw new ActionError("An all-severe roll and Raise the stakes can't both be bought for one team: raising would only move the other side.", 409);
     }
     if (kind === "jinx" && shieldedAt(state, state.season, win, target) && checkpointRevealedFor(state, me.gmId, previousSeason(state.season, win), win === "deadline" ? "preseason" : "deadline", (phase) => revealedWeek(state, me.gmId, phase))) {
       throw new ActionError("A jinx landed on that team at the last roll, so it is shielded from jinxes this time.", 409);
@@ -140,27 +140,6 @@ export async function shopView(leagueId: string, userId: string) {
   const on = fortuneEnabled() && (await fortuneSwitch(pool, leagueId));
   const revealed = (season: number, win: FortuneWindow) => checkpointRevealedFor(state, me.gmId, season, win, (phase) => revealedWeek(state, me.gmId, phase));
   const rows = (await pool.query<Row>(`SELECT * FROM fortune_purchases WHERE league_id = $1 AND user_id = $2 ORDER BY seq DESC LIMIT 60`, [leagueId, userId])).rows;
-
-  // refunds, once the roll they were for is in the past for this buyer: a purchase the roll did not use (only after the
-  // buyer has seen that roll), or one whose roll never happened
-  for (const p of rows) {
-    const gone = p.status === "open" && (p.season < state.season || checkpointRolled(state, p.season, p.win));
-    if ((p.status === "superseded" && revealed(p.season, p.win)) || gone) {
-      const c = await pool.connect();
-      try {
-        await c.query("BEGIN");
-        const took = await c.query(`UPDATE fortune_purchases SET status = 'refunded' WHERE id = $1 AND status = $2`, [p.id, p.status]);
-        if (took.rowCount) await wallet.refundSpend(c, { leagueId, userId }, spendKey(p.id));
-        await c.query("COMMIT");
-        p.status = "refunded";
-      } catch (err) {
-        await c.query("ROLLBACK").catch(() => undefined);
-        throw err;
-      } finally {
-        c.release();
-      }
-    }
-  }
 
   const account = (await pool.query<{ available: string }>(`SELECT available FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [leagueId, userId])).rows[0];
   const window = on ? windowFor(state) : null;

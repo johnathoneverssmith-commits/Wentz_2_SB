@@ -8,12 +8,14 @@
  */
 import type pg from "pg";
 
+import type { LeagueState } from "@/domain";
+
 import { bettingEnabled, enabledMarkets } from "./betting/config.js";
 import { checkActivation } from "./betting/prerequisites.js";
 import { bettingAvailability } from "./betting/service.js";
 import { ActionError, pool } from "./db.js";
 import { enableFantasy } from "./fantasy/store.js";
-import { fortuneEnabled, fortuneSwitch, gamesBeingPlayed } from "./fortune/store.js";
+import { fortuneEnabled, fortuneSwitch, gamesBeingPlayed, refundDue } from "./fortune/store.js";
 import { get, post, requireUser } from "./http.js";
 import { BEFORE_SEASON_STAGES, fantasyEnabled, readSideGames, writeSideGames } from "./sideGames.js";
 
@@ -126,6 +128,8 @@ async function setFortune(leagueId: string, userId: string, want: boolean): Prom
          ON CONFLICT (league_id) DO UPDATE SET fortune = $2, updated_by = $3, updated_at = now()`,
         [leagueId, want, userId],
       );
+      // nothing bought is left waiting on a shop that will not roll
+      if (!want) await refundDue(c, leagueId, (await c.query<{ state: LeagueState }>(`SELECT state FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.state, true);
     }
     await c.query("COMMIT");
   } catch (err) {

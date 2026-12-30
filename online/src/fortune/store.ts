@@ -1,6 +1,6 @@
 /**
- * The fortune shop's storage side as the league transaction sees it: the switches, the purchases it rolls with, and marking
- * them used. Kept free of imports from `db.ts` and the services, because `db.ts` imports this. The rules are
+ * The fortune shop's storage side as the league transaction sees it: the switches, the purchases it rolls with, marking them
+ * used, and giving back the points of those it did not use. Kept free of imports from `db.ts` and the services, because `db.ts` imports this. The rules are
  * `ui-source/src/state/fortune.ts`; buying is `service.ts`.
  *
  * Purchases live in their own table, never in the league document: buying moves no version, notifies nobody and shows nobody
@@ -11,6 +11,10 @@ import type pg from "pg";
 
 import type { LeagueState } from "@/domain";
 import { setFortuneProvider, type FortunePurchase } from "@/state/fortune.ts";
+import { checkpointRevealedFor, checkpointRolled } from "@/state/randomEvents.ts";
+import { revealedWeek } from "@/state/reveal.ts";
+
+import * as wallet from "../economy/ledger.js";
 
 /** The server's switch. Off unless set to "1". */
 export const fortuneEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.FORTUNE_SHOP_ENABLED === "1";
@@ -26,6 +30,36 @@ export async function gamesBeingPlayed(db: Db, leagueId: string): Promise<boolea
 /** The league's own switch: off unless its commissioner turned it on. */
 export async function fortuneSwitch(db: Db, leagueId: string): Promise<boolean> {
   return (await db.query<{ fortune: boolean }>(`SELECT fortune FROM league_side_games WHERE league_id = $1`, [leagueId])).rows[0]?.fortune === true;
+}
+
+/** The ledger key of a purchase's spend: its refund is found by it. */
+export const spendKey = (id: string): string => `fortune:${id}`;
+
+/**
+ * Gives back what is owed, in the caller's transaction. It asks neither switch: points spent while the shop was on come back
+ * even after it is turned off. Owed: a purchase whose roll has gone by without it, one the roll did not use (only once the
+ * buyer has seen that roll, so the refund says nothing early), and with `shopClosed`, every purchase still open.
+ */
+export async function refundDue(c: pg.PoolClient, leagueId: string, state: LeagueState, shopClosed = false): Promise<void> {
+  const rows = (
+    await c.query<{ id: string; user_id: string; season: number; win: FortunePurchase["window"]; status: "open" | "superseded"; gm_id: string | null }>(
+      `SELECT p.id, p.user_id, p.season, p.win, p.status, f.gm_id FROM fortune_purchases p
+         LEFT JOIN franchises f ON f.league_id = p.league_id AND f.user_id = p.user_id
+        WHERE p.league_id = $1 AND p.status IN ('open', 'superseded') ORDER BY p.user_id, p.seq`,
+      [leagueId],
+    )
+  ).rows;
+  for (const p of rows) {
+    const seen = (gm: string) => checkpointRevealedFor(state, gm, p.season, p.win, (phase) => revealedWeek(state, gm, phase));
+    const due =
+      p.status === "open"
+        ? shopClosed || p.season < state.season || checkpointRolled(state, p.season, p.win)
+        : // a buyer who has left the league has nothing to be told early
+          p.gm_id === null || seen(p.gm_id);
+    if (!due) continue;
+    const took = await c.query(`UPDATE fortune_purchases SET status = 'refunded' WHERE id = $1 AND status = $2`, [p.id, p.status]);
+    if (took.rowCount) await wallet.refundSpend(c, { leagueId, userId: p.user_id }, spendKey(p.id));
+  }
 }
 
 export interface Loaded {

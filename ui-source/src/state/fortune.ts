@@ -90,7 +90,7 @@ export interface Tilt {
   good: Odds;
   bad: Odds;
   applied: FortunePurchase[];
-  /** bought but not used (a dearer jinx, a second raise, a shielded target): refunded at the reveal */
+  /** bought but not used (a dearer jinx, a second raise, a shielded target, nothing that could happen): refunded at the reveal */
   superseded: FortunePurchase[];
 }
 
@@ -168,8 +168,12 @@ export function rollFortune(state: LeagueState, checkpoint: EventCheckpoint | nu
     const squad = Object.values(state.players).filter((p) => p.nfl_team === team && !p.retired && !p.free_agent);
     const events: RandomEvent[] = [];
     let jinxLanded = false;
+    const nothingCanHappen = new Set<"good" | "bad">();
     for (const [name, sign] of [["good", 1], ["bad", -1]] as const) {
       const odds = tilt[name];
+      // asked before the die, so a purchase that could not land is refunded whether or not its roll would have hit
+      // (e.g. the hooded figure has already hit this team, so nothing bad can). A probe: it applies and draws nothing shared.
+      if (!drawEvent(state, season, checkpoint, team, FORTUNE_SLOT[name], squad, { sign, tier: "minor", categories: CATEGORIES })) nothingCanHappen.add(name);
       for (let k = 0; k < odds.rolls; k++) {
         const die = streamFor(state, season, checkpoint, team, `fortune-${name}-${k}`);
         if (die() >= odds.chance) continue;
@@ -184,6 +188,10 @@ export function rollFortune(state: LeagueState, checkpoint: EventCheckpoint | nu
       const roll = (rolls[team] ??= { teamCode: team, countRoll: 0, count: 0, events: [] });
       roll.events = [...roll.events, ...events];
     }
+    const wasted = (p: FortunePurchase): boolean =>
+      p.kind === "boost" ? nothingCanHappen.has("good") : p.kind === "raise" ? nothingCanHappen.size === 2 : nothingCanHappen.has("bad");
+    tilt.superseded.push(...tilt.applied.filter(wasted));
+    tilt.applied = tilt.applied.filter((p) => !wasted(p));
     if (tilt.applied.length || tilt.superseded.length) {
       const applied: FortuneApplied[] = tilt.applied.map((p) => ({ id: p.id, kind: p.kind, buyer: p.buyer, price: p.price }));
       out[team] = { applied, superseded: tilt.superseded.map((p) => p.id), jinxLanded };

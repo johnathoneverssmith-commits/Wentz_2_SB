@@ -105,7 +105,7 @@ export function FortuneShop() {
 
   const buy = async () => {
     if (!view?.window) return;
-    if (!confirm(`Spend ${price} points on ${KIND[kind].name} (${label(aim)})? There is no refund if nothing happens.`)) return;
+    if (!confirm(`Spend ${price} points on ${KIND[kind].name} (${label(aim)})? There is no refund if the roll misses.`)) return;
     setBusy(true);
     setError(null);
     key.current ??= crypto.randomUUID();

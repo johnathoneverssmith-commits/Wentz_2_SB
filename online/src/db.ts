@@ -15,7 +15,7 @@ import { closeMarketsForJobs } from "./betting/close.js";
 import { bettingEnabled } from "./betting/config.js";
 import { discloseBlockResults, finalizeEndedSeason, recordUnfinishedSeason, settleAtCheckpoint, settleEndedSeasons } from "./betting/service.js";
 import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
-import { loadFortune, markRolled, withFortune } from "./fortune/store.js";
+import { loadFortune, markRolled, refundDue, withFortune } from "./fortune/store.js";
 import { buildTag, takeMatching, applyDelta, invalidate as invalidatePrepared, joinRunning, noteCommit, takePrepared } from "./prepare.js";
 import { fingerprint, inputDigest, inputParts } from "./prepareCore.js";
 import { BlockNotPlayed, leaveRun, playAhead, type Press, type Run, SEALED, steppingOn, takePlayed } from "./stepRunner.js";
@@ -778,6 +778,18 @@ async function withLeagueLocked<T>(
       trace.outcome = "unchanged";
       logTransaction();
       return { result: out.result, version: row.version };
+    }
+
+    // fortune shop: points owed back go back with the advance or reveal that makes them due, whether or not the shop is still
+    // switched on. A fault is rolled back and logged: the league still moves, and they stay owed.
+    await client.query("SAVEPOINT fortune_refunds");
+    try {
+      await refundDue(client, leagueId, out.state);
+      await client.query("RELEASE SAVEPOINT fortune_refunds");
+    } catch (err) {
+      await client.query("ROLLBACK TO SAVEPOINT fortune_refunds");
+      // eslint-disable-next-line no-console
+      console.error(`league ${leagueId}: the fortune shop could not refund at this checkpoint (it stays owed)`, err instanceof Error ? err.message : err);
     }
 
     const next = out.state;

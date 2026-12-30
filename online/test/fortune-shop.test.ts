@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { formHumansOnlyLeague } from "@/state/leagueFormat.ts";
 import { emptyReveal } from "@/state/reveal.ts";
-import { redactRandomEventsFor } from "@/state/randomEvents.ts";
+import { checkpointRolled, redactRandomEventsFor } from "@/state/randomEvents.ts";
 import { fillRosterGaps } from "@/state/seed.ts";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 
@@ -131,5 +131,42 @@ describe("the fortune shop", () => {
     await shopView(leagueId, users[1]!);
     expect(await balance(users[1]!)).toBe(600);
     expect((await shopView(leagueId, users[2]!)).purchases).toMatchObject([{ status: "revealed" }]);
+  }, 120_000);
+
+  it("gives the points back when the server switch is off and the roll goes by without the purchase", async () => {
+    if (!reachable) return;
+    // the protect bought for the deadline in the test above is still open
+    const had = await balance(users[0]!);
+    delete process.env.FORTUNE_SHOP_ENABLED;
+    try {
+      for (let i = 0; i < 4 && !checkpointRolled((await readLeague(leagueId))!.state, (await readLeague(leagueId))!.state.season, "deadline"); i++) {
+        const now = (await readLeague(leagueId))!.state;
+        await forceAdvance(leagueId, users[0]!, now.stage, checkpointToken(now)!);
+      }
+    } finally {
+      process.env.FORTUNE_SHOP_ENABLED = "1";
+    }
+    const row = await pool.query(`SELECT status FROM fortune_purchases WHERE league_id = $1 AND client_key = 'late-preseason'`, [leagueId]);
+    expect(row.rows).toEqual([{ status: "refunded" }]);
+    expect(await balance(users[0]!)).toBe(had + 100);
+  }, 120_000);
+
+  it("refunds what is open when the commissioner switches the shop off, and refuses Raise with an all-severe roll in either order", async () => {
+    if (!reachable) return;
+    await withLeague(leagueId, async ({ state }) => {
+      state.season += 1;
+      state.stage = "preseason";
+      return { result: null, state, events: [] };
+    });
+    await pool.query(`UPDATE points_accounts SET available = available + 2000 WHERE league_id = $1 AND user_id = $2`, [leagueId, users[2]]);
+    const had = await balance(users[2]!);
+    await buy(leagueId, users[2]!, req("raise", 50, "PIT", "r1"));
+    await expect(buy(leagueId, users[2]!, req("boost", 1000, "PIT", "b1"))).rejects.toThrow(/all-severe/);
+    await buy(leagueId, users[2]!, req("boost", 100, "PIT", "b2"));
+    await buy(leagueId, users[2]!, req("jinx", 1000, "KC", "j3"));
+    await expect(buy(leagueId, users[2]!, req("raise", 50, "KC", "r2"))).rejects.toThrow(/all-severe/);
+    await setSideGames(leagueId, users[0]!, { fortune: false });
+    expect(await balance(users[2]!)).toBe(had);
+    expect((await pool.query(`SELECT 1 FROM fortune_purchases WHERE league_id = $1 AND status = 'open'`, [leagueId])).rowCount).toBe(0);
   }, 120_000);
 });

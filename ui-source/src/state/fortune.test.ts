@@ -89,6 +89,19 @@ describe("the roll", () => {
     expect(base / (n * 31)).toBeLessThan(0.19);
   });
 
+  it("supersedes (so refunds) a jinx that could not land: the hooded figure already hit that team", () => {
+    secret(1);
+    const s = league();
+    const hit = { resolved: true, branch: "negative", outcome: { targetTeam: "GB" } };
+    s.hoodedFigure = { ...s.hoodedFigure, unavailable: [], encountersBySeason: { [s.season - 1]: { x: hit } } } as unknown as LeagueState["hoodedFigure"];
+    const jinx = buy("jinx", 1000, "GB", "KC");
+    setFortuneProvider(() => [jinx]);
+    rollFortune(s, "preseason");
+    const gb = s.randomEvents!.fortune![`${s.season}|preseason`]!["GB"]!;
+    expect(gb.applied).toEqual([]);
+    expect(gb.superseded).toEqual([jinx.id]);
+  });
+
   it("buying can only add to a team's luck: a roll that hit at the base odds still hits", () => {
     for (let salt = 0; salt < 20; salt++) {
       secret(salt);

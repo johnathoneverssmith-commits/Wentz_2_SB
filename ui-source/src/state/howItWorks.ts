@@ -403,8 +403,8 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "What you can buy",
         body: [
           `A Boost tilts your own team's good luck and a Jinx another team's bad luck: ${FORTUNE.ladder.map((t) => `${t.price} points${t.jinx ? "" : " (Boost only)"} gives ${t.rolls > 1 ? `${t.rolls} rolls at ` : ""}${t.chance * 100}% (${t.sizes.minor}/${t.sizes.moderate}/${t.sizes.major} minor/moderate/severe)`).join("; ")}. No chance ever passes ${FORTUNE.cap * 100}%.`,
-          `Protect (${FORTUNE.protect.map((p) => `${p.price} points`).join(" or ")}) halves or quarters your own bad-luck chance. Raise the stakes (${FORTUNE.raise.price} points) moves ${FORTUNE.raise.points} points of size odds toward severe for one team, good and bad alike.`,
-          "One Boost, one Protect and one Raise per team per roll. If two GMs jinx one team, only the dearer counts and the other is refunded when the roll is revealed. A team a jinx has just landed on can't be jinxed at the next roll. There is no refund when nothing happens. Points never expire and carry over between seasons.",
+          `Protect (${FORTUNE.protect.map((p) => `${p.price} points`).join(" or ")}) halves or quarters your own bad-luck chance. Raise the stakes (${FORTUNE.raise.price} points) moves ${FORTUNE.raise.points} points of size odds toward severe for one team, good and bad alike. It can't be bought together with an all-severe roll for the same team.`,
+          "One Boost, one Protect and one Raise per team per roll. If two GMs jinx one team, only the dearer counts and the other is refunded when the roll is revealed. A team a jinx has just landed on can't be jinxed at the next roll. There is no refund when a roll simply misses. A purchase that could not have done anything (a jinx on a team the hooded figure has already hit, say), or whose roll never ran because the shop was switched off, is refunded. Points never expire and carry over between seasons.",
         ],
       },
       {
