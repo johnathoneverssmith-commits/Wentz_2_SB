@@ -36,3 +36,17 @@ assignment beyond the three drawn is deterministic by seed. Must be re-run on th
 
 Realistic, extreme and later-window arms and the test-3 training leagues: running (`run_arms.sh`). Test 3 itself: not
 yet fitted. Futures on the simulating book: not run.
+
+## 5. Preview arms (8 leagues each; the bar needs 24, so none of this is a pass of the bar)
+
+**Realistic setting** (seeds 545809–16, tests 2, 4, 5 and 6 only):
+
+| market | result |
+|---|---|
+| moneyline | clears tests 2, 4, 5, 6 |
+| spread | clears tests 2, 4, 5, 6 |
+| total | clears tests 2, 4, 5, 6 |
+| parlay | **fails test 5**: signed error -2.5 points (limit 1.5); error above noise upper 4.1 (limit 2) |
+
+Parlay also failed test 5 on the main setting's fresh leagues (upper 2.3). The signed miss here is past the limit
+itself, so more leagues may not rescue it.
