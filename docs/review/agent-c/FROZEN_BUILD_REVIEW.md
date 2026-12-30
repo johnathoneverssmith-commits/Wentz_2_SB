@@ -93,3 +93,8 @@ placement is separate. Rewards stay off.
 
 Checks (local, worktree at 46a5b612): online `betting-book`, `fortune-shop`, `fantasy-rewards*` 41 passed. No typecheck,
 UI tests, full suites or CI. Other changes merged from master (stat rewind, repeat clicks) not reviewed here.
+
+**Relayed by Agent A (2026-12-30), not heard by this session:** the owner chose "League should wait": no next block
+until the odds are ready and the betting draft is done, with a commissioner skip. Being built; pricing stays frozen.
+To check on review: the league can never be stuck (an unwatched GM, an empty or short board, a failed or sleeping book,
+betting switched off mid-wait), the skip is commissioner-only, and waiting reveals nothing about unwatched games.
