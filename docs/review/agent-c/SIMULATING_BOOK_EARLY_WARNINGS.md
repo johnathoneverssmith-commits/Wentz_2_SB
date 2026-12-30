@@ -50,3 +50,15 @@ yet fitted. Futures on the simulating book: not run.
 
 Parlay also failed test 5 on the main setting's fresh leagues (upper 2.3). The signed miss here is past the limit
 itself, so more leagues may not rescue it.
+
+**Extreme setting** (seeds 546809–16, same tests and size):
+
+| market | result |
+|---|---|
+| spread | clears tests 2, 4, 5, 6 |
+| moneyline | fails test 2 on quoted under 30% (-4.4%, upper +0.5) and board 25 (-4.4%, upper +2.5) |
+| total | fails test 2 on board 25 (-5.1%, upper +2.8) |
+| parlay | fails test 5: error above noise upper 2.1 (limit 2); signed error +0.9 passes |
+
+The moneyline and total failures are intervals crossing zero around a negative value, the pattern section 2 expects
+more leagues to resolve. Parlay's signed error was -2.5 at realistic and +0.9 here, so its miss moves with the setting.
