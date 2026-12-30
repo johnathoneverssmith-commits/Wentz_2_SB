@@ -23,11 +23,10 @@ sample data are inside each file, so they work offline. GitHub shows only their 
 - Photos, via Wikimedia Commons: Baltimore, Quintin Soloviev, CC BY 4.0;
   Cleveland, Michael Barera, CC BY-SA 4.0. Keep the credits.
 
-## Step 1: approved to build
+## Step 1: built and live
 
 The owner replied "Approve step 1" to a message listing these five changes. The quoted
-words are that message's. OPUS Lead 2 owns the implementation. Merging and deploying
-are not approved.
+words are that message's. OPUS Lead 2 built it, and it is live.
 
 | # | Screen | Approved change | Intended behavior |
 |---|---|---|---|
@@ -49,10 +48,10 @@ the results now. The schedule, stats and other pages are not included.
 Reset and the saved status visible too; new Game Day masthead wording; a 55 px row
 height or a set list of row fields.
 
-## Steps 2 and 3: approved to build, except the menu
+## Steps 2 and 3: built and live, except the menu
 
-Step 1 is live. The owner then wrote "proceed w/ steps 2 and 3" and settled what was
-open. Merging and deploying Steps 2 and 3 are not approved.
+The owner then wrote "proceed w/ steps 2 and 3" and settled what was
+open.
 
 | Question | The owner's answer |
 |---|---|
@@ -69,11 +68,11 @@ the matchup header when you have a playoff game, the next-step bar, and "What it
 
 The prototype's line "Beat Cincinnati, and if..." is a playoff scenario, so it is not built.
 
-## Player review of Step 1
+## Player review
 
-Use Lead 2's Step 1 build against the reference build, not the prototype. Five to eight
-people, half new to the game, alternating which build comes first. At least two on
-phones. Don't help or explain. About 15 minutes each.
+Still to be done with real players. Use the live game against the reference build, not the
+prototype. Five to eight people, half new to the game, alternating which build comes
+first. At least two on phones. Don't help or explain. About 15 minutes each.
 
 | Task | Record | Concern if |
 |---|---|---|
@@ -82,6 +81,27 @@ phones. Don't help or explain. About 15 minutes each.
 | From the hub, start your game, reach the final, then carry on to next week. | Wrong turns, when they learned any injury or other score | They learn one early, or feel forced to watch |
 | In the franchise draft, compare a quarterback with an edge rusher, then pick one. | Time to find comparison, reasons given | They can't find it, or draft someone by accident |
 | On a phone, find a named player and open their details. | Time, mis-taps | Slower than the reference build, or names are unreadable |
+| Watch your game. Then find a way to see every play, not just the big ones. | Whether they notice "Key plays", time to switch | They think plays are missing, or press Continue by accident |
+| After your game: what did this week change for your team? | Answer, where they looked | They leave without seeing "What it changed", or misread games behind |
+| From anywhere on the hub, a results page or the bracket, move the season on. | Time, whether they scrolled to look for it | They miss the bar at the bottom, or it hides something they need |
+| In the draft, show only the positions you are short of. | Time, first thing they tried | They don't read "OL 0/8" as have and minimum |
 
 Ask last: "Which was easier, and what made the difference?" This group is too small to
 prove an improvement; it finds problems.
+
+### Walkthrough by Claude, 30 December 2026
+
+Every task above was done once in a browser at 1440 and 390 px, by script, on a generated
+league. This finds faults, not opinions: it is not a player's review and doesn't replace one.
+
+| Task | Result |
+|---|---|
+| Stakes and next action | Both on the first screen at both sizes |
+| Blitz, save, return | Works in 3 presses. Save is always beside the dial, but the blitz dial is about 2,000 px down the page |
+| Play, final, next week | No injury or other score showed before the final |
+| Compare a QB with an edge rusher | Works. On a phone the comparison opens above the list, out of sight |
+| Find a player, open details | Works at both sizes; drafting asks for confirmation |
+| Every play | Was below the first screen on desktop. Fixed |
+| What changed | On a phone it is more than a screen below the final. The bar now says where it is |
+| Move the season on | No scrolling needed. The bar appeared late on every page change. Fixed |
+| Filter by need | Chips are on the first screen, but scroll away with the list on a phone |

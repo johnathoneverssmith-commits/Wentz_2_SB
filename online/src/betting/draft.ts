@@ -35,7 +35,7 @@ export interface DraftRow {
 }
 
 /** The humans with a seat: the people who take turns. Ascending id, so the creator's answer never depends on query order. */
-async function seatedHumans(c: pg.PoolClient | typeof pool, leagueId: string, s: LeagueState): Promise<Map<string, string>> {
+export async function seatedHumans(c: pg.PoolClient | typeof pool, leagueId: string, s: LeagueState): Promise<Map<string, string>> {
   const humans = new Set(s.gms.filter((g) => g.isHuman).map((g) => g.id));
   const r = await c.query<{ user_id: string; team_code: string; gm_id: string }>(
     `SELECT user_id, team_code, gm_id FROM franchises WHERE league_id = $1 AND user_id IS NOT NULL ORDER BY user_id`,

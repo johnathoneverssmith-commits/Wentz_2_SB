@@ -499,6 +499,8 @@ export class OnlineLeagueClient {
   /** The owner reveals their own sealed bets (a past season's results they had not watched). */
   bettingPlace = (leagueId: string, token: string, key: string, turn: number) =>
     this.call<{ bet: BettingBet; replay: boolean }>(`/leagues/${leagueId}/betting/place`, { token, key, turn });
+  /** what the next block is waiting for, when betting holds it */
+  bettingWait = (leagueId: string) => this.call<{ wait: string | null }>(`/leagues/${leagueId}/betting/wait`);
   bettingPass = (leagueId: string, turn: number) => this.call<{ draft: { turn: number; status: string } }>(`/leagues/${leagueId}/betting/pass`, { turn });
 
   /** What's waiting on you, across every league you're in. */

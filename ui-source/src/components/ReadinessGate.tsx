@@ -14,6 +14,7 @@
  * for them. So the local transition is skipped entirely, and the new stage
  * arrives the same way any other change does: pushed.
  */
+import { BettingWait } from "@/components/BettingWait";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -379,6 +380,7 @@ export function ReadinessGate({
       {secondary}
       </div>
       {disabled && disabledHint && <p id={hintId} className="readiness-held">{disabledHint}</p>}
+      <BettingWait />
       {/* the button is a toggle, but once pressed it read as a status line —
           nobody guessed a second press takes the check-in back */}
       {online && viewerReady && !busy && !disabled && (

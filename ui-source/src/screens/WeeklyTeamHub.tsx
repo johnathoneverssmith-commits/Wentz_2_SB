@@ -1,3 +1,4 @@
+import { BettingWait } from "@/components/BettingWait";
 import { DashboardOverview } from "@/components/dashboard/DashboardOverview";
 import { MatchupHeader, RaceLine } from "@/components/MatchupHeader";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
@@ -33,6 +34,7 @@ import { rankBy, staffCards } from "@/state/staffRatings";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { onlineSession } from "@/state/online";
 import { isHumansOnly, playoffFieldSize } from "@/state/leagueFormat";
+import { lastFive } from "@/state/race";
 import { useFinalReached } from "@/state/finalReached";
 import { cleanPlan } from "@/state/gamePlan";
 import { useStore } from "@/state/store";
@@ -356,13 +358,11 @@ export function WeeklyTeamHub() {
           // record read like a place in the table
           // "4th" in a four-team league is last; say so
           { label: "Roster rank", value: single ? `${ordinal(team.ratings.overallRank)} of ${leagueSize}` : ordinal(team.ratings.overallRank) },
-          {
-            label: isPreseason ? "Preseason" : "Record",
-            // preseason games never count in the standings, so the team's
-            // record read 0-0 all preseason; this is what the GM has watched
-            value: isPreseason ? preseasonRecord : record(team),
-            className: "sm",
-          },
+          // the season record is in the header above. Preseason games never count in it, so they are totalled here,
+          // from what the GM has watched
+          isPreseason
+            ? { label: "Preseason", value: preseasonRecord, className: "sm" }
+            : { label: "Last five", value: lastFive(code, seenGames) || "—", className: "sm" },
         ]}
       />
 
@@ -872,6 +872,7 @@ function RevealControls() {
           {busy ? "Simulating…" : block.advanceLabel}
         </button>
         )}
+        <BettingWait />
         {slow && (
           <p role="status" style={{ margin: "8px 0 0", fontSize: 11.5, color: "var(--ink-faint)" }}>
             Still working — simulating a block of games can take a minute or two on the league server.
@@ -894,6 +895,7 @@ function RevealControls() {
           {seen > 0 ? `Watched through Week ${seen} of ${lastWeek}` : `Nothing watched yet · ${count(lastWeek, "week")} in this block`}
         </span>
       </div>
+      <BettingWait />
       <div className="readiness-actions">
         <button
           className="btn-primary"

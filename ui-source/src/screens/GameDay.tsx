@@ -100,7 +100,7 @@ export function GameDay() {
     (s.bracket?.matchups ?? []).some((m) => m.round === pgd.phase && !m.lowSeed && m.highSeed?.code === code);
 
   return (
-    <GdPage code={code} className="gdy wg gd-dark">
+    <GdPage code={code} className={"gdy wg gd-dark" + (viewerGame?.broadcast ? " gdy--cast" : "")}>
       <GameDayMasthead code={code ?? ""} compact title={`${label} · results are in`} heading="Game day" sub="Final scores, and what it cost you." />
 
       <div className="gdy-board">
@@ -273,14 +273,21 @@ export function GameDay() {
             <>
               Your game is on <small data-testid="gdy-waiting">Your injury report and the other scores stay hidden until your final.</small>
             </>
+          ) : viewerGame && !isPlayoff ? (
+            // on a phone it is more than a screen below the field, with nothing on this one to say so
+            <>
+              {label} is final <small>What it changed is below the game.</small>
+            </>
           ) : (
             `${label} is final`
           )
         }
-        {...(waiting ? {} : { note: "Continue when you are ready." })}
+        {...(waiting || (viewerGame && !isPlayoff) ? {} : { note: "Continue when you are ready." })}
       >
         <button
-          className="btn-primary"
+          type="button"
+          // quiet while the game is on, so Play is the loud one; the next step once it is over
+          className={waiting ? "btnlink" : "btn-primary"}
           onClick={async () => {
             // Online the week is already over — the server played it and moved
             // the clock before this screen ever appeared. Calling

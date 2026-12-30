@@ -523,3 +523,66 @@
   letter-spacing: 0 !important;
   text-transform: none !important;
 }
+
+/* One column: the comparison comes after the whole board, so choosing a player there showed nothing. While anyone is
+   being compared it sits along the bottom of the screen instead, over the board it is about. A very short window (a
+   phone on its side, 400% zoom) and an open offer form keep it in the page. */
+@media (max-width: 1100px) and (min-height: 461px) {
+  .decision-gd:not([data-focused="true"]) .decision-tray {
+    position: fixed;
+    left: 224px; /* the menu rail */
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    max-height: 45vh;
+    overflow-y: auto;
+    padding: 6px 12px 10px !important;
+    border-width: 3px 0 0;
+  }
+  .decision-tray .decision-section-title {
+    margin-bottom: 4px;
+  }
+  .decision-gd .decision-tray .decision-section-title h2 {
+    font-size: 20px;
+  }
+  .decision-tray .decision-section-title button {
+    min-height: 44px;
+  }
+  .decision-gd .decision-tray .decision-comparison article {
+    padding: 8px 10px;
+  }
+  .decision-gd .decision-tray .decision-comparison h3 {
+    margin-bottom: 2px;
+  }
+  .decision-gd .decision-tray .decision-comparison p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .decision-gd:not([data-focused="true"]):has(.decision-tray) {
+    padding-bottom: 230px;
+  }
+  html:has(.decision-gd:not([data-focused="true"]) .decision-tray) {
+    scroll-padding-bottom: 300px;
+  }
+  body:has(.modal-scrim) .decision-tray {
+    visibility: hidden;
+  }
+}
+@media (max-width: 900px) and (min-height: 461px) {
+  .decision-gd:not([data-focused="true"]) .decision-tray {
+    left: 0;
+    /* above the shell's own bottom bar (.dock-bar), which is 59px */
+    bottom: calc(59px + env(safe-area-inset-bottom, 0px));
+  }
+}
+/* the heading and Clear stay on one line on the smallest phones */
+@media (max-width: 380px) and (min-height: 461px) {
+  .decision-gd:not([data-focused="true"]) .decision-tray .decision-section-title h2 {
+    font-size: 18px;
+  }
+  .decision-gd:not([data-focused="true"]) .decision-tray .decision-section-title button {
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+}

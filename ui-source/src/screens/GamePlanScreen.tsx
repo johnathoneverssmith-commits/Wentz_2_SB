@@ -5,6 +5,7 @@ import { Footer } from "@/components/primitives";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
 import { TEAMS_BY_CODE } from "@/data/teams";
+import { getMotionLevel } from "@/motion/level";
 import { cleanPlan, DEFAULT_PLAN, type GamePlan, isDefaultPlan } from "@/state/gamePlan";
 import { viewerTeamCode } from "@/state/selectors";
 import { useStore } from "@/state/store";
@@ -87,11 +88,20 @@ function Dial({
 function Group({ title, blurb, children }: { title: string; blurb: string; children: React.ReactNode }) {
   return (
     <section className="gdy-group">
-      <h3>{title}</h3>
+      <h3 data-group={title} tabIndex={-1}>{title}</h3>
       <p>{blurb}</p>
       {children}
     </section>
   );
+}
+
+/** The page's sections, in order: the links at the top go to them. */
+const GROUPS = ["Pass or run", "Fourth down", "After touchdowns", "Defense", "Personnel", "Special teams", "Young players", "Running backs"];
+
+function goToGroup(title: string) {
+  const heading = document.querySelector<HTMLElement>(`.gdy-group h3[data-group="${title}"]`);
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView({ block: "start", behavior: getMotionLevel() === "off" ? "auto" : "smooth" });
 }
 
 /**
@@ -144,6 +154,13 @@ export function GamePlanScreen() {
   return (
     <GdPage code={code} className="gdy">
       <GameDayMasthead code={code} compact title="Game plan" heading="Game plan" sub={`${meta.label}. Applies to games not yet simulated.`} />
+      <nav className="gdy-jump" aria-label="Parts of the game plan">
+        {GROUPS.map((title) => (
+          <button key={title} type="button" onClick={() => goToGroup(title)}>
+            {title}
+          </button>
+        ))}
+      </nav>
       <div className="gdy-plan">
         <Group title="Pass or run" blurb="How the offense calls its game.">
           <Dial

@@ -9,6 +9,7 @@
  *
  * Run it with `npm run online` (and `npm run online:migrate` once).
  */
+import { bettingWait } from "./betting/gate.js";
 import { redactTrainingCamp } from "./campView.js";
 import { maskUnsettledProspects, stripOthersGamePlans, stripReplayInputs, stripPrivatePlayerFields } from "./privacyView.js";
 import { applyScoutingView, onlineScoutingAllowed } from "./scouting.js";
@@ -103,7 +104,7 @@ import {
   touchSeen,
 } from "./leagues.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
-import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn, pressAgain } from "./phases.js";
+import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn, pressAgain, playsSeasonBlock } from "./phases.js";
 import { loadProgress, noteFailure, playingAnywhere, playingNow, resumePresses, saveProgress, startStepping, steppingOn } from "./stepRunner.js";
 import { admitNameAttempt, clearAttempts, clientAddressOf, refundNameAttempt, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
 import { simulateWeekForLeague } from "./simulate.js";
@@ -1104,6 +1105,15 @@ post("/leagues/:id/admin/readmit", async (ctx) => {
 // Pause / resume: the commissioner stops the clock and every league-moving request.
 post("/leagues/:id/admin/pause", async (ctx) => pauseLeague(ctx.params.id!, requireUser(ctx).id));
 post("/leagues/:id/admin/resume", async (ctx) => resumeLeague(ctx.params.id!, requireUser(ctx).id));
+
+// What the next block is waiting for, if betting is holding it (betting/gate.ts): every GM of the league may ask.
+get("/leagues/:id/betting/wait", async (ctx) => {
+  const user = requireUser(ctx);
+  if (!(await franchiseOf(ctx.params.id!, user.id)) && !(await isCommissioner(ctx.params.id!, user.id))) {
+    throw new ActionError("You're not in that league.", 403);
+  }
+  return { wait: await bettingWait(ctx.params.id!, playsSeasonBlock) };
+});
 
 post("/leagues/:id/admin/advance", async (ctx) => {
   const user = requireUser(ctx);

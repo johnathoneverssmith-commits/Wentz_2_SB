@@ -39,9 +39,11 @@ export interface Book {
  * seen them the book neither replays nor quotes: its lines would tell a GM what happened, and lines worked out without them
  * would hand an edge to whoever has watched.
  */
-export function waitingOnViewers(s: LeagueState): boolean {
+export const waitingOnViewers = (s: LeagueState): boolean => unwatchedGms(s).length > 0;
+
+export function unwatchedGms(s: LeagueState): LeagueState["gms"] {
   const gms = s.gms.filter((g) => g.isHuman && g.teamCode);
-  return gms.some((g) => {
+  return gms.filter((g) => {
     const reveal = (phase: "PRE" | "REG") => revealedWeek(s, g.id, phase);
     return (
       s.games.some((x) => x.played && (x.phase === "PRE" || x.phase === "REG") && x.week > reveal(x.phase)) ||
