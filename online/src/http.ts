@@ -18,6 +18,7 @@ const gzipAsync = promisify(gzip);
 
 import { deviceCookieFor, isKnownDevice, readSession, signSession, userById, type User } from "./auth.js";
 import { ActionError } from "./db.js";
+import { coalesces, once } from "./coalesce.js";
 
 export interface Ctx {
   req: IncomingMessage;
@@ -352,7 +353,8 @@ async function handleInner(req: IncomingMessage, res: ServerResponse): Promise<v
     if (session && ctx.user && Date.now() - session.issuedAt > 86_400_000) {
       setSessionCookie(res, signSession(ctx.user.id, session.jti));
     }
-    const out = await found.route.handler(ctx);
+    const handler = async () => found.route.handler(ctx);
+    const out = await (ctx.user && coalesces(req.method, url.pathname) ? once(ctx.user.id, url.pathname, ctx.body, handler) : handler());
     if (res.headersSent) return;
     await sendJson(req, res, JSON.stringify(out ?? { ok: true }));
   } catch (err) {

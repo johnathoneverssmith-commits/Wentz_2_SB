@@ -18,6 +18,7 @@
  * moved on since, and the client is told to reload rather than silently
  * clobbering somebody.
  */
+import { sendOnce } from "@/state/pending";
 import { type Playing, type PlayingAnswer, untilPlayed } from "@/state/playing";
 import type { ContractOffer, GameBroadcast, LeagueConfig, LeagueState, Position } from "@/domain";
 import type { DeadlineMove } from "@/state/tradeDeadline";
@@ -216,7 +217,13 @@ export class OnlineUnansweredError extends Error {}
 export class OnlineLeagueClient {
   constructor(private readonly baseUrl = import.meta.env.VITE_LEAGUE_API ?? "http://localhost:8788") {}
 
-  private async call<T>(path: string, body?: unknown): Promise<T> {
+  private call<T>(path: string, body?: unknown): Promise<T> {
+    if (body === undefined) return this.send<T>(path);
+    // a second click on a press still out joins it
+    return sendOnce(`${this.baseUrl}${path}`, JSON.stringify(body), () => this.send<T>(path, body));
+  }
+
+  private async send<T>(path: string, body?: unknown): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(
       () => controller.abort(),
