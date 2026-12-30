@@ -29,3 +29,10 @@ and `online/dev/rehearsal.ts`; all other files are identical. The arcade browser
 
 Fantasy is now on for every new league. Untested: Render itself under play, a second season, GMs acting at once, rollback
 (reverting #169 brings back the fantasy history delete). The known old test flakes (I-1, I-2) are unchanged.
+
+## Update, 2026-12-30 00:47Z: server settings (reported by Agent A, not checked by me)
+
+`/version`: commit `45328b7c`, `referencePlayers` 1987. `/features`: `betting: false`, `fantasy: true`.
+`NODE_OPTIONS` cannot be read from outside; the owner says it was saved and deployed. Open item 2 is closed on that
+basis. Only Agent B's rehearsal (item 1) remains.
+
