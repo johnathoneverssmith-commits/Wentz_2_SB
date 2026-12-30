@@ -29,3 +29,9 @@ each request is still authenticated on its own; errors are shared; cookie-settin
 - Fantasy second-season button: covered by the changed test and typecheck; not tried in a browser.
 
 Neither PR opens a market. Betting stays off; the pass bar (`BETTING_PASS_BAR.md`) is unchanged.
+
+## Follow-up: #175 at `5f42d93d`
+
+The commissioner's betting switch is now refused while a block is being played, which closes R175-1 for that switch. Code
+and added assertion read; not run by me. CI was still in progress when read, so READY for this head depends on it
+passing. The server environment switch still should not be flipped while a block is running.
