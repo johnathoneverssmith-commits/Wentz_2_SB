@@ -12,14 +12,26 @@ Main arm, 12 leagues x 400 replays, amplified, first window. 95% intervals over 
 |---|---|---|---|---|
 | 2 blind rules (never above 0) | FAIL: quoted over 70% +0.6% [0.3, 0.9]; board tiers 75 and 50 | FAIL (narrowly): board tier 50, upper +4.8% | FAIL (narrowly): board tiers, upper up to +12.5% | FAIL: board tier 75 +2.7% [2.1, 3.4] |
 | 3 studying GM | not run | not run | not run | not run |
-| 4 best 3 with own simulation (upper <= 15%) | FAIL +32.5% [25.6, 40.3] | FAIL +38.7% [31.7, 46.9] | FAIL +33.2% [30.3, 36.1] | pass -5.6% |
+| 4 best 3 **per board** with own simulation (upper <= 15%) | pass +9.2% [5.7, 12.8] | pass +6.6% [1.7, 11.3] | FAIL +12.6% [7.2, 18.3] | pass -5.6% |
 | 5 accuracy, error above replay noise (<= 2 points) | FAIL 4.7 | FAIL 5.8 | FAIL 6.2 | FAIL 7.6 |
 | 6 tier labels | FAIL (75 and 50 off by 6 points) | FAIL (no 25 or 75 selections exist) | FAIL (no 25 or 75 selections exist) | FAIL (75 off by 9) |
 
-Much better than before: every over was about +28% and is now -7.4%; underdogs +13.5% and now -10.6%; moneyline best
-three +111% on my earlier leagues and now +32.5%. Test 4 is the clear failure: a GM who replays the block still wins
-about a third of the stake on three picks. Test 6 fails for spread and total by construction (every line is a coin flip),
-so those boards need to drop the 25/75 tiers or use alternate lines.
+Much better than before: every over was about +28% and is now -7.4%; underdogs +13.5% and now -10.6%. Every market
+still fails accuracy (test 5) and at least one blind rule (test 2). Test 6 fails for spread and total by construction
+(every line is a coin flip), so those boards need to drop the 25/75 tiers or use alternate lines.
+
+### Correction, 2026-12-30: test 4 was first scored on the wrong set
+
+The bar says "best three **per board**". My scorer took the best three of **every** selection, which gave +32.5%, +38.7%
+and +33.2%. Those figures are not the bar's test. The pricing author's side pointed this out; the scorer is fixed and the
+limits are unchanged. The verdict does not change.
+
+### "The bar cannot be met on a 0.1 CPU server" (`docs/POINTS_BETTING.md` on the pricing branch)
+
+Not established. The timing is consistent with mine, so the hours per window are plausible. But `sim-bar.mjs` scores
+test 4 on every selection (copying my error), so the replays it says are needed for that test are overstated. What would
+still bind is tests 2 and 5: the author reports some board-tier and parlay failures even at 400 replays, which I could not
+check because the replay files are not committed. Nothing shows that the current linear price can pass (it fails test 5).
 
 Test 1, read of the code: the price takes public rosters (now including attributes), schedule and talent setting, and
 its season simulation uses its own generator. Not checked: that every attribute it reads is visible to GMs.

@@ -132,7 +132,12 @@ if (process.argv.includes("--bar")) {
       if (name === "total") Object.assign(rules, { "every over": (o) => o.key.endsWith("|over"), "every under": (o) => o.key.endsWith("|under") });
       for (const [r, f] of Object.entries(rules)) show(`test 2, ${r}`, per(leagues, (l) => g(l).filter(f)), 0);
       for (const tier of [75, 50, 25]) show(`test 2, board tier ${tier}`, per(leagues, (l) => (l.boards[name] ?? []).filter((o) => o.tier === tier)), 0);
-      show("test 4, best 3 (chosen on one half, valued on the other)", boot(leagues.map((l) => best(g(l), 3))), 0.15);
+      // The bar's text says best three PER BOARD. A game market is read off its own board (the parlay market: the parlays on
+      // the parlay board). Futures boards are not built by the harness, so for them it is every selection (stricter).
+      const offered = (l) => (name === "parlay" ? g(l) : (l.boards[name] ?? g(l)));
+      show("test 4, best 3 per board", boot(leagues.map((l) => best(offered(l), 3))), 0.15);
+      const anySelection = boot(leagues.map((l) => best(g(l), 3)));
+      console.log(`info, best 3 of every selection (not the bar's test): ${(100 * anySelection.mean).toFixed(1)} [${(100 * anySelection.lo).toFixed(1)}, ${(100 * anySelection.hi).toFixed(1)}]`);
       const L = leagues.map(g).filter((x) => x.length);
       const signed = boot(L.map((x) => avg(x.map((o) => both(o, "win") - o.q))));
       const excess = boot(L.map((x) => avg(x.map((o) => Math.abs(both(o, "win") - o.q) - Math.sqrt((2 / Math.PI) * ((o.q * (1 - o.q)) / (o.a.n + o.b.n)))))));

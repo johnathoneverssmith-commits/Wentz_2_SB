@@ -34,3 +34,11 @@ For the owner before it is switched on:
 - A week with no lineup the GM set earns nothing by default, and a lineup carried over from last block counts as not set.
   This rule is **not approved**.
 - Switching on mid-season pays that season's already played weeks.
+
+## Follow-up: `69b40348`
+
+S1 fixed (refunds run with any advance or reveal, whatever the switches, and when the commissioner switches the shop off).
+S2 fixed (no longer depends on opening the shop). S3 fixed (a purchase that could not land is refunded). S4 fixed (same
+refusal in either order). Local, merged with `master`: online and UI typechecks passed; fortune UI and How It Works 19
+passed; online fortune, side-games, betting, economy and preseason suites 203 passed, 1 skipped. Full suites not rerun.
+**No open finding on the shop except S5 (design).**
