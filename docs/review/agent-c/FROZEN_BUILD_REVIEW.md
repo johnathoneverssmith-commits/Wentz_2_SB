@@ -149,3 +149,6 @@ With 2 to 6 GMs, spread, total, parlay and the mixed board fill in 48 of 48 leag
 `week-score.mjs` with that many teams' exclusions). A moneyline-only board fills 19, 5, 1, 0, 0 of 48 at 2-6 GMs, so
 under the bar it is "passing but unusable" on its own; moneylines still appear on the mixed board. Moneyline's tier
 lines rest on those 5 leagues.
+
+**Realistic setting** (24 leagues from 760384): all four markets clear tests 2, 4, 5 and 6. Accuracy upper bounds:
+moneyline 1.6, spread 1.6, total 1.1, parlay 1.3. A moneyline-only board filled in 1 of 24 leagues.
