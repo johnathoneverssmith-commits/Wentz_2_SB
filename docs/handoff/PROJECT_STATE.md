@@ -66,6 +66,9 @@ server variables are the owner's to set (agents have no Render access). Nobody e
 false, fantasy true, `referencePlayers` still 8 (server variables not set). C: no-go yet, pending B's rehearsal on
 `45328b7c` and the settings; C's tests on identical code passed (`docs/review/agent-c/FINAL_BUILD_CHECK.md`).
 
+**00:47Z:** owner saved and deployed both server variables. Verified: `referencePlayers` 1987, betting false, fantasy
+true. `NODE_OPTIONS` is owner-reported (not visible from outside). Outstanding: B's rehearsal, then C's go/no-go.
+
 **Agent C's final verdict** (`docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`, `c3c1c9fb`), build
 `9cb15f63` = master + #169 `eca5accf` + #166 `86cdbcad` + #167 `eccbcab4`: three-GM fantasy and football with betting off
 **conditionally ready**; betting **blocked**; rewards **blocked**. CI passed on that build.
