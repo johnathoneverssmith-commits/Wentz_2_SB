@@ -71,7 +71,7 @@ const pricingInput = (leagueId, s) => ({
   // the fields `pricingInputOf` (betting/service.ts) passes; it is not exported
   leagueId,
   season: s.season,
-  players: Object.values(s.players).filter((p) => !p.retired && !p.free_agent).map((p) => ({ position: p.position, overall: p.overall, nfl_team: p.nfl_team })),
+  players: Object.values(s.players).filter((p) => !p.retired && !p.free_agent).map((p) => ({ id: p.id, position: p.position, overall: p.overall, nfl_team: p.nfl_team, attributes: p.attributes })),
   schedule: s.schedule.filter((g) => g.phase === "REG").map((g) => ({ week: g.week, homeTeam: g.homeTeam, awayTeam: g.awayTeam })),
   teams: Object.fromEntries(Object.keys(s.teams).map((c) => [c, { conference: TEAMS_BY_CODE[c]?.conference ?? "?", division: TEAMS_BY_CODE[c]?.division ?? "?" }])),
   talentScale: talentScaleOf(s.config),

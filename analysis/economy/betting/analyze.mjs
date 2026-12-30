@@ -107,3 +107,46 @@ for (const [arm, r] of Object.entries(report)) {
   for (const [name, b] of Object.entries(r.boards)) for (const [tier, t] of Object.entries(b.tiers)) console.log(`| ${name} | ${tier} | ${pc(t.quoted)} | ${pc(t.replayed)} | ${pc(t.absError)} | ${pc(t.replayedWithin5)} | ${pc(t.replayedWithin10)} | ${pc(t.quotedMoreThan10FromTier)} |`);
 }
 if (jsonAt > 0) writeFileSync(process.argv[jsonAt + 1], JSON.stringify(report, null, 1));
+
+// ---- the pass bar (docs/review/agent-c/BETTING_PASS_BAR.md): upper bounds per market ----
+if (process.argv.includes("--bar")) {
+  const ev = (o) => both(o, "ev");
+  const per = (leagues, pick) => boot(leagues.map((l) => { const xs = pick(l); return xs.length ? avg(xs.map(ev)) : NaN; }));
+  const show = (label, b, limit) => b && console.log(`${b.hi <= limit ? "pass" : "FAIL"} ${label}: ${(100 * b.mean).toFixed(1)} [${(100 * b.lo).toFixed(1)}, ${(100 * b.hi).toFixed(1)}] (limit upper <= ${100 * limit}, ${b.leagues} leagues)`);
+  for (const [arm, { leagues }] of Object.entries(arms)) {
+    console.log(`\n# pass bar, arm ${arm}`);
+    const groups = {
+      moneyline: (l) => l.singles.filter((o) => o.kind === "moneyline"),
+      spread: (l) => l.singles.filter((o) => o.kind === "spread"),
+      total: (l) => l.singles.filter((o) => o.kind === "total"),
+      parlay: (l) => l.boards.parlay.filter((o) => o.type === "parlay"),
+      division: (l) => (l.futures ?? []).filter((o) => o.kind === "division"),
+      champion: (l) => (l.futures ?? []).filter((o) => o.kind === "champion"),
+    };
+    for (const [name, g] of Object.entries(groups)) {
+      if (!leagues.some((l) => g(l).length)) continue;
+      console.log(`## ${name}`);
+      const rules = { "every selection": () => true, "quoted under 30%": (o) => o.q < 0.3, "quoted 30-70%": (o) => o.q >= 0.3 && o.q <= 0.7, "quoted over 70%": (o) => o.q > 0.7 };
+      if (name === "moneyline") Object.assign(rules, { "every home": (o) => o.key.endsWith("|home"), "every away": (o) => o.key.endsWith("|away"), "every favourite": (o) => o.q >= 0.5, "every underdog": (o) => o.q < 0.5 });
+      if (name === "spread") Object.assign(rules, { "every home": (o) => o.key.endsWith("|home"), "every away": (o) => o.key.endsWith("|away") });
+      if (name === "total") Object.assign(rules, { "every over": (o) => o.key.endsWith("|over"), "every under": (o) => o.key.endsWith("|under") });
+      for (const [r, f] of Object.entries(rules)) show(`test 2, ${r}`, per(leagues, (l) => g(l).filter(f)), 0);
+      for (const tier of [75, 50, 25]) show(`test 2, board tier ${tier}`, per(leagues, (l) => (l.boards[name] ?? []).filter((o) => o.tier === tier)), 0);
+      show("test 4, best 3 (chosen on one half, valued on the other)", boot(leagues.map((l) => best(g(l), 3))), 0.15);
+      const L = leagues.map(g).filter((x) => x.length);
+      const signed = boot(L.map((x) => avg(x.map((o) => both(o, "win") - o.q))));
+      const excess = boot(L.map((x) => avg(x.map((o) => Math.abs(both(o, "win") - o.q) - Math.sqrt((2 / Math.PI) * ((o.q * (1 - o.q)) / (o.a.n + o.b.n)))))));
+      console.log(`${Math.abs(signed.mean) <= 0.015 ? "pass" : "FAIL"} test 5, mean signed error ${(100 * signed.mean).toFixed(1)} points (limit 1.5)`);
+      console.log(`${excess.hi <= 0.02 ? "pass" : "FAIL"} test 5, abs error above noise floor ${(100 * excess.mean).toFixed(1)}, upper ${(100 * excess.hi).toFixed(1)} (limit 2)`);
+      const boards = leagues.map((l) => l.boards[name]).filter(Boolean);
+      for (const tier of boards.length ? [75, 50, 25] : []) {
+        const t = boards.map((b) => b.filter((o) => o.tier === tier));
+        const all = t.flat();
+        if (!all.length) { console.log(`FAIL test 6, tier ${tier}: no offerings`); continue; }
+        const off = all.filter((o) => Math.abs(o.q - tier / 100) > 0.1).length;
+        const gap = avg(t.filter((x) => x.length).map((x) => avg(x.map((o) => both(o, "win"))) - avg(x.map((o) => o.q))));
+        console.log(`${off === 0 && Math.abs(gap) <= 0.05 ? "pass" : "FAIL"} test 6, tier ${tier}: ${off}/${all.length} quoted over 10 points from the tier; replayed minus quoted ${(100 * gap).toFixed(1)} (limit 5)`);
+      }
+    }
+  }
+}
