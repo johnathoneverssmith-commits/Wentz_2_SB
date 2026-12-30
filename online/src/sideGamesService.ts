@@ -13,7 +13,7 @@ import { checkActivation } from "./betting/prerequisites.js";
 import { bettingAvailability } from "./betting/service.js";
 import { ActionError, pool } from "./db.js";
 import { enableFantasy } from "./fantasy/store.js";
-import { fortuneEnabled, fortuneSwitch } from "./fortune/store.js";
+import { fortuneEnabled, fortuneSwitch, gamesBeingPlayed } from "./fortune/store.js";
 import { get, post, requireUser } from "./http.js";
 import { BEFORE_SEASON_STAGES, fantasyEnabled, readSideGames, writeSideGames } from "./sideGames.js";
 
@@ -55,6 +55,7 @@ async function leagueFor(db: Pick<pg.Pool, "query">, leagueId: string, userId: s
 }
 
 const TOO_LATE = "The season has started, so this is fixed until the next preseason.";
+const PLAYING = "Games are being played right now. Try again when they are done.";
 
 /** Why betting's switch cannot move now, or null. */
 async function bettingFixed(db: Pick<pg.Pool, "query">, leagueId: string, lg: League): Promise<string | null> {
@@ -67,7 +68,7 @@ async function bettingFixed(db: Pick<pg.Pool, "query">, leagueId: string, lg: Le
 async function fortuneView(leagueId: string, before: boolean) {
   const on = await fortuneSwitch(pool, leagueId);
   const available = fortuneEnabled();
-  return { on, available, page: on && available, fixed: before ? null : TOO_LATE };
+  return { on, available, page: on && available, fixed: !before ? TOO_LATE : (await gamesBeingPlayed(pool, leagueId)) ? PLAYING : null };
 }
 
 export async function sideGamesView(leagueId: string, userId: string) {
@@ -104,6 +105,38 @@ export async function sideGamesView(leagueId: string, userId: string) {
 }
 
 /** Commissioner only. Each switch that is named is applied by itself, betting first; naming what is already so changes nothing. */
+/**
+ * The fortune shop's switch: before the season, and never while games are being played (the roll reads it). Held against an advance
+ * by the league's row, as betting's is.
+ */
+async function setFortune(leagueId: string, userId: string, want: boolean): Promise<void> {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query(`SET LOCAL lock_timeout = '10s'`);
+    await c.query(`SELECT 1 FROM league_state WHERE league_id = $1 FOR SHARE`, [leagueId]);
+    const now = await leagueFor(c, leagueId, userId);
+    if (now.commissioner !== userId) throw new ActionError("Only the commissioner can switch the fortune shop on or off.", 403);
+    if ((await fortuneSwitch(c, leagueId)) !== want) {
+      if (now.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when they do.", 423);
+      if (!BEFORE_SEASON_STAGES.has(now.stage)) throw new ActionError(TOO_LATE, 409);
+      if (await gamesBeingPlayed(c, leagueId)) throw new ActionError(PLAYING, 409);
+      await c.query(
+        `INSERT INTO league_side_games (league_id, fantasy, betting, fortune, updated_by) VALUES ($1, FALSE, FALSE, $2, $3)
+         ON CONFLICT (league_id) DO UPDATE SET fortune = $2, updated_by = $3, updated_at = now()`,
+        [leagueId, want, userId],
+      );
+    }
+    await c.query("COMMIT");
+  } catch (err) {
+    await c.query("ROLLBACK").catch(() => undefined);
+    if ((err as { code?: string } | null)?.code === "55P03") throw new ActionError("The league is busy right now. Nothing was saved; try again in a moment.", 503);
+    throw err;
+  } finally {
+    c.release();
+  }
+}
+
 export async function setSideGames(leagueId: string, userId: string, patch: { fantasy?: boolean; betting?: boolean; fortune?: boolean }) {
   const lg = await leagueFor(pool, leagueId, userId);
   if (lg.commissioner !== userId) throw new ActionError("Only the commissioner can switch fantasy football or betting on or off.", 403);
@@ -132,15 +165,7 @@ export async function setSideGames(leagueId: string, userId: string, patch: { fa
       c.release();
     }
   }
-  if (patch.fortune !== undefined && patch.fortune !== (await fortuneSwitch(pool, leagueId))) {
-    if (!BEFORE_SEASON_STAGES.has(lg.stage)) throw new ActionError(TOO_LATE, 409);
-    if (lg.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when they do.", 423);
-    await pool.query(
-      `INSERT INTO league_side_games (league_id, fantasy, betting, fortune, updated_by) VALUES ($1, FALSE, FALSE, $2, $3)
-       ON CONFLICT (league_id) DO UPDATE SET fortune = $2, updated_by = $3, updated_at = now()`,
-      [leagueId, patch.fortune, userId],
-    );
-  }
+  if (patch.fortune !== undefined) await setFortune(leagueId, userId, patch.fortune);
   if (patch.fantasy !== undefined) await enableFantasy(leagueId, userId, patch.fantasy, true);
   return sideGamesView(leagueId, userId);
 }

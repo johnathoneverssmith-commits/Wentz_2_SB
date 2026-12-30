@@ -22,17 +22,19 @@ export interface RewardsPass {
   failed: string[];
 }
 
-export async function runRewardsPass(db: pg.Pool = pool, from: FantasySource = source): Promise<RewardsPass> {
+/** `only` limits a pass to those leagues. The server never passes it; tests do, because every suite shares one database. */
+export async function runRewardsPass(db: pg.Pool = pool, from: FantasySource = source, only?: readonly string[]): Promise<RewardsPass> {
   if (!rewardsEnabled()) return { skipped: "disabled", leagues: 0, postings: 0, failed: [] };
   // every fantasy league gets its first reward season as soon as it is seen, not at its first event (which may be seasons later)
   const unmarked = await db.query<{ league_id: string }>(
     `SELECT f.league_id FROM fantasy_leagues f WHERE NOT EXISTS (SELECT 1 FROM reward_floors r WHERE r.league_id = f.league_id AND r.consumer = $1)
-        AND EXISTS (SELECT 1 FROM league_state s WHERE s.league_id = f.league_id)`,
-    [CONSUMER],
+        AND EXISTS (SELECT 1 FROM league_state s WHERE s.league_id = f.league_id) AND ($2::text[] IS NULL OR f.league_id = ANY($2))`,
+    [CONSUMER, only ?? null],
   );
   for (const { league_id } of unmarked.rows) await recordFloor(db, league_id);
   const out: RewardsPass = { leagues: 0, postings: 0, failed: [] };
   for (const { leagueId } of await from.leaguesWithUnread(CONSUMER)) {
+    if (only && !only.includes(leagueId)) continue;
     try {
       out.postings += (await consumeLeague(db, from, leagueId)).postings;
       out.leagues++;

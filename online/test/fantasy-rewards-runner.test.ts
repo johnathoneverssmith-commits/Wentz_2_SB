@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { pool } from "../src/db.js";
 import { createOnlineLeague } from "../src/leagues.js";
@@ -47,6 +47,13 @@ const available = async (u: string): Promise<number | null> => {
 };
 const count = async (sql: string) => Number((await pool.query<{ n: string }>(sql, [LEAGUE])).rows[0]!.n);
 const START = 600;
+/** Another suite's league in the same database, with unread events: nothing in this file may read it, mark it or pay it. */
+let BYSTANDER = "";
+const untouched = async () => {
+  for (const table of ["reward_floors", "fantasy_event_cursors", "points_ledger", "reward_entitlements"]) {
+    expect(Number((await pool.query<{ n: string }>(`SELECT count(*) AS n FROM ${table} WHERE league_id = $1`, [BYSTANDER])).rows[0]!.n), table).toBe(0);
+  }
+};
 
 beforeAll(async () => {
   if (!process.env.DATABASE_URL) return requireDatabaseInCi("DATABASE_URL is not set");
@@ -54,6 +61,16 @@ beforeAll(async () => {
   reachable = a.reachable;
   if (!a.reachable) return requireDatabaseInCi(`database: ${a.failure}`);
   for (const u of Object.values(U)) await pool.query(`INSERT INTO users (id, name, name_folded, password_hash, password_salt) VALUES ($1, $1, $1, 'x', 'y') ON CONFLICT DO NOTHING`, [u]);
+  BYSTANDER = (await createOnlineLeague(U.set, { name: "Payout bystander", humanSlots: 4 })).leagueId;
+  const s = (await pool.query<{ season: number }>(`SELECT season FROM league_state WHERE league_id = $1`, [BYSTANDER])).rows[0]!.season;
+  await pool.query(`INSERT INTO fantasy_leagues (league_id, season, status) VALUES ($1, $2, 'active')`, [BYSTANDER, s]);
+  await pool.query(
+    `INSERT INTO fantasy_events (league_id, seq, event_id, kind, batch_id, dedupe_key, season, week, payload) VALUES ($1,1,$2,'block.disclosable',$3,$3,$4,NULL,$5)`,
+    [BYSTANDER, `${BYSTANDER}-e1`, `${BYSTANDER}-b1`, s, JSON.stringify({ facts: [], block: { first: 1, last: 4 } })],
+  );
+});
+afterEach(async () => {
+  if (reachable) await untouched();
 });
 beforeEach(async () => {
   setRewardsEnabledForTest(true);
@@ -69,7 +86,7 @@ afterAll(async () => {
   setRewardsEnabledForTest(null);
   delete process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP;
   if (reachable) {
-    await pool.query(`DELETE FROM leagues WHERE id = $1`, [LEAGUE]).catch(() => {});
+    await pool.query(`DELETE FROM leagues WHERE id = ANY($1)`, [[LEAGUE, BYSTANDER]]).catch(() => {});
     for (const u of Object.values(U)) await pool.query(`DELETE FROM users WHERE id = $1`, [u]).catch(() => {});
   }
   await pool.end().catch(() => {});
@@ -79,6 +96,9 @@ const maybe = (name: string, fn: () => Promise<void>) =>
     if (!reachable) return;
     await fn();
   }, 60_000);
+
+/** a pass over this file's league only: with rewards on, an unscoped one would consume other suites' leagues */
+const pass = () => runRewardsPass(pool, undefined, [LEAGUE]);
 
 describe("who is paid a week (pure; the lineup rule is NOT owner-approved)", () => {
   const f = (provenance: Provenance, at: string | null) => ({ ...fact(2026, 1, "u", provenance, at), leagueId: "x" }) as unknown as RewardWeekFact;
@@ -116,7 +136,7 @@ describe("the payout step", () => {
     await emit(season - 2, week(season - 2, 1));
     await emit(season - 1, week(season - 1, 1));
     await emit(season, week(season, 1));
-    const first = await runRewardsPass();
+    const first = await pass();
     expect(first.failed).toEqual([]);
     expect(await available(U.set)).toBe(START + 20);
     expect(await count(`SELECT count(*) AS n FROM reward_entitlements WHERE league_id = $1 AND season < ${season}`)).toBe(0);
@@ -124,25 +144,25 @@ describe("the payout step", () => {
     // the floor does not move with the league
     await pool.query(`UPDATE league_state SET season = season + 1 WHERE league_id = $1`, [LEAGUE]);
     await emit(season + 1, week(season + 1, 1));
-    await runRewardsPass();
+    await pass();
     expect(await available(U.set)).toBe(START + 40);
     expect(await count(`SELECT from_season AS n FROM reward_floors WHERE league_id = $1`)).toBe(season);
   });
 
   maybe("records the first season for a fantasy league that has no events yet", async () => {
-    await runRewardsPass();
+    await pass();
     expect(await count(`SELECT from_season AS n FROM reward_floors WHERE league_id = $1`)).toBe(season);
   });
 
   maybe("run again, twice at once, or after a lost cursor, it pays once", async () => {
     await emit(season, week(season, 1));
     await emit(season, week(season, 2));
-    const both = await Promise.all([runRewardsPass(), runRewardsPass()]);
+    const both = await Promise.all([pass(), pass()]);
     expect(both.flatMap((r) => r.failed)).toEqual([]);
-    await runRewardsPass();
+    await pass();
     await pool.query(`DELETE FROM fantasy_event_cursors WHERE league_id = $1`, [LEAGUE]);
-    await runRewardsPass();
-    await Promise.all([consumeLeague(pool, { readEvents, getCursor, advanceCursor, leaguesWithUnread }, LEAGUE), runRewardsPass()]);
+    await pass();
+    await Promise.all([consumeLeague(pool, { readEvents, getCursor, advanceCursor, leaguesWithUnread }, LEAGUE), pass()]);
     expect(await available(U.set)).toBe(START + 40);
     expect(await available(U.auto)).toBe(START + 40);
     expect(await available(U.idle)).toBeNull(); // nothing earned: no account is even opened
@@ -153,11 +173,11 @@ describe("the payout step", () => {
   maybe("with the setting reversed, every human team is paid; a correction keeps the rule it was first paid under", async () => {
     process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP = "1";
     await emit(season, week(season, 1));
-    await runRewardsPass();
+    await pass();
     expect(await available(U.idle)).toBe(START + 20);
     delete process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP;
     await emit(season, [fact(season, 1, U.idle, "automatic_fallback", "t", 2, "L")]);
-    await runRewardsPass();
+    await pass();
     expect(await available(U.idle)).toBe(START + 5);
   });
 
@@ -165,10 +185,10 @@ describe("the payout step", () => {
     await emit(season, week(season, 1));
     seq++; // a hole
     await emit(season, week(season, 3));
-    const r = await runRewardsPass();
+    const r = await pass();
     expect(r.failed).toContain(LEAGUE);
     expect(await available(U.set)).toBe(START + 20);
-    expect((await runRewardsPass()).failed).toContain(LEAGUE);
+    expect((await pass()).failed).toContain(LEAGUE);
     expect(await available(U.set)).toBe(START + 20);
   });
 });

@@ -64,6 +64,23 @@ describe("the fortune shop", () => {
     expect((await setSideGames(leagueId, users[0]!, { fortune: true })).fortune).toMatchObject({ on: true, page: true });
   });
 
+  it("holds the league switch and the shop still while games are being played", async () => {
+    if (!reachable) return;
+    await pool.query(`INSERT INTO block_runs (league_id, fingerprint, total, sealed_until) VALUES ($1, 'x', 1, now() + interval '1 minute')`, [leagueId]);
+    try {
+      expect((await sideGamesView(leagueId, users[0]!)).fortune.fixed).toContain("being played");
+      await expect(setSideGames(leagueId, users[0]!, { fortune: false })).rejects.toThrow(/being played/);
+      await expect(buy(leagueId, users[0]!, req("boost", 100, "GB", "mid-block"))).rejects.toThrow(/being played/);
+      // a press left waiting by a stopped server holds it too
+      await pool.query(`UPDATE block_runs SET sealed_until = NULL, press = '{}', press_at = now() WHERE league_id = $1`, [leagueId]);
+      await expect(setSideGames(leagueId, users[0]!, { fortune: false })).rejects.toThrow(/being played/);
+      expect((await sideGamesView(leagueId, users[0]!)).fortune.on).toBe(true);
+    } finally {
+      await pool.query(`DELETE FROM block_runs WHERE league_id = $1`, [leagueId]);
+    }
+    expect((await sideGamesView(leagueId, users[0]!)).fortune.fixed).toBeNull();
+  });
+
   it("charges once however often the same purchase is sent, moves no league version and says nothing about the outcome", async () => {
     if (!reachable) return;
     const before = (await readLeague(leagueId))!.version;
