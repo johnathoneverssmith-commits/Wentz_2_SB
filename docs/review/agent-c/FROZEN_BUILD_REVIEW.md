@@ -61,3 +61,7 @@ Not yet decided: the size and basis of the block payment. Paying today's numbers
 to about a quarter (roughly 54 instead of 243 a season for an average team), which the shop ladder was sized against.
 My recommendation: one payment per block, from the team's points over the whole block, sized so a season totals the
 same as now. Rewards are off, so nothing has been paid under the weekly rules. Runtime change is Agent B's.
+
+**Size answered (owner, 2026-12-30):** "Keep season total". Block pay should total about the same over a season as the
+weekly rules do. The basis (one payment per block from the team's points over the whole block) is still only my
+recommendation. The exact amounts per block need setting and checking by format, since block lengths differ.
