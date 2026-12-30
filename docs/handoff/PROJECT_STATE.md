@@ -62,6 +62,10 @@ season passing locally at 0.1 CPU / 512 MB with the heap cap and full pool (38 m
 deploy running when checked; live API still reported `5c9d145` with 8 reference players. #166 and #167 to follow. The two
 server variables are the owner's to set (agents have no Render access). Nobody else merges meanwhile.
 
+**2026-12-30 00:40Z:** release live. Master `45328b7c` (#168, #169, #166, #167); live API serves it, `/features` betting
+false, fantasy true, `referencePlayers` still 8 (server variables not set). C: no-go yet, pending B's rehearsal on
+`45328b7c` and the settings; C's tests on identical code passed (`docs/review/agent-c/FINAL_BUILD_CHECK.md`).
+
 **Agent C's final verdict** (`docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`, `c3c1c9fb`), build
 `9cb15f63` = master + #169 `eca5accf` + #166 `86cdbcad` + #167 `eccbcab4`: three-GM fantasy and football with betting off
 **conditionally ready**; betting **blocked**; rewards **blocked**. CI passed on that build.
