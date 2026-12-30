@@ -2,8 +2,8 @@
 
 Replaces revision 2 (separate fortune rolls), which is what `fortune.ts` builds today. Owner direction, relayed by Agent A:
 purchases change how likely a team's **existing** random events are to be good or bad, and how big they are; they replace
-nothing; a team nobody invests in keeps the default odds; 75% ceiling on good or bad; saving should pay. Every number
-below is a proposal until the owner approves it. Nothing here is merged, deployed or switched on.
+nothing; a team nobody invests in keeps the default odds; 75% ceiling on good or bad; saving should pay. The ladder is approved for the
+playtest (owner's answer relayed by Agent A, 2026-12-30); refunds are still my recommendation, not ruled on. Nothing here is merged, deployed or switched on.
 
 ## The rule
 
@@ -47,13 +47,27 @@ on the bought side. "One" means one of the team's events, picked by the hidden d
 
 | case | what happens (recommended) |
 |---|---|
-| league has events **Off** | no shop: hidden, purchases refused. Turned Off mid-season: unresolved purchases refunded |
+| league has events **Off** | no shop: hidden, purchases refused (the setting locks when the league starts) |
 | team gets **no event** (only on Low: 1 chance in 3; Medium and High always give at least one) | full refund at the reveal |
 | 1100 tier, one of its two checkpoints gives no event | half refunded |
 | "all events" bought, team gets just one | no refund: the price covers the window, whatever it brings |
 | mock simulator (no events there) | no shop |
 
 I recommend refunds over forcing an event: forcing one would add to the default events, which the owner ruled out.
+
+## Never sell without a chance
+
+Owner rule (relayed): no event is ever forced, but a buyer must always have a real chance of one.
+
+| case where a buyer could have **zero** chance | handling |
+|---|---|
+| events Off | refuse. **The built `buy()` does not check this**; it must, along with the shop view |
+| mock simulator (rolls no events) | refuse. `buy()` does not check this either |
+| Jinx on a team the hooded figure hit (no bad event possible) | refund at the reveal |
+| the checkpoint has already been rolled | refused today (`windowFor`) |
+
+Low is not such a case: a team still has a 2 in 3 chance of an event. Every other team and side has at least one possible
+event (cap is always possible). Read from code, not exercised.
 
 ## Money
 
