@@ -76,6 +76,11 @@ positive/negative and their magnitude, but should NOT replace. for instance, if 
 events, that player should receive the event default odds." (fantasy) "yes. Lineups will be set at each block of games
 and should NOT be updated week to week" — weekly pay is paid with no lineup set.
 
+**2026-12-30, to the coordinator:** "1 - yes. for the random events, should NOT guarentee that a random event WILL occur,
+but SHOULD guarentee thta you have the chance of getting a rnadom event". Read (and told to the owner) as approving C's
+tilt ladder (`d8f4b473`) for the playtest. Refunding a purchase that gets no event is C's recommendation, not yet ruled
+on. This replaces the earlier separate-roll ladder.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
