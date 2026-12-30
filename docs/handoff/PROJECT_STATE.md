@@ -74,6 +74,10 @@ no published log). Conditions: keep `BETTING_ENABLED` unset and both server vari
 season, simultaneous GMs, rollback untested); stop and report on a crash or a stuck league; don't revert #169 once a
 league exists.
 
+**New target:** playthrough in about two weeks, with betting on if it passes. B: repeat-click protection, R167-1,
+betting-window close, further rehearsals. Coordinator's subagent: pricing and fantasy payouts. C: pass bar for pricing,
+then independent review.
+
 **Agent C's final verdict** (`docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`, `c3c1c9fb`), build
 `9cb15f63` = master + #169 `eca5accf` + #166 `86cdbcad` + #167 `eccbcab4`: three-GM fantasy and football with betting off
 **conditionally ready**; betting **blocked**; rewards **blocked**. CI passed on that build.

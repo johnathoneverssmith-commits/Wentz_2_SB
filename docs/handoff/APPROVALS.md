@@ -35,6 +35,11 @@ See `docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`.
 **2026-12-29, to the coordinator:** "Test the final build" — B rehearses and C checks the final master SHA
 before the playthrough. Local testing only. Sent to both.
 
+**2026-12-30, to the coordinator:** "we won't do the playthrough for another 2 weeks, so let's make all the improvements
+we can now. Seems like we should create a protection away from repeat clicks disrupting the server, and implement betting
+so that we are testing the final alpha testing product rather than a prior version." Approves building. Not an approval
+to merge, deploy or switch betting or rewards on in production.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
