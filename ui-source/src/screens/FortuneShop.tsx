@@ -142,7 +142,7 @@ export function FortuneShop() {
       {view && !view.on && <p className="shop-note">The fortune shop is not open in this league.</p>}
       {view?.on && (
         <>
-          <p><strong>Points:</strong> {view.balance ?? "your starting balance"} . {view.window ? `Open for the ${WINDOW[view.window]} roll.` : "Closed until the next fortune roll opens."}</p>
+          <p><strong>Points:</strong> {view.balance ?? "your starting balance"} · {view.window ? `Open for the ${WINDOW[view.window]} roll.` : "Closed until the next fortune roll opens."}</p>
           {rolling && <Die onDone={() => setRolling(false)} />}
           {view.window && !rolling && (
             <section className="ui-surface shop-item" aria-label="Buy">
@@ -176,7 +176,7 @@ export function FortuneShop() {
               <h3>Sealed until the roll is revealed</h3>
               {sealed.map((p) => (
                 <div key={p.id} className="shop-item shop-sealed">
-                  <strong>{KIND[p.kind].name}</strong> . {label(p.target)} . {p.price} points . {WINDOW[p.window]} {p.season}
+                  <strong>{KIND[p.kind].name}</strong> · {label(p.target)} · {p.price} points · {WINDOW[p.window]} {p.season}
                 </div>
               ))}
             </section>
@@ -186,7 +186,7 @@ export function FortuneShop() {
               <h3>Revealed</h3>
               {done.map((p) => (
                 <div key={p.id} className="ui-surface shop-item">
-                  <strong>{KIND[p.kind].name}</strong> . {label(p.target)} . {p.season} {WINDOW[p.window]}
+                  <strong>{KIND[p.kind].name}</strong> · {label(p.target)} · {p.season} {WINDOW[p.window]}
                   <div>{p.status === "refunded" ? `Not used: your ${p.price} points were returned.` : outcome(p)}</div>
                 </div>
               ))}
