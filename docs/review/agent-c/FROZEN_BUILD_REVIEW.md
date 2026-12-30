@@ -152,3 +152,11 @@ lines rest on those 5 leagues.
 
 **Realistic setting** (24 leagues from 760384): all four markets clear tests 2, 4, 5 and 6. Accuracy upper bounds:
 moneyline 1.6, spread 1.6, total 1.1, parlay 1.3. A moneyline-only board filled in 1 of 24 leagues.
+
+**Extreme setting** (24 leagues from 761384): **moneyline, spread and parlay FAIL test 5.** Accuracy above the noise
+floor, upper bound (limit 2): moneyline 2.4, spread 2.3, parlay 2.8; total passes at 1.5. Tests 2 and 4 pass for all four.
+
+The bar says a market may be turned on only if it passes every test in every setting, and there is one look. So on
+this frozen version **moneyline, spread and parlay cannot be turned on**. Total is still a candidate. The later-window
+setting and test 3 are pending. Allowing the three markets only in realistic and amplified leagues would change the bar
+after seeing results; that is an owner decision, not something this review can grant.
