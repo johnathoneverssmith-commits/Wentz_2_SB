@@ -70,7 +70,7 @@ export const BETTING_CONFIG = {
    * played before the board opens. Both were chosen on the study in docs/POINTS_BETTING.md; neither is owner-approved.
    */
   book: {
-    replays: 300,
+    replays: 400,
     hold: 0.1,
     /** the chances spread and total lines are set at (and their complements): the three tiers, and two parlay legs */
     lineTargets: [0.25, 0.293, 0.5, 0.707, 0.75],

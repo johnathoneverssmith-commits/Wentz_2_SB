@@ -17,11 +17,29 @@ const margins = (flat: readonly number[]): number[] => Array.from({ length: flat
 const totals = (flat: readonly number[]): number[] => Array.from({ length: flat.length / 2 }, (_, i) => flat[2 * i]! + flat[2 * i + 1]!);
 const share = (won: number, of: number): number => (won + 0.5) / (of + 1);
 
+/** The normal distribution function (Abramowitz and Stegun 26.2.17). */
+function normalCdf(x: number): number {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const tail = 0.3989423 * Math.exp((-x * x) / 2) * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return x > 0 ? 1 - tail : tail;
+}
+
+/**
+ * Half the share of replays the side won, half what a normal curve through the same margins gives it: the curve uses every
+ * replay's margin, not only who won, so the blend has less sampling noise (measured: docs/POINTS_BETTING.md). Spreads and totals
+ * keep the plain share, because real margins bunch on 3 and 7 and a curve smooths that away.
+ */
 export function moneylineChance(flat: readonly number[], side: "home" | "away"): number {
   const m = margins(flat);
-  const home = m.filter((x) => x > 0).length;
-  const away = m.filter((x) => x < 0).length;
-  return share(side === "home" ? home : away, home + away);
+  const homeWins = m.filter((x) => x > 0).length;
+  const counted = share(homeWins, homeWins + m.filter((x) => x < 0).length);
+  const mean = m.reduce((a, x) => a + x, 0) / m.length;
+  const sd = Math.max(1, Math.sqrt(m.reduce((a, x) => a + (x - mean) ** 2, 0) / Math.max(1, m.length - 1)));
+  // a margin of 0 is a tie (returned), so each side starts half a point away from it
+  const above = normalCdf((mean - 0.5) / sd);
+  const below = normalCdf((-mean - 0.5) / sd);
+  const home = (counted + above / (above + below)) / 2;
+  return side === "home" ? home : 1 - home;
 }
 
 /** Whether a game's moneyline is offered at all (both sides or neither). */
