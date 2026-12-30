@@ -101,7 +101,21 @@ ladder. Either make it 15 points, or price it by the tier it sits on.
 **F3. Protect is strong against expensive jinxes**: 300 points cuts a 1000-point jinx from 75% to 19%. I would keep it
 (it is bought blind), but it is worth watching.
 
-**F4. What a severe jinx can do.** Measurement pending; see the section added below.
+**F4. A severe jinx hurts but does not cripple.** Measured with `analysis/economy/shop/impact.ts`: every team, 200 paired
+games per variant, full player pool, talent amplified (the new-league default).
+
+| change to one team | win rate per game | points margin | worst single team | rough cost over a season |
+|---|---|---|---|---|
+| starting QB out | -18.6 points | -7.8 | -39 points | severe injury (4-6 games): about 0.7 to 1.1 wins |
+| starting QB -3 rating | -5.5 | -2.2 | -14 | from preseason, 17 games: about 0.9 wins |
+| best non-QB out | -6.7 | -2.9 | -20 | 4-6 games: about 0.3 wins |
+| best non-QB -3 rating | -1.4 | -0.4 | -9 | 17 games: about 0.2 wins |
+
+The averages are over 6,400 games each; the single worst team rests on 200 games and is noisy. The season costs are
+arithmetic on the per-game figures, not simulated seasons. The "best" non-QB is picked by rating alone, and a real
+jinx draws its player, so most jinxes will do less. I would leave quarterbacks eligible: the worst case is about one
+win, the target is shielded for the next roll, and Protect exists. Not measured: depth-poor teams late in a season,
+or two injuries at one position.
 
 ## To build
 
@@ -116,7 +130,7 @@ a league switch and a server switch, off by default; shop screen, animation, `ho
 |---|---|---|
 | O1 | keep the approved ladder or make saving pay (F1) | the F1 ladder |
 | O2 | two separate good and bad rolls | yes |
-| O3 | what a Jinx may hit | ratings, injuries and cap only; **never** owner or fan standing (it can get a GM fired). QB: see F4 |
+| O3 | what a Jinx may hit | ratings, injuries (QB included, F4) and cap only; **never** owner or fan standing (it can get a GM fired) |
 | O4 | which teams may be jinxed | any other team |
 | O5 | Raise the stakes (F2) | 15 points, 50 |
 | O6 | pay the allowance with betting off; approve 600 start | yes to both |
