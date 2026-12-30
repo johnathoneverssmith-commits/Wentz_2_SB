@@ -1,0 +1,8 @@
+/* Fortune shop. Screen-only rules; the shared tokens come from design/gameday.css. */
+.fortune-shop .shop-item { padding: 0.75rem 1rem; margin: 0.5rem 0; }
+.fortune-shop .shop-prices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.fortune-shop .shop-prices .gd-btn[aria-pressed="true"] { outline: 2px solid var(--gd-link); font-weight: 700; }
+.fortune-shop .shop-note { color: var(--gd-mute); font-size: 0.85rem; margin: 0.25rem 0; }
+.fortune-shop .shop-error { color: var(--bad, #b00020); }
+.fortune-shop .shop-die { font-size: 4rem; line-height: 1; text-align: center; display: block; }
+.fortune-shop .shop-sealed { border: 2px dashed var(--gd-rule); text-align: center; padding: 1rem; }

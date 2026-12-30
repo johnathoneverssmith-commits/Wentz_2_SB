@@ -117,6 +117,7 @@ import { redactRandomEventsFor } from "@/state/randomEvents.ts";
 import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
 import { closeWatchersOf, closeWatchersOfSession, openStream, pruneWatchers } from "./stream.js";
+import { registerFortuneRoutes } from "./fortune/service.js";
 import { registerBettingRoutes } from "./betting/routes.js";
 import { bettingOnServer, registerSideGameRoutes, sideGamesPatch } from "./sideGamesService.js";
 import { fantasyEnabled } from "./sideGames.js";
@@ -134,6 +135,7 @@ const serverStartedAt = new Date().toISOString();
  * catch a stale API independently of the static UI.
  */
 /** What this server offers a new league. Public; a switch that is off is simply absent from the form. */
+registerFortuneRoutes();
 registerBettingRoutes();
 registerSideGameRoutes();
 

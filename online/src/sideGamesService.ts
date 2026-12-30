@@ -13,6 +13,7 @@ import { checkActivation } from "./betting/prerequisites.js";
 import { bettingAvailability } from "./betting/service.js";
 import { ActionError, pool } from "./db.js";
 import { enableFantasy } from "./fantasy/store.js";
+import { fortuneEnabled, fortuneSwitch } from "./fortune/store.js";
 import { get, post, requireUser } from "./http.js";
 import { BEFORE_SEASON_STAGES, fantasyEnabled, readSideGames, writeSideGames } from "./sideGames.js";
 
@@ -22,12 +23,12 @@ export async function bettingOnServer(): Promise<boolean> {
 }
 
 /** The two switches as a request may name them. Anything but true or false is refused rather than guessed. */
-export function sideGamesPatch(raw: unknown): { fantasy?: boolean; betting?: boolean } | undefined {
+export function sideGamesPatch(raw: unknown): { fantasy?: boolean; betting?: boolean; fortune?: boolean } | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== "object" || Array.isArray(raw)) throw new ActionError("Say which side games are on or off.", 400);
-  const out: { fantasy?: boolean; betting?: boolean } = {};
+  const out: { fantasy?: boolean; betting?: boolean; fortune?: boolean } = {};
   for (const [k, v] of Object.entries(raw)) {
-    if ((k !== "fantasy" && k !== "betting") || typeof v !== "boolean") throw new ActionError("Fantasy football and betting can each be on or off.", 400);
+    if ((k !== "fantasy" && k !== "betting" && k !== "fortune") || typeof v !== "boolean") throw new ActionError("Fantasy football, betting and the fortune shop can each be on or off.", 400);
     out[k] = v;
   }
   return out;
@@ -62,6 +63,13 @@ async function bettingFixed(db: Pick<pg.Pool, "query">, leagueId: string, lg: Le
   return begun.rowCount ? "This season's first betting draft has begun, so betting stays as it is until the next preseason." : null;
 }
 
+/** The fortune shop: off unless the server has it and the commissioner switched it on, before the season. */
+async function fortuneView(leagueId: string, before: boolean) {
+  const on = await fortuneSwitch(pool, leagueId);
+  const available = fortuneEnabled();
+  return { on, available, page: on && available, fixed: before ? null : TOO_LATE };
+}
+
 export async function sideGamesView(leagueId: string, userId: string) {
   const lg = await leagueFor(pool, leagueId, userId);
   const on = await readSideGames(pool, leagueId);
@@ -91,11 +99,12 @@ export async function sideGamesView(leagueId: string, userId: string) {
       page: (on.betting && ready) || hasAccount,
       fixed: fixedBetting,
     },
+    fortune: await fortuneView(leagueId, before),
   };
 }
 
 /** Commissioner only. Each switch that is named is applied by itself, betting first; naming what is already so changes nothing. */
-export async function setSideGames(leagueId: string, userId: string, patch: { fantasy?: boolean; betting?: boolean }) {
+export async function setSideGames(leagueId: string, userId: string, patch: { fantasy?: boolean; betting?: boolean; fortune?: boolean }) {
   const lg = await leagueFor(pool, leagueId, userId);
   if (lg.commissioner !== userId) throw new ActionError("Only the commissioner can switch fantasy football or betting on or off.", 403);
   if (patch.betting !== undefined) {
@@ -122,6 +131,15 @@ export async function setSideGames(leagueId: string, userId: string, patch: { fa
     } finally {
       c.release();
     }
+  }
+  if (patch.fortune !== undefined && patch.fortune !== (await fortuneSwitch(pool, leagueId))) {
+    if (!BEFORE_SEASON_STAGES.has(lg.stage)) throw new ActionError(TOO_LATE, 409);
+    if (lg.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when they do.", 423);
+    await pool.query(
+      `INSERT INTO league_side_games (league_id, fantasy, betting, fortune, updated_by) VALUES ($1, FALSE, FALSE, $2, $3)
+       ON CONFLICT (league_id) DO UPDATE SET fortune = $2, updated_by = $3, updated_at = now()`,
+      [leagueId, patch.fortune, userId],
+    );
   }
   if (patch.fantasy !== undefined) await enableFantasy(leagueId, userId, patch.fantasy, true);
   return sideGamesView(leagueId, userId);

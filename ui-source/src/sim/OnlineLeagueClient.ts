@@ -203,12 +203,37 @@ export interface BettingBoard {
   settlement: string[];
 }
 
-export type SideGameKind = "fantasy" | "betting";
+export type SideGameKind = "fantasy" | "betting" | "fortune";
+
+export type ShopKind = "boost" | "jinx" | "protect" | "raise";
+export type ShopWindow = "preseason" | "deadline";
+export interface ShopPurchase {
+  id: string;
+  season: number;
+  window: ShopWindow;
+  kind: ShopKind;
+  target: string;
+  price: number;
+  /** "sealed" until the roll has been revealed to this GM */
+  status: "sealed" | "revealed" | "refunded";
+}
+export interface ShopView {
+  on: boolean;
+  window: ShopWindow | null;
+  season: number;
+  ownTeam: string;
+  teams: string[];
+  /** null before the first purchase of a GM with no wallet yet */
+  balance: number | null;
+  purchases: ShopPurchase[];
+}
 /** `on`: the league's own switch. `available`: this server can run it now. `fixed`: why the switch can't move, or null. */
 export interface SideGamesView {
   isCommissioner: boolean;
   fantasy: { on: boolean; available: boolean; status: "enrollment" | "drafting" | "active" | "closed" | null; fixed: string | null };
   betting: { on: boolean; available: boolean; why: string | null; page: boolean; fixed: string | null };
+  /** absent from a server older than the shop */
+  fortune?: { on: boolean; available: boolean; page: boolean; fixed: string | null };
 }
 
 export class OnlineUnansweredError extends Error {}
@@ -346,6 +371,11 @@ export class OnlineLeagueClient {
   /** This league's fantasy football and betting switches, and (commissioner only) changing them. */
   sideGames = (leagueId: string) => this.call<SideGamesView>(`/leagues/${leagueId}/side-games`);
   setSideGames = (leagueId: string, patch: Partial<Record<SideGameKind, boolean>>) => this.call<SideGamesView>(`/leagues/${leagueId}/side-games`, patch);
+
+  /** The fortune shop. `key` makes a repeat of one purchase the same purchase. */
+  fortune = (leagueId: string) => this.call<ShopView>(`/leagues/${leagueId}/fortune`);
+  fortuneBuy = (leagueId: string, request: { kind: ShopKind; price: number; target: string; key: string; window: ShopWindow }) =>
+    this.call<{ balance: number; replay: boolean }>(`/leagues/${leagueId}/fortune/buy`, request);
 
   /** Buy scouting reports: a list of prospect ids, or `needs` for the server's own suggestions. */
   scout = (leagueId: string, request: { prospectIds: string[] } | { needs: true }) =>

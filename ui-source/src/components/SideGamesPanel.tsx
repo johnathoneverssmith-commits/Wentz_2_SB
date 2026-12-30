@@ -6,7 +6,7 @@ import type { SideGameKind, SideGamesView } from "@/sim/OnlineLeagueClient";
 
 import "./side-games.css";
 
-const NAME: Record<SideGameKind, string> = { fantasy: "Fantasy football", betting: "Points betting" };
+const NAME: Record<SideGameKind, string> = { fantasy: "Fantasy football", betting: "Points betting", fortune: "Fortune shop" };
 
 /** What taking part means, in the order a GM meets it. Shown whether the game is on or off, so the choice is an informed one. */
 const ABOUT: Record<SideGameKind, string[]> = {
@@ -19,6 +19,10 @@ const ABOUT: Record<SideGameKind, string[]> = {
   betting: [
     "Points only, with no cash value. Before each block of games the GMs take turns picking from one shared board, up to three selections each. A selection you take is gone for everyone else.",
     "There is no timer. The league can't play the block until every GM has finished or passed, or the commissioner closes betting and advances.",
+  ],
+  fortune: [
+    "Each team gets a fortune roll at the end of the preseason and at the trade deadline: it may bring good luck, bad luck or nothing.",
+    "GMs can spend points to tilt a roll: help their own team, jinx another, or protect themselves. Off unless the commissioner switches it on.",
   ],
 };
 
@@ -45,22 +49,22 @@ export function useSideGames() {
 }
 
 function stateOf(kind: SideGameKind, v: SideGamesView): string {
-  const g = v[kind];
+  const g = v[kind]!;
   if (!g.on) return "Off in this league.";
   if (!g.available) return kind === "betting" ? "On for this league, but not open yet." : "On for this league, but switched off on this server for now.";
-  if (kind === "betting") return "On.";
+  if (kind !== "fantasy") return "On.";
   if (v.fantasy.status === "enrollment") return "On. Enrollment is open.";
   if (v.fantasy.status === "drafting") return "On. The fantasy draft is under way.";
   if (v.fantasy.status === "active") return "On. The fantasy season is being played.";
   if (v.fantasy.status === "closed") return "There is no fantasy competition this season.";
-  return g.fixed ? "Not running this season." : "On. Enrollment opens once the league has started and its teams are set.";
+  return v.fantasy.fixed ? "Not running this season." : "On. Enrollment opens once the league has started and its teams are set.";
 }
 
 /**
  * Fantasy football and points betting for this league: what each one is, whether it is on, and the commissioner's switch, which works
  * until that game begins. Everything it says about state comes from the server.
  */
-export function SideGamesPanel({ kinds = ["fantasy", "betting"], onChanged }: { kinds?: SideGameKind[]; onChanged?: () => void }) {
+export function SideGamesPanel({ kinds = ["fantasy", "betting", "fortune"], onChanged }: { kinds?: SideGameKind[]; onChanged?: () => void }) {
   const session = onlineSession();
   const { view, setView, failed, load } = useSideGames();
   const [busy, setBusy] = useState(false);
@@ -90,6 +94,8 @@ export function SideGamesPanel({ kinds = ["fantasy", "betting"], onChanged }: { 
       {error && <p role="alert" className="side-games__error">{error}</p>}
       {view && kinds.map((kind) => {
         const g = view[kind];
+        // the fortune shop is only spoken of where the server has it, or the league has already switched it on
+        if (!g || (kind === "fortune" && !g.on && !g.available)) return null;
         return (
           <div key={kind} className="side-games__game" data-testid={`side-game-${kind}`}>
             <h3>{NAME[kind]}</h3>

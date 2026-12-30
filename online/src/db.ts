@@ -15,6 +15,7 @@ import { closeMarketsForJobs } from "./betting/close.js";
 import { bettingEnabled } from "./betting/config.js";
 import { discloseBlockResults, finalizeEndedSeason, recordUnfinishedSeason, settleAtCheckpoint, settleEndedSeasons } from "./betting/service.js";
 import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
+import { loadFortune, markRolled, withFortune } from "./fortune/store.js";
 import { buildTag, takeMatching, applyDelta, invalidate as invalidatePrepared, joinRunning, noteCommit, takePrepared } from "./prepare.js";
 import { fingerprint, inputDigest, inputParts } from "./prepareCore.js";
 import { BlockNotPlayed, leaveRun, playAhead, type Press, type Run, SEALED, steppingOn, takePlayed } from "./stepRunner.js";
@@ -680,7 +681,10 @@ async function withLeagueLocked<T>(
     // Hidden draws (a prospect's true rating, a rookie's ceiling, which event lands where) come off the league's secret,
     // never off the seed every member receives (`hiddenDraws.ts`). Read, and made once, under the same row lock.
     const hiddenKey = hiddenKeyFrom(await ensureScoutSalt(client, leagueId));
-    const out = await withHiddenDraws(hiddenKey, () => withScoutContext(scout, () => apply(loaded, client)));
+    // what the fortune shop sold for this season, should this action reach a fortune roll (none while the shop is off)
+    const fortune = await loadFortune(client, leagueId, loaded.state.season);
+    const out = await withFortune(fortune, () => withHiddenDraws(hiddenKey, () => withScoutContext(scout, () => apply(loaded, client))));
+    await markRolled(client, leagueId, fortune, out.state);
     // a stage that opened a block of games queued it rather than playing it
     // on the event loop; play it now, off-thread, before anything is written
     const jobs = takeBlockJobs(out.state);

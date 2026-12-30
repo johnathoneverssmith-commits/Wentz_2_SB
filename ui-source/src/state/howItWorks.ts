@@ -4,6 +4,7 @@ import { REPEAT_DECAY } from "./trainingCamp.ts";
 const pctOf = (x: number): string => `${Math.round(x * 1000) / 10}%`;
 import { DRAFT_ROUNDS } from "./draftPicks.ts";
 import { FIRE_BELOW } from "./hotSeat.ts";
+import { FORTUNE } from "./fortune.ts";
 import { FA_ROUNDS_MAX } from "./rules.ts";
 import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 
@@ -388,6 +389,34 @@ export const HOW_IT_WORKS: HowTopic[] = [
     ],
   },
   {
+    id: "fortuneShop",
+    title: "Fortune shop",
+    summary: "Online leagues whose commissioner switched it on, on a server that has it. Spend points to tilt luck: you buy odds, never a result.",
+    sections: [
+      {
+        heading: "The fortune roll",
+        body: [
+          `At the end of the preseason and at the trade deadline every team gets one fortune roll, apart from the league's random events: ${FORTUNE.base.chance * 100}% good luck and ${FORTUNE.base.chance * 100}% bad luck, rolled separately. It can sit a player or bring one back, move a player's rating, or move cap room. It never touches your standing with the owner or the fans.`,
+        ],
+      },
+      {
+        heading: "What you can buy",
+        body: [
+          `A Boost tilts your own team's good luck and a Jinx another team's bad luck: ${FORTUNE.ladder.map((t) => `${t.price} points${t.jinx ? "" : " (Boost only)"} gives ${t.rolls > 1 ? `${t.rolls} rolls at ` : ""}${t.chance * 100}% (${t.sizes.minor}/${t.sizes.moderate}/${t.sizes.major} minor/moderate/severe)`).join("; ")}. No chance ever passes ${FORTUNE.cap * 100}%.`,
+          `Protect (${FORTUNE.protect.map((p) => `${p.price} points`).join(" or ")}) halves or quarters your own bad-luck chance. Raise the stakes (${FORTUNE.raise.price} points) moves ${FORTUNE.raise.points} points of size odds toward severe for one team, good and bad alike.`,
+          "One Boost, one Protect and one Raise per team per roll. If two GMs jinx one team, only the dearer counts and the other is refunded when the roll is revealed. A team a jinx has just landed on can't be jinxed at the next roll. There is no refund when nothing happens. Points never expire and carry over between seasons.",
+        ],
+      },
+      {
+        heading: "What others see",
+        body: [
+          "Nothing when you buy: your purchase stays sealed, and the die you watch never shows a result. The roll is drawn when the league moves on, and once you have watched up to it you see what happened and who tilted it.",
+          "A Jinx buyer can't bet on anything that depends on that team for the rest of the season, and can't jinx a team while holding an open bet on it.",
+        ],
+      },
+    ],
+  },
+  {
     id: "betting",
     title: "Points betting",
     summary: "Online leagues only. Wager points on games and the season. Points have no cash value and cannot be bought, sold or moved between people.",
@@ -422,10 +451,10 @@ export const HOW_IT_WORKS: HowTopic[] = [
         ],
       },
       {
-        heading: "Your own team, and events you buy",
+        heading: "Your own team, and jinxes you buy",
         body: [
           "You can back your own team to win a game, its division or the title, never bet against it. Spreads and totals on its games, its opponent, a division rival, or another team to win the title are all refused.",
-          "If you buy an event for or against a team, you can't bet on anything that depends on that team for the rest of the season, and you can't buy one while an open bet of yours depends on the team. Open bets are never canceled to make room.",
+          "If you jinx a team in the fortune shop, you can't bet on anything that depends on that team for the rest of the season, and you can't jinx one while an open bet of yours depends on it. Open bets are never canceled to make room.",
         ],
       },
       {
@@ -580,6 +609,7 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/game-day": ["gameSim"],
   "/bracket": ["playoffOdds", "strategyEffects", "gameSim"],
   "/betting": ["betting"],
+  "/shop": ["fortuneShop"],
   "/hot-seat": ["gmFiring", "randomEvents"],
   "/league-developments": ["randomEvents"],
   "/end-of-season": ["awards"],

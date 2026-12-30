@@ -663,3 +663,25 @@ CREATE TABLE IF NOT EXISTS block_runs (
   press_at     TIMESTAMPTZ,
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- The fortune shop (online/src/fortune): the league's switch (off unless its commissioner turns it on) and what was bought.
+-- A purchase is outside the league document, so buying shows nobody anything.
+ALTER TABLE league_side_games ADD COLUMN IF NOT EXISTS fortune BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS fortune_purchases (
+  id          TEXT PRIMARY KEY,
+  league_id   TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  season      INTEGER NOT NULL,
+  win         TEXT NOT NULL CHECK (win IN ('preseason','deadline')),
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  buyer_team  TEXT NOT NULL,
+  target_team TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('boost','jinx','protect','raise')),
+  price       INTEGER NOT NULL CHECK (price > 0),
+  client_key  TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','applied','superseded','refunded')),
+  seq         BIGSERIAL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (league_id, user_id, client_key)
+);
+CREATE INDEX IF NOT EXISTS fortune_purchases_open ON fortune_purchases (league_id, season, status);
