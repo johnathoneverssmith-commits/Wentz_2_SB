@@ -2,9 +2,9 @@
  * Fantasy football HTTP surface. Registered by importing this module (one line in `index.ts`).
  * Every route needs a signed-in league member; the store re-checks membership under its lock.
  */
-import { ActionError } from "../db.js";
+import { ActionError, pool } from "../db.js";
 import { get, post, requireUser, type Ctx } from "../http.js";
-import { enableFantasy, enroll, fantasyView, humanPick, reconcileBlock, setAutopilot, settleDraft, startDraft, submitLineup, withdraw } from "./store.js";
+import { enableFantasy, enroll, fantasyView, humanPick, reconcileBlock, requireMember, setAutopilot, settleDraft, startDraft, submitLineup, withdraw } from "./store.js";
 
 function body(ctx: Ctx): Record<string, unknown> {
   const b = ctx.body;
@@ -32,7 +32,8 @@ function bool(ctx: Ctx, name: string): boolean {
 get("/leagues/:id/fantasy", async (ctx) => {
   const user = requireUser(ctx);
   const week = Number(ctx.url.searchParams.get("week") ?? "");
-  // due AI picks and expired human clocks are made lazily, so a reload always shows a settled draft
+  // due AI picks and expired human clocks are made lazily, so a reload always shows a settled draft. A non-member moves nothing.
+  await requireMember(pool, ctx.params.id!, user.id);
   await settleDraft(ctx.params.id!).catch(() => 0);
   return fantasyView(ctx.params.id!, user.id, Number.isInteger(week) && week > 0 ? week : undefined);
 });

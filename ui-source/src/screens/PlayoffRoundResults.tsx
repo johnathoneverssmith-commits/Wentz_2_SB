@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from "react-router-dom";
 
-import { Footer } from "@/components/primitives";
+import { NextStep } from "@/components/NextStep";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
 import { TEAMS_BY_CODE } from "@/data/teams";
@@ -151,11 +151,11 @@ export function PlayoffRoundResults() {
         )}
       </div>
 
-      <Footer>
+      <NextStep title={`${roundLabelFor(s.bracket, r)}${revealed ? " is final" : ""}`} note="Continue to the bracket.">
         <button type="button" className="btn-primary" onClick={() => nav("/bracket")}>
           Continue
         </button>
-      </Footer>
+      </NextStep>
     </GdPage>
   );
 }

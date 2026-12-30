@@ -13,7 +13,8 @@ import { requireDatabaseInCi } from "./requireDatabase.js";
 /**
  * Stopping the real server, started by the command DEPLOY.md gives Render, with a press in progress. (Not through
  * `npm run online:start`: npm's shell dies of the signal and the server under it is never told.) A database of its own,
- * because the real start-up sweeps every league in the database it is given.
+ * because the real start-up sweeps every league in the database it is given. STEP_BLOCKS is off: this is about a press that
+ * simulates inside its transaction; one whose games are played ahead of it is step-http.test.ts.
  */
 const url = process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL;
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -50,7 +51,7 @@ describe("a server that is told to stop", () => {
     proc = spawn("node_modules/.bin/tsx", ["--tsconfig", "online/tsconfig.json", "online/src/index.ts"], {
       cwd: root,
       detached: true,
-      env: { ...clean, PORT: String(port), DATABASE_URL: dbs!.target.url, SESSION_SECRET: "x".repeat(40), PREPARE_BLOCKS: "off", ...env },
+      env: { ...clean, PORT: String(port), DATABASE_URL: dbs!.target.url, SESSION_SECRET: "x".repeat(40), PREPARE_BLOCKS: "off", STEP_BLOCKS: "off", ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     for (const s of [proc.stdout!, proc.stderr!]) s.on("data", (d) => (out += d));

@@ -14,6 +14,7 @@ import { board, quoteBet } from "../src/betting/service.js";
 import { onTurn, placeTurn } from "./helpers/betting-turn.js";
 import { passDraftTurn } from "../src/betting/service.js";
 import { pool } from "../src/db.js";
+import { writeSideGames } from "../src/sideGames.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
 /**
@@ -52,8 +53,10 @@ beforeAll(async () => {
   H = (await import(/* @vite-ignore */ [".", "helpers", "prepare-harness.js"].join("/"))) as unknown as Harness;
   F = await import(/* @vite-ignore */ [".", "helpers", "prepare-fixture.js"].join("/"));
   P = (await import(/* @vite-ignore */ ["..", "src", "prepare.js"].join("/"))) as typeof P;
+  process.env.BETTING_ENABLED = "1"; // off by default, under test too
   setPrerequisitesForTest(null); // the real probe
   fx = await F.makeFixture(pool, "bprep");
+  await writeSideGames(pool, fx.leagueId, { betting: true }, "test"); // (this fixture inserts its league itself, so it has no switch of its own)
   restoreLog = H.recordPrepLog();
 });
 afterAll(async () => {

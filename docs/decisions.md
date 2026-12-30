@@ -2304,3 +2304,27 @@ loudness-matches styles; switching reuses the director's crossfade.
 
 Unchanged, for the owner to decide: the rollover pays the finished season's hit out of a new extension's guarantee; restructuring salary that was
 already guaranteed raises the guarantee; retirement voids what is left of a deal.
+
+## Blocks are played week by week, ahead of the transaction that commits them (December 2026)
+
+A block of games used to be one job inside the advance transaction. On a host with a tenth of a CPU (Render's free size, which is what
+the league has to run on) a block did not fit the 120 s limit: nothing was saved, and the next press did the same again. Measured there,
+the football is about ten seconds a week, so the unit of work is now a week. (`online/src/stepCore.ts`, `stepRunner.ts`; tests
+`step-core`, `step-db`, `step-http`.)
+
+- **Same games.** `simulateBlock` carries nothing between weeks but the document. A block in pieces, through the saved form after each,
+  is byte for byte the block played whole.
+- **Still one commit.** The transaction that needs a block nobody has played rolls back and lets go of the league. The weeks are played
+  and kept in `block_runs`; then the same action runs again under the lock and commits the whole block if the fingerprint of its inputs
+  is the one that was played. Two misses and the block is simulated in the transaction, as before.
+- **The league is sealed meanwhile.** A change to a simulation input is refused (423) until the games are done. Before, it waited behind
+  the lock. Watching results, pausing and reading go on. Bets and fantasy moves are not simulation inputs and are not refused; nothing
+  they could use is visible.
+- **A stopped server costs a week.** Background preparation saves to the same row. A press under way is kept with it and finished by the
+  next server, through the same checks as a new one: at start-up after a polite stop, within about two and a half minutes after a kill
+  (a 90 s seal, then the minute sweep).
+- **A press is answered within 15 s**, with progress if the games are still being played. Everyone sees which week it is, never a result.
+- **Postseason rounds are played this way after the press.** They are still not prepared in advance.
+
+Not chosen: longer time limits (the work was still lost whenever the host restarted or slept), and committing weeks as they finish (a
+half-played block would be visible, and its inputs could change in the middle).
