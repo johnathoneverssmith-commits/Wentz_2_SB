@@ -315,10 +315,10 @@ the reward rules; agreeing the interface changes nothing.
 - **No back pay:** the first time a league is seen with rewards on, its current season is written to `reward_floors` and never moved; events of
   earlier seasons are passed over. Turning rewards on mid-season therefore pays that whole season, including weeks already played. Turning them
   off and on again later keeps the first floor (delete the league's row to reset it, before turning them on).
-- **Unset lineups: NOT APPROVED, the owner has not decided.** By default a week earns weekly pay (result and top score) only if the owner
-  submitted that block's lineup or switched autopilot on themselves; a carried-over or default lineup, and the autopilot the server switches on
-  after a missed draft clock, earn nothing (rule `fantasy-playtest-v2-set-lineup`). `FANTASY_REWARDS_PAY_UNSET_LINEUP=1` pays every human team
-  (rule `fantasy-playtest-v2`). The rule is pinned per reward, so a correction uses the rule it was first computed under. Placement is unaffected.
+- **Unset lineups are paid (owner-approved, 2026-12-30).** A GM who set no lineup still earns that week's pay (result and top score): the
+  carried-over or default lineup counts (rule `fantasy-playtest-v2`). `FANTASY_REWARDS_PAY_UNSET_LINEUP=0` withholds it unless the owner
+  submitted that block's lineup or switched autopilot on themselves (rule `fantasy-playtest-v2-set-lineup`). The rule is pinned per reward,
+  so a correction uses the rule it was first computed under. Placement is unaffected. Lineups are one per game block, never weekly.
 - **Disclosure, not availability:** `week.finalized` / `season.completed` only record the entitlement as pending. The credit is made when
   `block.disclosable` arrives (the checkpoint that leaves the block, including the deadline entry and the advance to the playoffs), so a balance
   never moves before the league has moved past the block. A `*.revised` batch for a block already disclosed applies at once.
