@@ -22,14 +22,16 @@ const ready = (page: Page) => page.getByRole("button", { name: "Ready for Game D
 const cont = (page: Page) => page.getByRole("button", { name: "Continue", exact: true });
 /** The value beside a stat's label (the labels are paragraphs; a table header can read the same). */
 const statBeside = (page: Page, label: string) => page.locator("p").filter({ hasText: new RegExp(`^${label}$`) }).locator("xpath=following-sibling::*[1]");
-const hubRecord = (page: Page) => statBeside(page, "Record");
+/** The team's record, which opens the line under its name at the top of the hub. */
+const expectHubRecord = (page: Page, record: string) =>
+  expect(page.locator(".hub-gd .mu-half .mu-line, .hub-gd .gd-mast-sub").first()).toHaveText(new RegExp(`^${record}(?![\\d-])`));
 
 /** Plays one week through the hub and the Game Day screen, checking the books before, in between. Leaves it on Game Day. */
 async function playToGameDay(page: Page, week: number): Promise<{ before: Season; results: Season }> {
   const before = await readSeason(page);
   expect(before).toMatchObject({ stage: "regularSeason", week, pending: null });
   await expect(page).toHaveURL(HUB);
-  await expect(hubRecord(page)).toHaveText(recordText(before.teams[before.me]!));
+  await expectHubRecord(page, recordText(before.teams[before.me]!));
   await ready(page).click();
   await expect(page).toHaveURL(GAME_DAY);
   await expect.poll(async () => (await readSeason(page)).pending?.week, { message: `week ${week}'s slate was saved` }).toBe(week);
@@ -128,7 +130,7 @@ test.describe("weeks of the regular season", () => {
     // after three weeks: the hub, the standings table and the schedule all say what the books say
     const s = await readSeason(page);
     expect(regGames(s)).toHaveLength(scheduledIn(s, 1).length + scheduledIn(s, 2).length + scheduledIn(s, 3).length);
-    await expect(hubRecord(page)).toHaveText(recordText(s.teams[s.me]!));
+    await expectHubRecord(page, recordText(s.teams[s.me]!));
     const mine = (AFC as readonly string[]).includes(s.me) ? AFC : NFC;
     const ranked = [...mine].sort((a, b) => s.teams[a]!.confRank - s.teams[b]!.confRank);
     const expected = ranked.map((code, i) => {

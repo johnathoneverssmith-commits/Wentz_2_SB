@@ -23,6 +23,7 @@ export function ScreenTransition({ children }: { children: ReactNode }) {
   if (motion.off) return <>{children}</>;
   return (
     <m.div
+      className="screen-transition"
       initial={{ opacity: 0, x: slide ? 18 : 0, y: slide ? 0 : 4 }}
       animate={{ opacity: 1, x: 0, y: 0 }}
       transition={motion.enter}

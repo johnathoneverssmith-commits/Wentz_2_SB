@@ -78,6 +78,11 @@
   background: var(--gd-ink);
   color: var(--gd-card);
 }
+/* A page sliding in would take the bar with it: a transform makes the page, not the window, what the bar is fixed to, so
+   for the length of the slide it sat past the end of the page and then jumped into place. These pages only fade in. */
+.screen-transition:has(.gd-next) {
+  transform: none !important;
+}
 /* room for the bar at the end of the page, and for a control reached by keyboard */
 .gd-page:has(> .gd-next) {
   padding-bottom: 84px;
