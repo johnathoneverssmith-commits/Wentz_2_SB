@@ -664,6 +664,21 @@ CREATE TABLE IF NOT EXISTS block_runs (
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- The simulating book (online/src/betting/book.ts): its own replays of a betting window's first week, kept so a restart carries on
+-- where it was. `secret` is the book's own dice, unrelated to the league's. Nothing here is ever sent to a client.
+CREATE TABLE IF NOT EXISTS betting_books (
+  league_id   TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  window_key  TEXT NOT NULL,
+  week        INTEGER NOT NULL,
+  secret      BYTEA NOT NULL,
+  replays     INTEGER NOT NULL DEFAULT 0,
+  -- team -> digest of the public roster the replays were played with
+  rosters     JSONB NOT NULL,
+  scores      JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, window_key)
+);
+
 -- The fortune shop (online/src/fortune): the league's switch (off unless its commissioner turns it on) and what was bought.
 -- A purchase is outside the league document, so buying shows nobody anything.
 ALTER TABLE league_side_games ADD COLUMN IF NOT EXISTS fortune BOOLEAN NOT NULL DEFAULT FALSE;

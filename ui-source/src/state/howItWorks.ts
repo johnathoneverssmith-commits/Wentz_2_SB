@@ -433,7 +433,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What you can bet",
         body: [
-          "Moneylines, point spreads and totals on the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
+          "Moneylines, point spreads and totals on the first week of the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
           "Everyone starts with the same points, and every season each GM also receives the same allowance (240 points), split exactly across that format's betting windows and credited as each window opens. Stakes, how much you can have at risk, and the most any bet can pay are limited, and the betting screen shows the current limits. A season future counts toward BOTH your at-risk limit and a separate seasonal budget for futures (what you have staked on futures this season, which does not fall when one settles). Those numbers are provisional. Each kind of market can be switched on separately by the server.",
         ],
       },
@@ -449,7 +449,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "When betting closes",
         body: [
           "The draft for a block ends when everyone has finished, or the moment the league advances past the checkpoint that simulates it, whichever comes first. A selection is either accepted before that, with its odds fixed, or refused with no points taken, and a refused selection leaves the offering available.",
-          "Prices come only from public rosters and the schedule. They never depend on results, and a price you were quoted holds only while nothing it was built from has changed.",
+          "Prices for games come from the book's own replays of them: the game itself, played many times with public rosters, staffs, injuries and the schedule, and dice that have nothing to do with your league's. The book never reads anyone's game plan or depth chart; it plays every team with the default. Working the replays out takes a while after a block opens, and the betting draft opens only when they are done: the league does not wait, so a league that advances first has no betting that block. A price you were quoted holds only while nothing it was built from has changed, and a game whose rosters change after the lines are set is taken off the board.",
         ],
       },
       {

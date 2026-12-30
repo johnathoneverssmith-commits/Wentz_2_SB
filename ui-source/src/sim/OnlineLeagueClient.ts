@@ -196,6 +196,8 @@ export interface BettingBoard {
   draft: BettingDraft | null;
   /** what is still unclaimed on the fixed board, the same list for every participant */
   offerings: BettingOffering[];
+  /** the book is still replaying this block's games; absent from an older server */
+  preparing?: { done: number; total: number } | null;
   games: { game: string; week: number; home: string; away: string; markets: BettingMarket[] }[];
   futures: { division: (BettingMarket & { team: string; division: string })[]; champion: (BettingMarket & { team: string; division: string })[] } | null;
   excludedTeams: { team: string; reason: string }[];

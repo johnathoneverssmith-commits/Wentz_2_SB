@@ -59,6 +59,8 @@ import {
 } from "./rules.js";
 import { fundsTimeline, futuresLockKey, installment, isBeforePlayoffs, windowOf, windowPlan, type Window } from "./windows.js";
 export { closeMarketsForJobs } from "./close.js";
+import { bookFor, simulatingBook, type Book } from "./book.js";
+import { bookCandidates, bookOddsX100, mainSpreadLine, mainTotalLine, moneylineChance, spreadChance, spreadLines, totalChance, totalLines } from "./bookPrice.js";
 
 /* ------------------------------ public pricing inputs ------------------------------ */
 
@@ -92,7 +94,7 @@ const fmtLine = (n: number): string => (n > 0 ? `+${n}` : String(n));
 
 /* ------------------------------ legs ------------------------------ */
 
-function legFromRequest(req: LegRequest, input: PricingInput, win: Window | null, s: LeagueState): Leg {
+function legFromRequest(req: LegRequest, input: PricingInput, win: Window | null, s: LeagueState, book: Book | null = null): Leg {
   const teams = input.teams;
   const strengths = teamStrengths(input, Object.keys(teams));
   if (req.kind === "division" || req.kind === "champion") {
@@ -115,6 +117,7 @@ function legFromRequest(req: LegRequest, input: PricingInput, win: Window | null
   const onBoard = input.schedule.some((x) => x.week === g.week && x.homeTeam === g.home && x.awayTeam === g.away);
   if (!onBoard || g.week < win.firstWeek || g.week > win.lastWeek) throw new Refusal("That game isn't open for betting right now.", "market_closed");
   if (!strengths[g.home] || !strengths[g.away]) throw new Refusal("That game isn't on the board.", "market_closed");
+  if (simulatingBook()) return bookLeg(req, { week: g.week, home: g.home, away: g.away }, book);
   const basis = gameBasis(strengths, g.home, g.away);
   const label = (c: string) => TEAMS_BY_CODE[c]?.label ?? c;
   const game = { week: g.week, home: g.home, away: g.away };
@@ -132,6 +135,30 @@ function legFromRequest(req: LegRequest, input: PricingInput, win: Window | null
   if (req.side !== "over" && req.side !== "under") throw new Refusal("Pick over or under.", "bad_request");
   const line = roundHalf(basis.total);
   return { kind: "total", game, side: req.side, line, oddsX100: oddsX100(total(basis, line, req.side), "game"), affects, text: `${req.side === "over" ? "Over" : "Under"} ${line} (week ${g.week}, ${g.away} @ ${g.home})` };
+}
+
+/** A game market priced from the book's replays. A request may name one of the listed lines; otherwise it is the even one. */
+function bookLeg(req: LegRequest, game: { week: number; home: string; away: string }, book: Book | null): Leg {
+  const flat = book?.done && game.week === book.week ? book.scores[gameKey(game.week, game.home, game.away)] : undefined;
+  if (!flat) throw new Refusal("The book has no line on that game.", "market_closed");
+  if (book!.changed.has(game.home) || book!.changed.has(game.away)) throw new Refusal("That game's line is suspended: a roster in it has changed.", "market_closed");
+  const label = (c: string) => TEAMS_BY_CODE[c]?.label ?? c;
+  const where = `(week ${game.week}, ${game.away} @ ${game.home})`;
+  const affects = [game.home, game.away];
+  if (req.kind === "total") {
+    if (req.side !== "over" && req.side !== "under") throw new Refusal("Pick over or under.", "bad_request");
+    const line = req.line ?? mainTotalLine(flat);
+    if (req.line !== undefined && !totalLines(flat).includes(line)) throw new Refusal("That line isn't listed.", "market_closed");
+    return { kind: "total", game, side: req.side, line, oddsX100: bookOddsX100(totalChance(flat, line, req.side)), affects, text: `${req.side === "over" ? "Over" : "Under"} ${line} ${where}` };
+  }
+  if (req.side !== "home" && req.side !== "away") throw new Refusal("Pick home or away.", "bad_request");
+  const team = label(req.side === "home" ? game.home : game.away);
+  if (req.kind === "moneyline") {
+    return { kind: "moneyline", game, side: req.side, oddsX100: bookOddsX100(moneylineChance(flat, req.side)), affects, text: `${team} to win ${where}` };
+  }
+  const line = req.line ?? mainSpreadLine(flat);
+  if (req.line !== undefined && !spreadLines(flat).includes(line)) throw new Refusal("That line isn't listed.", "market_closed");
+  return { kind: "spread", game, side: req.side, line, oddsX100: bookOddsX100(spreadChance(flat, line, req.side)), affects, text: `${team} ${fmtLine(req.side === "home" ? line : -line)} ${where}` };
 }
 
 const W = (leagueId: string, userId: string): wallet.Wallet => ({ leagueId, userId });
@@ -304,6 +331,15 @@ export function discloseBlockResults(state: LeagueState, started: readonly { kin
 export async function ensureWindowDraft(leagueId: string, s: LeagueState, win: Window): Promise<WindowDraft> {
   const gates = enabledMarkets();
   const futuresOn = gates.has("future") && win.futures && futuresOffered(s);
+  const gameGates = new Set([...gates].filter((k) => k === "moneyline" || k === "spread" || k === "total"));
+  let book: Book | null = null;
+  if (simulatingBook() && gameGates.size) {
+    const there = await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, win.lockKey]);
+    if (there.rowCount) return "open";
+    book = await bookFor(leagueId, s, win);
+    // no draft, no allowance and nothing waiting until the lines exist
+    if (!book?.done || book.changed.size) return "pending";
+  }
   const hooks: DraftHooks = {
     offerings: (n, teams) => {
       const input = pricingInputOf(leagueId, s);
@@ -317,7 +353,7 @@ export async function ensureWindowDraft(leagueId: string, s: LeagueState, win: W
             return false;
           }
         });
-      const cands = singleCandidates(input, win, new Set([...gates].filter((k) => k === "moneyline" || k === "spread" || k === "total")));
+      const cands = book ? bookCandidates(book.scores, gameGates) : singleCandidates(input, win, gameGates);
       if (futuresOn) cands.push(...futureCandidates(input));
       const smallFormat = process.env.BETTING_SMALL_FORMAT_PARLAYS === "1"; // a PROPOSED exception: off unless the server turns it on; not approved policy
       const takers = (cs: readonly { leg: unknown }[]): number =>
@@ -329,7 +365,13 @@ export async function ensureWindowDraft(leagueId: string, s: LeagueState, win: W
             return false;
           }
         })).length;
-      return buildOfferings(cands, n, `${leagueId}|${win.lockKey}`, { parlays: gates.has("parlay"), futures: futuresOn, takeableByAll, ...(smallFormat ? { smallFormatParlays: { takers } } : {}) });
+      return buildOfferings(cands, n, `${leagueId}|${win.lockKey}`, {
+        parlays: gates.has("parlay"),
+        futures: futuresOn,
+        takeableByAll,
+        ...(book ? { maxGap: BETTING_CONFIG.book.maxTierGap, tolerance: BETTING_CONFIG.book.tierTolerance } : {}),
+        ...(smallFormat ? { smallFormatParlays: { takers } } : {}),
+      });
     },
     // a season's first window is random; every later one goes worst disclosed record first
     records: async (users) => (win.futures ? null : publicRecords(pool, leagueId, s, users)),
@@ -404,6 +446,7 @@ function cleanRequests(raw: unknown): LegRequest[] {
     if (typeof o.game === "string") out.game = o.game.slice(0, 20);
     if (typeof o.side === "string") out.side = o.side as NonNullable<LegRequest["side"]>;
     if (typeof o.team === "string") out.team = o.team.slice(0, 5);
+    if (typeof o.line === "number" && Number.isFinite(o.line)) out.line = o.line;
     return out;
   });
 }
@@ -427,11 +470,16 @@ function checkStakeFor(type: "single" | "parlay" | "future", stake: number, avai
  * Prices a slip against the league as it is now. Uses public information only and no connection, so a placement does it
  * BEFORE it opens its transaction: no lock is ever held while a price is computed.
  */
-function priceSlip(leagueId: string, s: LeagueState, reqs: LegRequest[], stake: number) {
+async function currentBook(leagueId: string, s: LeagueState): Promise<Book | null> {
+  const win = windowOf(s);
+  return win && simulatingBook() ? bookFor(leagueId, s, win) : null;
+}
+
+function priceSlip(leagueId: string, s: LeagueState, reqs: LegRequest[], stake: number, book: Book | null) {
   assertMarketsOpen(reqs);
   const input = pricingInputOf(leagueId, s);
   const win = windowOf(s);
-  const legs = reqs.map((r) => legFromRequest(r, input, win, s));
+  const legs = reqs.map((r) => legFromRequest(r, input, win, s, book));
   const isFuture = legs.some((l) => !GAME_KINDS.includes(l.kind));
   if (isFuture && legs.length > 1) throw new Refusal("A future is placed on its own.", "parlay_futures");
   return { legs, teams: input.teams, terms: priced(stake, legs), type: isFuture ? ("future" as const) : legs.length > 1 ? ("parlay" as const) : ("single" as const), window: win };
@@ -532,7 +580,7 @@ export async function quoteBet(leagueId: string, userId: string, body: { legs?: 
     const reqs = offering ? offering.reqs : cleanRequests(body.legs);
     const stake = checkStake(body.stake);
     const excluded = await exclusionsOf(pool, leagueId, s.season, userId);
-    const slip = priceSlip(leagueId, s, reqs, stake);
+    const slip = priceSlip(leagueId, s, reqs, stake, await currentBook(leagueId, s));
     checkSlip(slip, seat, excluded);
     const { terms, type, window } = slip;
     checkStakeFor(type, stake, null);
@@ -625,7 +673,7 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
     if (s.pause) throw new ActionError("The commissioner has paused this league.", 423);
     await seatOf(pool, leagueId, userId, s); // a stranger is refused before anything is priced (re-checked under the locks below)
     const tok = readToken(body.token, leagueId, userId);
-    const slip = priceSlip(leagueId, s, tok.legs, tok.stake);
+    const slip = priceSlip(leagueId, s, tok.legs, tok.stake, await currentBook(leagueId, s));
     const { terms, type, window } = slip;
     if (!window) throw new Refusal("Betting is closed right now.", "market_closed");
     if (termsHash(terms.legs) !== tok.h) throw new Refusal("The price moved since you were quoted. Ask for a new quote.", "stale_quote");
@@ -766,9 +814,10 @@ export async function board(leagueId: string, userId: string) {
   const excluded = await exclusionsOf(pool, leagueId, s.season, userId);
   const input = pricingInputOf(leagueId, s);
   const ctx = { ownTeam: seat.teamCode, excluded, teams: input.teams };
+  const book = await currentBook(leagueId, s);
   const why = (req: LegRequest): string | null => {
     try {
-      assertLegAllowed(legFromRequest(req, input, win, s), ctx);
+      assertLegAllowed(legFromRequest(req, input, win, s, book), ctx);
       return null;
     } catch (e) {
       if (e instanceof Refusal) return e.message;
@@ -781,20 +830,29 @@ export async function board(leagueId: string, userId: string) {
   let draftRow: DraftRow | null = null;
   const names = new Map<string, string>();
   let short = false;
+  let preparing: { done: number; total: number } | null = null;
   if (open) {
-    short = (await ensureWindowDraft(leagueId, s, win!)) === "short";
+    const made = await ensureWindowDraft(leagueId, s, win!);
+    short = made === "short";
+    if (made === "pending") preparing = { done: book?.replays ?? 0, total: BETTING_CONFIG.book.replays };
     for (const r of (await pool.query<{ offering_key: string }>(`SELECT offering_key FROM betting_claims WHERE league_id = $1 AND window_key = $2`, [leagueId, win!.lockKey])).rows) claimed.add(r.offering_key);
     draftRow = (await pool.query<DraftRow>(`SELECT * FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, win!.lockKey])).rows[0] ?? null;
     if (draftRow) for (const r of (await pool.query<{ id: string; name: string }>(`SELECT id, name FROM users WHERE id = ANY($1)`, [draftRow.cursor.order])).rows) names.set(r.id, r.name);
   }
-  const games = !open || exclusivityOn()
+  const games = !open || exclusivityOn() || (simulatingBook() && !book?.done)
     ? []
     : input.schedule
-        .filter((g) => g.week >= win!.firstWeek && g.week <= win!.lastWeek)
+        .filter((g) => g.week >= win!.firstWeek && g.week <= (simulatingBook() ? win!.firstWeek : win!.lastWeek))
         .map((g) => {
           const game = gameKey(g.week, g.homeTeam, g.awayTeam);
           const mk = (kind: "moneyline" | "spread" | "total", side: "home" | "away" | "over" | "under") => {
-            const leg = legFromRequest({ kind, game, side }, input, win, s);
+            let leg: Leg;
+            try {
+              leg = legFromRequest({ kind, game, side }, input, win, s, book);
+            } catch (e) {
+              if (e instanceof Refusal) return null; // suspended
+              throw e;
+            }
             if (claimed.has(offeringKey(leg))) return null; // taken: gone from the board
             return { req: { kind, game, side }, text: leg.text, odds: leg.oddsX100 / 100, line: leg.line ?? null, blocked: why({ kind, game, side }) };
           };
@@ -828,7 +886,13 @@ export async function board(leagueId: string, userId: string) {
     : draftRow.offerings
         .filter((o) => !claimed.has(o.id))
         .map((o) => {
-          const legs = o.reqs.map((r) => legFromRequest(r, input, win, s));
+          let legs: Leg[];
+          try {
+            legs = o.reqs.map((r) => legFromRequest(r, input, win, s, book));
+          } catch (e) {
+            if (e instanceof Refusal) return null; // suspended: its roster has changed since the lines were set
+            throw e;
+          }
           const blocked = o.reqs.map((r) => why(r)).find((m) => m !== null) ?? null;
           return {
             id: o.id,
@@ -840,7 +904,8 @@ export async function board(leagueId: string, userId: string) {
             legs: legs.map((l) => ({ text: l.text, odds: l.oddsX100 / 100 })),
             blocked,
           };
-        });
+        })
+        .filter((o): o is NonNullable<typeof o> => o !== null);
   // a parlay that could not be made is said out loud, never quietly replaced by a single
   const noParlay = open && draftRow && gates.has("parlay") ? TIERS.filter((t) => !draftRow.offerings.some((o) => o.tier === t && o.type === "parlay")) : [];
   const boardNote = noParlay.length > 0 ? `No parlay could be made for ${noParlay.map((t) => `the ${t}% group`).join(", ")} on this board under the rules on betting against your own team, so ${noParlay.length > 1 ? "those groups have" : "that group has"} single selections only.` : null;
@@ -858,6 +923,7 @@ export async function board(leagueId: string, userId: string) {
       window: null,
       draft: null,
       offerings: [] as typeof offerings,
+      preparing: null as typeof preparing,
       boardNote: null as string | null,
       closedReason: activation.reason,
       games: [] as typeof games,
@@ -919,6 +985,7 @@ export async function board(leagueId: string, userId: string) {
       window: open && !short ? describeWindow(win, s) : null,
       draft: draftView(draftRow, userId, names),
       offerings,
+      preparing,
       boardNote,
       closedReason: !activation.ok
         ? activation.reason

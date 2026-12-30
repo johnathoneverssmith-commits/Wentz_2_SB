@@ -64,6 +64,21 @@ export const BETTING_CONFIG = {
     futuresIterations: 2_000,
     futuresFloor: 0.002,
   },
+  /**
+   * The simulating book (`bookSim.ts`, `bookPrice.ts`): game markets priced from the engine's own replays of the next week of
+   * games. `hold` is its margin (it replaces `hold.game`, which is the linear model's) and `replays` how often each game is
+   * played before the board opens. Both were chosen on the study in docs/POINTS_BETTING.md; neither is owner-approved.
+   */
+  book: {
+    replays: 300,
+    hold: 0.1,
+    /** the chances spread and total lines are set at (and their complements): the three tiers, and two parlay legs */
+    lineTargets: [0.25, 0.293, 0.5, 0.707, 0.75],
+    /** an offering is shown under a tier only within this of it */
+    maxTierGap: 0.08,
+    /** offerings this close to a tier are equally good, so the board mixes kinds of bet instead of always taking the exact line */
+    tierTolerance: 0.03,
+  },
 } as const;
 
 export const MIN_STAKE = BETTING_CONFIG.minStake;
