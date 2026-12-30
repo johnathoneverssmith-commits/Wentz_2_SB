@@ -45,6 +45,27 @@ test.describe("game plan: Save stays in reach", () => {
   }
 });
 
+test.describe("game plan: links to its parts", () => {
+  test.use({ fixtureName: "season-week-9" });
+  for (const size of SIZES) {
+    test(`every part has one, and Defense brings the blitz dial up, at ${size.width}px`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto("/#/game-plan");
+      const links = page.getByRole("navigation", { name: "Parts of the game plan" }).getByRole("button");
+      await expect(links.first()).toBeVisible();
+      await expect(links).toHaveText(await page.locator(".gdy-group h3").allTextContents());
+      await links.filter({ hasText: "Defense" }).click();
+      await expect(page.getByRole("heading", { name: "Defense", exact: true })).toBeFocused();
+      await expect(page.getByRole("heading", { name: "Defense", exact: true })).toBeInViewport({ ratio: 1 });
+      const dial = page.getByRole("slider", { name: "Blitz rate" });
+      await expect(dial).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => dial.evaluate((el) => { const b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), "nothing covers the dial").toBe(true);
+      await expect(page.getByRole("button", { name: "Save plan", exact: true }), "going there changes nothing").toBeDisabled();
+      expect(await noSideways(page)).toBe(true);
+    });
+  }
+});
+
 test.describe("weekly hub: the stakes", () => {
   test.use({ fixtureName: "season-week-9" });
   test("come before the week's action, once, and the overview keeps its tip", async ({ page }) => {
@@ -103,6 +124,11 @@ test.describe("franchise draft: comparing two players", () => {
       for (const id of ids) await page.locator(`.draft-avail tr[data-player-id="${id}"]`).getByRole("button", { name: /^Compare / }).click();
       const cards = page.locator(".decision-comparison article");
       await expect(cards).toHaveCount(2);
+      // seen where the choice was made, and nothing (the shell's bottom bar, the board) is on top of it
+      for (const i of [0, 1]) {
+        await expect(cards.nth(i)).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => cards.nth(i).evaluate((el) => { const b = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); })).toBe(true);
+      }
       for (const [i, id] of ids.entries()) {
         await expect(cards.nth(i)).toContainText(before.players[id].name);
         await expect(cards.nth(i)).toContainText(String(before.players[id].overall));
