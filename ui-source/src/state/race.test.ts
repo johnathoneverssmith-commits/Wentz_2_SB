@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { GameResult, LeagueState, ScheduledGame } from "@/domain";
 import { TEAMS } from "@/data/teams";
 
-import { injuryLine, raceIn, raceLine, whatItChanged } from "./race";
+import { injuryLine, lastFive, raceIn, raceLine, whatItChanged } from "./race";
 
 const game = (week: number, homeTeam: string, awayTeam: string, homeScore: number, awayScore: number, extra: Partial<GameResult> = {}) =>
   ({ id: `${week}-${homeTeam}`, week, phase: "REG", played: true, homeTeam, awayTeam, homeScore, awayScore, injuries: [], ...extra }) as unknown as GameResult;
@@ -17,6 +17,18 @@ function league(weeks: number, codes: string[] = TEAMS.map((t) => t.code), confi
   return { teams: Object.fromEntries(codes.map((c) => [c, {}])), games: [], schedule, config } as unknown as LeagueState;
 }
 const hurt = (player: string, team: string, weeks: [number, number]) => ({ player, team, position: "CB", projectedWeeks: weeks });
+
+describe("the last five", () => {
+  it("reads oldest first, whichever side the team was on, and only counts games seen in the season", () => {
+    const seen = [
+      game(6, "BAL", "CLE", 20, 20), game(1, "BAL", "CLE", 30, 0), game(2, "CLE", "BAL", 20, 10), game(3, "CLE", "BAL", 10, 20),
+      game(4, "BAL", "PIT", 9, 10), game(5, "PIT", "BAL", 3, 6), game(9, "PIT", "CIN", 1, 0), game(1, "BAL", "CLE", 9, 0, { phase: "PRE" } as Partial<GameResult>),
+    ];
+    expect(lastFive("BAL", seen)).toBe("L W L W T");
+    expect(lastFive("BAL", seen.slice(0, 2))).toBe("W T");
+    expect(lastFive("BAL", [])).toBe("");
+  });
+});
 
 describe("the division race", () => {
   it("counts games behind the leader and games left", () => {

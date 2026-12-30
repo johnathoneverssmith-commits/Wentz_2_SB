@@ -37,6 +37,19 @@ function recordsOf(codes: readonly string[], games: readonly GameResult[]): Reco
   return out;
 }
 
+/** The team's last five regular-season results, oldest first: "W L L W T". Empty before its first game. */
+export function lastFive(code: string, seen: readonly GameResult[]): string {
+  return regular(seen)
+    .filter((g) => g.homeTeam === code || g.awayTeam === code)
+    .sort((a, b) => a.week - b.week)
+    .slice(-5)
+    .map((g) => {
+      const margin = (g.homeScore - g.awayScore) * (g.homeTeam === code ? 1 : -1);
+      return margin > 0 ? "W" : margin < 0 ? "L" : "T";
+    })
+    .join(" ");
+}
+
 const pct = (r: Rec): number => (r.w + r.l + r.t ? (r.w + r.t / 2) / (r.w + r.l + r.t) : 0);
 
 export interface Race {

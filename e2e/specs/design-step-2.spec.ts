@@ -32,6 +32,10 @@ test.describe("weekly hub", () => {
       await expect(head).toContainText("1.5 games behind Pittsburgh in the AFC North, 2 to play.");
       await expect(head).toContainText(/\d+% to win, on the standard plan/);
       await expect(page.locator(".gd-mast")).toHaveCount(0);
+      // the record is in the header, so the tiles don't say it again
+      await expect(page.locator(".ticker").first()).toContainText("Last five");
+      await expect(page.locator(".ticker").first()).toContainText(/[WLT]( [WLT]){4}/);
+      await expect(page.locator(".ticker").first()).not.toContainText("Record");
       // each stadium photo that is shown is credited
       await expect.poll(async () => (await head.locator('[data-photo="shown"]').count()) === (await head.locator(".mu-credit a").count())).toBe(true);
       const ready = page.getByRole("button", { name: "Ready for Game Day" });
@@ -57,6 +61,23 @@ test.describe("weekly hub", () => {
     await page.goto("/#/hub");
     await expect(page.getByRole("button", { name: "Ready for Game Day" })).toBeVisible();
     expect(await page.locator(".gd-next").evaluate((e) => getComputedStyle(e).position)).toBe("static");
+  });
+});
+
+test.describe("the bar while a page opens", () => {
+  test.use({ fixtureName: "season-week-17" });
+  test("is in place from the first frame, not carried in with the page", async ({ page }) => {
+    await page.goto("/#/roster");
+    await expect(page.locator(".gd-page")).toBeVisible();
+    await page.evaluate(() => {
+      const seen = ((window as any).__bar = [] as number[]);
+      const look = () => { const bar = document.querySelector(".gd-next"); if (bar) seen.push(Math.round(bar.getBoundingClientRect().bottom)); requestAnimationFrame(look); };
+      look();
+    });
+    await page.getByRole("link", { name: "Weekly Team Hub" }).first().click();
+    await expect.poll(() => page.evaluate(() => (window as any).__bar.length)).toBeGreaterThan(20);
+    const seen = await page.evaluate(() => (window as any).__bar as number[]);
+    expect([...new Set(seen)]).toEqual([page.viewportSize()!.height]);
   });
 });
 
@@ -175,8 +196,22 @@ test.describe("the game", () => {
       await watch(page);
       const go = page.getByRole("button", { name: "Continue", exact: true });
       expect(await pressable(go)).toBe(true);
+      // while the game is on, Play is the loud button and Continue is not; the replay's own controls are on the first screen
+      const fill = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
+      const loud = await fill(page.locator(".gc-play"));
+      expect(await fill(go)).not.toBe(loud);
+      if (size.height >= 800) for (const n of ["Every play", "Skip to final"]) expect(await pressable(page.getByRole("button", { name: n })), n).toBe(true);
       await page.getByRole("button", { name: "Skip to final" }).click();
+      await page.mouse.move(0, 0);
+      await expect.poll(() => fill(go), "the next step is the loud one once the game is over").toBe(loud);
+      // no team's name is broken in the middle of a word
+      const broken = await page.locator(".gdy-row .gdy-side > span:last-child").evaluateAll((names) => names.flatMap((el) => {
+        const text = el.firstChild as Text;
+        return [...text.data.matchAll(/\S+/g)].filter((m) => { const r = document.createRange(); r.setStart(text, m.index!); r.setEnd(text, m.index! + m[0].length); return r.getClientRects().length > 1; }).map((m) => m[0]);
+      }));
+      expect(broken).toEqual([]);
       await expect(page.locator(".gdy-changed")).toBeVisible();
+      await expect(page.locator(".gd-next")).toContainText("What it changed is below the game.");
       expect(await page.locator(".app-main").evaluate((e) => getComputedStyle(e).backgroundColor)).toBe("rgb(7, 16, 27)");
       for (const s of [".gdy-changed li", ".gdy-info", ".gdy-injury", ".gdy-side.gdy-won > span:last-child", ".gc-dmeta", ".gc-dsum", ".gc-phead span", ".gc-injbody", ".gc-dtag.to", ".gc-dtag.special", ".gd-next p", ".gd-next button", ".footer button"]) {
         if (await page.locator(s).count()) expect(await contrast(page, s), s).toBeGreaterThanOrEqual(4.5);
@@ -222,6 +257,7 @@ test.describe("the bracket", () => {
       await expect(head).toContainText("2nd seed");
       await expect(head).toContainText("7th seed");
       await expect(head).toContainText("Wild Card, at home");
+      await expect(page.locator(".ticker"), "the header has said it all").toHaveCount(0);
       const go = page.getByRole("button", { name: /^Simulate the/ });
       for (const at of [0, 1]) {
         await page.evaluate((f) => window.scrollTo(0, document.documentElement.scrollHeight * f), at);
