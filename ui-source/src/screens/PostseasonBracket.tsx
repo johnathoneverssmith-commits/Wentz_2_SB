@@ -163,27 +163,29 @@ export function PostseasonBracket() {
   };
 
   const isPlayoffStage = s.stage === "playoffs";
+  /** The viewer's own game to come. The header is then the matchup, which says all the tiles would. */
+  const ownGame = code && myNext && myNextOpp && isPlayoffStage && !s.pendingGameDay ? { code, next: myNext, opponent: myNextOpp } : null;
   const online = onlineSession() !== null;
 
   return (
     <GdPage code={code} className="gd-tabbed gd-bracket">
       {/* with a game to play, the page opens on it. Not while a round is waiting on Game Day: who comes next would say how it went */}
-      {code && myNext && myNextOpp && isPlayoffStage && !s.pendingGameDay ? (
+      {ownGame ? (
         <MatchupHeader
-          code={code}
-          opponent={myNextOpp}
+          code={ownGame.code}
+          opponent={ownGame.opponent}
           kicker={`${s.season} playoffs: postseason`}
-          when={`${roundLabelFor(b, myNext.round)}, ${myNext.round === "SB" ? "neutral site" : myNext.highSeed?.code === code ? "at home" : "away"}`}
-          ours={seedLine(code)}
-          theirs={seedLine(myNextOpp)}
+          when={`${roundLabelFor(b, ownGame.next.round)}, ${ownGame.next.round === "SB" ? "neutral site" : ownGame.next.highSeed?.code === code ? "at home" : "away"}`}
+          ours={seedLine(ownGame.code)}
+          theirs={seedLine(ownGame.opponent)}
           note={
-            myNext.round === "SB"
+            ownGame.next.round === "SB"
               ? "The winner takes the title."
-              : `The winner goes on to the ${roundLabelFor(b, bracketRounds(b)[bracketRounds(b).indexOf(myNext.round) + 1] ?? "SB")}.`
+              : `The winner goes on to the ${roundLabelFor(b, bracketRounds(b)[bracketRounds(b).indexOf(ownGame.next.round) + 1] ?? "SB")}.`
           }
           odds={
             <>
-              <strong>{myNext.highSeed?.code === code ? myNext.favoredWinProb : 100 - myNext.favoredWinProb}%</strong> to win, on the standard plan
+              <strong>{ownGame.next.highSeed?.code === code ? ownGame.next.favoredWinProb : 100 - ownGame.next.favoredWinProb}%</strong> to win, on the standard plan
             </>
           }
         />
@@ -197,6 +199,7 @@ export function PostseasonBracket() {
       />
       )}
       <RandomEventsPanel />
+      {!ownGame && (
       <Ticker
         stats={[
           {
@@ -236,6 +239,7 @@ export function PostseasonBracket() {
           { label: "Champion", value: b.champion ? TEAMS_BY_CODE[b.champion]!.label : "—", className: "sm" },
         ]}
       />
+      )}
       {b.format === "single" ? (
         <>
           <div className="gd-hub">

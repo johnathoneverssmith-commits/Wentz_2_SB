@@ -208,7 +208,7 @@ export type SideGameKind = "fantasy" | "betting";
 /** `on`: the league's own switch. `available`: this server can run it now. `fixed`: why the switch can't move, or null. */
 export interface SideGamesView {
   isCommissioner: boolean;
-  fantasy: { on: boolean; available: boolean; status: "enrollment" | "drafting" | "active" | "closed" | null; fixed: string | null };
+  fantasy: { on: boolean; available: boolean; status: "enrollment" | "drafting" | "active" | "closed" | null; again?: boolean; fixed: string | null };
   betting: { on: boolean; available: boolean; why: string | null; page: boolean; fixed: string | null };
 }
 

@@ -13,6 +13,7 @@ import { signSession } from "../src/auth.js";
 import { simulateBlock, simulatePlayoffBlock } from "../src/blocks.js";
 import { pool, withLeague } from "../src/db.js";
 import { server } from "../src/index.js";
+import { setSideGames, sideGamesView } from "../src/sideGamesService.js";
 import { enableFantasy, enroll, startDraft } from "../src/fantasy/store.js";
 import { appendEvent, readEvents } from "../src/fantasy/facts.js";
 import { advanceStage } from "../src/phases.js";
@@ -87,7 +88,10 @@ describe("F3: switching fantasy on for a new season", () => {
     const season = (await f.raw()).season;
     await pool.query(`INSERT INTO fantasy_leagues (league_id, season, status) VALUES ($1, $2, 'closed')`, [f.leagueId, season - 1]);
     await appendEvent(pool, { leagueId: f.leagueId, season: season - 1, kind: "season.completed", week: null, batchId: `${f.leagueId}:${season - 1}:season`, dedupeKey: "season:r1", facts: [] });
-    await enableFantasy(f.leagueId, f.users.a, true);
+    // the commissioner is told it is waiting, and the one press opens it (it never opens by itself)
+    expect((await sideGamesView(f.leagueId, f.users.a)).fantasy).toMatchObject({ status: null, again: true });
+    await setSideGames(f.leagueId, f.users.a, { fantasy: true });
+    expect((await sideGamesView(f.leagueId, f.users.a)).fantasy).toMatchObject({ status: "enrollment", again: false });
     expect((await readEvents(f.leagueId)).map((e) => e.season)).toEqual([season - 1]);
     // switching it off again before the draft must not erase history either
     await enroll(f.leagueId, f.users.a);
