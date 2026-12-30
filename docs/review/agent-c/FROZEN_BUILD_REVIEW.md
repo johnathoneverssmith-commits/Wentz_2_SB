@@ -65,3 +65,7 @@ same as now. Rewards are off, so nothing has been paid under the weekly rules. R
 **Size answered (owner, 2026-12-30):** "Keep season total". Block pay should total about the same over a season as the
 weekly rules do. The basis (one payment per block from the team's points over the whole block) is still only my
 recommendation. The exact amounts per block need setting and checking by format, since block lengths differ.
+
+**Relayed by Agent A (2026-12-30), not heard by this session:** the owner chose "Add weekly results" (one fantasy
+payment per block, the sum of that block's weekly results at current amounts; supersedes my basis recommendation) and,
+for C-SB2, "Block own-team bets". Both are being built by B; I will verify each when it arrives.
