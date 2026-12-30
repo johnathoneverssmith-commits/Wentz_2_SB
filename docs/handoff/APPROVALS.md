@@ -52,6 +52,12 @@ across seasons. **Not approved:** any specific prices or percentages (the owner 
 **2026-12-30, to the coordinator:** "the other options you stated were great!" Read as keeping Boost, Jinx, Raise the
 stakes and Protect, with the shield, named buyers and no betting against a jinxed team (coordinator's reading).
 
+**2026-12-30, to the coordinator:** "yes - although make 75% the cut-off for good or bad." Approves the price ladder as a
+playtest starting point, with no good or bad chance above 75%. Ladder (cost: chance, minor/moderate/severe): 100: 35%,
+50/35/15; 300: 60%, 20/60/20; 500: 75%, 10/45/45; 750: 75%, 0/25/75; 1000: 75%, all severe; 2000 (self): two rolls at
+75%, all severe. Protect: 100 halves, 300 quarters the bad chance. Raise the stakes: about 50. The 1000 price (was 1200)
+is the coordinator's adjustment, reported to the owner and not yet confirmed.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
