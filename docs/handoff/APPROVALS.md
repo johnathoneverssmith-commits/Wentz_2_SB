@@ -84,6 +84,9 @@ on. This replaces the earlier separate-roll ladder.
 **2026-12-30, to the coordinator:** "Block own-team bets": a Boost or Protect buyer cannot bet on their own team for the
 block it lands in.
 
+**2026-12-30, to Agent C (as C reports it, verbatim):** "shoiuld not have weekly pay, should only be block based." Replaces
+the weekly fantasy amounts. New amounts not decided.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
