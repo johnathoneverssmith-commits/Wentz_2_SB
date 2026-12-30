@@ -74,25 +74,38 @@ three offerings a player would pick after simulating the block himself (picked o
 - Division futures: error 7 points (before 10); every offering -18% (before -4%). Champion futures: error 1.4; every offering -46%.
 - Quoted chances still favour long shots a little, so underdogs are the worse buy.
 
-### Against Agent C's pass bar (2026-12-30): not met, game markets stay off
+### Against Agent C's pass bar (2026-12-30): game markets stay off
 
-The linear model above fails the bar (`BETTING_PASS_RESULTS.md` on `claude/funny-pascal-7pz3rz`). No hold fixes it: its
-error alone fails the bar's accuracy test (4.7 to 7.6 points above replay noise, limit 2). Simulation-based pricing was
-measured with `analysis/economy/betting-fit/sim-bar.mjs` in its **best case** (the book replays the very document the block
-is played from, so no model error and nothing left out; a real book may not read private plans or depth charts). Own leagues
-9801-9808, amplified, first window, 64 games, three GMs; "best 3" is the bar's test 4 (upper bound, limit +15%).
+The linear model above fails the bar (`BETTING_PASS_RESULTS.md` on `claude/funny-pascal-7pz3rz`): its error alone fails
+test 5 (accuracy), which no hold changes. A **simulating** book was studied in its best case with
+`analysis/economy/betting-fit/sim-bar.mjs` (it replays the very document the block is played from: no model error, nothing
+private left out, which a real book could not claim). Own leagues 9801-9808, amplified, first window, 64 games, three GMs.
+An earlier version of this section scored test 4 on every selection instead of per board and so overstated the replays needed.
 
-| replays per game | moneyline best 3 | spread best 3 | total best 3 | one window at 0.1 CPU |
-|---|---|---|---|---|
-| 100 | +40% | +49% | +46% | 0.9 h |
-| 200 | +20% | +24% | +28% | 1.7 h |
-| 400 | +15% (passes, barely) | +18% (fails) | +14% (passes) | 3.4 h |
+What binds, by replays per game (tests 2, 4, 5, 6; only these arm and tests were run):
 
-Measured cost: one 64-game block replay takes 2.4 s on one core and 30-34 s held to 0.1 CPU. About 500-800 replays would
-be needed to pass with any margin (4 to 7 hours of the server's whole CPU for every window, before the season futures).
-That is not "fast enough for a 0.1 CPU server", so it was not built. Even at 400, a few test 2 board-tier upper bounds and
-the parlay's signed error (2.2 points; legs are priced as independent) still fail. Spread and total could fill the 25 and 75
-tiers with alternate lines (test 6 passes in the study); the product offers none today, since a bet request names no line.
+- **Under 125:** test 5 (accuracy) for every market, whatever the hold. At 100 and below, moneyline test 4 too.
+- **At the current 4.5% hold, 125 to 400:** test 2, almost only the 25% board tier and quoted-under-30%. Means are negative;
+  the upper bounds cross zero (8 leagues, 3 offerings per tier). The parlay also fails test 5 at several counts unless lines
+  are half points (no pushes). No market passes reliably; a few pass at one count and fail at the next.
+- **With a 10% hold and half-point lines, 150 replays:** moneyline, spread, total and parlay pass tests 2, 4, 5 and 6, here and
+  in Agent C's own `analyze.mjs`. At 200 the moneyline 25% tier fails (upper +2.4) and at 300 the parlay fails test 5
+  (upper 2.5): the margins are inside sampling noise, and the hold was chosen on these leagues (4.5, 8, 10, 12% tried).
+
+Cost: one 64-game block replay is 2.4 s on one core and 30-34 s held to 0.1 CPU, so 150 replays are 75 to 85 minutes of the
+server's whole CPU per window (more for a window with more games), and again if a roster changes while it is open.
+Precomputing in the background when the window opens is the only way to do it; the board cannot open until it finishes.
+
+Not done: nothing is built into the server. Not run: tests 1 and 3, the realistic, extreme and later-window arms, futures,
+a fresh held-out confirmation. Spread and total need alternate lines for the 25 and 75 tiers (a bet request names no line today).
+
+To check: the replay scores are committed (`data/sim-truth-9801-9808.json.gz`).
+
+```
+DATABASE_URL=postgres://unused@127.0.0.1:1/unused npx tsx --tsconfig online/tsconfig.json analysis/economy/betting-fit/sim-bar.mjs \
+  analysis/economy/betting-fit/data/sim-truth-9801-9808.json.gz --n 150 --lines half --hold 0.10 --dump <dir>
+node analyze.mjs <dir>/150 --bar     # Agent C's scorer
+```
 
 ### Correlation
 

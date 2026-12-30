@@ -1,29 +1,37 @@
 // FEASIBILITY STUDY, not product code: what would a book that SIMULATES each matchup score on Agent C's pass bar
 // (BETTING_PASS_BAR.md on claude/funny-pascal-7pz3rz), and how many replays would it need?
 //
-// Input: truth.mjs files with many replays per league. The first TRUTH_FROM replays are the book's (independent study keys,
-// so as good as its own seeds); the rest are truth, split in half (select on one, value on the other). The book here is the
-// idealised one: it simulates the very document the block is played from, so it has no model error, only sampling error.
+// Input: data/sim-truth-9801-9808.json.gz (the replay scores of eight leagues, 800 per game, made by truth.mjs). The first
+// TRUTH_FROM replays are the book's (independent study keys, so as good as its own seeds); the rest are truth, split in half
+// (select on one, value on the other). The book is the idealised one: it simulates the very document the block is played
+// from, so it has no model error, only sampling error. Test 4 is scored per board, as Agent C's analyze.mjs does.
 //
 //   DATABASE_URL=postgres://unused@127.0.0.1:1/unused npx tsx --tsconfig online/tsconfig.json \
-//     analysis/economy/betting-fit/sim-bar.mjs <dir of truth files> --n 100,200,400 [--price empirical|normal]
-import { readFileSync, readdirSync } from "node:fs";
+//     analysis/economy/betting-fit/sim-bar.mjs <truth .json.gz> --n 100,200,400 [--price empirical|normal] [--lines half] [--hold 0.045]
+//     [--dump <dir>]   (calibrate.mjs's output format, so `analyze.mjs <dir>/<n> --bar` scores it independently)
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 
 import { buildOfferings } from "../../../online/src/betting/offerings.ts";
-import { oddsX100, phi, roundHalf } from "../../../online/src/betting/pricing.ts";
+import { MAX_ODDS_X100, MIN_ODDS_X100 } from "../../../online/src/betting/config.ts";
+import { phi, roundHalf } from "../../../online/src/betting/pricing.ts";
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
   return i < 0 ? dflt : process.argv[i + 1];
 };
-const dir = process.argv[2];
+const source = process.argv[2];
+const halfOnly = arg("lines", "any") === "half";
+const dump = arg("dump", "");
+// a larger margin than the book's 4.5% (which is provisional), e.g. `--hold 0.1`
+const hold = Number(arg("hold", "0.045"));
 const sizes = arg("n", "100,200,400").split(",").map(Number);
 const method = arg("price", "empirical");
 const TRUTH_FROM = 400;
 const TARGETS = [0.25, 0.5, 0.75];
 const HUMANS = 3;
 
-const leagues = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => JSON.parse(readFileSync(`${dir}/${f}`, "utf8")));
+const leagues = JSON.parse(gunzipSync(readFileSync(source)));
 const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 const sd = (xs, m) => Math.sqrt(avg(xs.map((x) => (x - m) ** 2)));
 
@@ -50,7 +58,8 @@ const lineFor = (mean, spreadSd, target) => {
     if (phi(mid / spreadSd) < 1 - target) lo = mid;
     else hi = mid;
   }
-  return roundHalf(mean + lo);
+  // `--lines half`: only x.5 lines, so no bet can push
+  return halfOnly ? Math.floor(mean + lo) + 0.5 : roundHalf(mean + lo);
 };
 
 /** win and push of `value > line` in a sample, or in the normal fitted to it. */
@@ -64,6 +73,12 @@ function chance(values, mean, spreadSd, line) {
   const push = whole ? phi((line + 0.5 - mean) / spreadSd) - phi((line - 0.5 - mean) / spreadSd) : 0;
   return { win: 1 - phi((line + (whole ? 0.5 : 0) - mean) / spreadSd), push };
 }
+
+/** the offered odds: the book's own rounding and limits, at `hold` */
+const priced = (o) => {
+  const q = o.win / Math.max(o.win + (1 - o.win - o.push), 1e-9);
+  return Math.min(MAX_ODDS_X100, Math.max(MIN_ODDS_X100, Math.round((100 * (1 - hold)) / Math.max(q, 1e-6)))) / 100;
+};
 
 /** every selection the simulating book would quote for one league, from its first n replays. */
 function quotes(league, n) {
@@ -79,7 +94,7 @@ function quotes(league, n) {
   const out = [];
   for (const g of games) {
     const [, home, away] = g.game.split(":");
-    const add = (kind, side, line, o, settle) => out.push({ kind, side, line, game: g.game, home, away, q: o.win, odds: oddsX100({ ...o, lose: 1 - o.win - o.push }, "game") / 100, scores: g.scores, settle });
+    const add = (kind, side, line, o, settle) => out.push({ kind, side, line, game: g.game, home, away, q: o.win, odds: priced(o), scores: g.scores, settle });
     // moneyline: a tie is a push, but ties are far rarer (overtime) than a normal margin says, so none is priced
     const won = method === "empirical" ? chance(g.margins, g.m, mSd, 0).win : phi(g.m / mSd);
     const ml = { win: won, push: 0 };
@@ -133,11 +148,11 @@ const noise = (o) => Math.sqrt((2 / Math.PI) * ((o.q * (1 - o.q)) / (o.a.n + o.b
 function board(league, list, kinds, parlays) {
   const cands = list.filter((x) => kinds.includes(x.kind)).map((x) => {
     const leg = { kind: x.kind, game: { week: Number(x.game.split(":")[0]), home: x.home, away: x.away }, side: x.side, ...(x.line !== undefined ? { line: x.line } : {}), oddsX100: 100, affects: [x.home, x.away], text: x.kind };
-    return { req: { kind: x.kind, game: x.game, side: x.side }, key: `${x.kind}|${x.game}|${x.side}|${x.line ?? ""}`, game: x.game, market: `${x.kind}|${x.game}`, p: x.q, future: false, leg, x };
+    return { req: { kind: x.kind, game: x.game, side: x.side }, key: `${x.kind}|${x.game}|${x.line ?? ""}|${x.side}`, game: x.game, market: `${x.kind}|${x.game}`, p: x.q, future: false, leg, x };
   });
   const mine = new Set(league.humanTeams);
   const own = (c) => c.x.kind !== "moneyline" && (mine.has(c.x.home) || mine.has(c.x.away));
-  const built = buildOfferings(cands, HUMANS, `${league.input.leagueId}`, { parlays, futures: false, takeableByAll: (c) => !own(c) });
+  const built = buildOfferings(cands, HUMANS, `${league.leagueId}`, { parlays, futures: false, takeableByAll: (c) => !own(c) });
   return built.map((o) => {
     // by identity: a game has several lines per side, and a request names none
     const legs = o.reqs.map((r) => cands.find((c) => c.req === r).x);
@@ -150,10 +165,14 @@ for (const n of sizes) {
   const data = leagues.map((l) => {
     const list = quotes(l, n);
     return {
-      singles: list.map((x) => ({ kind: x.kind, side: x.side, ...record([x], x.q) })),
+      singles: list.map((x) => ({ kind: x.kind, side: x.side, key: `${x.kind}|${x.game}|${x.line ?? ""}|${x.side}`, ...record([x], x.q) })),
       boards: { moneyline: board(l, list, ["moneyline"], false), spread: board(l, list, ["spread"], false), total: board(l, list, ["total"], false), parlay: board(l, list, ["moneyline", "spread", "total"], true) },
     };
   });
+  if (dump) {
+    mkdirSync(`${dump}/${n}`, { recursive: true });
+    data.forEach((d, i) => writeFileSync(`${dump}/${n}/main-${leagues[i].seed}.json`, JSON.stringify({ meta: leagues[i].meta, leagues: [{ seed: leagues[i].seed, ...d }] })));
+  }
   console.log(`\n## book of ${n} replays per game, ${method} pricing, ${leagues.length} leagues`);
   for (const market of ["moneyline", "spread", "total", "parlay"]) {
     const pick = (d) => (market === "parlay" ? d.boards.parlay.filter((o) => o.type === "parlay") : d.singles.filter((o) => o.kind === market));
@@ -164,12 +183,13 @@ for (const n of sizes) {
     const rules = [["all", () => true], ["q<30", (o) => o.q < 0.3], ["q30-70", (o) => o.q >= 0.3 && o.q <= 0.7], ["q>70", (o) => o.q > 0.7]];
     if (market === "moneyline" || market === "spread") rules.push(["home", (o) => o.side === "home"], ["away", (o) => o.side === "away"]);
     if (market === "total") rules.push(["over", (o) => o.side === "over"], ["under", (o) => o.side === "under"]);
+    if (market === "moneyline") rules.push(["favourite", (o) => o.q >= 0.5], ["underdog", (o) => o.q < 0.5]);
     const blind = rules.map(([name, f]) => upper(name, (d) => pick(d).filter(f), 0));
     for (const tier of TARGETS.map((t) => 100 * t)) blind.push(upper(`board ${tier}`, (d) => d.boards[market].filter((o) => o.tier === tier), 0));
-    // C's test 4: the three best of ALL the market's selections, chosen on one half and valued on the other
+    // test 4: the best three PER BOARD (the parlay market: the parlays on the parlay board), chosen on one half, valued on the other
     const top = (xs) => avg([...xs].sort((x, y) => y.a.ev - x.a.ev).slice(0, 3).map((o) => o.b.ev));
-    const best = boot(data.map((d) => top(pick(d))));
-    const onBoard = boot(data.map((d) => top(d.boards[market])));
+    const best = boot(data.map((d) => top(market === "parlay" ? pick(d) : d.boards[market])));
+    const ofAll = boot(data.map((d) => top(pick(d))));
     const signed = boot(data.map((d) => avg(pick(d).map((o) => both(o, "win") - o.q))));
     const excess = boot(data.map((d) => avg(pick(d).map((o) => Math.abs(both(o, "win") - o.q) - noise(o)))));
     const tiers = TARGETS.map((t) => {
@@ -180,8 +200,8 @@ for (const n of sizes) {
     });
     console.log(`### ${market}`);
     console.log(`  test 2: ${blind.join("; ")}`);
-    console.log(`  test 4: ${best.hi <= 0.15 ? "pass" : "FAIL"} best 3 of all ${pc(best.mean)} [${pc(best.lo)}, ${pc(best.hi)}]; best 3 of the board only ${pc(onBoard.mean)} [${pc(onBoard.lo)}, ${pc(onBoard.hi)}] (limit upper 15)`);
-    console.log(`  test 5: signed ${pc(signed.mean)} (limit 1.5); abs error above noise ${pc(excess.mean)}, upper ${pc(excess.hi)} (limit 2)`);
+    console.log(`  test 4: ${best.hi <= 0.15 ? "pass" : "FAIL"} best 3 per board ${pc(best.mean)} [${pc(best.lo)}, ${pc(best.hi)}] (limit upper 15); not the bar's test, best 3 of every selection ${pc(ofAll.mean)} [${pc(ofAll.lo)}, ${pc(ofAll.hi)}]`);
+    console.log(`  test 5: ${Math.abs(signed.mean) <= 0.015 && excess.hi <= 0.02 ? "pass" : "FAIL"} signed ${pc(signed.mean)} (limit 1.5); abs error above noise ${pc(excess.mean)}, upper ${pc(excess.hi)} (limit 2)`);
     console.log(`  test 6: ${tiers.join("; ")}`);
   }
 }
