@@ -1,24 +1,30 @@
 /**
  * The book's probability model.
  *
- * What it may read: the public rosters (player position and overall of every non-retired, signed player),
- * the public schedule, the divisions, and the league's talent-impact setting. That is all.
+ * What it may read: the public rosters (position, overall and attributes of every non-retired, signed player),
+ * the public schedule, the divisions, the league's talent-impact setting and the engine's reference pool. That is all.
  *
  * What it must never read: `state.games` (the scores of a block that has already been simulated sit in there,
  * hidden only by redaction on the way out), injuries, depth charts, game plans, seeds, staff, reveal markers, or
  * anything about whether a block has been prepared. The functions here take a `PricingInput` that does not
  * have those fields at all, so they cannot be reached from a price by accident.
  *
+ * Expected points come from the engine's own roster shifts through a linear map fitted to replays (`analysis/economy/betting-fit`).
  * Futures are priced with a small Monte Carlo of the season. It uses its own generator, seeded from the league
  * and the ratings (so the same inputs always print the same price: no free rerolls), and it never touches the
  * simulation's random stream.
  */
+import { Roster } from "../../../src/engine/roster.js";
+import type { Player } from "../../../src/schema/player.js";
 import { HOLD, MAX_ODDS_X100, MIN_ODDS_X100, PRICING } from "./config.js";
+import { TERMS, pointsTerms } from "./matchup.js";
 
 export interface PricingPlayer {
   position: string;
   overall: number;
   nfl_team: string;
+  id?: string;
+  attributes?: Record<string, number>;
 }
 export interface PricingGame {
   week: number;
@@ -37,70 +43,34 @@ export interface PricingInput {
   talentScale: number;
 }
 
-/** Slots counted per position and what one is worth. Offense and defense feed the total separately. */
-const SLOTS: Record<string, { n: number; w: number; side: "off" | "def" }> = {
-  QB: { n: 1, w: 6, side: "off" },
-  RB: { n: 1, w: 1, side: "off" },
-  WR: { n: 3, w: 1.2, side: "off" },
-  TE: { n: 1, w: 0.8, side: "off" },
-  OT: { n: 2, w: 1.2, side: "off" },
-  OG: { n: 2, w: 1.0, side: "off" },
-  C: { n: 1, w: 1.0, side: "off" },
-  EDGE: { n: 2, w: 1.4, side: "def" },
-  DT: { n: 2, w: 1.0, side: "def" },
-  ILB: { n: 2, w: 0.8, side: "def" },
-  CB: { n: 3, w: 1.3, side: "def" },
-  S: { n: 2, w: 0.9, side: "def" },
-};
-
+/**
+ * A team as the book sees it: its default depth chart from the public ratings. The matchups it is priced in are worked out from
+ * the engine's own roster shifts (`matchup.ts`), so there is no separate notion of strength to drift from what is simulated.
+ */
 export interface TeamStrength {
-  /** points of margin versus an average team */
-  strength: number;
-  off: number;
-  def: number;
+  roster: Roster;
+  talentScale: number;
 }
 
-function raw(players: readonly PricingPlayer[], team: string) {
-  const by = new Map<string, number[]>();
-  for (const p of players) {
-    if (p.nfl_team !== team) continue;
-    const a = by.get(p.position);
-    if (a) a.push(p.overall);
-    else by.set(p.position, [p.overall]);
-  }
-  let off = 0;
-  let def = 0;
-  let wOff = 0;
-  let wDef = 0;
-  for (const [pos, slot] of Object.entries(SLOTS)) {
-    const top = (by.get(pos) ?? []).sort((a, b) => b - a).slice(0, slot.n);
-    // an empty slot is a replacement-level player, never a free pass
-    while (top.length < slot.n) top.push(40);
-    const mean = top.reduce((s, v) => s + v, 0) / slot.n;
-    if (slot.side === "off") {
-      off += mean * slot.w;
-      wOff += slot.w;
-    } else {
-      def += mean * slot.w;
-      wDef += slot.w;
-    }
-  }
-  return { off: off / wOff, def: def / wDef };
-}
+const strengthCache = new WeakMap<readonly PricingPlayer[], Map<string, Record<string, TeamStrength>>>();
 
-/** Team strengths, scaled so the league's own spread is `strengthSdPoints` of margin. */
+/** Every team's depth chart, built once per set of players. */
 export function teamStrengths(input: Pick<PricingInput, "players" | "talentScale">, codes: readonly string[]): Record<string, TeamStrength> {
-  const rows = codes.map((c) => ({ c, ...raw(input.players, c) }));
-  const mean = (f: (r: (typeof rows)[number]) => number) => rows.reduce((s, r) => s + f(r), 0) / Math.max(1, rows.length);
-  const mo = mean((r) => r.off);
-  const md = mean((r) => r.def);
-  const comb = rows.map((r) => r.off - mo + (r.def - md));
-  const sd = Math.max(1, Math.sqrt(comb.reduce((s, v) => s + v * v, 0) / Math.max(1, comb.length)));
-  const k = (PRICING.strengthSdPoints / sd) * input.talentScale;
+  const key = `${input.talentScale}|${codes.join(",")}`;
+  let byKey = strengthCache.get(input.players);
+  if (!byKey) strengthCache.set(input.players, (byKey = new Map()));
+  const hit = byKey.get(key);
+  if (hit) return hit;
+  const byTeam = new Map<string, Player[]>();
+  for (const p of input.players) {
+    const player = { ...p, attributes: p.attributes ?? {} } as unknown as Player;
+    const list = byTeam.get(p.nfl_team);
+    if (list) list.push(player);
+    else byTeam.set(p.nfl_team, [player]);
+  }
   const out: Record<string, TeamStrength> = {};
-  rows.forEach((r, i) => {
-    out[r.c] = { strength: comb[i]! * k, off: (r.off - mo) * k, def: (r.def - md) * k };
-  });
+  for (const c of codes) out[c] = { roster: new Roster(c, byTeam.get(c) ?? []), talentScale: input.talentScale };
+  byKey.set(key, out);
   return out;
 }
 
@@ -137,13 +107,27 @@ export interface GameQuoteBasis {
   total: number;
 }
 
+const basisCache = new WeakMap<Record<string, TeamStrength>, Map<string, GameQuoteBasis>>();
+
+/** Expected points of one offense, from the fitted map (`PRICING.model`). */
+function expectedPoints(offense: TeamStrength, defense: TeamStrength, home: boolean): number {
+  const terms = pointsTerms(offense.roster, defense.roster, offense.talentScale, home);
+  let sum = 0;
+  for (const t of TERMS) sum += PRICING.model[t] * terms[t];
+  return Math.max(PRICING.minTeamPoints, sum);
+}
+
 export function gameBasis(s: Record<string, TeamStrength>, home: string, away: string): GameQuoteBasis {
-  const h = s[home]!;
-  const a = s[away]!;
-  return {
-    margin: h.strength - a.strength, // the engine measures no home-field edge (docs/decisions.md OQ-10)
-    total: PRICING.meanTotal + PRICING.totalPerPoint * (h.off + a.off - h.def - a.def),
-  };
+  let cache = basisCache.get(s);
+  if (!cache) basisCache.set(s, (cache = new Map()));
+  const key = `${home}|${away}`;
+  let basis = cache.get(key);
+  if (!basis) {
+    const h = expectedPoints(s[home]!, s[away]!, true);
+    const a = expectedPoints(s[away]!, s[home]!, false);
+    cache.set(key, (basis = { margin: h - a, total: h + a }));
+  }
+  return basis;
 }
 
 /** The bookmaker's posted number: nearest half point. */
@@ -211,10 +195,14 @@ const futuresCache = new Map<string, FuturesBook>();
 export function futuresBook(input: PricingInput): FuturesBook {
   const codes = Object.keys(input.teams).sort();
   const st = teamStrengths(input, codes);
+  const games = input.schedule.filter((g) => st[g.homeTeam] && st[g.awayTeam]);
+  // the expected margin of every scheduled game, and of every pairing on a neutral field (the playoffs)
+  const gameMargin = games.map((g) => gameBasis(st, g.homeTeam, g.awayTeam).margin);
+  const neutral = (a: string, b: string): number => (gameBasis(st, a, b).margin - gameBasis(st, b, a).margin) / 2;
   const digest = hash(
-    `${input.leagueId}|${input.season}|${input.talentScale}|` +
-      codes.map((c) => `${c}:${st[c]!.strength.toFixed(3)}`).join(",") +
-      `|${input.schedule.length}`,
+    `${input.leagueId}|${input.season}|${input.talentScale}|${codes.join(",")}|` +
+      gameMargin.map((m) => m.toFixed(3)).join(",") +
+      `|${codes.map((c) => neutral(c, codes[0]!).toFixed(3)).join(",")}`,
   );
   const key = String(digest);
   const hit = futuresCache.get(key);
@@ -226,7 +214,6 @@ export function futuresBook(input: PricingInput): FuturesBook {
     while (u === 0) u = rand();
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rand());
   };
-  const games = input.schedule.filter((g) => st[g.homeTeam] && st[g.awayTeam]);
   const divKey = (c: string) => `${input.teams[c]!.conference}|${input.teams[c]!.division}`;
   const divisions = new Map<string, string[]>();
   for (const c of codes) {
@@ -240,8 +227,8 @@ export function futuresBook(input: PricingInput): FuturesBook {
 
   for (let it = 0; it < N; it++) {
     const wins: Record<string, number> = Object.fromEntries(codes.map((c) => [c, 0]));
-    for (const g of games) {
-      const m = st[g.homeTeam]!.strength - st[g.awayTeam]!.strength + normal() * PRICING.marginSd;
+    for (const [i, g] of games.entries()) {
+      const m = gameMargin[i]! + normal() * PRICING.marginSd;
       if (m > 0) wins[g.homeTeam]! += 1;
       else if (m < 0) wins[g.awayTeam]! += 1;
       else {
@@ -266,7 +253,7 @@ export function futuresBook(input: PricingInput): FuturesBook {
       field.push(seeds);
     }
     const play = (a: string, b: string) => {
-      const p = phi((st[a]!.strength - st[b]!.strength) / PRICING.marginSd);
+      const p = phi(neutral(a, b) / PRICING.marginSd);
       return rand() < p ? a : b;
     };
     const champs: string[] = [];

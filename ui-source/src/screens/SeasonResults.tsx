@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { AnimatedNumber } from "@/motion/AnimatedNumber";
 import { ExpiringContracts } from "@/components/ExpiringContracts";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { TeamBadge, pressable } from "@/components/bits";
-import { Footer, Panel, Tabs } from "@/components/primitives";
+import { NextStep } from "@/components/NextStep";
+import { Panel, Tabs } from "@/components/primitives";
+import { WhatItChanged } from "@/components/WhatItChanged";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
 import { TEAMS_BY_CODE } from "@/data/teams";
@@ -119,6 +121,7 @@ export function SeasonResults() {
                  game on it and a Continue button, and two more ways out of a
                  screen with one thing on it is clutter, not navigation. */
               showDetail={!single}
+              changed={w === active && code && phaseKey === "REG" ? <WhatItChanged code={code} seen={seen} week={w} /> : null}
               onBox={(id) => nav(`/box/${id}?back=${encodeURIComponent(`/results/${phaseKey}/${first}/${last}/${w}`)}`)}
               onWatch={(id) => nav(`/watch/${id}?back=${encodeURIComponent(`/results/${phaseKey}/${first}/${last}/${w}`)}`)}
             />
@@ -127,11 +130,11 @@ export function SeasonResults() {
       </div>
 
       {viewerTeamCode(s) && <ExpiringContracts teamCode={viewerTeamCode(s)!} />}
-      <Footer>
+      <NextStep title={single ? `${label(first)} is final` : `${label(first)} through ${label(last)}`} note="Continue when you are ready.">
         <button type="button" className="btn-primary" onClick={goHub}>
           Continue
         </button>
-      </Footer>
+      </NextStep>
     </GdPage>
   );
 }
@@ -154,7 +157,10 @@ export function WeekResults({
   onWatch,
   noGame,
   info,
+  changed,
 }: {
+  /** What the week did to the viewer's season, under their own result. */
+  changed?: ReactNode;
   /** What to say when the viewer has no game here, if there's more to say. */
   noGame?: string;
   /** A team's rating and record as of this slate, shown under its name. */
@@ -223,6 +229,8 @@ export function WeekResults({
           </button>
         </div>
       )}
+
+      {changed}
 
       {myInjuries.length > 0 && (
         <>

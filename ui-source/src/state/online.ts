@@ -17,6 +17,7 @@
  * promise and the screens already show the reason they come back with.
  */
 import type { GameBroadcast, LeagueState } from "@/domain";
+import { setPlaying } from "./playing";
 import { OnlineError, OnlineLeagueClient, type StreamChange } from "@/sim/OnlineLeagueClient";
 
 interface OnlineSession {
@@ -132,6 +133,7 @@ export function takeRemoval(): Removal | null {
 export function goLocal(opts: { keepLeague?: boolean } = {}): void {
   session?.stopWatching?.();
   session = null;
+  setPlaying(null);
   news.length = 0;
   if (!opts.keepLeague) forgetLeague();
   announce();
@@ -266,6 +268,9 @@ function watch(): void {
       });
   };
   s.stopWatching = s.client.watch(s.leagueId, {
+    playing: (now) => {
+      if (session === s) setPlaying(now);
+    },
     change: (change) => {
       if (session !== s) return;
       news.push(...change.events);
@@ -293,6 +298,8 @@ function watch(): void {
     // sleeps or the server restarts, the changes made meanwhile were never
     // sent — this is the only way to hear about them.
     open: (version) => {
+      // the server says so straight after this if games are being played; what an earlier connection said is out of date
+      if (session === s) setPlaying(null);
       if (session === s && !streamUp) {
         streamUp = true;
         announce();

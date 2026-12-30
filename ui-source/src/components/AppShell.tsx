@@ -1,6 +1,7 @@
 import { SetupCreationNotice } from "./journey/SetupCreationNotice";
 // shell-wide: setup, the how-it-works drawer and the 44px phone tap targets live here
 import "./journey/journey.css";
+import { playingText, usePlaying } from "@/state/playing";
 import { leaveForDynasty } from "@/state/leagueOrigin";
 import { useEffect, useRef, useState } from "react";
 import { goLocal, lastLeagueId, onlineSession } from "@/state/online";
@@ -110,6 +111,9 @@ const OFFSEASON_REFERENCE_NAV: NavItem[] = [
 /** Points betting exists only in online leagues, where the server keeps the points. */
 const withBetting = (items: NavItem[], offered: boolean): NavItem[] => (isOnline() && offered ? [...items, { to: "/betting", label: "Betting", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items);
 
+/** The fortune shop, where the server has it and the league switched it on. */
+const withShop = (items: NavItem[], offered: boolean): NavItem[] => (isOnline() && offered ? [...items, { to: "/shop", label: "Fortune Shop", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items);
+
 const active = ({ isActive }: { isActive: boolean }) => (isActive ? "active" : "");
 
 /**
@@ -143,6 +147,18 @@ function useGameDayArrival(): void {
     }
     seen.current = key;
   }, [key, nav, pathname]);
+}
+
+/** The league server is playing a block: every GM sees how far along it is, and why a roster change has to wait. */
+function LeaguePlaying() {
+  const now = usePlaying();
+  if (!now) return null;
+  return (
+    <div className="notice" role="status" data-testid="league-playing" style={{ maxWidth: 820, margin: "0 auto 16px" }}>
+      <strong>{playingText(now)}</strong> The results arrive together when the last game is done. Roster and game-plan changes wait
+      until then; you can leave this page.
+    </div>
+  );
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -251,15 +267,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return null;
   });
   const session = onlineSession();
-  // points betting is offered only where the server has turned it on
+  // points betting is offered only where the server can run it and this league plays it (or this GM has points or bets to look at)
   const [bettingOffered, setBettingOffered] = useState(false);
+  const [shopOffered, setShopOffered] = useState(false);
   useEffect(() => {
     let live = true;
-    if (session) void session.client.features().then((f) => live && setBettingOffered(!!f.betting), () => undefined);
+    if (session) void session.client.sideGames(session.leagueId).then((v) => {
+      if (!live) return;
+      setBettingOffered(v.betting.page);
+      setShopOffered(!!v.fortune?.page);
+    }, () => undefined);
     return () => {
       live = false;
     };
-  }, [session?.leagueId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session?.leagueId, stage]); // eslint-disable-line react-hooks/exhaustive-deps
   const step = useStore((st) => stepOf(st, st.viewerGmId));
   const screen = currentScreen(stage, step);
   // the tab title too: a league left open in a background tab is how most
@@ -303,7 +324,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </>
         )}
 
-        {!inSetup && seasonScreens && renderGroupedNav(withBetting(IN_SEASON_NAV, bettingOffered), navBadges, location.search)}
+        {!inSetup && seasonScreens && renderGroupedNav(withShop(withBetting(IN_SEASON_NAV, bettingOffered), shopOffered), navBadges, location.search)}
 
         {!inSetup && !seasonScreens && (
           <>
@@ -317,7 +338,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </NavLink>
             <div className="railgroup">Reference</div>
-            {renderGroupedNav(withBetting(OFFSEASON_REFERENCE_NAV, bettingOffered), navBadges, location.search)}
+            {renderGroupedNav(withShop(withBetting(OFFSEASON_REFERENCE_NAV, bettingOffered), shopOffered), navBadges, location.search)}
           </>
         )}
 
@@ -392,6 +413,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             moves are held until they resume. Your decisions so far are safe.
           </div>
         )}
+        {session && <LeaguePlaying />}
         {!creatingSetup && <EngineProgressLine className="notice" />}
         {engineUpgrade && (
           <div className="notice bad" role="alert" data-testid="engine-upgrade" style={{ maxWidth: 820, margin: "0 auto 16px" }}>

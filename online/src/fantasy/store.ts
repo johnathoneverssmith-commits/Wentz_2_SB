@@ -20,6 +20,7 @@ import { isHumansOnly, seasonShape } from "@/state/leagueFormat.ts";
 import { segmentEndsFor } from "@/state/seasonSegments.ts";
 
 import { ActionError, onLeagueTransaction, pool } from "../db.js";
+import { BEFORE_SEASON_STAGES, fantasyEnabled, readSideGames, writeSideGames } from "../sideGames.js";
 import {
   AI_MANAGERS,
   NEUTRAL_STYLE,
@@ -59,11 +60,7 @@ import { COMPETITION_FORMAT_VERSION, appendEvent, buildWeekFacts, newBatchId, ow
 // stages
 
 /** Enrollment may be opened any time before the regular season. */
-const ENROLL_STAGES = new Set([
-  "setup", "fantasyDraft", "fantasyDraftSummary", "coachingDraft", "coachingDraftSummary", "freeAgency",
-  "freeAgencySummary", "trainingCamp", "trainingCampResults", "hoodedFigureEncounter", "coachingHiring",
-  "preseason", "leagueDevelopments",
-]);
+const ENROLL_STAGES = BEFORE_SEASON_STAGES;
 /** Stages in which a humans-only league has not yet been formed and drafted (see enableFantasy). */
 const HUMANS_ONLY_UNFORMED = new Set(["setup", "fantasyDraft"]);
 /** The fantasy draft may start once NFL rosters are reconciled (the free-agency summary is the check) and the pool is set. */
@@ -227,7 +224,7 @@ async function membership(c: Pick<pg.Pool, "query">, leagueId: string, userId: s
   return { member: !!row.gm_id || row.commissioner === userId, gmId: row.gm_id };
 }
 
-async function requireMember(c: Pick<pg.Pool, "query">, leagueId: string, userId: string): Promise<{ gmId: string | null }> {
+export async function requireMember(c: Pick<pg.Pool, "query">, leagueId: string, userId: string): Promise<{ gmId: string | null }> {
   const m = await membership(c, leagueId, userId);
   if (!m.member) throw new ActionError("You are not a member of this league.", 403);
   return { gmId: m.gmId };
@@ -249,7 +246,57 @@ const refusePaused = (info: LeagueInfo) => {
 // ---------------------------------------------------------------------------------------------
 // enable / enroll
 
-export async function enableFantasy(leagueId: string, userId: string, on: boolean): Promise<{ ok: true }> {
+/** `season` of a row that was switched off but kept for the history that hangs from it (every fantasy table cascades from it). */
+const SWITCHED_OFF = 0;
+const isOff = (f: FantasyRow | null): f is null => !f || (f.status === "closed" && f.season === SWITCHED_OFF);
+
+/**
+ * Drops one season's working tables, never its record: the outbox (with its gapless `seq` and the consumers' cursors), the week
+ * and season facts, the checkpoint journal and the repair log all stay.
+ */
+async function clearSeason(c: pg.PoolClient, leagueId: string): Promise<void> {
+  // picks and lineups cascade from the teams
+  for (const table of ["fantasy_teams", "fantasy_players", "fantasy_blocks", "fantasy_week_stats"]) await c.query(`DELETE FROM ${table} WHERE league_id = $1`, [leagueId]);
+}
+const hasHistory = async (c: pg.PoolClient, leagueId: string): Promise<boolean> =>
+  ((await c.query(`SELECT 1 FROM fantasy_events WHERE league_id = $1 UNION ALL SELECT 1 FROM fantasy_week_facts WHERE league_id = $1 LIMIT 1`, [leagueId])).rowCount ?? 0) > 0;
+
+const FANTASY_OFF_HERE = "Fantasy football is switched off on this server for now, so nothing was changed.";
+
+/** Opens this season's enrollment (the caller has checked the stage and that there is no row for the season). Returns the reason when it cannot. */
+async function openEnrollment(c: pg.PoolClient, leagueId: string, stage: string, season: number, live: LeagueState): Promise<string | null> {
+  // a humans-only league is cut down to its real teams, and every roster rebuilt in its player draft, as setup closes: before that
+  // the pool is the 32-team league's, which says nothing about the league that will play
+  if (isHumansOnly(live) && HUMANS_ONLY_UNFORMED.has(stage)) {
+    return "In a humans-only league fantasy football can be switched on once the league has formed and drafted its players (after the player draft), because the number of NFL teams, and so of eligible players, is not known before then.";
+  }
+  const size = sizeCompetition(buildPool(live));
+  if ("refusal" in size) return size.refusal;
+  // hook_version = the live NFL version: nothing has been played that fantasy would have to catch up on
+  // last season's row, if any, is reset in place: deleting it would cascade its facts and unconsumed events away
+  await clearSeason(c, leagueId);
+  await c.query(
+    `INSERT INTO fantasy_leagues (league_id, season, status, hook_version, team_count) SELECT $1, $2, 'enrollment', s.version::text, $3 FROM league_state s WHERE s.league_id = $1
+     ON CONFLICT (league_id) DO UPDATE SET season = EXCLUDED.season, status = 'enrollment', hook_version = EXCLUDED.hook_version, team_count = EXCLUDED.team_count,
+       draft_seed = NULL, draft_completion = NULL, pick_no = 0, pick_deadline = NULL, plan = NULL, note = NULL, completed_at = NULL, season_revision = 0, created_at = now()`,
+    [leagueId, season, size.teams],
+  );
+  return null;
+}
+
+/**
+ * THE DEFAULT. A league whose fantasy switch is on has its FIRST season's enrollment opened for it, at the first league change at which the
+ * competition can be sized: once setup closes (until then the commissioner may still change the format), and in a humans-only league after
+ * its player draft. It enrolls nobody: every GM still chooses. A later season is opened by the commissioner.
+ */
+async function openByDefault(c: pg.PoolClient, leagueId: string, state: LeagueState): Promise<void> {
+  if (!fantasyEnabled() || state.pause || state.stage === "setup" || !ENROLL_STAGES.has(state.stage)) return;
+  if (!(await readSideGames(c, leagueId)).fantasy) return;
+  await openEnrollment(c, leagueId, state.stage, state.season, state);
+}
+
+/** `quiet`: a season that cannot be opened yet is left for `openByDefault` rather than refused (the switch itself is still saved). */
+export async function enableFantasy(leagueId: string, userId: string, on: boolean, quiet = false): Promise<{ ok: true }> {
   // Fantasy's switch is fantasy's own row (`fantasy_leagues`): it never touches the NFL document, so switching it on or off
   // cannot unprepare a block. Only the commissioner may, re-checked under the row locks (fantasyTx takes them).
   return fantasyTx(leagueId, async (c, info, f) => {
@@ -257,37 +304,42 @@ export async function enableFantasy(leagueId: string, userId: string, on: boolea
     if (!lg.rows[0] || lg.rows[0].archived_at) throw new ActionError("No such league.", 404);
     if (lg.rows[0].commissioner !== userId) throw new ActionError("Only the commissioner can switch fantasy football on or off.", 403);
     if (!on) {
-      if (!f) return { ok: true } as const;
+      // the switch goes off with the row, or the default would open it again at the next league change
+      // (an enrollment row follows the league into its season, so one still in enrollment is this season's whatever year it carries)
+      if (isOff(f) || (f.season !== info.season && f.status !== "enrollment")) {
+        if ((await readSideGames(c, leagueId)).fantasy) await writeSideGames(c, leagueId, { fantasy: false }, userId);
+        return { ok: true } as const;
+      }
       if (f.status !== "enrollment") throw new ActionError("The fantasy draft has started, so it can no longer be switched off this season. It simply ends with the season.", 409);
-      await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]);
+      if (await hasHistory(c, leagueId)) {
+        await clearSeason(c, leagueId);
+        await c.query(`UPDATE fantasy_leagues SET status = 'closed', season = $2 WHERE league_id = $1`, [leagueId, SWITCHED_OFF]);
+      } else await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]);
+      await writeSideGames(c, leagueId, { fantasy: false }, userId);
       return { ok: true } as const;
     }
     if (f && f.season === info.season) return { ok: true } as const; // idempotent
+    if (!fantasyEnabled()) throw new ActionError(FANTASY_OFF_HERE, 503);
     if (!ENROLL_STAGES.has(info.stage)) {
       throw new ActionError("Fantasy football can only be switched on before the regular season starts. Try again in the next preseason.", 409);
     }
     refusePaused(info);
-    const live = await loadLeagueState(c, leagueId);
-    // a humans-only league is cut down to its real teams, and every roster rebuilt in its player draft, as setup closes: before that
-    // the pool is the 32-team league's, which says nothing about the league that will play
-    if (isHumansOnly(live) && HUMANS_ONLY_UNFORMED.has(info.stage)) {
-      throw new ActionError("In a humans-only league fantasy football can be switched on once the league has formed and drafted its players (after the player draft), because the number of NFL teams, and so of eligible players, is not known before then.", 409);
+    if (quiet && !f && info.stage === "setup") { // saved now, opened by `openByDefault` when setup closes
+      await writeSideGames(c, leagueId, { fantasy: true }, userId);
+      return { ok: true } as const;
     }
-    const size = sizeCompetition(buildPool(live));
-    if ("refusal" in size) throw new ActionError(size.refusal, 409);
-    if (f) await c.query(`DELETE FROM fantasy_leagues WHERE league_id = $1`, [leagueId]); // last season's, finished
-    // hook_version = the live NFL version: nothing has been played that fantasy would have to catch up on
-    await c.query(
-      `INSERT INTO fantasy_leagues (league_id, season, status, hook_version, team_count) SELECT $1, $2, 'enrollment', s.version::text, $3 FROM league_state s WHERE s.league_id = $1`,
-      [leagueId, info.season, size.teams],
-    );
+    const live = await loadLeagueState(c, leagueId);
+    const cannot = await openEnrollment(c, leagueId, info.stage, info.season, live);
+    if (cannot && !(quiet && !f)) throw new ActionError(cannot, 409);
+    await writeSideGames(c, leagueId, { fantasy: true }, userId);
     return { ok: true } as const;
   }, "none");
 }
 
 export async function enroll(leagueId: string, userId: string): Promise<{ ok: true; teamId: string }> {
   return fantasyTx(leagueId, async (c, info, f) => {
-    if (!f) throw new ActionError("Fantasy football is not switched on in this league.", 404);
+    if (isOff(f)) throw new ActionError("Fantasy football is not switched on in this league.", 404);
+    if (!fantasyEnabled()) throw new ActionError(FANTASY_OFF_HERE, 503);
     refusePaused(info);
     await requireMember(c, leagueId, userId);
     const teamId = `u-${userId}`;
@@ -573,6 +625,7 @@ export async function startDraft(leagueId: string, userId: string): Promise<{ ok
     if (lg.rows[0]?.commissioner !== userId) throw new ActionError("Only the commissioner can start the fantasy draft.", 403);
     refusePaused(info);
     if (f.status !== "enrollment") return { ok: true, started: false } as const; // idempotent
+    if (!fantasyEnabled()) throw new ActionError(FANTASY_OFF_HERE, 503);
     if (!DRAFT_STAGES.has(info.stage)) {
       throw new ActionError("The fantasy draft starts after NFL rosters are set (training camp or later), so every player is already on his team.", 409);
     }
@@ -776,7 +829,7 @@ async function finalizeLineups(c: pg.PoolClient, leagueId: string, blockFirst: n
 export async function onNflCommit(c: pg.PoolClient, ctx: { leagueId: string; state: LeagueState; version?: string }): Promise<void> {
   const fr = await c.query<FantasyRow>(`SELECT * FROM fantasy_leagues WHERE league_id = $1 FOR UPDATE`, [ctx.leagueId]);
   const f = fr.rows[0];
-  if (!f) return;
+  if (!f) return openByDefault(c, ctx.leagueId, ctx.state);
   await processCheckpoints(c, ctx.leagueId, ctx.state, f, ctx.version ?? null);
 }
 
@@ -793,17 +846,26 @@ async function catchUp(c: pg.PoolClient, leagueId: string, f: FantasyRow, versio
  * but the document's journal and fantasy's own tables, so a late run reaches the same answer an on-time one would.
  */
 export async function processCheckpoints(c: pg.PoolClient, leagueId: string, state: LeagueState, f: FantasyRow, version: string | null): Promise<void> {
-  // The league's season number rolls over in the offseason, AFTER enrollment may open (a new league enrolls in the offseason of the year
-  // before its first season; a continuing one in the preseason). A row still in enrollment has drafted, scored and locked nothing, so
-  // it simply follows the league into the season that is about to be played. (Without this the journal of every block of that season
-  // is for "a season fantasy is not enrolled in" and nothing is ever captured.)
-  if (f.status === "enrollment" && state.season > f.season) {
-    await c.query(`UPDATE fantasy_leagues SET season = $2 WHERE league_id = $1`, [leagueId, state.season]);
-    f.season = state.season;
+  // The league's season number rolls over in the offseason, AFTER enrollment may open and the draft may be held (a new league
+  // does both in the offseason of the year before its first season; a continuing one in the preseason). A competition that has
+  // locked no block has scored nothing, so it follows the league into the season that is about to be played. (Without this the
+  // journal of every block of that season is for "a season fantasy is not enrolled in" and nothing is ever captured.)
+  // One still in enrollment follows even after kickoff; a drafted one only until then.
+  if (f.status !== "closed" && state.season > f.season && !f.completed_at && (f.status === "enrollment" || !regSeasonStarted(state))) {
+    const locked = await c.query(`SELECT 1 FROM fantasy_blocks WHERE league_id = $1 LIMIT 1`, [leagueId]);
+    if (f.status === "enrollment" || !locked.rowCount) {
+      await c.query(`UPDATE fantasy_leagues SET season = $2 WHERE league_id = $1`, [leagueId, state.season]);
+      f.season = state.season;
+    }
   }
   if (f.status !== "closed" && f.season === state.season && regSeasonStarted(state)) {
     const hours = (await c.query<{ pick_timeout_hours: number }>(`SELECT pick_timeout_hours FROM leagues WHERE id = $1`, [leagueId])).rows[0]?.pick_timeout_hours ?? 12;
     // the completion rule: the regular season has been advanced into, so the draft is over now
+    if (f.status === "enrollment" && !fantasyEnabled()) {
+      // the operator's switch stops new drafts, the automatic one at the season's start included
+      await c.query(`UPDATE fantasy_leagues SET status = 'closed', note = 'Fantasy football was switched off on this server before the draft, so there is no fantasy competition this season.' WHERE league_id = $1`, [leagueId]);
+      f.status = "closed";
+    }
     if (f.status === "enrollment") await beginDraft(c, leagueId, f, state, hours);
     if (f.status === "drafting") {
       const d = await loadDraft(c, leagueId, f);
@@ -924,9 +986,13 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
   const fr = await pool.query<FantasyRow>(`SELECT * FROM fantasy_leagues WHERE league_id = $1`, [leagueId]);
   const f = fr.rows[0];
   const base = { rules: RULES_TEXT, scoring: SCORING.map((s) => ({ label: s.label })), season: lrow.season };
-  if (!f) {
+  if (!f || isOff(f)) {
     const lg = await pool.query<{ commissioner: string }>(`SELECT commissioner FROM leagues WHERE id = $1`, [leagueId]);
-    return { enabled: false, isCommissioner: lg.rows[0]?.commissioner === userId, canEnable: ENROLL_STAGES.has(lrow.stage), ...base };
+    const on = (await readSideGames(pool, leagueId)).fantasy;
+    const server = fantasyEnabled();
+    const before = ENROLL_STAGES.has(lrow.stage);
+    // `pending`: switched on, and enrollment opens by itself once the competition can be sized
+    return { enabled: false, isCommissioner: lg.rows[0]?.commissioner === userId, canEnable: before && server, available: server, pending: on && server && before, ...base };
   }
   const lg = await pool.query<{ commissioner: string }>(`SELECT commissioner FROM leagues WHERE id = $1`, [leagueId]);
   const teams = (await pool.query<TeamRow & { owner: string | null }>(
@@ -945,7 +1011,7 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
     note: f.note,
     isCommissioner: lg.rows[0]?.commissioner === userId,
     capacity: { humans, max: f.team_count, aiFilled: f.status === "enrollment" ? Math.max(0, f.team_count - humans) : teams.filter((t) => t.kind === "ai").length, total: f.team_count },
-    canStartDraft: f.status === "enrollment" && DRAFT_STAGES.has(lrow.stage) && humans > 0,
+    canStartDraft: fantasyEnabled() && f.status === "enrollment" && DRAFT_STAGES.has(lrow.stage) && humans > 0,
     draftCompletion: f.draft_completion,
     you: me && { teamId: me.team_id, autopilot: me.autopilot, note: me.autopilot_note },
     teams: teams.map((t) => ({
@@ -957,7 +1023,7 @@ export async function fantasyView(leagueId: string, userId: string, weekParam?: 
     })),
   };
   if (f.status === "enrollment") {
-    view.canEnroll = !me && humans < f.team_count;
+    view.canEnroll = fantasyEnabled() && !me && humans < f.team_count;
     view.full = !me && humans >= f.team_count;
     return view;
   }
@@ -1164,7 +1230,7 @@ async function discloseExitedBlocks(c: pg.PoolClient, leagueId: string, f: Fanta
       const rows = (await c.query<SeasonFactRow>(`SELECT DISTINCT ON (team_id) * FROM fantasy_season_facts WHERE league_id = $1 AND season = $2 ORDER BY team_id, revision DESC`, [leagueId, f.season])).rows;
       facts.push(...rows.map((r) => seasonFactFromRow(r, plan.weeks)));
     }
-    await appendEvent(c, { leagueId, season: f.season, kind: "block.disclosable", week: null, batchId: `${leagueId}:${f.season}:block${b.first_week}:disclosed`, dedupeKey: `disc:${b.first_week}`, facts, block: { first: b.first_week, last: b.last_week }, exitVersion: version });
+    await appendEvent(c, { leagueId, season: f.season, kind: "block.disclosable", week: null, batchId: `${leagueId}:${f.season}:block${b.first_week}:disclosed`, dedupeKey: `${f.season}:disc:${b.first_week}`, facts, block: { first: b.first_week, last: b.last_week }, exitVersion: version });
     await c.query(`UPDATE fantasy_blocks SET exit_version = $3, exited_at = now() WHERE league_id = $1 AND first_week = $2`, [leagueId, b.first_week, version ?? "unversioned"]);
   }
 }
@@ -1179,7 +1245,7 @@ async function finalizeBlockWeeks(c: pg.PoolClient, leagueId: string, f: Fantasy
     const batchId = `${leagueId}:${f.season}:w${week}:r1`;
     const facts = buildWeekFacts(leagueId, f.season, week, tw, { batchId, finalisedAt: now, prevRevision: new Map() });
     await insertWeekFacts(c, facts);
-    await appendEvent(c, { leagueId, season: f.season, kind: "week.finalized", week, batchId, dedupeKey: `w${week}:r1`, facts });
+    await appendEvent(c, { leagueId, season: f.season, kind: "week.finalized", week, batchId, dedupeKey: `${f.season}:w${week}:r1`, facts });
   }
 }
 
@@ -1229,7 +1295,7 @@ async function completeSeasonIfDone(c: pg.PoolClient, leagueId: string, f: Fanta
   const members = new Map(sc.teams.map((t) => [t.team_id, t.kind === "human" && t.user_id ? current.has(t.user_id) : null] as const));
   const facts = await seasonFactsNow(c, leagueId, f, plan, sc, 1, batchId, new Date().toISOString(), { members, checkpoint: `${leagueId}:${f.season}:v${version ?? "unversioned"}` });
   await insertSeasonFacts(c, facts);
-  await appendEvent(c, { leagueId, season: f.season, kind: "season.completed", week: null, batchId, dedupeKey: "season:r1", facts });
+  await appendEvent(c, { leagueId, season: f.season, kind: "season.completed", week: null, batchId, dedupeKey: `${f.season}:season:r1`, facts });
   await c.query(`UPDATE fantasy_leagues SET completed_at = now(), season_revision = 1 WHERE league_id = $1`, [leagueId]);
 }
 

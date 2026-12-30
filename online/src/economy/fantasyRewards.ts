@@ -3,7 +3,7 @@
  * no amount; this module reads them and computes Credit entitlements under the pinned rules below, posting to the one shared wallet
  * (`ledger.ts`). Nothing here creates a second wallet.
  *
- * OFF. Rewards are not approved: `REWARDS_APPROVED` is false and `consumeLeague` does nothing (it does not even read the outbox or
+ * OFF. Rewards are not approved: `REWARDS_APPROVED` is false and `consumeLeague` (and the runner, `rewardsRunner.ts`) does nothing (it does not even read the outbox or
  * move a cursor) unless it is flipped AND the server sets FANTASY_REWARDS_ENABLED=1. Agreeing this interface enables nothing.
  *
  * Rules (owner-approved for PLAYTESTING only; not proven balanced):
@@ -22,9 +22,16 @@
  * A decrease the player can no longer cover becomes attributed recovery (`ledger.correct`), and a later increase of the SAME reward
  * cancels it at 100%. The first posting is a grant of an eligible category (50% of it collects unrelated recovery); a first posting
  * of 0 posts nothing.
+ *
+ * NO BACK PAY. The first time a league is read with rewards on, its current season is written to `reward_floors`; events of earlier
+ * seasons are passed over (the cursor moves, nothing is posted). Without it, a cursor starting at 0 would pay every retained season.
+ *
+ * UNSET LINEUPS (NOT APPROVED, see `weeklyPayNeedsLineup`): by default a week whose lineup the owner neither submitted nor explicitly
+ * delegated earns no weekly pay. The choice is part of the pinned rule version, so a correction is computed as the reward first was.
  */
 import type pg from "pg";
 
+import { weeklyPayNeedsLineup } from "./config.js";
 import { WalletRefusal, correct, ensureAccount, grant, lockAccount } from "./ledger.js";
 
 /** Approved ten-place table (playtest values; rank 1 first). */
@@ -61,16 +68,16 @@ export function placementTable(F: number): number[] {
 }
 
 /** The reward rules, by version. A reward keeps the version it was first recognised under; a later revision never changes it. */
+const PLAYTEST = { weekly: { W: 20, T: 10, L: 5 } as const, highScoreBonus: 10, placement: placementTable };
 export const RULE_VERSIONS = {
-  "fantasy-playtest-v2": {
-    weekly: { W: 20, T: 10, L: 5 } as const,
-    highScoreBonus: 10,
-    placement: placementTable,
-  },
+  /** every human team is paid its week */
+  "fantasy-playtest-v2": { ...PLAYTEST, weeklyNeedsLineup: false },
+  /** NOT APPROVED (the default while the owner has not decided): no weekly pay without a lineup the owner set or delegated */
+  "fantasy-playtest-v2-set-lineup": { ...PLAYTEST, weeklyNeedsLineup: true },
 } as const;
 export type RuleVersion = keyof typeof RULE_VERSIONS;
-export const CURRENT_RULE_VERSION: RuleVersion = "fantasy-playtest-v2";
-export const REWARD_RULES = { version: CURRENT_RULE_VERSION, ...RULE_VERSIONS[CURRENT_RULE_VERSION] } as const;
+/** The version a NEW reward is pinned to, under the server's lineup setting. */
+export const currentRuleVersion = (env: NodeJS.ProcessEnv = process.env): RuleVersion => (weeklyPayNeedsLineup(env) ? "fantasy-playtest-v2-set-lineup" : "fantasy-playtest-v2");
 
 /** The one visible switch. A change that turns rewards on has to flip this (with the owner's approval), not add a call quietly. */
 export let REWARDS_APPROVED: boolean = false;
@@ -91,6 +98,8 @@ export interface RewardWeekFact {
   owner: RewardOwner;
   result: "W" | "L" | "T";
   highScore: boolean;
+  /** how the block's lineup was made (fantasy's provenance); `at` is when the owner submitted it or switched autopilot on */
+  lineup: { provenance: "human_submitted" | "human_delegated" | "automatic_fallback"; at: string | null };
   revision: number;
 }
 export interface RewardSeasonFact {
@@ -130,21 +139,28 @@ export const CONSUMER = "wallet";
 
 export class RewardRefusal extends Error {}
 
+/**
+ * Whether the owner had a hand in the lineup: submitted it, or switched autopilot on themselves. Autopilot the SERVER switched on (a
+ * missed draft clock) reads `human_delegated` too but carries no time, so it does not count.
+ */
+export const ownerSetLineup = (f: RewardWeekFact): boolean => f.lineup.provenance === "human_submitted" || (f.lineup.provenance === "human_delegated" && f.lineup.at !== null);
+
 /** What a human is owed for one week fact under a rule version. 0 for an AI or ownerless team. */
-export function weekEntitlement(f: RewardWeekFact, version: RuleVersion = CURRENT_RULE_VERSION): number {
+export function weekEntitlement(f: RewardWeekFact, version: RuleVersion = currentRuleVersion()): number {
   if (f.owner.kind !== "user") return 0;
   const r = RULE_VERSIONS[version];
+  if (r.weeklyNeedsLineup && !ownerSetLineup(f)) return 0;
   return r.weekly[f.result] + (f.highScore ? r.highScoreBonus : 0);
 }
 /**
  * What a human is owed for the season placement under a rule version and the PINNED competition size. 0 for an AI, an ownerless team,
  * a non-member at completion, or a rank with no award. Overall ranking: AI teams take part in the ranking and their awards are unissued.
  */
-export function seasonEntitlement(f: RewardSeasonFact, version: RuleVersion = CURRENT_RULE_VERSION, size: number = f.competition.size): number {
+export function seasonEntitlement(f: RewardSeasonFact, version: RuleVersion = currentRuleVersion(), size: number = f.competition.size): number {
   if (f.owner.kind !== "user" || f.memberAtCompletion !== true) return 0;
   return RULE_VERSIONS[version].placement(size)[f.rank - 1] ?? 0;
 }
-export const entitlementOf = (f: RewardFact, version: RuleVersion = CURRENT_RULE_VERSION, size?: number): number =>
+export const entitlementOf = (f: RewardFact, version: RuleVersion = currentRuleVersion(), size?: number): number =>
   f.kind === "fantasy-week" ? weekEntitlement(f, version) : seasonEntitlement(f, version, size ?? f.competition.size);
 export const logicalIdOf = (f: RewardFact): string =>
   f.kind === "fantasy-week" ? `${f.leagueId}:${f.season}:w${f.week}:${(f.owner as { userId: string }).userId}` : `${f.leagueId}:${f.season}:final:${(f.owner as { userId: string }).userId}`;
@@ -160,6 +176,7 @@ function assertComplete(f: RewardFact, ev: RewardEvent): void {
   if (!Number.isInteger(f.revision) || f.revision < 1 || !Number.isInteger(f.season) || typeof f.teamId !== "string" || !f.owner) bad("identity or revision missing");
   if (f.kind === "fantasy-week") {
     if (!Number.isInteger(f.week) || !["W", "L", "T"].includes(f.result) || typeof f.highScore !== "boolean") bad("week result missing");
+    if (!f.lineup || typeof f.lineup.provenance !== "string") bad("lineup provenance missing");
   } else if (f.kind === "fantasy-final") {
     if (!Number.isInteger(f.rank) || f.rank < 1) bad("rank missing");
     const comp = f.competition as RewardSeasonFact["competition"] | undefined;
@@ -212,7 +229,7 @@ export async function applyEvent(c: pg.PoolClient, ev: RewardEvent): Promise<num
     await c.query(
       `INSERT INTO reward_entitlements (league_id, logical_id, user_id, kind, season, week, rule_version, formula_version, competition_size, competition_format, last_revision, pending_amount)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0,0) ON CONFLICT (league_id, logical_id) DO NOTHING`,
-      [ev.leagueId, logical, f.owner.userId, kind, f.season, f.kind === "fantasy-week" ? f.week : null, CURRENT_RULE_VERSION, f.kind === "fantasy-final" ? PLACEMENT_FORMULA : null, f.kind === "fantasy-final" ? f.competition.size : null, f.kind === "fantasy-final" ? f.competition.formatVersion : null],
+      [ev.leagueId, logical, f.owner.userId, kind, f.season, f.kind === "fantasy-week" ? f.week : null, currentRuleVersion(), f.kind === "fantasy-final" ? PLACEMENT_FORMULA : null, f.kind === "fantasy-final" ? f.competition.size : null, f.kind === "fantasy-final" ? f.competition.formatVersion : null],
     );
     const row = (await c.query<Entitlement>(`SELECT * FROM reward_entitlements WHERE league_id = $1 AND logical_id = $2 FOR UPDATE`, [ev.leagueId, logical])).rows[0]!;
     // the rule version and the competition size were pinned when this reward was FIRST recognised; a correction is computed under them
@@ -274,32 +291,50 @@ export interface ConsumeResult {
 }
 
 /**
+ * The first season this consumer may pay in this league: the season the league was in the first time it was read with rewards on.
+ * Written once and never moved, so a restart, a second server or a later rollover changes nothing.
+ */
+export async function recordFloor(pool: pg.Pool, leagueId: string): Promise<number> {
+  await pool.query(`INSERT INTO reward_floors (league_id, consumer, from_season) SELECT league_id, $2, season FROM league_state WHERE league_id = $1 ON CONFLICT DO NOTHING`, [leagueId, CONSUMER]);
+  const r = await pool.query<{ from_season: number }>(`SELECT from_season FROM reward_floors WHERE league_id = $1 AND consumer = $2`, [leagueId, CONSUMER]);
+  if (!r.rows[0]) throw new RewardRefusal(`no first reward season for league ${leagueId}: nothing is paid without one`);
+  return r.rows[0].from_season;
+}
+
+/**
  * Reads the league's outbox from the wallet's own cursor, applies each event in its own transaction, and advances the cursor only
  * after that transaction commits (a crash in between replays the event, which is a no-op by key). A hole in `seq` stops it, loudly.
- * Does nothing at all while rewards are off.
+ * Events of seasons before the league's floor are passed over. Does nothing at all while rewards are off.
  */
 export async function consumeLeague(pool: pg.Pool, source: FantasySource, leagueId: string, limit = 200): Promise<ConsumeResult> {
   if (!rewardsEnabled()) return { skipped: "disabled", events: 0, postings: 0, cursor: 0 };
+  const floor = await recordFloor(pool, leagueId);
   let cursor = await source.getCursor(CONSUMER, leagueId);
   let events = 0;
   let postings = 0;
+  /** another server read past us while we held a batch: what it took is done */
+  let takenElsewhere = 0;
   for (;;) {
     const batch = await source.readEvents(leagueId, cursor, limit);
     if (!batch.length) break;
     for (const ev of batch) {
+      if (ev.seq <= takenElsewhere) continue;
       if (ev.seq !== cursor + 1) throw new WalletRefusal(`fantasy outbox for ${leagueId} has a hole after ${cursor} (next is ${ev.seq})`, "ledger");
-      const c = await pool.connect();
-      try {
-        await c.query("BEGIN");
-        postings += await applyEvent(c, ev);
-        await c.query("COMMIT");
-      } catch (err) {
-        await c.query("ROLLBACK").catch(() => undefined);
-        throw err;
-      } finally {
-        c.release();
+      if (ev.season >= floor) {
+        const c = await pool.connect();
+        try {
+          await c.query("BEGIN");
+          postings += await applyEvent(c, ev);
+          await c.query("COMMIT");
+        } catch (err) {
+          await c.query("ROLLBACK").catch(() => undefined);
+          throw err;
+        } finally {
+          c.release();
+        }
       }
       cursor = await source.advanceCursor(CONSUMER, leagueId, ev.seq);
+      if (cursor > ev.seq) takenElsewhere = cursor;
       events++;
     }
   }

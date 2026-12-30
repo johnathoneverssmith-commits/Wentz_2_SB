@@ -188,6 +188,8 @@ export const submitHoodedFigurePayment = (
   run(actor, undefined, (s) => decideHoodedFigurePayment(s, actor, payment), async (s, client) => {
     // A purchased event is the exclusion rule's trigger (online/src/betting): the team it is for and the team it is against
     // can no longer be bet on by this GM this season, and a wager that depends on either blocks the purchase outright.
+    // Declining (a payment of zero) buys nothing, so it neither blocks nor excludes.
+    if (!(payment > 0)) return;
     const outcome = hoodedFigureEncounterFor(s, actor.teamCode)?.outcome as { targetTeam?: string } | null | undefined;
     const target = outcome?.targetTeam;
     const teams = [{ team: actor.teamCode, relation: "for" as const }, ...(target && target !== actor.teamCode ? [{ team: target, relation: "against" as const }] : [])];

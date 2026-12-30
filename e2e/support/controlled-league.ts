@@ -17,6 +17,8 @@ export async function controlledLeague(page:Page,origin:string,initial:any,you:{
   }
   if(path.endsWith('/stream')){await route.fulfill({status:200,headers:{...headers,'content-type':'text/event-stream'},body:': controlled UI stream\n\n'});return;}
   if(path==='/features'){await route.fulfill({headers,json:{scouting:false,betting:false}});return;}
+  // the league's side-game switches: both off, as in a league from before they existed
+  if(path.endsWith('/side-games')&&request.method()==='GET'){await route.fulfill({headers,json:{isCommissioner,fantasy:{on:false,available:true,status:null,fixed:null},betting:{on:false,available:false,why:null,page:false,fixed:null}}});return;}
   if(path.endsWith('/feed')){await route.fulfill({headers,json:{events:[]}});return;}
   // Read-only automatic preview is intentionally unavailable in this UI-only transport.
   // Tests of engine evidence use their own seeded-engine responder, never fabricated odds here.

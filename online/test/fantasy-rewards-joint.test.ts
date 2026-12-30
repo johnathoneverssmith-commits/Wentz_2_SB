@@ -62,6 +62,10 @@ const ALL_USERS = new Set<string>();
 const USER_OF = new Map<string, string>();
 const madeLeagues: string[] = [];
 
+// these GMs never set a fantasy lineup, and this test is about the producer and the wallet agreeing on every amount: pay every
+// human team (the unapproved default, no weekly pay without a lineup, is tested in fantasy-rewards-runner.test.ts)
+beforeAll(() => void (process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP = "1"));
+afterAll(() => void delete process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP);
 beforeAll(async () => {
   if (!url) return requireDatabaseInCi("DATABASE_URL is not set");
   const attempt = await prepareDatabase(pool);
@@ -195,7 +199,7 @@ for (const fmt of FORMATS) it(url ? `JOINT: a ${fmt.size}-team humans-only fanta
   USERS = TEAMS.map((_, i) => `fhj${fmt.size}_${i}_${stamp}`);
   for (const u of USERS) ALL_USERS.add(u);
   for (const u of USERS) await pool.query(`INSERT INTO users (id, name, name_folded, password_hash, password_salt) VALUES ($1, $1, $1, 'x', 'y') ON CONFLICT DO NOTHING`, [u]);
-  const { leagueId } = await createOnlineLeague(USERS[0]!, { name: `Humans-only journey ${stamp}`, humanSlots: TEAMS.length, config: { leagueFormat: "humansOnly" } as never });
+  const { leagueId } = await createOnlineLeague(USERS[0]!, { name: `Humans-only journey ${stamp}`, humanSlots: TEAMS.length, config: { leagueFormat: "humansOnly" } as never, sideGames: { betting: false } }); // fantasy and the wallet only: no betting allowance in the ledger
   madeLeagues.push(leagueId);
   const gmOfUser: string[] = [];
   for (let i = 0; i < TEAMS.length; i++) {

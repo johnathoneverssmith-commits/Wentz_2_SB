@@ -41,6 +41,11 @@ bug.
    | `SESSION_SECRET` | a long random string — generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
    | `CLIENT_ORIGIN` | leave blank for now; comes back in step 4 |
    | `NFL_POOL_PATH` | a full league's player pool, which the engine centres its ratings on. Without one it uses the eight-player sample, and rosters hardly affect results: the server says so at start-up, and `/version` shows `referencePlayers: 8`. **On a league already in progress this changes results and retires stored replays: decide it first.** |
+   Optional, each needing its own decision: `BETTING_ENABLED=1` with `BETTING_MARKETS` opens points betting for **every** league whose
+   switch is on, which new leagues have by default (docs/POINTS_BETTING.md, "Measured calibration": a player who simulates the games
+   himself can still beat the odds), and `FORTUNE_SHOP_ENABLED=1` lets a commissioner switch the fortune shop on
+   for a league (docs/POINTS_BETTING.md, "Fortune shop"; off otherwise), and `FANTASY_ENABLED=0` stops new fantasy
+   football enrollments and drafts (docs/fantasy_football.md).
 5. Deploy. Note the URL Render gives this service
    (`https://<something>.onrender.com`) — the schema applies itself on
    first boot, no separate migration step needed.
@@ -168,6 +173,26 @@ back up after a server restart. If you kill the server mid-request and every
 query then fails with "Connection terminated unexpectedly", restart
 `online:db` too — PGlite is one session behind every socket.
 
+## Blocks of games are played week by week (`STEP_BLOCKS`)
+
+When the league advances into a block that background preparation has not finished, the server plays it one week at a time,
+outside any database transaction, and keeps the league as it stands after each week in `block_runs` (one compressed row per
+league, removed when the block is committed; it holds unseen results, so do not read it out to anyone). The block is still
+committed all at once. This is what lets a small host (0.1 CPU, 512 MB) get through a block: a restart, a deploy or an idle
+host falling asleep costs the week being played and nothing else, and the next server finishes a press that was under way
+(at start-up, or within a minute).
+
+While a press waits for its games, changes to rosters and game plans are refused with 423; everyone sees which week is being
+played. A request is answered after `STEP_ANSWER_MS` at the latest, and the screen follows `GET /leagues/:id/playing`.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `STEP_BLOCKS` | on | `off`, `0`, `false`, `no`, `disabled`: play a whole block inside the advance transaction, as before |
+| `STEP_ANSWER_MS` | 15000 | how long a press is held before it is answered with its progress |
+
+`SIM_JOB_TIMEOUT_MS` applies to one week here, not to a block; a week that runs out of time is tried up to three times. The log
+has a `block-step` line for every block played this way (`resumed` is the number of weeks an earlier run had left).
+
 ## Background precomputation of season blocks (`PREPARE_BLOCKS`)
 
 While a league waits at a checkpoint whose advance plays a **preseason or regular-season block**, the server plays that
@@ -187,7 +212,7 @@ once and prepares again from the new document, after a quiet period.
 | `PREPARE_MAX_ENTRIES` | 6 | 1-64 | most results kept, across leagues (oldest out first) |
 | `PREPARE_MAX_QUEUE` | 8 | 1-64 | most leagues waiting for the one preparation worker |
 | `PREPARE_MAX_CHARS` | 80000000 | 1e6-2e9 | most characters of results kept (a block's result is a few MB) |
-| `PREPARE_JOB_TIMEOUT_MS` | 90000 | 1000-600000 | how long one preparation may run before its worker is stopped |
+| `PREPARE_JOB_TIMEOUT_MS` | 120000 | 1000-600000 | how long a preparation may go without finishing another week before its worker is stopped |
 
 It is a cache in one process's memory: a restart, another server instance or an expiry is a miss, never a wrong answer.
 After a restart the leagues waiting at a checkpoint are prepared again; a result that expired or was evicted is prepared again

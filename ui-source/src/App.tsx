@@ -1,4 +1,5 @@
 import { Betting } from "@/screens/Betting";
+import { FortuneShop } from "@/screens/FortuneShop";
 import { UpdateAvailable } from "@/components/UpdateAvailable";
 import { openSlots as countOpenSlots } from "@/state/rules";
 import { useEffect, useRef, useState } from "react";
@@ -500,6 +501,7 @@ function AppInner() {
           <Route path="/season-complete" element={<SeasonComplete />} />
           <Route path="/history" element={<LeagueHistory />} />
           <Route path="/betting" element={<Betting />} />
+          <Route path="/shop" element={<FortuneShop />} />
           <Route path="/online" element={<OnlineLobby />} />
           <Route path="/fantasy" element={<FantasyFootball />} />
           {/* dev-only, like its link: a typed-in URL reached it in production */}

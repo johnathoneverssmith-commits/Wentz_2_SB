@@ -608,3 +608,22 @@
   .gc-drive { padding: 12px 16px; font-size: 14px; }
   .gc-phead { font-size: 12.5px; padding: 13px 16px; }
 }
+
+/* key plays / every play */
+.gc-mode {
+  display: flex;
+}
+.gc .gc-transport .gc-mode button {
+  width: auto;
+  padding: 0 12px;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.gc .gc-transport .gc-mode button + button {
+  margin-left: -2px;
+}
+.gc .gc-transport .gc-mode button[aria-pressed="true"] {
+  background: #fff;
+  border-color: #fff;
+  color: #0b1b2e;
+}

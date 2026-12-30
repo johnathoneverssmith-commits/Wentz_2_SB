@@ -336,6 +336,26 @@ CREATE TABLE IF NOT EXISTS reward_applications (
   PRIMARY KEY (league_id, key)
 );
 
+-- The first season a reward consumer may pay in a league: written the first time it reads the league with rewards on, never moved, so
+-- turning rewards on never pays the seasons already played (fantasyRewards.ts).
+CREATE TABLE IF NOT EXISTS reward_floors (
+  league_id   TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  consumer    TEXT NOT NULL,
+  from_season INTEGER NOT NULL,
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, consumer)
+);
+
+-- What an ended season really was, kept ONLY when a bet of it was still open at rollover (finalizing it failed): the games and
+-- bracket are cleared by the rollover, so without this a later checkpoint could not settle it and the stake would stay reserved.
+CREATE TABLE IF NOT EXISTS betting_season_records (
+  league_id TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  season    INTEGER NOT NULL,
+  record    JSONB NOT NULL,
+  at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, season)
+);
+
 CREATE TABLE IF NOT EXISTS betting_drafts (
   league_id       TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
   window_key      TEXT NOT NULL,
@@ -616,3 +636,52 @@ ALTER TABLE fantasy_week_facts   ADD COLUMN IF NOT EXISTS high_score_holders INT
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS decided_by TEXT NOT NULL DEFAULT 'none';
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS member_at_completion BOOLEAN;
 ALTER TABLE fantasy_season_facts ADD COLUMN IF NOT EXISTS completion_checkpoint TEXT NOT NULL DEFAULT '';
+
+-- The two side games' per-league switches (online/src/sideGames.ts). Every league made from now on gets a row (both on unless its creator
+-- opted out). NOTHING is back-filled: a league without a row was made before this table, and its betting stays off.
+CREATE TABLE IF NOT EXISTS league_side_games (
+  league_id  TEXT PRIMARY KEY REFERENCES leagues(id) ON DELETE CASCADE,
+  fantasy    BOOLEAN NOT NULL,
+  betting    BOOLEAN NOT NULL,
+  updated_by TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- A block of games being played week by week, ahead of the transaction that commits it (online/src/stepRunner.ts). One row per
+-- league, removed by that commit. `data` is the league after `done` weeks, compressed: results nobody has seen, so no route
+-- reads it. `sealed_until` closes the league to changes that would alter the games while a press waits for them; `press` is
+-- that press, for the next server to finish if this one stops.
+CREATE TABLE IF NOT EXISTS block_runs (
+  league_id    TEXT PRIMARY KEY REFERENCES leagues(id) ON DELETE CASCADE,
+  fingerprint  TEXT NOT NULL,
+  done         INTEGER NOT NULL DEFAULT 0,
+  total        INTEGER NOT NULL,
+  data         BYTEA,
+  owner        TEXT,
+  sealed_until TIMESTAMPTZ,
+  press        JSONB,
+  press_at     TIMESTAMPTZ,
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- The fortune shop (online/src/fortune): the league's switch (off unless its commissioner turns it on) and what was bought.
+-- A purchase is outside the league document, so buying shows nobody anything.
+ALTER TABLE league_side_games ADD COLUMN IF NOT EXISTS fortune BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS fortune_purchases (
+  id          TEXT PRIMARY KEY,
+  league_id   TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  season      INTEGER NOT NULL,
+  win         TEXT NOT NULL CHECK (win IN ('preseason','deadline')),
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  buyer_team  TEXT NOT NULL,
+  target_team TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('boost','jinx','protect','raise')),
+  price       INTEGER NOT NULL CHECK (price > 0),
+  client_key  TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','applied','superseded','refunded')),
+  seq         BIGSERIAL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (league_id, user_id, client_key)
+);
+CREATE INDEX IF NOT EXISTS fortune_purchases_open ON fortune_purchases (league_id, season, status);

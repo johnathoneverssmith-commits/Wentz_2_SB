@@ -1,0 +1,146 @@
+/* Both teams, their stadiums and the week, in place of the one-team masthead. */
+.mu {
+  border: 2px solid var(--gd-rule);
+  background: var(--gd-card);
+  color: var(--gd-ink);
+}
+.mu-teams {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin: 0;
+  font: inherit;
+}
+.mu-half {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  min-height: clamp(220px, 21vw, 290px);
+  padding: 76px clamp(16px, 2.4vw, 32px) 22px;
+  background: var(--gd-team);
+  color: var(--gd-team-ink);
+}
+.mu-half--right {
+  border-left: 2px solid var(--gd-rule);
+  align-items: flex-end;
+  text-align: right;
+}
+.mu-sky,
+.mu-photo {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  width: 100%;
+  height: 100%;
+}
+.mu-photo {
+  z-index: -2;
+  object-fit: cover;
+  opacity: 0;
+  filter: saturate(0.9) contrast(1.06);
+  transition: opacity var(--dur-slow) var(--ease-soft);
+}
+.mu-half[data-photo="shown"] .mu-photo {
+  opacity: 1;
+}
+/* solid team colour where the words are, the stadium above them */
+.mu-half::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(0deg, var(--gd-team) 0, var(--gd-team) 42%, color-mix(in srgb, var(--gd-team) 45%, transparent) 78%, color-mix(in srgb, var(--gd-team) 30%, transparent));
+}
+.mu-name {
+  max-width: 100%;
+  font: 900 clamp(22px, calc(100cqi / (var(--n) * 0.6)), 96px)/0.88 var(--gd-display);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.mu-line {
+  margin-top: 10px;
+  font: 600 15px/1.35 var(--gd-body);
+}
+.mu-kicker,
+.mu-when {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  padding: 9px 14px;
+  background: var(--gd-ink);
+  color: #fff;
+  font: 700 14px/1.25 var(--gd-body);
+}
+.mu-kicker {
+  left: 0;
+  max-width: 48%;
+}
+.mu-when {
+  right: 0;
+  max-width: 48%;
+  background: var(--gd-accent);
+  color: var(--gd-on-accent);
+}
+.mu-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 24px;
+  padding: 12px clamp(16px, 2.4vw, 32px);
+  border-top: 2px solid var(--gd-rule);
+}
+.mu-strip p {
+  margin: 0;
+  font: 700 17px/1.35 var(--gd-body);
+}
+.mu-strip .mu-odds {
+  font-weight: 600;
+}
+.mu-credit {
+  margin: 0;
+  padding: 4px 12px;
+  background: var(--gd-paper);
+  color: var(--gd-mute);
+  font: 500 11.5px/1.35 var(--gd-body);
+  text-align: right;
+}
+.mu-credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .mu-half {
+    min-height: 168px;
+    padding: 56px 12px 12px;
+  }
+  .mu-line {
+    margin-top: 6px;
+    font-size: 13px;
+  }
+  .mu-kicker,
+  .mu-when {
+    max-width: 50%;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .mu-strip {
+    padding: 8px 12px;
+  }
+  .mu-strip p {
+    font-size: 14px;
+  }
+  .mu-credit {
+    font-size: 10.5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mu-photo {
+    transition: none;
+  }
+}

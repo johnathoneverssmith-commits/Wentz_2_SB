@@ -145,7 +145,7 @@ function hashString(s: string): number {
 }
 
 /** The stream for one draw. Never shared with a game's, never shared between teams. */
-function streamFor(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, what: string): () => number {
+export function streamFor(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, what: string): () => number {
   const label = `${state.seed ?? 0}|randomEvents|${season}|${checkpoint}|${team}|${what}`;
   // which event lands where is hidden until it is revealed: the seed alone must not decide it (`hiddenDraws.ts`)
   return mulberry(hiddenSeed(`event|${label}`) ?? hashString(label));
@@ -290,7 +290,16 @@ const between = (rng: () => number, [lo, hi]: [number, number]): number => lo + 
  * rest renormalised, all inside the same seeded stream, so it is still the
  * same answer for everyone.
  */
-function drawEvent(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, slot: number, squad: Player[]): RandomEvent | null {
+export function drawEvent(
+  state: LeagueState,
+  season: number,
+  checkpoint: EventCheckpoint,
+  team: string,
+  slot: number,
+  squad: Player[],
+  /** a fortune roll (`fortune.ts`) has already decided which way it goes and how hard, and what it may touch */
+  forced?: { sign: 1 | -1; tier: EventTier; categories: readonly EventCategory[] },
+): RandomEvent | null {
   const rng = streamFor(state, season, checkpoint, team, `slot${slot}`);
   const from = firstWeekAfter(state, checkpoint);
   const re = state.randomEvents;
@@ -311,6 +320,7 @@ function drawEvent(state: LeagueState, season: number, checkpoint: EventCheckpoi
   const sore = free.filter((p) => leftOut(p) >= 1 && !justHurt.has(p.id));
   const figured = figureHitThisSeason(state, team);
   const open = wedgesFor(checkpoint, slot).filter((w) => {
+    if (forced && (w.sign !== forced.sign || !forced.categories.includes(w.category))) return false;
     if (figured && w.sign === -1) return false;
     if (w.category === "availability") return w.sign === -1 ? fit.length > 0 : sore.length > 0;
     if (w.category === "ratings") return usable.length > 0;
@@ -318,7 +328,7 @@ function drawEvent(state: LeagueState, season: number, checkpoint: EventCheckpoi
   });
   const wedge = pickWeighted(rng, open, (w) => w.weight);
   if (!wedge) return null;
-  const tier = drawTier(rng);
+  const tier = forced?.tier ?? drawTier(rng);
   const variant = Math.floor(rng() * VARIANTS_PER_SIDE);
   const base = { id: `${season}|${checkpoint}|${team}|${slot}`, season, checkpoint, teamCode: team, slot, category: wedge.category, sign: wedge.sign, tier, variant };
 
@@ -640,6 +650,7 @@ export function rolloverRandomEvents(state: LeagueState): void {
   }
   // keep the last few seasons' rolls for the history, not the whole career
   for (const key of Object.keys(re.rolls)) if (Number(key.split("|")[0]) < state.season - 2) delete re.rolls[key];
+  for (const key of Object.keys(re.fortune ?? {})) if (Number(key.split("|")[0]) < state.season - 2) delete re.fortune![key];
 }
 
 /**
@@ -699,6 +710,11 @@ export function redactRandomEventsFor(state: LeagueState, gmId: string, teamCode
     return !seen("preseason") || (g.week > shape.deadlineWeek && !seen("deadline"));
   };
   for (const g of state.games) if (g.eventRatings && hiddenShift(g)) delete g.eventRatings;
+  // who bought what is told with the roll it was bought on, and unused purchases are nobody else's business
+  for (const [key, teams] of Object.entries(re.fortune ?? {})) {
+    if (hiddenPrefixes.includes(`${key}|`)) delete re.fortune![key];
+    else for (const t of Object.values(teams)) t.superseded = [];
+  }
   re.ratingMods = re.ratingMods.filter((m) => !hidden(m.eventId));
   re.absences = re.absences.filter((a) => !hidden(a.eventId));
   re.capEntries = re.capEntries.filter((c) => !hidden(c.eventId));

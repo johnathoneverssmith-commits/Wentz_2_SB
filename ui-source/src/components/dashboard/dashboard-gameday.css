@@ -359,3 +359,11 @@
   color: var(--gd-ink);
   font-size: 15px;
 }
+
+/* what the simulate shortcut does, in the page rather than in the bar */
+.hub-gd .hub-note {
+  margin: 0;
+  max-width: 90ch;
+  color: var(--gd-mute);
+  font: 500 14px/1.5 var(--gd-body);
+}

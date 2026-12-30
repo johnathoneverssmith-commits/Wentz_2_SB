@@ -18,6 +18,7 @@
  * moved on since, and the client is told to reload rather than silently
  * clobbering somebody.
  */
+import { type Playing, type PlayingAnswer, untilPlayed } from "@/state/playing";
 import type { ContractOffer, GameBroadcast, LeagueConfig, LeagueState, Position } from "@/domain";
 import type { DeadlineMove } from "@/state/tradeDeadline";
 
@@ -186,6 +187,8 @@ export interface BettingBoard {
   limits: { minStake: number; maxStake: number; maxPayout: number; parlayLegs: [number, number]; startingBalance: number; provisional: boolean };
   window: { weeks: [number, number]; closesAt: string; rule: string; futures: boolean } | null;
   closedReason: string | null;
+  /** something about this board every GM should know (a tier with no parlay) */
+  boardNote?: string | null;
   /** which kinds of market this server has opened (each has its own gate), and whether betting may be activated here at all */
   markets: { enabled: string[] };
   activation: { ok: boolean; missing: string[] };
@@ -198,6 +201,39 @@ export interface BettingBoard {
   excludedTeams: { team: string; reason: string }[];
   bets: BettingBet[];
   settlement: string[];
+}
+
+export type SideGameKind = "fantasy" | "betting" | "fortune";
+
+export type ShopKind = "boost" | "jinx" | "protect" | "raise";
+export type ShopWindow = "preseason" | "deadline";
+export interface ShopPurchase {
+  id: string;
+  season: number;
+  window: ShopWindow;
+  kind: ShopKind;
+  target: string;
+  price: number;
+  /** "sealed" until the roll has been revealed to this GM */
+  status: "sealed" | "revealed" | "refunded";
+}
+export interface ShopView {
+  on: boolean;
+  window: ShopWindow | null;
+  season: number;
+  ownTeam: string;
+  teams: string[];
+  /** null before the first purchase of a GM with no wallet yet */
+  balance: number | null;
+  purchases: ShopPurchase[];
+}
+/** `on`: the league's own switch. `available`: this server can run it now. `fixed`: why the switch can't move, or null. */
+export interface SideGamesView {
+  isCommissioner: boolean;
+  fantasy: { on: boolean; available: boolean; status: "enrollment" | "drafting" | "active" | "closed" | null; fixed: string | null };
+  betting: { on: boolean; available: boolean; why: string | null; page: boolean; fixed: string | null };
+  /** absent from a server older than the shop */
+  fortune?: { on: boolean; available: boolean; page: boolean; fixed: string | null };
 }
 
 export class OnlineUnansweredError extends Error {}
@@ -297,6 +333,8 @@ export class OnlineLeagueClient {
     pickTimeoutHours?: number;
     /** League rules. The server merges these over its defaults. */
     config?: Partial<LeagueConfig>;
+    /** Fantasy football and points betting: both on unless sent as false. */
+    sideGames?: { fantasy?: boolean; betting?: boolean };
   }) => this.call<{ leagueId: string; inviteCode: string }>("/leagues", input);
 
   lookUpInvite = (code: string) =>
@@ -328,7 +366,16 @@ export class OnlineLeagueClient {
     this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/draft-target`, { prospectId });
 
   /** What the server offers a new league (a switch that is off is false). */
-  features = () => this.call<{ scouting: boolean; betting?: boolean }>("/features");
+  features = () => this.call<{ scouting: boolean; betting?: boolean; fantasy?: boolean }>("/features");
+
+  /** This league's fantasy football and betting switches, and (commissioner only) changing them. */
+  sideGames = (leagueId: string) => this.call<SideGamesView>(`/leagues/${leagueId}/side-games`);
+  setSideGames = (leagueId: string, patch: Partial<Record<SideGameKind, boolean>>) => this.call<SideGamesView>(`/leagues/${leagueId}/side-games`, patch);
+
+  /** The fortune shop. `key` makes a repeat of one purchase the same purchase. */
+  fortune = (leagueId: string) => this.call<ShopView>(`/leagues/${leagueId}/fortune`);
+  fortuneBuy = (leagueId: string, request: { kind: ShopKind; price: number; target: string; key: string; window: ShopWindow }) =>
+    this.call<{ balance: number; replay: boolean }>(`/leagues/${leagueId}/fortune/buy`, request);
 
   /** Buy scouting reports: a list of prospect ids, or `needs` for the server's own suggestions. */
   scout = (leagueId: string, request: { prospectIds: string[] } | { needs: true }) =>
@@ -579,10 +626,19 @@ export class OnlineLeagueClient {
   pushUnsubscribe = (endpoint: string) => this.call<{ ok: true }>("/push/unsubscribe", { endpoint });
 
   readyUp = (leagueId: string, ready = true, stage?: string, checkpoint?: string | null) =>
-    this.call<{ moved: boolean; stage: string; autopiloted: string[] }>(
-      `/leagues/${leagueId}/actions/ready`,
-      { ready, stage, ...(checkpoint ? { checkpoint } : {}) },
-    );
+    this.press(leagueId, `/leagues/${leagueId}/actions/ready`, { ready, stage, ...(checkpoint ? { checkpoint } : {}) });
+
+  /**
+   * A press that may need a block of games played. The server answers a long one early, with how far along it is; this then
+   * waits until the league has moved (or says why it did not), so a caller sees one press with one outcome either way.
+   */
+  private async press(leagueId: string, path: string, body: unknown): Promise<{ moved: boolean; stage: string | null; autopiloted: string[] }> {
+    const res = await this.call<{ moved: boolean; stage: string | null; autopiloted: string[]; playing?: Playing }>(path, body);
+    if (!res.playing) return res;
+    const { failed } = await untilPlayed(res.playing, () => this.call<PlayingAnswer>(`/leagues/${leagueId}/playing`));
+    if (failed) throw new OnlineError(failed, 503);
+    return { moved: true, stage: null, autopiloted: [] };
+  }
 
   simulateWeek = (leagueId: string) =>
     this.call<{ played: boolean; reason: string | null; week: number; results: number }>(
@@ -608,6 +664,8 @@ export class OnlineLeagueClient {
     leagueId: string,
     on: {
       change?: (news: StreamChange) => void;
+      /** games are being played (null: they no longer are) */
+      playing?: (playing: Playing | null) => void;
       open?: (version: string) => void;
       /** `closed`: an error response ended the stream, rather than a dropped connection. */
       error?: (closed: boolean) => void;
@@ -633,6 +691,7 @@ export class OnlineLeagueClient {
       const s = new EventSource(`${this.baseUrl}/leagues/${leagueId}/stream`, { withCredentials: true });
       source = s;
       s.addEventListener("change", parse(on.change) as EventListener);
+      s.addEventListener("playing", parse(((m: { playing: Playing | null }) => on.playing?.(m.playing)) as never) as EventListener);
       s.addEventListener(
         "hello",
         parse(((h: { version: string }) => {
@@ -724,8 +783,9 @@ export class OnlineLeagueClient {
    * so a double press cannot skip one.
    */
   forceAdvance = (leagueId: string, stage: string, checkpoint?: string, opts: { closeBetting?: boolean } = {}) =>
-    this.call<{ moved: boolean; stage: string; autopiloted: string[] }>(
-      `/leagues/${leagueId}/admin/advance`,
-      { stage, ...(checkpoint ? { checkpoint } : {}), ...(opts.closeBetting ? { closeBetting: true } : {}) },
-    );
+    this.press(leagueId, `/leagues/${leagueId}/admin/advance`, {
+      stage,
+      ...(checkpoint ? { checkpoint } : {}),
+      ...(opts.closeBetting ? { closeBetting: true } : {}),
+    });
 }

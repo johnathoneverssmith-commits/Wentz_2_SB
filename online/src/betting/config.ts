@@ -33,11 +33,34 @@ export const BETTING_CONFIG = {
   quoteTtlMs: 120_000,
   /** Pricing model (see pricing.ts for what each means). */
   pricing: {
-    marginSd: 13.2,
-    totalSd: 13.4,
-    meanTotal: 40.9,
-    strengthSdPoints: 5.0,
-    totalPerPoint: 0.4,
+    /** standard deviation of a result around the book's expected margin and total: game noise and what the book can't see */
+    marginSd: 12.0,
+    totalSd: 12.2,
+    /** a team's expected points never go below this */
+    minTeamPoints: 3,
+    /**
+     * Expected points of one offense, linear in `matchup.ts`'s terms. Fitted by `analysis/economy/betting-fit/fit.mjs` on replays
+     * of league seeds 8101-8108 (amplified), 8201-8204 (realistic) and 8401-8404 (8-player reference); re-run it after an engine
+     * change that moves scoring or what ratings are worth.
+     */
+    model: {
+      base: 22.076,
+      perTalent: 2.474,
+      home: 0.703,
+      complete: 2.446,
+      sack: -2.646,
+      interception: 0.803,
+      rushYards: 1.329,
+      yac: 2.728,
+      fg: 0.628,
+      edge: -0.062,
+      completeSq: -0.729,
+      sackSq: 0.221,
+      rushSq: -1.068,
+      blitzSack: 0.737,
+      blitzComplete: 19.188,
+      blitzUndefined: -2.204,
+    },
     futuresIterations: 2_000,
     futuresFloor: 0.002,
   },
@@ -55,8 +78,8 @@ export const MAX_ODDS_X100 = BETTING_CONFIG.maxOddsX100;
 export const QUOTE_TTL_MS = BETTING_CONFIG.quoteTtlMs;
 export const PRICING = BETTING_CONFIG.pricing;
 
-/** Betting is off unless a server turns it on (BETTING_ENABLED=1), and always on under test. Release 1 ships it off. */
-export const bettingEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.BETTING_ENABLED === "1" || env.NODE_ENV === "test" || env.VITEST === "true";
+/** Betting is off unless a server turns it on (BETTING_ENABLED=1). Release 1 ships it off, and the tests that need it turn it on themselves. */
+export const bettingEnabled = (env: NodeJS.ProcessEnv = process.env): boolean => env.BETTING_ENABLED === "1";
 
 /* ------------------------------ per-market gates ------------------------------ */
 

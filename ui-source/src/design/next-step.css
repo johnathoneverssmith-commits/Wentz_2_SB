@@ -1,0 +1,158 @@
+/*
+ * The next-step bar: what happens next, fixed along the bottom of the page. It wraps the screen's own readiness
+ * controls (`.gd-next > .readiness`) and only lays them out, so a press here is the press it always was.
+ */
+.gd-next.gd-next.gd-next {
+  position: fixed;
+  left: 224px; /* the menu rail */
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  max-height: 50vh;
+  margin: 0;
+  padding: 10px 24px;
+  overflow-y: auto;
+  border: 0;
+  border-top: 3px solid var(--gd-rule);
+  background: var(--gd-card);
+  color: var(--gd-ink);
+}
+.gd-next.gd-next.gd-next:not(:has(*)) {
+  display: none;
+}
+.gd-next.gd-next.gd-next > .readiness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  max-width: 1392px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.gd-next.gd-next.gd-next .readiness-top {
+  flex: 1 1 260px;
+  display: block;
+  min-width: 0;
+  margin: 0;
+}
+.gd-next.gd-next.gd-next .readiness-top p {
+  margin: 0;
+  font: 900 24px/1.05 var(--gd-display);
+  text-transform: uppercase;
+}
+.gd-next.gd-next.gd-next .readiness-top span {
+  color: var(--gd-mute);
+  font: 500 14px/1.35 var(--gd-body);
+}
+/* whoever else is in the league is counted in the line above; their chips are on the full gate */
+.gd-next.gd-next.gd-next .gmchiprow {
+  display: none;
+}
+.gd-next.gd-next.gd-next .readiness-actions {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  flex-direction: row-reverse;
+  gap: 10px;
+}
+.gd-next.gd-next.gd-next .readiness > p {
+  flex: 0 1 auto;
+  margin: 0;
+}
+.gd-next.gd-next.gd-next .readiness button {
+  flex: 0 1 auto;
+  width: auto !important; /* the gates size their buttons inline, for a card */
+  min-height: 48px;
+  padding: 8px 22px;
+  border: 2px solid var(--gd-rule);
+  border-radius: 0;
+  font: 800 15px/1.2 var(--gd-body);
+}
+.gd-next.gd-next.gd-next .readiness button:not(.btn-primary) {
+  background: var(--gd-card);
+  color: var(--gd-ink);
+}
+.gd-next.gd-next.gd-next .readiness button:not(.btn-primary):hover:not(:disabled) {
+  background: var(--gd-ink);
+  color: var(--gd-card);
+}
+/* room for the bar at the end of the page, and for a control reached by keyboard */
+.gd-page:has(> .gd-next) {
+  padding-bottom: 84px;
+}
+html:has(.gd-next) {
+  scroll-padding-bottom: 110px;
+}
+@media (min-width: 901px) {
+  body:has(.gd-next) .unitgrades-dock {
+    bottom: 100px;
+  }
+}
+@media (max-width: 900px) {
+  .gd-next.gd-next.gd-next {
+    left: 0;
+    /* above the shell's own bottom bar (.dock-bar), which is 59px */
+    bottom: calc(59px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 12px;
+  }
+  .gd-page:has(> .gd-next) {
+    padding-bottom: 128px;
+  }
+  html:has(.gd-next) {
+    scroll-padding-bottom: 190px;
+  }
+  /* two buttons take a line of their own; one sits beside what it is about */
+  .gd-next.gd-next.gd-next .readiness-top:has(~ .readiness-actions) {
+    flex-basis: 100%;
+  }
+  .gd-next.gd-next.gd-next .readiness-top:not(:has(~ .readiness-actions)) {
+    flex-basis: 0;
+  }
+  .gd-next.gd-next.gd-next .readiness-top p {
+    font-size: 19px;
+  }
+  .gd-next.gd-next.gd-next .readiness-actions {
+    flex: 1 1 100%;
+    flex-wrap: nowrap !important;
+  }
+  .gd-next.gd-next.gd-next .readiness button {
+    padding: 6px 14px;
+    font-size: 14px;
+  }
+  .gd-next.gd-next.gd-next .readiness-actions button {
+    flex: 1 1 0 !important;
+    min-width: 0;
+    padding: 6px 8px;
+  }
+  .gd-next.gd-next.gd-next .readiness-actions > div {
+    flex: 1 1 0 !important;
+    min-width: 0;
+    display: flex;
+  }
+}
+/* the small line is the first thing to go where there is no room for it */
+@media (max-width: 480px) {
+  .gd-next.gd-next.gd-next .readiness-top .gd-next-note {
+    display: none;
+  }
+}
+/* a very short window (a phone on its side, or 400% zoom): in the page, where it comes in the order, not over it */
+@media (max-height: 460px) {
+  .gd-next.gd-next.gd-next {
+    position: static;
+    max-height: none;
+    border: 2px solid var(--gd-rule);
+  }
+  .gd-page:has(> .gd-next) {
+    padding-bottom: 0;
+  }
+}
+.gd-next.gd-next.gd-next .readiness-top p small {
+  display: block;
+  margin-top: 2px;
+  color: var(--gd-mute);
+  font: 500 14px/1.35 var(--gd-body);
+  text-transform: none;
+}

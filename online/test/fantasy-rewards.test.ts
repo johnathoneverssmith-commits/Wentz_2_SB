@@ -37,6 +37,7 @@ let seq = 0;
 const user = (id: string): RewardOwner => ({ kind: "user", userId: id });
 const wk = (week: number, team: string, owner: RewardOwner, result: "W" | "L" | "T", highScore: boolean, revision = 1): RewardWeekFact => ({
   kind: "fantasy-week", key: `fantasy:${LEAGUE}:2026:w${week}:${team}:r${revision}`, leagueId: LEAGUE, season: 2026, week, teamId: team, owner, result, highScore, revision,
+  lineup: { provenance: "human_submitted", at: "2026-09-01T00:00:00.000Z" },
 });
 const fin = (team: string, owner: RewardOwner, rank: number, member: boolean | null, revision = 1, size = 10): RewardSeasonFact => ({
   kind: "fantasy-final", key: `fantasy:${LEAGUE}:2026:final:${team}:r${revision}`, leagueId: LEAGUE, season: 2026, teamId: team, owner, rank, competition: { size, humanTeams: 0, aiTeams: 0, formatVersion: "fantasy-comp-1" }, memberAtCompletion: member, revision,
@@ -100,7 +101,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   setRewardsEnabledForTest(true);
   if (!reachable) return;
-  for (const t of ["reward_applications", "reward_entitlements", "points_recovery_items", "points_ledger", "points_accounts"]) await pool.query(`DELETE FROM ${t} WHERE league_id = $1`, [LEAGUE]);
+  for (const t of ["reward_floors", "reward_applications", "reward_entitlements", "points_recovery_items", "points_ledger", "points_accounts"]) await pool.query(`DELETE FROM ${t} WHERE league_id = $1`, [LEAGUE]);
   seq = 0;
 });
 afterAll(async () => {
@@ -260,7 +261,7 @@ describe("the reader against the wallet", () => {
     expect((await bal(U.a))!.available).toBe(START + 58);
     expect((await bal(U.b))!.available).toBe(START + 14);
     const pinned = (await pool.query(`SELECT rule_version, formula_version, competition_size, competition_format FROM reward_entitlements WHERE league_id=$1 AND user_id=$2`, [LEAGUE, U.a])).rows[0];
-    expect(pinned).toMatchObject({ rule_version: "fantasy-playtest-v2", formula_version: "equal-area-v1", competition_size: 4, competition_format: "fantasy-comp-1" });
+    expect(pinned).toMatchObject({ rule_version: "fantasy-playtest-v2-set-lineup", formula_version: "equal-area-v1", competition_size: 4, competition_format: "fantasy-comp-1" });
     // a correction restates the whole competition: U.a moves 2nd -> 1st (142), the AI 2nd, U.b stays 3rd: only +84 posts for U.a, nothing for U.b
     const r2 = comp(4, { 1: ["ta", user(U.a), true], 3: ["tb", user(U.b), true], 2: ["tai", { kind: "ai" }, null] }, 2);
     events.push(ev("season.revised", r2));

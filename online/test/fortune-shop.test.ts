@@ -1,0 +1,118 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { formHumansOnlyLeague } from "@/state/leagueFormat.ts";
+import { emptyReveal } from "@/state/reveal.ts";
+import { redactRandomEventsFor } from "@/state/randomEvents.ts";
+import { fillRosterGaps } from "@/state/seed.ts";
+import { checkpointToken } from "@/state/seasonSegments.ts";
+
+import { pool, readLeague, withLeague } from "../src/db.js";
+import { buy, shopView } from "../src/fortune/service.js";
+import { claimTeam, createOnlineLeague } from "../src/leagues.js";
+import { forceAdvance } from "../src/phases.js";
+import { setSideGames, sideGamesView } from "../src/sideGamesService.js";
+import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
+
+/** The fortune shop against a real database: off by default, one charge per purchase, sealed until revealed, rolled by the advance. */
+const stamp = Date.now();
+const users = [0, 1, 2].map((i) => `fortune_${i}_${stamp}`);
+const teams = ["GB", "KC", "PIT"];
+let leagueId = "";
+let reachable = false;
+const SHOP = process.env.FORTUNE_SHOP_ENABLED;
+
+beforeAll(async () => {
+  delete process.env.FORTUNE_SHOP_ENABLED;
+  if (!process.env.DATABASE_URL) return requireDatabaseInCi("DATABASE_URL is not set");
+  const a = await prepareDatabase(pool);
+  reachable = a.reachable;
+  if (!a.reachable) return requireDatabaseInCi(`database: ${a.failure}`);
+  for (const u of users) await pool.query(`INSERT INTO users (id, name, name_folded, password_hash, password_salt) VALUES ($1, $1, $1, 'x', 'y') ON CONFLICT DO NOTHING`, [u]);
+  leagueId = (await createOnlineLeague(users[0]!, { name: "Fortune", humanSlots: 3, sideGames: { betting: false, fantasy: false } })).leagueId;
+  for (let i = 0; i < 3; i++) await claimTeam(leagueId, users[i]!, teams[i]!);
+  await withLeague(leagueId, async ({ state }) => {
+    state.config = { ...state.config, leagueFormat: "humansOnly", humanGmCount: 3 };
+    formHumansOnlyLeague(state);
+    fillRosterGaps(state);
+    state.stage = "preseason";
+    state.reveal = emptyReveal();
+    state.games = [];
+    return { result: null, state, events: [] };
+  });
+}, 120_000);
+afterAll(async () => {
+  if (SHOP === undefined) delete process.env.FORTUNE_SHOP_ENABLED;
+  else process.env.FORTUNE_SHOP_ENABLED = SHOP;
+  if (reachable) {
+    await pool.query(`DELETE FROM leagues WHERE id = $1`, [leagueId]).catch(() => {});
+    for (const u of users) await pool.query(`DELETE FROM users WHERE id = $1`, [u]).catch(() => {});
+  }
+  await pool.end().catch(() => {});
+});
+
+const req = (kind: string, price: number, target: string, key: string) => ({ kind, price, target, key });
+const balance = async (u: string) => Number((await pool.query(`SELECT available FROM points_accounts WHERE league_id = $1 AND user_id = $2`, [leagueId, u])).rows[0]?.available ?? 0);
+
+describe("the fortune shop", () => {
+  it("is off until both the server and the commissioner switch it on", async () => {
+    if (!reachable) return;
+    expect((await sideGamesView(leagueId, users[0]!)).fortune).toMatchObject({ on: false, available: false, page: false });
+    await expect(buy(leagueId, users[0]!, req("boost", 100, "GB", "a"))).rejects.toThrow(/not open/);
+    process.env.FORTUNE_SHOP_ENABLED = "1";
+    await expect(buy(leagueId, users[0]!, req("boost", 100, "GB", "a"))).rejects.toThrow(/not open/);
+    await expect(setSideGames(leagueId, users[1]!, { fortune: true })).rejects.toThrow(/commissioner/);
+    expect((await setSideGames(leagueId, users[0]!, { fortune: true })).fortune).toMatchObject({ on: true, page: true });
+  });
+
+  it("charges once however often the same purchase is sent, moves no league version and says nothing about the outcome", async () => {
+    if (!reachable) return;
+    const before = (await readLeague(leagueId))!.version;
+    const sent = await Promise.all([0, 1, 2, 3].map(() => buy(leagueId, users[0]!, req("boost", 300, "GB", "boost-1"))));
+    expect(new Set(sent.map((r) => r.purchase.id)).size).toBe(1);
+    expect(await balance(users[0]!)).toBe(300);
+    expect((await readLeague(leagueId))!.version).toBe(before);
+    await expect(buy(leagueId, users[0]!, req("boost", 100, "GB", "boost-2"))).rejects.toThrow(/already bought/);
+    await expect(buy(leagueId, users[0]!, req("boost", 100, "KC", "x"))).rejects.toThrow(/own team/);
+    await expect(buy(leagueId, users[0]!, req("jinx", 2000, "KC", "x"))).rejects.toThrow(/sells/);
+    await expect(buy(leagueId, users[0]!, req("jinx", 500, "KC", "x"))).rejects.toThrow(/enough/);
+    const view = await shopView(leagueId, users[0]!);
+    expect(view.purchases).toMatchObject([{ kind: "boost", price: 300, status: "sealed" }]);
+    expect((await shopView(leagueId, users[1]!)).purchases).toEqual([]);
+  });
+
+  it("a jinx bars the buyer from betting on the target, and a second buyer of the same target is not told", async () => {
+    if (!reachable) return;
+    await buy(leagueId, users[1]!, req("jinx", 100, "GB", "j1"));
+    await buy(leagueId, users[2]!, req("jinx", 300, "GB", "j2"));
+    const ex = await pool.query(`SELECT user_id, relation FROM betting_team_exclusions WHERE league_id = $1 AND team_code = 'GB' ORDER BY user_id`, [leagueId]);
+    expect(ex.rows).toEqual([{ user_id: users[1], relation: "against" }, { user_id: users[2], relation: "against" }]);
+  });
+
+  it("the advance rolls with what was bought, hides it until revealed and refunds the unused jinx only then", async () => {
+    if (!reachable) return;
+    await forceAdvance(leagueId, users[0]!, "preseason", checkpointToken((await readLeague(leagueId))!.state)!);
+    const loaded = (await readLeague(leagueId))!;
+    const s = loaded.state;
+    expect(s.stage).toBe("regularSeason");
+    const gb = s.randomEvents!.fortune![`${s.season}|preseason`]!["GB"]!;
+    expect(gb.applied.map((a) => [a.kind, a.buyer, a.price]).sort()).toEqual([["boost", "GB", 300], ["jinx", "PIT", 300]]);
+    const rows = await pool.query(`SELECT kind, price, status FROM fortune_purchases WHERE league_id = $1 ORDER BY seq`, [leagueId]);
+    expect(rows.rows).toEqual([{ kind: "boost", price: 300, status: "applied" }, { kind: "jinx", price: 100, status: "superseded" }, { kind: "jinx", price: 300, status: "applied" }]);
+    // nobody has watched the preseason: nothing is told and nothing is refunded
+    const copy = structuredClone(s);
+    redactRandomEventsFor(copy, "nobody", "KC", () => 0);
+    expect(copy.randomEvents!.fortune).toEqual({});
+    expect((await shopView(leagueId, users[1]!)).purchases).toMatchObject([{ status: "sealed" }]);
+    expect(await balance(users[1]!)).toBe(500);
+    await expect(buy(leagueId, users[0]!, req("protect", 100, "GB", "late-preseason"))).resolves.toMatchObject({ purchase: { window: "deadline" } });
+    // once watched
+    await withLeague(leagueId, async ({ state }) => {
+      for (const g of state.gms) if (g.isHuman) state.reveal!.preseasonWeek[g.id] = 99;
+      return { result: null, state, events: [] };
+    });
+    expect((await shopView(leagueId, users[1]!)).purchases).toMatchObject([{ status: "refunded" }]);
+    await shopView(leagueId, users[1]!);
+    expect(await balance(users[1]!)).toBe(600);
+    expect((await shopView(leagueId, users[2]!)).purchases).toMatchObject([{ status: "revealed" }]);
+  }, 120_000);
+});

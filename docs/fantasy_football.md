@@ -9,7 +9,16 @@ appended to `online/schema.sql`, UI in `ui-source/src/screens/FantasyFootball.ts
 
 ## Rules
 
-- Off by default; the commissioner enables it per league. 10 fantasy teams: 1-10 human accounts
+- A new season's enrollment (and switching off before its draft) replaces only the working tables: events, cursors, week and season facts, journals and repairs are kept, and event keys carry the season.
+- A competition that has locked no block follows the league when its season number rolls over, drafted or not (a new league drafts before its first rollover).
+- **On by default in a new league** (`league_side_games.fantasy`; a league from before the switch has no row, which means off, and nothing is
+  back-filled). On means the first season's enrollment **opens by itself** once setup closes (in a humans-only league, after its player draft).
+  It enrolls nobody: each GM still chooses. The creator can leave it out and the commissioner can switch it off until the fantasy draft
+  starts. A later season is opened by the commissioner. If nobody has enrolled when the
+  season starts, there is no competition that season.
+- The operator's switch: `FANTASY_ENABLED=0` stops new enrollments, drafts and automatic openings on that server. A competition already
+  drafted plays on. Rewards are a separate, unapproved switch.
+- 10 fantasy teams: 1-10 human accounts
   (one team each) and named AI managers fill the rest to exactly 10. Ownership belongs to the
   account, not the NFL seat, so a seat change, leave/rejoin or GM firing never moves a team.
 - The 10-human limit is stated before enrolment; an 11th person is refused with that explanation,
@@ -109,7 +118,7 @@ entitlement or reward-rule version in fantasy, and no `grant()` call anywhere. `
 - **A correction is one batch.** Both matchup teams, the old and new high-score holder, and every re-ranked team are restated together: one `week.revised` row per week, plus one `season.revised` row if the season had completed (all ten teams, complete), all in one transaction. A consumer never sees half a batch.
 - **Reads**: `currentWeekFacts`, `weekFactHistory`, `currentSeasonFacts`, `readEvents(league, afterSeq)`, and per-consumer cursors (`getCursor`, `advanceCursor`: forward only, never past the last event, idempotent; `leaguesWithUnread`). Reading never writes a wallet.
 - **Repairs**: `POST /leagues/:id/fantasy/correct {blockFirst, reason, requestId?}`, commissioner only. It re-derives the block's statistics from the journal (nobody can enter a number), rewrites any that differ with an audit row each (old, new, actor, reason, `repair_id`), bumps the block revision, and restates only the facts whose content changed. A repeated `requestId` returns the first answer and writes nothing; a repair that finds nothing different writes nothing.
-- **Not built / agreed with nobody**: the consumer itself, a wallet, reward amounts and rule versions are another workstream's. This interface was specified by the economy session and **not yet agreed with the betting session**; it is a proposal.
+- **The consumer is the wallet's** (`economy/fantasyRewards.ts`, `economy/rewardsRunner.ts`; off, see docs/POINTS_BETTING.md). Whether a team whose GM set no lineup gets weekly pay is **not decided by the owner**; the reader defaults to no. This interface was specified by the economy session and **not yet agreed with the betting session**; it is a proposal.
 
 ## League formats
 
