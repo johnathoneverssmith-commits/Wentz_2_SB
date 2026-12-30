@@ -74,38 +74,50 @@ three offerings a player would pick after simulating the block himself (picked o
 - Division futures: error 7 points (before 10); every offering -18% (before -4%). Champion futures: error 1.4; every offering -46%.
 - Quoted chances still favour long shots a little, so underdogs are the worse buy.
 
-### Against Agent C's pass bar (2026-12-30): game markets stay off
+### The simulating book (what game markets are priced from)
 
-The linear model above fails the bar (`BETTING_PASS_RESULTS.md` on `claude/funny-pascal-7pz3rz`): its error alone fails
-test 5 (accuracy), which no hold changes. A **simulating** book was studied in its best case with
-`analysis/economy/betting-fit/sim-bar.mjs` (it replays the very document the block is played from: no model error, nothing
-private left out, which a real book could not claim). Own leagues 9801-9808, amplified, first window, 64 games, three GMs.
-An earlier version of this section scored test 4 on every selection instead of per board and so overstated the replays needed.
+The linear model above fails Agent C's pass bar (`BETTING_PASS_RESULTS.md` on `claude/funny-pascal-7pz3rz`), so moneyline,
+spread, total and parlay are now priced by replaying the games (`online/src/betting/{bookSim,bookPrice,book}.ts`). The linear model
+is left in place for season futures and behind `BETTING_BOOK=linear`.
 
-What binds, by replays per game (tests 2, 4, 5, 6; only these arm and tests were run):
+* **What is replayed.** The first week of the window's block, on a public copy of the league: no game plans, depth charts, camp or
+  draft choices, unanswered trades or sealed bids, and every team playing its default. The book presses the advance itself, so the
+  preseason's random events are drawn by its own dice. Its dice come from a per-window secret unrelated to the league's.
+* **What is offered.** Moneylines between 30% and 70%; spreads and totals at half-point lines set near 25, 29, 50, 71 and 75%; parlays
+  of two of those from different games. A bet request may name a listed line. Only the window's first week is on the board.
+* **Settings** (`BETTING_CONFIG.book`, none owner-approved): 400 replays, 10% margin, a board offering within 9.5 points of its tier.
+* **When it runs.** In the background, one replay at a time in the simulation worker while that worker is idle, saved after each
+  (`betting_books`), so a restart carries on. A press waits for at most one replay. Until the replays are done there is **no draft and no
+  allowance, and the league does not wait**: a league that advances first has no betting that block.
+* **Rosters.** A trade or injury change before the board is frozen starts the book again; afterwards the changed teams' games are taken
+  off the board.
 
-- **Under 125:** test 5 (accuracy) for every market, whatever the hold. At 100 and below, moneyline test 4 too.
-- **At the current 4.5% hold, 125 to 400:** test 2, almost only the 25% board tier and quoted-under-30%. Means are negative;
-  the upper bounds cross zero (8 leagues, 3 offerings per tier). The parlay also fails test 5 at several counts unless lines
-  are half points (no pushes). No market passes reliably; a few pass at one count and fail at the next.
-- **With a 10% hold and half-point lines, 150 replays:** moneyline, spread, total and parlay pass tests 2, 4, 5 and 6, here and
-  in Agent C's own `analyze.mjs`. At 200 the moneyline 25% tier fails (upper +2.4) and at 300 the parlay fails test 5
-  (upper 2.5): the margins are inside sampling noise, and the hold was chosen on these leagues (4.5, 8, 10, 12% tried).
+**Cost.** One replay is about 1 s of CPU (16 games), about 10 s on a server held to 0.1 CPU, so **a window takes about 65 to 70 minutes of the
+server's whole CPU**. A server that sleeps when idle only works while awake. Fewer replays fail the accuracy test (below).
 
-Cost: one 64-game block replay is 2.4 s on one core and 30-34 s held to 0.1 CPU, so 150 replays are 75 to 85 minutes of the
-server's whole CPU per window (more for a window with more games), and again if a roster changes while it is open.
-Precomputing in the background when the window opens is the only way to do it; the board cannot open until it finishes.
+**Evidence** (own leagues; 3 GMs, first window; Agent C's `analyze.mjs`). This is not Agent C's confirmation.
 
-Not done: nothing is built into the server. Not run: tests 1 and 3, the realistic, extreme and later-window arms, futures,
-a fresh held-out confirmation. Spread and total need alternate lines for the 25 and 75 tiers (a bet request names no line today).
+| replays | accuracy above noise (moneyline / spread / total / parlay, limit: upper bound 2 points) |
+|---|---|
+| 200, 32 leagues | 2.2 / 2.2 / 1.7 / 2.3: moneyline, spread and parlay fail |
+| 300, 32 leagues | 1.9 / 1.9 / 1.3 / 1.7: moneyline, spread and parlay fail on the upper bound |
+| 400 with the blended moneyline, 32 leagues | 1.7 / 1.8 / 1.1 / 1.0: all pass tests 2, 4, 5 and 6 |
 
-To check: the replay scores are committed (`data/sim-truth-9801-9808.json.gz`).
+The settings were chosen on those 32 leagues, and moneyline and spread sit on the limit (upper bound 2.0). Part of the error cannot be
+removed by any book: the block's random events are drawn after betting.
 
-```
-DATABASE_URL=postgres://unused@127.0.0.1:1/unused npx tsx --tsconfig online/tsconfig.json analysis/economy/betting-fit/sim-bar.mjs \
-  analysis/economy/betting-fit/data/sim-truth-9801-9808.json.gz --n 150 --lines half --hold 0.10 --dump <dir>
-node analyze.mjs <dir>/150 --bar     # Agent C's scorer
-```
+**Fresh check** (16 leagues not used for any choice, realistic talent setting, settings frozen at commit `6d3c29b8`): spread and total
+pass tests 2, 4, 5 and 6. Parlay is unbiased (signed error +0.1, limit 1.5) and passes tests 2, 4 and 6, but its accuracy upper bound is
+2.2 against a limit of 2 (point 1.2). Moneyline passes tests 2, 4 and 5 (upper 1.7), but no moneyline-only board filled, so test 6 has
+nothing to judge and Agent C's scorer prints it as a failure. No fresh leagues were run at the amplified setting with these settings.
+
+Not run: tests 1 and 3, the extreme and later-window arms, futures (**division and champion are not priced by the book: leave `future` out
+of `BETTING_MARKETS`**). A moneyline-only board rarely fills; moneylines appear on the mixed board.
+
+To switch on (owner approval needed): `BETTING_ENABLED=1`, `BETTING_MARKETS=moneyline,spread,total,parlay`, and the league's own switch.
+
+To reproduce: `analysis/economy/betting-fit/week.mjs` (one league's book and truth replays) then `week-score.mjs` (writes the files
+Agent C's scorer reads).
 
 ### Correlation
 
