@@ -4,7 +4,7 @@ Run exactly as `BETTING_PASS_BAR.md`; the bar was not changed. Code `12429c87` (
 `cc4bb2eb`), full 1987-player pool, held-out seeds 790081+ derived from the SHA. 4-core container, run alone.
 Raw scoring: `node analysis/economy/betting/analyze.mjs <outdir> --bar`; runs: `run_bar.sh <code> <outdir> <arm>`.
 
-## Verdict so far: keep moneyline, spread, total and parlay OFF
+## Verdict: keep every market OFF
 
 Main arm, 12 leagues x 400 replays, amplified, first window. 95% intervals over leagues. Per point staked.
 
@@ -38,6 +38,17 @@ its season simulation uses its own generator. Not checked: that every attribute 
 
 Not run: test 3, and the realistic, extreme and later-window arms. They cannot turn a fail into a pass.
 
-## Division and champion
+## Division and champion: keep OFF
 
-Running (arm 4, 8 leagues x 200 seasons).
+Eight held-out leagues x 200 seasons, preseason.
+
+| test (limit) | division | champion |
+|---|---|---|
+| 2 blind rules (never above 0) | pass, every selection -14.1% | pass, every selection -47.6% |
+| 4 best 3 (upper <= 15%) | FAIL +48.5% [32.3, 63.6] | not passed: -2.1% [-42.3, 37.9] |
+| 5 accuracy (error above noise <= 2 points) | FAIL 4.4 | pass 0.5 |
+
+Test 4 here is scored on every futures selection, which is stricter than the bar's per-board rule, because the harness
+builds no futures boards. Division fails test 5 regardless. Champion's only failure is that stricter measure, with a very
+wide range, so it is **undecided rather than disproved**; at -47.6% on every selection it is also a poor bet to offer.
+Test 6 and the futures boards were not scored.
