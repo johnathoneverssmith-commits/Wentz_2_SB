@@ -9,6 +9,8 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import type { LeagueState } from "@/domain";
+import { checkpointRevealedFor, checkpointRolled, EVENT_CHECKPOINTS } from "@/state/randomEvents.ts";
+import { revealedWeek } from "@/state/reveal.ts";
 
 import { pool, readLeague } from "../db.js";
 import { bettingOnFor } from "../sideGames.js";
@@ -29,6 +31,23 @@ export interface Book {
   scores: BookScores;
   /** teams whose roster is no longer the one that was replayed */
   changed: ReadonlySet<string>;
+}
+
+/**
+ * Whether some human GM has not yet watched a game already played, or cannot yet see a checkpoint's events. A block's injuries
+ * (and a preseason's, which carry into the season) are written to the players the moment it is simulated, so until everyone has
+ * seen them the book neither replays nor quotes: its lines would tell a GM what happened, and lines worked out without them
+ * would hand an edge to whoever has watched.
+ */
+export function waitingOnViewers(s: LeagueState): boolean {
+  const gms = s.gms.filter((g) => g.isHuman && g.teamCode);
+  return gms.some((g) => {
+    const reveal = (phase: "PRE" | "REG") => revealedWeek(s, g.id, phase);
+    return (
+      s.games.some((x) => x.played && (x.phase === "PRE" || x.phase === "REG") && x.week > reveal(x.phase)) ||
+      EVENT_CHECKPOINTS.some((cp) => checkpointRolled(s, s.season, cp) && !checkpointRevealedFor(s, g.id, s.season, cp, reveal))
+    );
+  });
 }
 
 /** What a game's result depends on that can change while a window is open, as one short mark per team. */
@@ -52,8 +71,9 @@ interface Row {
 const rowOf = async (leagueId: string, windowKey: string): Promise<Row | undefined> =>
   (await pool.query<Row>(`SELECT week, secret, replays, rosters, scores FROM betting_books WHERE league_id = $1 AND window_key = $2`, [leagueId, windowKey])).rows[0];
 
-/** The window's book as it stands, or null before its first replay. */
+/** The window's book as it stands, or null before its first replay and while anyone has something left to watch. */
 export async function bookFor(leagueId: string, s: LeagueState, win: Window): Promise<Book | null> {
+  if (waitingOnViewers(s)) return null;
   const row = await rowOf(leagueId, win.lockKey);
   if (!row) return null;
   const now = rosterMarks(s);
@@ -69,7 +89,7 @@ export async function advanceBook(leagueId: string): Promise<boolean> {
   if (!loaded) return false;
   const s = loaded.state;
   const win = windowOf(s);
-  if (!win || s.pause || !BOOK_STAGES.has(s.stage)) return false;
+  if (!win || s.pause || !BOOK_STAGES.has(s.stage) || waitingOnViewers(s)) return false;
   const marks = rosterMarks(s);
   let row = await rowOf(leagueId, win.lockKey);
   const drafted = !!(await pool.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 AND window_key = $2`, [leagueId, win.lockKey])).rowCount;

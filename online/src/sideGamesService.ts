@@ -10,12 +10,13 @@ import type pg from "pg";
 
 import type { LeagueState } from "@/domain";
 
+import { blockBeingPlayed } from "./betting/close.js";
 import { bettingEnabled, enabledMarkets } from "./betting/config.js";
 import { checkActivation } from "./betting/prerequisites.js";
 import { bettingAvailability } from "./betting/service.js";
 import { ActionError, pool } from "./db.js";
 import { enableFantasy } from "./fantasy/store.js";
-import { fortuneEnabled, fortuneSwitch, gamesBeingPlayed, refundDue } from "./fortune/store.js";
+import { fortuneEnabled, fortuneSwitch, refundDue } from "./fortune/store.js";
 import { get, post, requireUser } from "./http.js";
 import { BEFORE_SEASON_STAGES, fantasyEnabled, readSideGames, writeSideGames } from "./sideGames.js";
 
@@ -62,6 +63,8 @@ const PLAYING = "Games are being played right now. Try again when they are done.
 /** Why betting's switch cannot move now, or null. */
 async function bettingFixed(db: Pick<pg.Pool, "query">, leagueId: string, lg: League): Promise<string | null> {
   if (!BEFORE_SEASON_STAGES.has(lg.stage)) return TOO_LATE;
+  // a block still being played has not been judged yet: a switch moved now would count as if it had been there when it started
+  if (await blockBeingPlayed(db, leagueId)) return "Games are being played right now. Try again when they are done.";
   const begun = await db.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 AND season = $2 LIMIT 1`, [leagueId, lg.season]);
   return begun.rowCount ? "This season's first betting draft has begun, so betting stays as it is until the next preseason." : null;
 }
@@ -70,7 +73,7 @@ async function bettingFixed(db: Pick<pg.Pool, "query">, leagueId: string, lg: Le
 async function fortuneView(leagueId: string, before: boolean) {
   const on = await fortuneSwitch(pool, leagueId);
   const available = fortuneEnabled();
-  return { on, available, page: on && available, fixed: !before ? TOO_LATE : (await gamesBeingPlayed(pool, leagueId)) ? PLAYING : null };
+  return { on, available, page: on && available, fixed: !before ? TOO_LATE : (await blockBeingPlayed(pool, leagueId)) ? PLAYING : null };
 }
 
 export async function sideGamesView(leagueId: string, userId: string) {
@@ -92,6 +95,8 @@ export async function sideGamesView(leagueId: string, userId: string) {
       on: on.fantasy || status !== null,
       available: fantasyEnabled(),
       status,
+      /** a competition ran in an earlier season and this one has not been opened: it never opens by itself, the commissioner does it */
+      again: !!row && !status,
       fixed: status && status !== "enrollment" ? "The fantasy draft has started, so this is fixed for the season." : before ? null : TOO_LATE,
     },
     betting: {
@@ -122,7 +127,7 @@ async function setFortune(leagueId: string, userId: string, want: boolean): Prom
     if ((await fortuneSwitch(c, leagueId)) !== want) {
       if (now.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when they do.", 423);
       if (!BEFORE_SEASON_STAGES.has(now.stage)) throw new ActionError(TOO_LATE, 409);
-      if (await gamesBeingPlayed(c, leagueId)) throw new ActionError(PLAYING, 409);
+      if (await blockBeingPlayed(c, leagueId)) throw new ActionError(PLAYING, 409);
       await c.query(
         `INSERT INTO league_side_games (league_id, fantasy, betting, fortune, updated_by) VALUES ($1, FALSE, FALSE, $2, $3)
          ON CONFLICT (league_id) DO UPDATE SET fortune = $2, updated_by = $3, updated_at = now()`,

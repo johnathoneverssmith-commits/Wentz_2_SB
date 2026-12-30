@@ -7,6 +7,7 @@ import { fillRosterGaps } from "@/state/seed.ts";
 import { checkpointToken } from "@/state/seasonSegments.ts";
 
 import { pool, readLeague, withLeague } from "../src/db.js";
+import { board } from "../src/betting/service.js";
 import { buy, shopView } from "../src/fortune/service.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
 import { forceAdvance } from "../src/phases.js";
@@ -181,5 +182,49 @@ describe("the fortune shop", () => {
     await setSideGames(leagueId, users[0]!, { fortune: false });
     expect(await balance(users[2]!)).toBe(had);
     expect((await pool.query(`SELECT 1 FROM fortune_purchases WHERE league_id = $1 AND status = 'open'`, [leagueId])).rowCount).toBe(0);
+  }, 120_000);
+
+  it("bars a Boost or Protect buyer from their own team for the block it lands in, and refuses the purchase over an open bet there", async () => {
+    if (!reachable) return;
+    await setSideGames(leagueId, users[0]!, { fortune: true });
+    const at = (stage: "preseason" | "regularSeason", index: number) =>
+      withLeague(leagueId, async ({ state }) => {
+        state.stage = stage;
+        state.seasonSegments = stage === "preseason" ? null : { ends: [4, 9, 13, 18], index };
+        return { result: null, state, events: [] };
+      });
+    await withLeague(leagueId, async ({ state }) => {
+      state.season += 1;
+      return { result: null, state, events: [] };
+    });
+    await at("preseason", 0);
+    const season = (await readLeague(leagueId))!.state.season;
+    await pool.query(`UPDATE points_accounts SET available = available + 2000 WHERE league_id = $1 AND user_id = $2`, [leagueId, users[2]]);
+    const openBet = (id: string, week: number) =>
+      pool.query(
+        `INSERT INTO bets (id, league_id, season, user_id, bettor_team, type, legs, affects, stake, odds_x100, total_return, capped, placement_key)
+         VALUES ($1,$2,$3,$4,'PIT','single',$5,'{PIT,KC}',10,190,19,false,$1)`,
+        [`${id}-${stamp}`, leagueId, season, users[2], JSON.stringify([{ kind: "moneyline", game: { week, home: "PIT", away: "KC" }, side: "home", affects: ["PIT", "KC"] }])],
+      );
+    const barred = async () => (await board(leagueId, users[2]!)).excludedTeams.map((e) => e.team);
+
+    await openBet("early", 2);
+    await expect(buy(leagueId, users[2]!, req("protect", 100, "PIT", "own-1"))).rejects.toThrow(/open bet on your own team/);
+    await pool.query(`UPDATE bets SET status = 'void' WHERE league_id = $1 AND status = 'open'`, [leagueId]);
+    expect(await barred()).toEqual([]);
+    await buy(leagueId, users[2]!, req("boost", 1100, "PIT", "own-2"));
+    expect(await barred()).toEqual(["PIT"]); // weeks 1-4
+    await at("regularSeason", 0);
+    expect(await barred()).toEqual([]); // weeks 5-9 take neither roll
+    await at("regularSeason", 1);
+    expect(await barred()).toEqual(["PIT"]); // weeks 10-13
+    // the deadline roll's block is already open for betting while its shop window is
+    await openBet("late", 10);
+    await expect(buy(leagueId, users[2]!, req("protect", 100, "PIT", "own-3"))).rejects.toThrow(/open bet on your own team/);
+    await withLeague(leagueId, async ({ state }) => {
+      state.config = { ...state.config, eventFrequency: "off" }; // refunds: nothing was bought that can land, so no bar
+      return { result: null, state, events: [] };
+    });
+    expect(await barred()).toEqual([]);
   }, 120_000);
 });

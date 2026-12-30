@@ -173,6 +173,23 @@ describe("the payout step", () => {
     expect(await count(`SELECT count(*) AS n FROM points_ledger WHERE league_id = $1 AND idempotency_key LIKE 'reward:%'`)).toBe(4);
   });
 
+  maybe("pays a block once, as the sum of its weeks; a corrected week posts only the difference, once", async () => {
+    delete process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP;
+    const rows = async () => (await pool.query<{ idempotency_key: string; delta: string }>(`SELECT idempotency_key, available_delta AS delta FROM points_ledger WHERE league_id = $1 AND user_id = $2 AND idempotency_key LIKE 'reward:%' ORDER BY idempotency_key`, [LEAGUE, U.set])).rows.map((r) => [r.idempotency_key, Number(r.delta)]);
+    const block = [...week(season, 1), ...week(season, 2), ...week(season, 3)];
+    await emit(season, block);
+    await pass();
+    await emit(season, block); // the same facts again
+    await pass();
+    const id = `reward:${LEAGUE}:${season}:b1:${U.set}`;
+    expect(await rows()).toEqual([[`${id}:r3`, 60]]);
+    await emit(season, [fact(season, 2, U.set, "human_submitted", "t", 2, "L")]);
+    await pass();
+    await pass();
+    expect(await rows()).toEqual([[`${id}:r3`, 60], [`${id}:r4`, -15]]);
+    expect(await available(U.set)).toBe(START + 45);
+  });
+
   maybe("by default every human team is paid; a correction keeps the rule it was first paid under", async () => {
     delete process.env.FANTASY_REWARDS_PAY_UNSET_LINEUP;
     await emit(season, week(season, 1));

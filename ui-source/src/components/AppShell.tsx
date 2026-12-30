@@ -1,6 +1,7 @@
 import { SetupCreationNotice } from "./journey/SetupCreationNotice";
 // shell-wide: setup, the how-it-works drawer and the 44px phone tap targets live here
 import "./journey/journey.css";
+import { usePending } from "@/state/pending";
 import { playingText, usePlaying } from "@/state/playing";
 import { leaveForDynasty } from "@/state/leagueOrigin";
 import { useEffect, useRef, useState } from "react";
@@ -147,6 +148,23 @@ function useGameDayArrival(): void {
     }
     seen.current = key;
   }, [key, nav, pathname]);
+}
+
+/** A press the server has not answered for a moment: said out loud, so nobody presses it again wondering. */
+function ServerWorking() {
+  const pending = usePending();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pending) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), 700);
+    return () => clearTimeout(t);
+  }, [pending]);
+  if (!slow) return null;
+  return (
+    <div className="notice" role="status" data-testid="server-working" style={{ position: "fixed", left: "50%", bottom: 16, transform: "translateX(-50%)", zIndex: 1000, pointerEvents: "none" }}>
+      <strong>Working on it…</strong> no need to press again.
+    </div>
+  );
 }
 
 /** The league server is playing a block: every GM sees how far along it is, and why a roster change has to wait. */
@@ -414,6 +432,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
         {session && <LeaguePlaying />}
+        <ServerWorking />
         {!creatingSetup && <EngineProgressLine className="notice" />}
         {engineUpgrade && (
           <div className="notice bad" role="alert" data-testid="engine-upgrade" style={{ maxWidth: 820, margin: "0 auto 16px" }}>

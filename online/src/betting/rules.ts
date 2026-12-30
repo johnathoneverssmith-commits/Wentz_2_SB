@@ -60,7 +60,7 @@ export function affectedTeams(kind: LegKind, teams: TeamMap, game?: { home: stri
 export interface EligibilityContext {
   /** the participant's own NFL team now (null: none) */
   ownTeam: string | null;
-  /** teams this participant may not newly bet on this season (event purchases) */
+  /** teams this participant may not newly bet on (fortune purchases), with the sentence that says why */
   excluded: ReadonlyMap<string, string>;
   teams: TeamMap;
 }
@@ -99,7 +99,7 @@ export function assertLegAllowed(leg: Leg, ctx: EligibilityContext): void {
   }
   for (const t of leg.affects) {
     const why = ctx.excluded.get(t);
-    if (why) throw new Refusal(`You can't bet on anything that depends on ${t} this season, because you ${why} ${t}.`, "event_purchase");
+    if (why) throw new Refusal(why, "event_purchase");
   }
 }
 

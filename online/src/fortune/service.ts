@@ -2,7 +2,7 @@
  * Buying in the fortune shop, and what a GM may see of it. Spec and limits: `ui-source/src/state/fortune.ts`.
  *
  * A purchase is one transaction: the league's row (shared with other buyers, exclusive against an advance), then the buyer's
- * wallet, then the spend, the row and, for a jinx, the two betting hooks. The client's key makes a repeat the same purchase.
+ * wallet, then the spend, the row and the betting bar (a jinx: that team for the season; a Boost or Protect: your own for the block). The client's key makes a repeat the same purchase.
  * Nothing about an outcome exists when something is bought, and nothing about one is said until the roll is revealed to the
  * buyer, including whether a purchase was used or will be refunded.
  */
@@ -13,14 +13,16 @@ import type { LeagueState } from "@/domain";
 import { FORTUNE_KINDS, pricesFor, shieldedAt, tierOf, type FortuneKind, type FortuneWindow } from "@/state/fortune.ts";
 import { encountersRevealed } from "@/state/hoodedFigure.ts";
 import { engineOf } from "@/sim/engineMode.ts";
+import { seasonShape } from "@/state/leagueFormat.ts";
 import { checkpointRevealedFor, checkpointRolled, eventFrequencyOf, figureHitThisSeason } from "@/state/randomEvents.ts";
 import { revealedWeek } from "@/state/reveal.ts";
 
-import { assertNoDependentOpenBets, recordEventPurchaseExclusion } from "../betting/service.js";
+import { blockBeingPlayed } from "../betting/close.js";
+import { assertNoDependentOpenBets, assertNoOpenBetsOnOwnBlock, recordEventPurchaseExclusion } from "../betting/service.js";
 import { ActionError, pool, readLeague } from "../db.js";
 import * as wallet from "../economy/ledger.js";
 import { get, post, requireUser } from "../http.js";
-import { fortuneEnabled, fortuneSwitch, gamesBeingPlayed, spendKey } from "./store.js";
+import { fortuneEnabled, fortuneSwitch, spendKey } from "./store.js";
 
 /** The window a purchase would be for, or null when the shop is closed. */
 export function windowFor(state: LeagueState): FortuneWindow | null {
@@ -89,7 +91,7 @@ export async function buy(leagueId: string, userId: string, body: BuyRequest): P
     if (state.pause) throw new ActionError("The commissioner has paused this league, so nothing was bought.", 423);
     const win = windowFor(state);
     if (!win || (body.window !== undefined && body.window !== win)) throw new ActionError("That fortune roll is closed, so nothing was bought.", 409);
-    if (await gamesBeingPlayed(c, leagueId)) throw new ActionError("The games are being played right now, so nothing was bought. Try again when they finish.", 423);
+    if (await blockBeingPlayed(c, leagueId)) throw new ActionError("The games are being played right now, so nothing was bought. Try again when they finish.", 423);
     if (!state.teams[target]) throw new ActionError("No such team in this league.", 400);
     if ((kind === "boost" || kind === "protect") && target !== me.teamCode) throw new ActionError("That one is only for your own team.", 400);
     if (kind === "jinx" && target === me.teamCode) throw new ActionError("You can't jinx your own team.", 400);
@@ -116,6 +118,8 @@ export async function buy(leagueId: string, userId: string, body: BuyRequest): P
     if (kind === "jinx") {
       await assertNoDependentOpenBets(c, leagueId, userId, [target], state.season);
       await recordEventPurchaseExclusion(c, { leagueId, season: state.season, userId, teams: [{ team: target, relation: "against" }], sourceRef: spendKey(id) });
+    } else {
+      await assertNoOpenBetsOnOwnBlock(c, leagueId, userId, target, state.season, windows.map((w) => w === "deadline"), seasonShape(state).deadlineWeek);
     }
     for (const [i, rollAt] of windows.entries()) {
       const rowId = i === 0 ? id : randomUUID();

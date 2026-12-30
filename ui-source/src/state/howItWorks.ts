@@ -414,6 +414,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "Nothing when you buy: your purchase stays sealed, and the die you watch never shows a result. The roll is drawn when the league moves on, and once you have watched up to it you see what happened and who tilted it.",
           "A Jinx buyer can't bet on anything that depends on that team for the rest of the season, and can't jinx a team while holding an open bet on it.",
+          "A Boost or Protect buyer can't bet on their own team for the block the purchase lands in (weeks starting the season for the preseason roll, the block after the trade deadline for the deadline roll; a two-roll Boost, both), and can't buy one while an open bet on their team in that block, or a season-long one, is waiting.",
         ],
       },
     ],
@@ -449,14 +450,15 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "When betting closes",
         body: [
           "The draft for a block ends when everyone has finished, or the moment the league advances past the checkpoint that simulates it, whichever comes first. A selection is either accepted before that, with its odds fixed, or refused with no points taken, and a refused selection leaves the offering available.",
-          "Prices for games come from the book's own replays of them: the game itself, played many times with public rosters, staffs, injuries and the schedule, and dice that have nothing to do with your league's. The book never reads anyone's game plan or depth chart; it plays every team with the default. Working the replays out takes a while after a block opens, and the betting draft opens only when they are done: the league does not wait, so a league that advances first has no betting that block. A price you were quoted holds only while nothing it was built from has changed, and a game whose rosters change after the lines are set is taken off the board.",
+          "While the games of a block are being played, nothing can be quoted, taken or passed. A season that started without points betting (the server or the league had it off when the first games were played) stays without it: betting begins at the next preseason.",
+          "Prices for games come from the book's own replays of them: the game itself, played many times with public rosters, staffs, injuries and the schedule, and dice that have nothing to do with your league's. The book never reads anyone's game plan or depth chart; it plays every team with the default. The book only starts once every GM has watched the games already played (and so seen who was hurt); until then it gives no lines, so that a price never tells anyone about a game they have not watched. Working the replays out takes a while after that, and the betting draft opens only when they are done: the league does not wait, so a league that advances first has no betting that block. A price you were quoted holds only while nothing it was built from has changed, and a game whose rosters change after the lines are set is taken off the board.",
         ],
       },
       {
         heading: "Your own team, and jinxes you buy",
         body: [
           "You can back your own team to win a game, its division or the title, never bet against it. Spreads and totals on its games, its opponent, a division rival, or another team to win the title are all refused.",
-          "If you jinx a team in the fortune shop, you can't bet on anything that depends on that team for the rest of the season, and you can't jinx one while an open bet of yours depends on it. Open bets are never canceled to make room.",
+          "If you jinx a team in the fortune shop, you can't bet on anything that depends on that team for the rest of the season, and you can't jinx one while an open bet of yours depends on it. If you buy a Boost or Protect for your own team, you can't bet on it for the block that purchase lands in. Open bets are never canceled to make room.",
         ],
       },
       {

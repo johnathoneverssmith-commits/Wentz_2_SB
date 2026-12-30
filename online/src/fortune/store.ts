@@ -21,12 +21,6 @@ export const fortuneEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
 
 type Db = Pick<pg.Pool, "query">;
 
-/** A block is being played, or a press is waiting to be finished (`stepRunner.ts`): nothing the roll reads may change. */
-export async function gamesBeingPlayed(db: Db, leagueId: string): Promise<boolean> {
-  const r = await db.query(`SELECT 1 FROM block_runs WHERE league_id = $1 AND (sealed_until > now() OR (press IS NOT NULL AND press_at > now() - interval '1 hour'))`, [leagueId]);
-  return !!r.rowCount;
-}
-
 /** The league's own switch: off unless its commissioner turned it on. */
 export async function fortuneSwitch(db: Db, leagueId: string): Promise<boolean> {
   return (await db.query<{ fortune: boolean }>(`SELECT fortune FROM league_side_games WHERE league_id = $1`, [leagueId])).rows[0]?.fortune === true;

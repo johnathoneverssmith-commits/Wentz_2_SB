@@ -52,6 +52,7 @@ function stateOf(kind: SideGameKind, v: SideGamesView): string {
   const g = v[kind]!;
   if (!g.on) return "Off in this league.";
   if (!g.available) return kind === "betting" ? "On for this league, but not open yet." : "On for this league, but switched off on this server for now.";
+  if (kind === "fantasy" && v.fantasy.again && !g.fixed) return "On. This season's competition hasn't been opened yet.";
   if (kind !== "fantasy") return "On.";
   if (v.fantasy.status === "enrollment") return "On. Enrollment is open.";
   if (v.fantasy.status === "drafting") return "On. The fantasy draft is under way.";
@@ -64,12 +65,14 @@ function stateOf(kind: SideGameKind, v: SideGamesView): string {
  * Fantasy football and points betting for this league: what each one is, whether it is on, and the commissioner's switch, which works
  * until that game begins. Everything it says about state comes from the server.
  */
-export function SideGamesPanel({ kinds = ["fantasy", "betting", "fortune"], onChanged }: { kinds?: SideGameKind[]; onChanged?: () => void }) {
+/** `onlyToReopen`: nothing is shown unless a later season's fantasy competition is waiting for the commissioner to open it. */
+export function SideGamesPanel({ kinds = ["fantasy", "betting", "fortune"], onChanged, onlyToReopen }: { kinds?: SideGameKind[]; onChanged?: () => void; onlyToReopen?: boolean }) {
   const session = onlineSession();
   const { view, setView, failed, load } = useSideGames();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!session) return null;
+  if (onlyToReopen && !(view?.fantasy.again && view.fantasy.on && !view.fantasy.fixed)) return null;
 
   const set = async (kind: SideGameKind, on: boolean) => {
     if (!on && !confirm(kind === "fantasy" ? "Switch fantasy football off for this league? Anyone who has already joined is taken out of it." : "Switch points betting off for this league? There will be no betting drafts.")) return;
@@ -102,6 +105,11 @@ export function SideGamesPanel({ kinds = ["fantasy", "betting", "fortune"], onCh
             <p><strong>{stateOf(kind, view)}</strong>{kind === "betting" && g.on && view.betting.why ? ` ${view.betting.why}` : ""}</p>
             <ul>{ABOUT[kind].map((t) => <li key={t}>{t}</li>)}</ul>
             {kinds.length > 1 && kind === "fantasy" && view.fantasy.status && <p><Link to="/fantasy">Go to Fantasy Football</Link></p>}
+            {view.isCommissioner && kind === "fantasy" && view.fantasy.again && g.on && !g.fixed && g.available && (
+              <button type="button" className="gd-btn gd-go" disabled={busy} onClick={() => void set("fantasy", true)}>
+                Open this season&rsquo;s fantasy competition
+              </button>
+            )}
             {view.isCommissioner && (g.fixed
               ? <p className="side-games__note">{g.fixed}</p>
               : (

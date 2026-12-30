@@ -17,9 +17,9 @@ import { useStore } from "@/state/store";
 const label = (c: string) => TEAMS_BY_CODE[c]?.label ?? c;
 const WINDOW = { preseason: "end of preseason", deadline: "trade deadline" } as const;
 const KIND: Record<ShopKind, { name: string; does: string }> = {
-  boost: { name: "Boost", does: "Makes your own team's random events more likely to be good." },
+  boost: { name: "Boost", does: "Makes your own team's random events more likely to be good. You can't bet on your team for the block it lands in." },
   jinx: { name: "Jinx", does: "Makes another team's random events more likely to be bad. You can't bet on that team for the rest of the season." },
-  protect: { name: "Protect", does: "Makes every one of your team's random events a little more likely to be good." },
+  protect: { name: "Protect", does: "Makes every one of your team's random events a little more likely to be good. You can't bet on your team for the block it lands in." },
 };
 
 const points = (x: number) => Math.round(x * 100);
@@ -104,7 +104,7 @@ export function FortuneShop() {
 
   const buy = async () => {
     if (!view?.window) return;
-    if (!confirm(`Spend ${price} points on ${KIND[kind].name} (${label(aim)})? It tilts the odds; it does not guarantee a result.`)) return;
+    if (!confirm(`Spend ${price} points on ${KIND[kind].name} (${label(aim)})? It tilts the odds; it does not guarantee a result.${kind === "jinx" ? "" : ` You won't be able to bet on ${label(aim)} for ${kind === "boost" && tierOf(price)!.windows > 1 ? "either block" : "the block"} it lands in.`}`)) return;
     setBusy(true);
     setError(null);
     key.current ??= crypto.randomUUID();

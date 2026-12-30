@@ -12,13 +12,18 @@
  *     completion checkpoint (`memberAtCompletion`, frozen by fantasy; later changes of membership do not change it);
  *   - an AI (or ownerless) team never receives Credits, and what it would have earned is unissued, never redistributed.
  *
+ * ONE PAYMENT PER GAME BLOCK (owner-approved). Entitlements are kept per week (the audit of what was earned, under the version first
+ * pinned), but the wallet is posted once per human per block: the sum of the block's weeks. A later correction of any week posts
+ * the block's difference. Placement is its own posting.
+ *
  * DISCLOSURE. A fact is final inside the advance that simulates its block, but a result must not move a balance before the league has
  * moved past the block. The only trigger that makes a reward spendable is fantasy's `block.disclosable` event (the checkpoint that
  * LEAVES the block). `week.finalized` / `season.completed` only record the entitlement as pending; a correction (`*.revised`) of a
  * block that is already disclosed is applied at once as a signed difference.
  *
- * REVISIONS. Every revision is a complete restated fact for its logical reward. The highest revision wins; an equal or lower one is
- * an audit entry with no effect. The wallet applies `entitlement(latest) - recognised` once, under the key `reward:<logical id>:r<n>`.
+ * REVISIONS. Every revision is a complete restated fact for its logical entitlement. The highest revision wins; an equal or lower one is
+ * an audit entry with no effect. The wallet applies `entitlement(latest) - recognised` once, under the key `reward:<reward id>:r<n>`
+ * (a block's reward id is `<league>:<season>:b<first week>:<user>` and its `n` the sum of its weeks' revisions, which only rises).
  * A decrease the player can no longer cover becomes attributed recovery (`ledger.correct`), and a later increase of the SAME reward
  * cancels it at 100%. The first posting is a grant of an eligible category (50% of it collects unrelated recovery); a first posting
  * of 0 posts nothing.
@@ -202,6 +207,7 @@ interface Entitlement {
   recognised: string;
   posted: boolean;
   disclosed: boolean;
+  block_first: number | null;
 }
 
 /**
@@ -244,41 +250,53 @@ export async function applyEvent(c: pg.PoolClient, ev: RewardEvent): Promise<num
       await c.query(`UPDATE reward_entitlements SET last_revision = $3, pending_amount = $4 WHERE league_id = $1 AND logical_id = $2`, [ev.leagueId, logical, f.revision, amount]);
     } // an equal revision is the same fact delivered again (or carried by the disclosure): nothing to record
     if (ev.kind === "block.disclosable") {
-      await c.query(`UPDATE reward_entitlements SET disclosed = TRUE WHERE league_id = $1 AND logical_id = $2`, [ev.leagueId, logical]);
+      const block = f.kind === "fantasy-week" ? (ev.block?.first ?? f.week) : null;
+      await c.query(`UPDATE reward_entitlements SET disclosed = TRUE, block_first = COALESCE(block_first, $3) WHERE league_id = $1 AND logical_id = $2`, [ev.leagueId, logical, block]);
     }
     touched.add(logical);
   }
-  // post whatever is disclosed and differs from what the wallet has recognised: wallet rows in ascending user id
+  // post whatever is disclosed and differs from what the wallet has recognised: a block's weeks together, wallet rows in ascending user id
   const rows = (
     await c.query<Entitlement>(
-      `SELECT * FROM reward_entitlements WHERE league_id = $1 AND logical_id = ANY($2) AND disclosed ORDER BY user_id, logical_id`,
+      `SELECT * FROM reward_entitlements e WHERE league_id = $1 AND disclosed AND (logical_id = ANY($2)
+         OR EXISTS (SELECT 1 FROM reward_entitlements t WHERE t.league_id = e.league_id AND t.logical_id = ANY($2) AND t.kind = 'fantasy_weekly' AND e.kind = 'fantasy_weekly'
+                     AND t.user_id = e.user_id AND t.season = e.season AND t.block_first = e.block_first))
+       ORDER BY user_id, season, block_first, logical_id FOR UPDATE`,
       [ev.leagueId, [...touched]],
     )
   ).rows;
+  const rewards = new Map<string, Entitlement[]>();
+  for (const r of rows) {
+    const id = r.kind === "fantasy_weekly" ? `${ev.leagueId}:${r.season}:b${r.block_first}:${r.user_id}` : r.logical_id;
+    rewards.set(id, [...(rewards.get(id) ?? []), r]);
+  }
   let posted = 0;
   let lastUser = "";
-  for (const r of rows) {
-    const w = { leagueId: ev.leagueId, userId: r.user_id };
-    const key = applicationKey(r.logical_id, r.last_revision);
+  for (const [id, parts] of rewards) {
+    const first = parts[0]!;
+    const w = { leagueId: ev.leagueId, userId: first.user_id };
+    const revision = parts.reduce((a, r) => a + r.last_revision, 0);
+    const key = applicationKey(id, revision);
     const done = await c.query(`SELECT 1 FROM reward_applications WHERE league_id = $1 AND key = $2`, [ev.leagueId, key]);
     if (done.rowCount) continue;
-    const delta = Number(r.pending_amount) - Number(r.recognised);
+    const delta = parts.reduce((a, r) => a + Number(r.pending_amount) - Number(r.recognised), 0);
+    const paidBefore = parts.some((r) => r.posted);
     let outcome: "posted" | "unchanged" = "unchanged";
     if (delta !== 0) {
       // a wallet is opened (and locked) only for a real posting: a zero entitlement never creates an account
-      if (r.user_id !== lastUser) {
+      if (first.user_id !== lastUser) {
         await ensureAccount(c, w);
         await lockAccount(c, w);
-        lastUser = r.user_id;
+        lastUser = first.user_id;
       }
-      const ref: [string, string] = ["reward", r.logical_id];
-      if (!r.posted && delta > 0) await grant(c, w, { amount: delta, key, kind: r.kind, ref });
-      else await correct(c, w, { delta, key, rewardKey: r.logical_id, ref, meta: { rule: r.rule_version, formula: r.formula_version, competitionSize: r.competition_size, competitionFormat: r.competition_format, revision: r.last_revision } });
+      const ref: [string, string] = ["reward", id];
+      if (!paidBefore && delta > 0) await grant(c, w, { amount: delta, key, kind: first.kind, ref });
+      else await correct(c, w, { delta, key, rewardKey: id, ref, meta: { rule: first.rule_version, formula: first.formula_version, competitionSize: first.competition_size, competitionFormat: first.competition_format, revision } });
       outcome = "posted";
       posted++;
     }
-    await c.query(`UPDATE reward_entitlements SET recognised = pending_amount, posted = posted OR $3 WHERE league_id = $1 AND logical_id = $2`, [ev.leagueId, r.logical_id, outcome === "posted"]);
-    await c.query(`INSERT INTO reward_applications (league_id, key, logical_id, revision, outcome, delta) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [ev.leagueId, key, r.logical_id, r.last_revision, outcome, delta]);
+    await c.query(`UPDATE reward_entitlements SET recognised = pending_amount, posted = posted OR $3 WHERE league_id = $1 AND logical_id = ANY($2)`, [ev.leagueId, parts.map((r) => r.logical_id), outcome === "posted"]);
+    await c.query(`INSERT INTO reward_applications (league_id, key, logical_id, revision, outcome, delta) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [ev.leagueId, key, id, revision, outcome, delta]);
   }
   return posted;
 }

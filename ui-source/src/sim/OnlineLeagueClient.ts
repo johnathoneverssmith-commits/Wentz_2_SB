@@ -18,6 +18,7 @@
  * moved on since, and the client is told to reload rather than silently
  * clobbering somebody.
  */
+import { sendOnce } from "@/state/pending";
 import { type Playing, type PlayingAnswer, untilPlayed } from "@/state/playing";
 import type { ContractOffer, GameBroadcast, LeagueConfig, LeagueState, Position } from "@/domain";
 import type { DeadlineMove } from "@/state/tradeDeadline";
@@ -197,7 +198,7 @@ export interface BettingBoard {
   /** what is still unclaimed on the fixed board, the same list for every participant */
   offerings: BettingOffering[];
   /** the book is still replaying this block's games; absent from an older server */
-  preparing?: { done: number; total: number } | null;
+  preparing?: { done: number; total: number; waiting?: boolean } | null;
   games: { game: string; week: number; home: string; away: string; markets: BettingMarket[] }[];
   futures: { division: (BettingMarket & { team: string; division: string })[]; champion: (BettingMarket & { team: string; division: string })[] } | null;
   excludedTeams: { team: string; reason: string }[];
@@ -234,7 +235,7 @@ export interface ShopView {
 /** `on`: the league's own switch. `available`: this server can run it now. `fixed`: why the switch can't move, or null. */
 export interface SideGamesView {
   isCommissioner: boolean;
-  fantasy: { on: boolean; available: boolean; status: "enrollment" | "drafting" | "active" | "closed" | null; fixed: string | null };
+  fantasy: { on: boolean; available: boolean; status: "enrollment" | "drafting" | "active" | "closed" | null; again?: boolean; fixed: string | null };
   betting: { on: boolean; available: boolean; why: string | null; page: boolean; fixed: string | null };
   /** absent from a server older than the shop */
   fortune?: { on: boolean; available: boolean; page: boolean; fixed: string | null };
@@ -245,7 +246,13 @@ export class OnlineUnansweredError extends Error {}
 export class OnlineLeagueClient {
   constructor(private readonly baseUrl = import.meta.env.VITE_LEAGUE_API ?? "http://localhost:8788") {}
 
-  private async call<T>(path: string, body?: unknown): Promise<T> {
+  private call<T>(path: string, body?: unknown): Promise<T> {
+    if (body === undefined) return this.send<T>(path);
+    // a second click on a press still out joins it
+    return sendOnce(`${this.baseUrl}${path}`, JSON.stringify(body), () => this.send<T>(path, body));
+  }
+
+  private async send<T>(path: string, body?: unknown): Promise<T> {
     const controller = new AbortController();
     const timeout = setTimeout(
       () => controller.abort(),

@@ -695,7 +695,9 @@ export function rolloverRandomEvents(state: LeagueState): void {
 export function checkpointRevealedFor(state: LeagueState, _gmId: string, season: number, checkpoint: EventCheckpoint, reveal: (phase: "PRE" | "REG") => number): boolean {
   if (season < state.season) return true;
   const shape = seasonShape(state);
-  if (checkpoint === "preseason") return reveal("PRE") >= shape.preseasonWeeks;
+  // the preseason's games, and every GM's marker for them, are wiped on the way into the regular season (`preseasonWipe.ts`), so
+  // a GM who has watched a regular-season week is past that block too; without this they would stay hidden all season
+  if (checkpoint === "preseason") return reveal("PRE") >= shape.preseasonWeeks || reveal("REG") >= 1;
   if (checkpoint === "deadline") return reveal("REG") >= shape.deadlineWeek;
   return reveal("REG") >= shape.regularSeasonWeeks;
 }

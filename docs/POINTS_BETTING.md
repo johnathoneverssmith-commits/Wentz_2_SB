@@ -86,6 +86,10 @@ is left in place for season futures and behind `BETTING_BOOK=linear`.
 * **What is offered.** Moneylines between 30% and 70%; spreads and totals at half-point lines set near 25, 29, 50, 71 and 75%; parlays
   of two of those from different games. A bet request may name a listed line. Only the window's first week is on the board.
 * **Settings** (`BETTING_CONFIG.book`, none owner-approved): 400 replays, 10% margin, a board offering within 9.5 points of its tier.
+* **Unwatched results.** A block's injuries are written to the players the moment it is simulated, and a preseason's carry into the
+  season, so the book neither replays nor quotes until every human GM has watched every game already played and can see every
+  checkpoint's events (`waitingOnViewers`). Waiting, not pricing without them: a GM who has watched would otherwise hold an edge.
+  Accuracy is unchanged, but betting opens only in a block where everyone watches before the league advances.
 * **When it runs.** In the background, one replay at a time in the simulation worker while that worker is idle, saved after each
   (`betting_books`), so a restart carries on. A press waits for at most one replay. Until the replays are done there is **no draft and no
   allowance, and the league does not wait**: a league that advances first has no betting that block.
@@ -130,6 +134,10 @@ Refused rather than multiplied: two legs on one game, any future in a parlay.
   against it). Every parlay leg is validated.
 * Events: buying an event for or against team T records `betting_team_exclusions` (season-scoped, never deleted) and T
   becomes ineligible for that participant's new bets, every leg, every future.
+* Fortune shop, own team (owner: block own-team bets): a Boost or Protect buyer cannot bet on anything that depends on their
+  own team in the block the purchase's roll lands in (preseason roll: the first block; deadline roll: the block after the
+  deadline; a two-roll Boost: both). The purchase is refused while an open bet depends on their team there, or a season
+  future on it. A refunded purchase bars nothing.
 * Reverse order: an accepted unsettled bet whose `affects` set contains an affected team blocks the purchase
   (`assertNoDependentOpenBets`). The bet is never canceled to make room. Wired into the existing Hooded Figure purchase
   (`actions.ts`), in the same transaction.
@@ -150,6 +158,12 @@ One order everywhere: **league row** (advancement and league actions only) -> **
 * **The advancement closes the window.** `withLeague` calls `closeMarketsForJobs` under the league row, before the
   simulation and before commit; it UPDATEs `betting_market_locks.status` to `closed` and holds that row to commit. The job
   list is its only input. A bet is accepted before the checkpoint or refused after it, in every interleaving.
+* **While a block is being played** week by week (#166), that transaction has been rolled back, so quotes, placements and passes
+  are refused for as long as `block_runs` says the block is being played.
+* **Betting starts only at a preseason.** A block played while betting could not be (server switch, league switch or no market),
+  in a season with no betting draft yet, marks the season (`nobet:<season>` in `betting_market_locks`). A switch turned off
+  part-way through a season that has drafts leaves no mark, so betting resumes when it is turned back on. A league that was
+  already mid-season when this arrived is marked at its next block.
 * **An event purchase takes the buyer's wallet row first** (`assertNoDependentOpenBets`), then checks open bets, then records
   the exclusion. Bet-first and purchase-first both end with exactly one of them standing.
 * **Preparation (#155).** Betting writes only its own tables, fires no league-commit event, and never reads or changes a
@@ -327,7 +341,10 @@ the reward rules; agreeing the interface changes nothing.
 - **No back pay:** the first time a league is seen with rewards on, its current season is written to `reward_floors` and never moved; events of
   earlier seasons are passed over. Turning rewards on mid-season therefore pays that whole season, including weeks already played. Turning them
   off and on again later keeps the first floor (delete the league's row to reset it, before turning them on).
-- **Unset lineups are paid (owner-approved, 2026-12-30).** A GM who set no lineup still earns that week's pay (result and top score): the
+- **One payment per game block (owner-approved, 2026-12-30: "Add weekly results").** A block pays each GM once, the sum of its weeks'
+  results at the amounts above, so the season total is unchanged. Entitlements are still recorded per week; `block_first` (a new column on
+  `reward_entitlements`) groups them. A later correction of a week posts the block's difference once.
+- **Unset lineups are paid (owner-approved, 2026-12-30).** A GM who set no lineup still earns those weeks' results (and top scores): the
   carried-over or default lineup counts (rule `fantasy-playtest-v2`). `FANTASY_REWARDS_PAY_UNSET_LINEUP=0` withholds it unless the owner
   submitted that block's lineup or switched autopilot on themselves (rule `fantasy-playtest-v2-set-lineup`). The rule is pinned per reward,
   so a correction uses the rule it was first computed under. Placement is unaffected. Lineups are one per game block, never weekly.

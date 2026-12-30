@@ -325,6 +325,8 @@ CREATE TABLE IF NOT EXISTS reward_entitlements (
   disclosed      BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (league_id, logical_id)
 );
+-- the block a weekly reward belongs to (learned at its disclosure): a block's weeks are paid as ONE posting
+ALTER TABLE reward_entitlements ADD COLUMN IF NOT EXISTS block_first INTEGER;
 -- One row per reward key `reward:<logical id>:r<revision>` ever applied or refused: the idempotency record (a stale revision is a zero entry).
 CREATE TABLE IF NOT EXISTS reward_applications (
   league_id  TEXT NOT NULL,
