@@ -414,6 +414,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "Nothing when you buy: your purchase stays sealed, and the die you watch never shows a result. The roll is drawn when the league moves on, and once you have watched up to it you see what happened and who tilted it.",
           "A Jinx buyer can't bet on anything that depends on that team for the rest of the season, and can't jinx a team while holding an open bet on it.",
+          "A Boost or Protect buyer can't bet on their own team for the block the purchase lands in (weeks starting the season for the preseason roll, the block after the trade deadline for the deadline roll; a two-roll Boost, both), and can't buy one while an open bet on their team in that block, or a season-long one, is waiting.",
         ],
       },
     ],
@@ -456,7 +457,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "Your own team, and jinxes you buy",
         body: [
           "You can back your own team to win a game, its division or the title, never bet against it. Spreads and totals on its games, its opponent, a division rival, or another team to win the title are all refused.",
-          "If you jinx a team in the fortune shop, you can't bet on anything that depends on that team for the rest of the season, and you can't jinx one while an open bet of yours depends on it. Open bets are never canceled to make room.",
+          "If you jinx a team in the fortune shop, you can't bet on anything that depends on that team for the rest of the season, and you can't jinx one while an open bet of yours depends on it. If you buy a Boost or Protect for your own team, you can't bet on it for the block that purchase lands in. Open bets are never canceled to make room.",
         ],
       },
       {

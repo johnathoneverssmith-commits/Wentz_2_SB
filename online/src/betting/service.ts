@@ -265,10 +265,24 @@ function assertMarketsOpen(reqs: readonly LegRequest[]): void {
   for (const k of need) if (!on.has(k)) throw new Refusal(`${k === "future" ? "Season futures aren't" : k === "parlay" ? "Parlays aren't" : `The ${k} market isn't`} available yet.`, "market_off");
 }
 
-async function exclusionsOf(c: pg.PoolClient | typeof pool, leagueId: string, season: number, userId: string): Promise<Map<string, string>> {
-  const r = await c.query<{ team_code: string; relation: string }>(`SELECT team_code, relation FROM betting_team_exclusions WHERE league_id = $1 AND season = $2 AND user_id = $3`, [leagueId, season, userId]);
+/**
+ * Teams this participant may not newly bet on in the window as it stands: for the season, one they jinxed; for one block, the one
+ * they bought a Boost or Protect for, where the roll it was bought for lands (preseason: the first block; deadline: the block after it).
+ */
+async function exclusionsOf(c: pg.PoolClient | typeof pool, leagueId: string, s: LeagueState, userId: string): Promise<Map<string, string>> {
+  const r = await c.query<{ team_code: string; relation: string }>(`SELECT team_code, relation FROM betting_team_exclusions WHERE league_id = $1 AND season = $2 AND user_id = $3`, [leagueId, s.season, userId]);
+  const verbs = new Map<string, string>();
+  for (const row of r.rows) verbs.set(row.team_code, verbs.has(row.team_code) ? "bought events for and against" : `bought an event ${row.relation}`);
   const m = new Map<string, string>();
-  for (const row of r.rows) m.set(row.team_code, m.has(row.team_code) ? "bought events for and against" : `bought an event ${row.relation}`);
+  for (const [t, verb] of verbs) m.set(t, `You can't bet on anything that depends on ${t} this season, because you ${verb} ${t}.`);
+  const first = windowOf(s)?.firstWeek;
+  const win = first === 1 ? "preseason" : first === seasonShape(s).deadlineWeek + 1 ? "deadline" : null;
+  if (!win) return m;
+  const own = await c.query<{ target_team: string }>(
+    `SELECT DISTINCT target_team FROM fortune_purchases WHERE league_id = $1 AND season = $2 AND user_id = $3 AND win = $4 AND kind IN ('boost','protect') AND status <> 'refunded'`,
+    [leagueId, s.season, userId, win],
+  );
+  for (const { target_team: t } of own.rows) if (!m.has(t)) m.set(t, `You can't bet on anything that depends on ${t} in this block, because you bought a Boost or Protect for ${t}.`);
   return m;
 }
 
@@ -580,7 +594,7 @@ export async function quoteBet(leagueId: string, userId: string, body: { legs?: 
     }
     const reqs = offering ? offering.reqs : cleanRequests(body.legs);
     const stake = checkStake(body.stake);
-    const excluded = await exclusionsOf(pool, leagueId, s.season, userId);
+    const excluded = await exclusionsOf(pool, leagueId, s, userId);
     const slip = priceSlip(leagueId, s, reqs, stake, await currentBook(leagueId, s));
     checkSlip(slip, seat, excluded);
     const { terms, type, window } = slip;
@@ -700,7 +714,7 @@ export async function placeBet(leagueId: string, userId: string, body: { token?:
         await c.query("COMMIT");
         return { bet: betView(prior.rows[0], s.season), balance: replayBalance, replay: true };
       }
-      const excluded = await exclusionsOf(c, leagueId, s.season, userId);
+      const excluded = await exclusionsOf(c, leagueId, s, userId);
       checkSlip(slip, seat, excluded);
       // THE DRAFT: it must be this user's turn, at the version they were shown, and every offering the slip names must still be
       // unclaimed. All of it is judged under the draft row's lock, in this transaction, so a refusal leaves the board, the turn
@@ -812,7 +826,7 @@ export async function board(leagueId: string, userId: string) {
   const win = windowOf(s);
   const locked = win ? await isLocked(pool, leagueId, [win.lockKey]) : true;
   const open = !!win && !locked && activation.ok;
-  const excluded = await exclusionsOf(pool, leagueId, s.season, userId);
+  const excluded = await exclusionsOf(pool, leagueId, s, userId);
   const input = pricingInputOf(leagueId, s);
   const ctx = { ownTeam: seat.teamCode, excluded, teams: input.teams };
   const book = await currentBook(leagueId, s);
@@ -997,7 +1011,7 @@ export async function board(leagueId: string, userId: string) {
             : "No markets are open at this stage. They open for the next block of games after the previous checkpoint.",
       games,
       futures,
-      excludedTeams: [...excluded.entries()].map(([team, reason]) => ({ team, reason: `You ${reason} ${team} this season.` })),
+      excludedTeams: [...excluded.entries()].map(([team, reason]) => ({ team, reason })),
       bets: bets.rows.map((b) => betView(b, s.season)),
       settlement: settlementRules,
     };
@@ -1292,6 +1306,23 @@ export async function recordEventPurchaseExclusion(c: pg.PoolClient, input: { le
       `INSERT INTO betting_team_exclusions (league_id, season, user_id, team_code, relation, source_ref) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
       [input.leagueId, input.season, input.userId, t.team, t.relation, input.sourceRef],
     );
+  }
+}
+
+/**
+ * Fortune shop, own team: a Boost or Protect is refused while an open bet of the buyer's depends on that team in a block it would
+ * land in. `afterDeadline` names those blocks: false for the preseason roll's, true for the deadline roll's. A season future spans both.
+ * Same lock as `assertNoDependentOpenBets`, so it serialises with placement the same way.
+ */
+export async function assertNoOpenBetsOnOwnBlock(c: pg.PoolClient, leagueId: string, userId: string, team: string, season: number, afterDeadline: readonly boolean[], deadlineWeek: number): Promise<void> {
+  const has = await c.query(`SELECT 1 FROM points_accounts WHERE league_id = $1 AND user_id = $2 FOR UPDATE`, [leagueId, userId]);
+  if (!has.rowCount) {
+    if (!bettingEnabled()) return;
+    await wallet.lockAccount(c, W(leagueId, userId));
+  }
+  const r = await c.query<{ legs: Leg[] }>(`SELECT legs FROM bets WHERE league_id = $1 AND user_id = $2 AND status = 'open' AND season = $3 AND $4 = ANY(affects)`, [leagueId, userId, season, team]);
+  if (r.rows.some((x) => x.legs.some((l) => !l.game || afterDeadline.includes(l.game.week > deadlineWeek)))) {
+    throw new ActionError("You have an open bet on your own team in the block this would land in. Wait for it to settle before buying.", 409);
   }
 }
 

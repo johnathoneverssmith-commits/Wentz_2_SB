@@ -134,6 +134,10 @@ Refused rather than multiplied: two legs on one game, any future in a parlay.
   against it). Every parlay leg is validated.
 * Events: buying an event for or against team T records `betting_team_exclusions` (season-scoped, never deleted) and T
   becomes ineligible for that participant's new bets, every leg, every future.
+* Fortune shop, own team (owner: block own-team bets): a Boost or Protect buyer cannot bet on anything that depends on their
+  own team in the block the purchase's roll lands in (preseason roll: the first block; deadline roll: the block after the
+  deadline; a two-roll Boost: both). The purchase is refused while an open bet depends on their team there, or a season
+  future on it. A refunded purchase bars nothing.
 * Reverse order: an accepted unsettled bet whose `affects` set contains an affected team blocks the purchase
   (`assertNoDependentOpenBets`). The bet is never canceled to make room. Wired into the existing Hooded Figure purchase
   (`actions.ts`), in the same transaction.
