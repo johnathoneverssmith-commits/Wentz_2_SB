@@ -90,6 +90,9 @@ playtest; merging #173/#174/#175; shop ladder (C's F1); shop vs random events; u
 **Pending, do not start yet (owner, via Agent B):** a final-build test at the hosting limit (0.1 CPU / 512 MB, heap 256,
 full pool), once the merges for the playthrough have settled. Live at 19:30Z: `9cb5ce3e` (#173, #174, #175).
 
+**2026-12-30 21:28Z betting (Agent C):** main setting, 48 fresh leagues: moneyline, spread, total, parlay clear tests
+2/4/5/6. Not a bar pass yet: other talent settings, later window and test 3 pending. Markets stay off.
+
 **Agent C's final verdict** (`docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`, `c3c1c9fb`), build
 `9cb15f63` = master + #169 `eca5accf` + #166 `86cdbcad` + #167 `eccbcab4`: three-GM fantasy and football with betting off
 **conditionally ready**; betting **blocked**; rewards **blocked**. CI passed on that build.
