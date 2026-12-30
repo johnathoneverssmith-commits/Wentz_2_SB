@@ -26,8 +26,8 @@ for (const [ti, team] of TEAMS.entries()) {
     for (let i = 0; i < GAMES; i++) {
       const opp = TEAMS[(ti + 1 + (i % 31)) % 32]!;
       const home = i % 2 === 0;
-      const g = simulateGame(1000 + ti * 10000 + i, home ? team : opp, home ? opp : team, { homeRoster: home ? r : roster(opp), awayRoster: home ? roster(opp) : r, talentScale: scale }) as { homeScore: number; awayScore: number };
-      const d = home ? g.homeScore - g.awayScore : g.awayScore - g.homeScore;
+      const g = simulateGame(1000 + ti * 10000 + i, home ? team : opp, home ? opp : team, { homeRoster: home ? r : roster(opp), awayRoster: home ? roster(opp) : r, talentScale: scale }) as unknown as { score: [number, number]; teams: [string, string] };
+      const d = home ? g.score[0] - g.score[1] : g.score[1] - g.score[0];
       m += d; w += d > 0 ? 1 : d === 0 ? 0.5 : 0;
     }
     (out[name] ??= { win: [], margin: [] }).win.push(w / GAMES);
