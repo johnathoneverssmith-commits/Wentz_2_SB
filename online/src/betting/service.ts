@@ -77,7 +77,7 @@ function pricingInputOf(leagueId: string, s: LeagueState): PricingInput {
     season: s.season,
     players: Object.values(s.players)
       .filter((p) => !p.retired && !p.free_agent)
-      .map((p) => ({ position: p.position, overall: p.overall, nfl_team: p.nfl_team })),
+      .map((p) => ({ id: p.id, position: p.position, overall: p.overall, nfl_team: p.nfl_team, attributes: p.attributes })),
     schedule: s.schedule.filter((g) => g.phase === "REG").map((g) => ({ week: g.week, homeTeam: g.homeTeam, awayTeam: g.awayTeam })),
     teams: teamMapOf(s),
     talentScale: talentScaleOf(s.config),

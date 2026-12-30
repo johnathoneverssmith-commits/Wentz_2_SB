@@ -31,12 +31,39 @@ when the cap applies. A bet is quoted with stake, odds, total return, net profit
 
 ### Pricing
 
-Inputs: public rosters (position, overall), the schedule, divisions, the league's talent scale. Never: `state.games`,
-injuries, depth charts, plans, seeds, reveal markers, or whether anything was prepared. `PricingInput` has no such
-fields. Team strength is a position-weighted roster score standardised to a 5-point league spread; margin sd 13.2,
-total sd 13.4, mean total 40.9, no home edge (the engine measures none). Futures: 2,000 season simulations with a private
-generator seeded from league + ratings, so the same inputs print the same price (no rerolls) and the live simulation's
-stream is never touched. Hold 4.5% games, 15% futures. **Not calibrated against the engine**; that study is open.
+Inputs: public rosters (position, overall, attributes), the schedule, divisions, the league's talent scale and the engine's reference
+pool. Never: `state.games`, injuries, depth charts, plans, staff, seeds, reveal markers, or whether anything was prepared. `PricingInput`
+has no such fields. A matchup is priced from the engine's own roster shifts on the default depth charts (`betting/matchup.ts`: rating
+families, team strength, synergy, the blitz matchup), mapped to each side's expected points by a linear fit to replays
+(`PRICING.model`), so the price follows the reference pool and talent setting. Margin sd 12.0, total sd 12.2. Futures: 2,000 season
+simulations with a private generator seeded from league + prices, so the same inputs print the same price (no rerolls) and the live
+simulation's stream is never touched. Hold 4.5% games, 15% futures.
+
+**Calibration** (`analysis/economy/betting-fit`): fit on seeds 8101-8108, 8201-8204, 8401-8404 and scored on held-out seeds 9xxx.
+Re-run it after an engine change that moves scoring or what ratings are worth. **Every market is still off**, and a calibrated average
+is not a safe book: the measured results are below.
+
+### Measured calibration (held-out seeds; before -> after)
+
+Before is the previous position-weighted model. Each league's opening window was replayed 200 times (futures: 100). "Error" is the mean
+absolute gap between the quoted chance and the replayed frequency (replay noise alone is about 3 points). "Best 3" is the return of the
+three offerings a player would pick after simulating the block himself (picked on half the replays, valued on the other half).
+
+| world (leagues) | total points bias | every over | every under | every underdog | moneyline / spread / total error | best 3, moneyline / spread / total |
+|---|---|---|---|---|---|---|
+| full pool, amplified (8) | +6.1 -> 0.0 | +28% -> -8% | -37% -> -1% | +13% -> -11% | 10/13/18 -> 7/8/8 | +94/+54/+65% -> +22/+36/+30% |
+| full pool, realistic (4) | +4.4 -> -0.1 | +18% -> -8% | -27% -> -1% | +5% -> -5% | 8/9/13 -> 6/6/7 | +67/+40/+52% -> +38/+20/+30% |
+| 8-player reference (4) | +2.0 -> +0.1 | +9% -> -7% | -18% -> -2% | +56% -> -3% | 12/14/21 -> 5/5/8 | +426/+70/+67% -> +22/+17/+33% |
+| second window (3) | +6.6 -> +0.1 | +32% -> -7% | -40% -> -2% | +16% -> -14% | 10/14/19 -> 6/7/7 | +164/+59/+65% -> +23/+24/+27% |
+| weaker pool, not fitted (4) | +7.1 -> +0.6 | +34% -> -4% | -43% -> -5% | +17% -> -10% | 11/14/20 -> 8/10/8 | +136/+58/+72% -> +52/+41/+25% |
+| extreme talent, not fitted (3) | +6.7 -> -0.3 | +32% -> -11% | -41% -> +2% | +39% -> -11% | 13/18/21 -> 7/9/11 | +344/+74/+74% -> +34/+37/+50% |
+
+- Blind rules now lose in every world but one ("every under" at extreme talent, +2% [1, 4]).
+- **Every market still fails a "no informed edge" test**: a player who simulates the games himself can still pick winners (best 3 above).
+  A rosters-only price cannot close this at a 4.5% hold.
+- Parlays return -15% to +7% on every offering (positive at extreme talent and in the second window).
+- Division futures: error 7 points (before 10); every offering -18% (before -4%). Champion futures: error 1.4; every offering -46%.
+- Quoted chances still favour long shots a little, so underdogs are the worse buy.
 
 ### Correlation
 
@@ -253,8 +280,10 @@ the reward rules; agreeing the interface changes nothing.
 `betting-small-league-board.test.ts` (real pricing, four seated GMs, the real two-games-a-week schedule): the first window (weeks 1-4) fills the
 fixed 3N board with 12 selections, four per tier, no repeat, each of the four GMs able to take at least three. Futures are priced for the 32-team
 league only, and a parlay is only built from selections every participant may take (the own-team rule leaves none on a four-GM board), so this
-board is singles: the tier chances land at 71-80 / 49-51 / 18-27 against the 75 / 50 / 25 targets, reported as the model priced them. The closest
-selections are used; no probability is invented. The first window sells only the first block (weeks 1-4), not up to the deadline.
+board is singles. The tiers are filled with the closest selections there are; no probability is invented. With the calibrated prices four
+closely matched rosters have nothing far from one in two: the measured board lands at 51-54 / 49-50 / 43-47 against the 75 / 50 / 25 targets
+(before calibration it read 71-80 / 49-51 / 18-27, on prices replays did not bear out). The proposed small-format parlay exception needs a
+likely leg, so it adds nothing between evenly matched teams. The first window sells only the first block (weeks 1-4), not up to the deadline.
 
 
 ## Joint regression, equal-area placement and the small-format parlay proposal (playtest only; everything stays OFF)
