@@ -8,7 +8,7 @@ import type { LeagueState } from "@/domain";
 
 import { setExclusivityForTest } from "../src/betting/draft.js";
 import { setPrerequisitesForTest } from "../src/betting/prerequisites.js";
-import { LEAGUE_OFF, NO_MARKETS, SHORT_BOARD, board, passDraftTurn, placeBet, quoteBet } from "../src/betting/service.js";
+import { BEING_PLAYED, LEAGUE_OFF, MISSED_SEASON, NO_MARKETS, SHORT_BOARD, board, passDraftTurn, placeBet, quoteBet } from "../src/betting/service.js";
 import { pool, readLeague, withLeague } from "../src/db.js";
 import { setAllowanceForTest } from "../src/economy/config.js";
 import { enroll, fantasyView, humanPick, settleDraft, startDraft, submitLineup } from "../src/fantasy/store.js";
@@ -157,6 +157,40 @@ describe("the default, and saying no to it", () => {
       expect([await count("betting_drafts", l.id), allowance]).toEqual(on ? [1, 3] : [0, 0]);
 
     }
+  });
+});
+
+describe("betting starts only at a preseason, and is shut while a block plays", () => {
+  maybe("a season played without betting stays without it; a switch turned back on mid-season changes nothing", async () => {
+    const l = await league();
+    await toPreseason(l.id);
+    delete process.env.BETTING_ENABLED;
+    try {
+      expect((await force(l)).moved).toBe(true); // week 1 onwards is played with betting off
+    } finally {
+      process.env.BETTING_ENABLED = "1";
+    }
+    expect(await board(l.id, U[1]!)).toMatchObject({ closedReason: MISSED_SEASON, draft: null, offerings: [] });
+    await expect(passDraftTurn(l.id, U[1]!, { turn: 0 })).rejects.toThrow(MISSED_SEASON);
+    expect(await untouched(l.id)).toMatchObject({ drafts: 0, ledger: 0, accounts: 0 }); // (fantasy opens by default)
+    // the next season is a new one
+    await mutate(l.id, (s) => void (s.season += 1));
+    await toPreseason(l.id);
+    expect((await board(l.id, U[1]!)).draft).not.toBeNull();
+  });
+
+  maybe("nothing is quoted or passed while the block is being played", async () => {
+    const l = await league();
+    await toPreseason(l.id);
+    const b = await board(l.id, U[0]!);
+    const onClock = b.draft!.onTheClock!.user;
+    await pool.query(`INSERT INTO block_runs (league_id, fingerprint, total, sealed_until) VALUES ($1, 'x', 4, now() + interval '60 seconds')`, [l.id]);
+    expect(await board(l.id, onClock)).toMatchObject({ closedReason: BEING_PLAYED, offerings: [] });
+    await expect(passDraftTurn(l.id, onClock, { turn: b.draft!.turn })).rejects.toThrow(BEING_PLAYED);
+    await expect(quoteBet(l.id, onClock, { offering: b.offerings[0]!.id, stake: 10 })).rejects.toThrow(BEING_PLAYED);
+    expect((await sideGamesView(l.id, U[0]!)).betting.fixed).toContain("being played");
+    await pool.query(`DELETE FROM block_runs WHERE league_id = $1`, [l.id]);
+    await passDraftTurn(l.id, onClock, { turn: b.draft!.turn });
   });
 });
 

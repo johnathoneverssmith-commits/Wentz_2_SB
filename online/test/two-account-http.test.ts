@@ -356,12 +356,13 @@ function suite() {
         const who = byTeam(clock);
 
         if (!hiredFirst) {
-          // two identical clicks at once from the person on the clock: one hire, one refusal
+          // two identical clicks at once from the person on the clock: one press (coalesce.ts), one hire, both told the same
           const coach = hireable(s, clock, true);
           const before = h.moves.length;
           const out = await Promise.all([hire(who, coach.id, token), hire(who, coach.id, token)]);
-          expect(out.filter((r) => r.status === 200)).toHaveLength(1);
-          expect(out.find((r) => r.status !== 200)!.status).toBeGreaterThanOrEqual(400);
+          expect(out.map((r) => r.status)).toEqual([200, 200]);
+          // and the same click again, after the answer, is refused: its turn is over
+          expect((await hire(who, coach.id, token)).status).toBeGreaterThanOrEqual(400);
           const after = await stored();
           expect(after.coaches[coach.id]!.team).toBe(clock);
           expect(after.coachingMarket!.hiring!.moves.slice(before).filter((m) => m.team === clock && m.kind === "hire")).toHaveLength(1);

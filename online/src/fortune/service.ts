@@ -17,11 +17,12 @@ import { seasonShape } from "@/state/leagueFormat.ts";
 import { checkpointRevealedFor, checkpointRolled, eventFrequencyOf, figureHitThisSeason } from "@/state/randomEvents.ts";
 import { revealedWeek } from "@/state/reveal.ts";
 
+import { blockBeingPlayed } from "../betting/close.js";
 import { assertNoDependentOpenBets, assertNoOpenBetsOnOwnBlock, recordEventPurchaseExclusion } from "../betting/service.js";
 import { ActionError, pool, readLeague } from "../db.js";
 import * as wallet from "../economy/ledger.js";
 import { get, post, requireUser } from "../http.js";
-import { fortuneEnabled, fortuneSwitch, gamesBeingPlayed, spendKey } from "./store.js";
+import { fortuneEnabled, fortuneSwitch, spendKey } from "./store.js";
 
 /** The window a purchase would be for, or null when the shop is closed. */
 export function windowFor(state: LeagueState): FortuneWindow | null {
@@ -90,7 +91,7 @@ export async function buy(leagueId: string, userId: string, body: BuyRequest): P
     if (state.pause) throw new ActionError("The commissioner has paused this league, so nothing was bought.", 423);
     const win = windowFor(state);
     if (!win || (body.window !== undefined && body.window !== win)) throw new ActionError("That fortune roll is closed, so nothing was bought.", 409);
-    if (await gamesBeingPlayed(c, leagueId)) throw new ActionError("The games are being played right now, so nothing was bought. Try again when they finish.", 423);
+    if (await blockBeingPlayed(c, leagueId)) throw new ActionError("The games are being played right now, so nothing was bought. Try again when they finish.", 423);
     if (!state.teams[target]) throw new ActionError("No such team in this league.", 400);
     if ((kind === "boost" || kind === "protect") && target !== me.teamCode) throw new ActionError("That one is only for your own team.", 400);
     if (kind === "jinx" && target === me.teamCode) throw new ActionError("You can't jinx your own team.", 400);

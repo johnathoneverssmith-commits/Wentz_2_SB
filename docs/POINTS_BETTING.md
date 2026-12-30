@@ -158,6 +158,12 @@ One order everywhere: **league row** (advancement and league actions only) -> **
 * **The advancement closes the window.** `withLeague` calls `closeMarketsForJobs` under the league row, before the
   simulation and before commit; it UPDATEs `betting_market_locks.status` to `closed` and holds that row to commit. The job
   list is its only input. A bet is accepted before the checkpoint or refused after it, in every interleaving.
+* **While a block is being played** week by week (#166), that transaction has been rolled back, so quotes, placements and passes
+  are refused for as long as `block_runs` says the block is being played.
+* **Betting starts only at a preseason.** A block played while betting could not be (server switch, league switch or no market),
+  in a season with no betting draft yet, marks the season (`nobet:<season>` in `betting_market_locks`). A switch turned off
+  part-way through a season that has drafts leaves no mark, so betting resumes when it is turned back on. A league that was
+  already mid-season when this arrived is marked at its next block.
 * **An event purchase takes the buyer's wallet row first** (`assertNoDependentOpenBets`), then checks open bets, then records
   the exclusion. Bet-first and purchase-first both end with exactly one of them standing.
 * **Preparation (#155).** Betting writes only its own tables, fires no league-commit event, and never reads or changes a
