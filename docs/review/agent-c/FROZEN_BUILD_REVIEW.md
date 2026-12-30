@@ -30,6 +30,23 @@ training leagues). One look: the counts are fixed and will not be extended. Scor
 (server's own pricing code) and my `analyze.mjs --bar`. Arm 3 measures accuracy only: C-SB1 stands whatever it shows.
 Division and champion are not priced by the book, so they stay off.
 
-## Still to review
+## Shop tilt (9c41fc2e)
 
-Shop tilt (9c41fc2e) and weekly pay without a lineup (512cb829).
+Read against SHOP_SPEC_SMALLEST.md revision 3. The ladder, Protect prices, 25-75% limits, untilted owner and fan events,
+the no-event refund, and the refusal with events Off or the simplified simulator all match. My two zero-chance cases are
+closed. With nothing bought, `rollCheckpointEvents` gets no tilt. The no-event refund is still not an owner ruling.
+
+**C-SB2 (Medium, needs a decision): a Boost or Protect buyer can bet their own team at odds that ignore it.** The book
+replays events without purchases, a buyer may back their own team to win, and only a Jinx records a betting bar (as
+before this change). Boost now tilts the events that the games are played with, so the price is too generous to the
+buyer by an amount I have not measured. Options: bar the buyer's own-team bets for the block their purchase lands in
+(my recommendation), or the owner accepts it (points only).
+
+## Weekly pay without a lineup (512cb829)
+
+No finding. Matches the owner's approval, the old behaviour is one environment switch away, rewards stay off.
+
+## Checks run for these two (local, in a worktree at c918fd3b)
+
+Online `fortune-shop` and `fantasy-rewards*`: 34 passed. UI `fortune` and `randomEvents` tests: 62 passed. No typecheck,
+no full suites, no CI.
