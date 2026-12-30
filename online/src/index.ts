@@ -125,6 +125,8 @@ import { fantasyEnabled } from "./sideGames.js";
 import { isPushService, vapidKeys } from "./push.js";
 import { startRewardsRunner } from "./economy/rewardsRunner.js";
 import { startBookRunner } from "./betting/book.js";
+import { bettingEnabled } from "./betting/config.js";
+import { keepAwake } from "./keepAwake.js";
 import { bettingAvailability } from "./betting/service.js";
 import "./fantasy/routes.js"; // optional fantasy football (prototype); a no-op for a league that has not switched it on
 
@@ -143,6 +145,9 @@ registerBettingRoutes();
 registerSideGameRoutes();
 
 get("/features", async () => ({ scouting: onlineScoutingAllowed(), betting: await bettingOnServer(), fantasy: fantasyEnabled() }));
+
+// what the server asks of itself to stay awake while a betting book is being worked out (keepAwake.ts): no database
+get("/ping", async () => ({ ok: true }));
 
 get("/version", async () => ({
   service: "online-api",
@@ -1239,7 +1244,12 @@ if (process.env.NODE_ENV !== "test") {
       });
   }, 60_000);
   sweeper.unref();
-  startBookRunner(async (id) => (await bettingAvailability(id)).ok); // the simulating book: idle unless betting can open for a league
+  // the simulating book: idle unless betting can open for a league. A free server is kept awake only while a book is unfinished
+  const awake = bettingEnabled() && process.env.RENDER_EXTERNAL_URL ? keepAwake({ url: process.env.RENDER_EXTERNAL_URL }) : null;
+  startBookRunner(async (id) => (await bettingAvailability(id)).ok, 5_000, (state) => {
+    awake?.note(state);
+    void awake?.tick();
+  });
   startRewardsRunner(); // fantasy rewards: does nothing unless rewards are approved AND switched on (economy/rewardsRunner.ts)
 
   // A deploy or a restart sends SIGTERM and, on Render, waits 30 seconds before killing the process.

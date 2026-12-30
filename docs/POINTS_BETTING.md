@@ -91,7 +91,13 @@ is left in place for season futures and behind `BETTING_BOOK=linear`.
   draft, allowance) until every human GM has watched every game already played and can see every checkpoint's events
   (`bookFor` is the one read). The replays themselves run from the moment the block is played; a test shows an early replay equals
   the one made at publish time. The window after the trade deadline cannot start early: its rosters are not set until the midseason
-  depth chart. A server that sleeps when idle works only while somebody's page keeps it awake; progress is saved per replay.
+  depth chart. Progress is saved per replay.
+* **A sleeping free server** (owner: "no free pinger"; `online/src/keepAwake.ts`). While a book has replays left the server asks for
+  its own public `/ping` (`RENDER_EXTERNAL_URL`) every 10 minutes; it stops when the books are done, gives up after 3 hours without a
+  replay or an answer, and does nothing with betting off or the variable unset. **Unconfirmed:** Render documents a spin-down after 15
+  minutes without inbound traffic, but nothing found says whether a service's own requests count, or whether this is allowed on the
+  free plan (Render's site could not be read from the build session; web search only). Time awake counts against the free instance
+  hours. If it does not work, the book resumes whenever someone visits.
 * **A roster change before the draft** replays only the games of the teams that changed (about a fifth of the cost of a full replay).
 * **When it runs.** In the background, one replay at a time in the simulation worker while that worker is idle, saved after each
   (`betting_books`), so a restart carries on. A press waits for at most one replay. Until the replays are done there is no draft and no
