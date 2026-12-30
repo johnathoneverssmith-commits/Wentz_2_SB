@@ -78,6 +78,11 @@ league exists.
 betting-window close, further rehearsals. Coordinator's subagent: pricing and fantasy payouts. C: pass bar for pricing,
 then independent review.
 
+**2026-12-30 07:40Z betting status:** not passed. Current odds (`9a894fa1`) fail C's bar for all game markets and
+division winner; champion undecided. The simulating book (`ef290c89`, study only) was not confirmed on fresh seeds
+(spread passed; moneyline, total, parlay narrowly missed). C: keep betting off. Owner decisions open: betting for the
+playtest; merging #173/#174/#175; shop ladder (C's F1); shop vs random events; unset-lineup weekly pay.
+
 **Agent C's final verdict** (`docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`, `c3c1c9fb`), build
 `9cb15f63` = master + #169 `eca5accf` + #166 `86cdbcad` + #167 `eccbcab4`: three-GM fantasy and football with betting off
 **conditionally ready**; betting **blocked**; rewards **blocked**. CI passed on that build.
