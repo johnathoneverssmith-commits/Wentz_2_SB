@@ -81,6 +81,9 @@ but SHOULD guarentee thta you have the chance of getting a rnadom event". Read (
 tilt ladder (`d8f4b473`) for the playtest. Refunding a purchase that gets no event is C's recommendation, not yet ruled
 on. This replaces the earlier separate-roll ladder.
 
+**2026-12-30, to the coordinator:** "Block own-team bets": a Boost or Protect buyer cannot bet on their own team for the
+block it lands in.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
