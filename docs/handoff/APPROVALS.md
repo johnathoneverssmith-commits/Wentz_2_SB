@@ -49,6 +49,9 @@ moderate/severe, 750 severe, etc. these are examples though). Enable multiseason
 multiple seasons can make it more cost effective". Approved: odds tilting instead of tickets, tiered prices, saving
 across seasons. **Not approved:** any specific prices or percentages (the owner called theirs examples).
 
+**2026-12-30, to the coordinator:** "the other options you stated were great!" Read as keeping Boost, Jinx, Raise the
+stakes and Protect, with the shield, named buyers and no betting against a jinxed team (coordinator's reading).
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
