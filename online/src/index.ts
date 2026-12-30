@@ -1106,13 +1106,23 @@ post("/leagues/:id/admin/readmit", async (ctx) => {
 post("/leagues/:id/admin/pause", async (ctx) => pauseLeague(ctx.params.id!, requireUser(ctx).id));
 post("/leagues/:id/admin/resume", async (ctx) => resumeLeague(ctx.params.id!, requireUser(ctx).id));
 
+// Every viewer asks again and again, and each answer reads the whole league: one read per league serves them all for a while.
+const waits = new Map<string, { until: number; wait: Promise<string | null> }>();
+function askedRecently(leagueId: string): Promise<string | null> {
+  const had = waits.get(leagueId);
+  if (had && had.until > Date.now()) return had.wait;
+  const wait = bettingWait(leagueId, playsSeasonBlock);
+  waits.set(leagueId, { until: Date.now() + 20_000, wait });
+  wait.catch(() => waits.delete(leagueId));
+  return wait;
+}
 // What the next block is waiting for, if betting is holding it (betting/gate.ts): every GM of the league may ask.
 get("/leagues/:id/betting/wait", async (ctx) => {
   const user = requireUser(ctx);
   if (!(await franchiseOf(ctx.params.id!, user.id)) && !(await isCommissioner(ctx.params.id!, user.id))) {
     throw new ActionError("You're not in that league.", 403);
   }
-  return { wait: await bettingWait(ctx.params.id!, playsSeasonBlock) };
+  return { wait: await askedRecently(ctx.params.id!) };
 });
 
 post("/leagues/:id/admin/advance", async (ctx) => {

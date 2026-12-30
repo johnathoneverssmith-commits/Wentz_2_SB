@@ -42,7 +42,7 @@ const unfinished = (who: string): string => `The betting draft for this block is
 
 async function bookWait(leagueId: string, s: LeagueState, win: Window): Promise<string> {
   const waiting = unwatchedGms(s);
-  if (waiting.length) return `The next block is waiting for betting: ${waiting.map((g) => g.name).join(", ")} still to watch the games already played, and then the odds are worked out.`;
+  if (waiting.length) return `The next block is waiting for betting: ${waiting.map((g) => g.name).join(", ")} still to watch the games already played. The odds are shown once everyone has.`;
   const book = await bookFor(leagueId, s, win);
   return `The next block is waiting for betting: the odds are being worked out (${book?.replays ?? 0} of ${BETTING_CONFIG.book.replays} replays).`;
 }

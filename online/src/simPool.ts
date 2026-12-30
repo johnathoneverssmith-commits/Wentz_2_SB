@@ -542,7 +542,7 @@ export async function runBookReplay(input: BookReplayInput): Promise<BookGame[]>
     if (isSimulationLimitError(err)) throw err;
     if (!(err instanceof WorkerUnavailable)) console.error("book replay in the worker failed; running it in-process", err);
   }
-  return replayWeek(input.text, input.week, Buffer.from(input.key, "hex"));
+  return replayWeek(input.text, input.week, Buffer.from(input.key, "hex"), input.only);
 }
 
 /** A game-plan preview (`planPreview.ts`): a few seconds of games, off the request thread. Same deadline as a block. */
