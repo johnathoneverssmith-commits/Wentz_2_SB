@@ -43,6 +43,12 @@ to merge, deploy or switch betting or rewards on in production.
 **2026-12-30, to the coordinator:** "Include the shop" (in the alpha). Scope to build; no shop numbers, merge or switch
 approved. C writes the spec and the owner decisions first.
 
+**2026-12-30, to the coordinator, shop design:** "use odds tilting but I think the % should be allowed to exceed 50 and
+60. I would make different costing options ... (eg if you spend 100 its a minor boost, 300 its moderate, 500
+moderate/severe, 750 severe, etc. these are examples though). Enable multiseason saving. Have it scaled so saving
+multiple seasons can make it more cost effective". Approved: odds tilting instead of tickets, tiered prices, saving
+across seasons. **Not approved:** any specific prices or percentages (the owner called theirs examples).
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
