@@ -139,7 +139,9 @@ export function FortuneShop() {
   );
 
   // the games can be watched before the league has moved on to the roll itself: until then there is nothing to reveal
-  const waiting = (p: ShopPurchase) => p.status === "sealed" || (p.status === "revealed" && !state.randomEvents?.rolls[`${p.season}|${p.window}`]);
+  // rolls are pruned after a couple of seasons, so only a recent purchase can still be waiting for one
+  const waiting = (p: ShopPurchase) =>
+    p.status === "sealed" || (p.status === "revealed" && p.season >= state.season - 1 && !state.randomEvents?.rolls[`${p.season}|${p.window}`]);
   const sealed = view?.purchases.filter(waiting) ?? [];
   const done = view?.purchases.filter((p) => !waiting(p)) ?? [];
 
