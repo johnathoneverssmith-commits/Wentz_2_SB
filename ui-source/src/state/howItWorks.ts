@@ -398,6 +398,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "What a purchase does",
         body: [
           "It tilts the random events your league already draws at the end of the preseason and at the trade deadline: how likely a team's events are to be good or bad, and how big they are. It never adds an event, and a team nobody buys anything on keeps the ordinary odds. Events that move your standing with the owner or the fans are never tilted.",
+          "While a roll's cards are on your home screen, the shop does not name an event there until you have clicked its card open (another team's cards are under Around the league).",
           `No purchase takes the chance of a good event below ${TILT_LIMITS.floor * 100}% or above ${TILT_LIMITS.cap * 100}%. There is no shop in a league with random events Off. On the Low setting a team can draw no event at all, and then everything bought on it is returned.`,
         ],
       },

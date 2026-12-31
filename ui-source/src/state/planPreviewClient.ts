@@ -5,12 +5,12 @@ import type { PlanPreviewAnswer } from "./planPreview.ts";
  * single-player. Null when there is no game to measure against; throws
  * with a message a screen can show when the preview couldn't be run.
  */
-export async function requestPlanPreview(plan: import("../../../src/engine/gameplan.js").GamePlan): Promise<PlanPreviewAnswer | null> {
+export async function requestPlanPreview(plan: import("../../../src/engine/gameplan.js").GamePlan, { quiet = false } = {}): Promise<PlanPreviewAnswer | null> {
   const { onlineSession } = await import("./online.ts");
   const online = onlineSession();
   if (online) {
     const expected = online.version;
-    const preview = (await online.client.previewPlan(online.leagueId, plan)).preview;
+    const preview = (await online.client.previewPlan(online.leagueId, plan, ...(quiet ? [true] : []))).preview;
     if (preview.snapshot !== expected) throw new Error("The league changed. Refresh its view before retrying the projection.");
     return preview;
   }

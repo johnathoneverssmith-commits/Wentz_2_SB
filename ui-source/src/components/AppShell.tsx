@@ -161,7 +161,7 @@ function ServerWorking() {
   }, [pending]);
   if (!slow) return null;
   return (
-    <div className="notice" role="status" data-testid="server-working" style={{ position: "fixed", left: "50%", bottom: 16, transform: "translateX(-50%)", zIndex: 1000, pointerEvents: "none" }}>
+    <div className="notice" role="status" data-testid="server-working" style={{ position: "fixed", left: "50%", top: 8, transform: "translateX(-50%)", zIndex: 1000, pointerEvents: "none" }}>
       <strong>Working on it…</strong> no need to press again.
     </div>
   );

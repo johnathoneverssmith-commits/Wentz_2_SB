@@ -248,10 +248,10 @@ export class OnlineUnansweredError extends Error {}
 export class OnlineLeagueClient {
   constructor(private readonly baseUrl = import.meta.env.VITE_LEAGUE_API ?? "http://localhost:8788") {}
 
-  private call<T>(path: string, body?: unknown): Promise<T> {
+  private call<T>(path: string, body?: unknown, quiet = false): Promise<T> {
     if (body === undefined) return this.send<T>(path);
     // a second click on a press still out joins it
-    return sendOnce(`${this.baseUrl}${path}`, JSON.stringify(body), () => this.send<T>(path, body));
+    return sendOnce(`${this.baseUrl}${path}`, JSON.stringify(body), () => this.send<T>(path, body), quiet);
   }
 
   private async send<T>(path: string, body?: unknown): Promise<T> {
@@ -625,8 +625,9 @@ export class OnlineLeagueClient {
   setStrategy = (leagueId: string, strategy: string) =>
     this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/strategy`, { strategy });
   /** The preseason lab: what this plan does to the next game's chance. Reads only. */
-  previewPlan = (leagueId: string, plan: unknown) =>
-    this.call<{ preview: import("@/state/planPreview").PlanPreviewAnswer }>(`/leagues/${leagueId}/plan-preview`, { plan });
+  /** `quiet`: the screen asked by itself, so no "Working on it" is shown. */
+  previewPlan = (leagueId: string, plan: unknown, quiet = false) =>
+    this.call<{ preview: import("@/state/planPreview").PlanPreviewAnswer }>(`/leagues/${leagueId}/plan-preview`, { plan }, quiet);
   saveGamePlan = (leagueId: string, plan: unknown) =>
     this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/gameplan`, { plan });
 
@@ -636,8 +637,9 @@ export class OnlineLeagueClient {
 
   /** The server's VAPID public key, for `PushManager.subscribe`. */
   pushKey = () => this.call<{ publicKey: string }>("/push/key");
+  // registered by the page as it loads, not by a press that waits for it
   pushSubscribe = (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
-    this.call<{ ok: true }>("/push/subscribe", sub);
+    this.call<{ ok: true }>("/push/subscribe", sub, true);
   pushUnsubscribe = (endpoint: string) => this.call<{ ok: true }>("/push/unsubscribe", { endpoint });
 
   readyUp = (leagueId: string, ready = true, stage?: string, checkpoint?: string | null) =>

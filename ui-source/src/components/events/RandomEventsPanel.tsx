@@ -3,7 +3,9 @@ import { useState } from "react";
 import type { RandomEvent } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { eventEffect, eventLine, visibleEvents } from "@/state/eventNarrative";
-import { EVENT_CHECKPOINTS, reputationOf } from "@/state/randomEvents";
+import { cardsCheckpoint, rememberRevealed, revealedEvents, revealKey } from "@/state/eventReveals";
+import { onlineSession } from "@/state/online";
+import { reputationOf } from "@/state/randomEvents";
 import { engineOf } from "@/sim/engineMode";
 import { useStore } from "@/state/store";
 import { viewerTeamCode } from "@/state/selectors";
@@ -19,11 +21,18 @@ const LABEL = { preseason: "End of preseason", deadline: "Trade deadline", seaso
 export function RandomEventsPanel() {
   const s = useStore();
   const me = viewerTeamCode(s) ?? "";
-  const checkpoint = [...EVENT_CHECKPOINTS].reverse().find((c) => s.randomEvents?.rolls[`${s.season}|${c}`]);
+  const checkpoint = cardsCheckpoint(s);
   const mark = `events-seen:${s.season}|${checkpoint}`;
   // closing is remembered for this checkpoint in this tab only; it is a view preference, never game state
   const [closed, setClosed] = useState(() => (typeof sessionStorage !== "undefined" && sessionStorage.getItem(mark) === "1"));
-  const [revealed, setRevealed] = useState<Set<string>>(new Set());
+  // remembered in this browser, so a reload keeps them open and the fortune shop knows which ones it may name
+  const cards = revealKey(onlineSession()?.leagueId ?? null, me);
+  const revealed = revealedEvents(cards);
+  const [, redraw] = useState(0);
+  const reveal = (ids: string[]): void => {
+    rememberRevealed(cards, ids);
+    redraw((n) => n + 1);
+  };
   const [page, setPage] = useState<1 | 2>(1);
   // a league on the simplified simulator rolls none (the setup screen and How It Works say so); there is
   // nothing to show here, and a standing notice would push the game action down every hub
@@ -48,7 +57,7 @@ export function RandomEventsPanel() {
   const own = events.filter((e) => e.teamCode === me);
   const rest = events.filter((e) => e.teamCode !== me);
   const allRevealed = own.every((e) => revealed.has(e.id));
-  const revealMany = (list: RandomEvent[]): void => setRevealed(new Set([...revealed, ...list.map((e) => e.id)]));
+  const revealMany = (list: RandomEvent[]): void => reveal(list.map((e) => e.id));
   const card = (e: RandomEvent) => {
     const shown = revealed.has(e.id);
     return (
@@ -57,7 +66,7 @@ export function RandomEventsPanel() {
           type="button"
           className={`rev-card ${shown ? (e.sign > 0 ? "rev-good" : "rev-bad") : ""} rev-${e.tier}`}
           aria-expanded={shown}
-          onClick={() => setRevealed(new Set(revealed).add(e.id))}
+          onClick={() => reveal([e.id])}
         >
           <strong>{TEAMS_BY_CODE[e.teamCode]?.name ?? e.teamCode}</strong>
           {shown ? (

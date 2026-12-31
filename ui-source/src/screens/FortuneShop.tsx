@@ -9,6 +9,8 @@ import "./fortune-shop.css";
 import { useMotionLevel } from "@/motion/level";
 import type { ShopKind, ShopPurchase, ShopView } from "@/sim/OnlineLeagueClient";
 import { eventEffect, eventLine } from "@/state/eventNarrative";
+import { openedEvents, revealedEvents, revealKey } from "@/state/eventReveals";
+import { SHOP_CLOSED, shopConfirm } from "@/state/fortuneText";
 import { FORTUNE, FORTUNE_KINDS, pricesFor, tierOf } from "@/state/fortune";
 import { TILT_LIMITS } from "@/state/randomEvents";
 import { onlineSession } from "@/state/online";
@@ -104,7 +106,7 @@ export function FortuneShop() {
 
   const buy = async () => {
     if (!view?.window) return;
-    if (!confirm(`Spend ${price} points on ${KIND[kind].name} (${label(aim)})? It tilts the odds; it does not guarantee a result.${kind === "jinx" ? "" : ` You won't be able to bet on ${label(aim)} for ${kind === "boost" && tierOf(price)!.windows > 1 ? "either block" : "the block"} it lands in.`}`)) return;
+    if (!confirm(shopConfirm(kind, KIND[kind].name, price, label(aim), kind === "boost" && tierOf(price)!.windows > 1))) return;
     setBusy(true);
     setError(null);
     key.current ??= crypto.randomUUID();
@@ -125,7 +127,12 @@ export function FortuneShop() {
   const outcome = (p: ShopPurchase) => {
     const k = `${p.season}|${p.window}`;
     const events = state.randomEvents?.rolls[k]?.[p.target]?.events ?? [];
-    return events.length ? `Their events at that roll: ${events.map((e) => `${eventLine(state, e)} (${eventEffect(e)})`).join(" ")}` : "No events.";
+    if (!events.length) return "No events.";
+    // nothing a card on the home screen still hides is said here: the GM turns it over there first
+    const { shown, faceDown } = openedEvents(state, k, events, revealedEvents(revealKey(session.leagueId, own)));
+    const where = p.target === own ? "on your home screen" : "on your home screen, under Around the league";
+    if (!shown.length) return `Their events at that roll are still face down. Click their cards open ${where}.`;
+    return `Their events at that roll: ${shown.map((e) => `${eventLine(state, e)} (${eventEffect(e)})`).join(" ")}${faceDown ? ` Others are still face down: click their cards open ${where}.` : ""}`;
   };
   const aimedAtMe = Object.entries(state.randomEvents?.fortune ?? {}).flatMap(([k, teams]) =>
     (teams[own]?.applied ?? []).filter((a) => a.kind === "jinx").map((a) => ({ k, ...a })),
@@ -138,7 +145,7 @@ export function FortuneShop() {
     <GdPage code={own} className="fortune-shop">
       <GameDayMasthead code={own} title="Fortune shop" heading="Fortune Shop" sub="Points only. You buy odds, never a result." compact />
       {error && <p role="alert" className="shop-error">{error}</p>}
-      {view && !view.on && <p className="shop-note">{view.why ?? "The fortune shop is not open in this league."}</p>}
+      {view && !view.on && <p className="shop-note">{view.why ?? SHOP_CLOSED}</p>}
       {view?.on && (
         <>
           <p><strong>Points:</strong> {view.balance ?? "your starting balance"} · {view.window ? `Open for the ${WINDOW[view.window]} roll.` : "Closed until the next fortune roll opens."}</p>
