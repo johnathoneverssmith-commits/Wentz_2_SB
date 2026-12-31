@@ -231,3 +231,17 @@ This decides which markets may open, not that betting is switched on.
   `BETTING_BOOK` at the simulating book.
 - Checks (local, not CI): online `keep-awake`, `betting*`, `side-games*` on PostgreSQL 16, 196 passed, 1 skipped; online
   and UI typecheck passed; `howItWorks` 10 passed. The betting screen was not tried in a browser.
+
+## PR #179 browser-check fixes (89b7b16a, 69c8ff6d): one Low
+
+- **No leak.** The card filter in the shop only hides things; the server already removes checkpoints a GM has not
+  reached and CPU teams' owner and fan events before the page gets the league. Every event left for a target team has a
+  card, so nothing can stay face down with no way to open it.
+- **Repeat-click protection intact.** `quiet` changes only the "Working on it" count; an identical request still joins
+  the one already out, and a press that joins a quiet one is then counted.
+- Purchase wording (jinx: rest of season; boost/protect: the block) matches the server's betting bar.
+- **R179-1, Low:** `waiting` treats a revealed purchase with no roll as sealed, and rolls are deleted after two seasons
+  (`randomEvents.ts`, `rolloverRandomEvents`). From a league's fourth season, old purchases move back to "Sealed until
+  the roll is revealed" and stay there. Fix: apply that only to the current and previous season.
+- Checks (local, not CI): UI typecheck passed; UI tests 1572 passed, 4 skipped. CI `test` was still running when read.
+  Not tried in a browser.
