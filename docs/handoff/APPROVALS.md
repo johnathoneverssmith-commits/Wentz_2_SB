@@ -99,6 +99,10 @@ skip is proposed, not confirmed.
 
 **2026-12-30, to the coordinator:** "fix extreme to[o]": rather than gate moneyline, spread and parlay off at Extreme.
 
+**2026-12-31, to the coordinator:** "drop the Extreme fix". **Owner exception, not a pass:** Agent C's bar requires every
+setting; moneyline, spread and parlay failed test 5 at Extreme on 6d3c29b8. They are to be refused in Extreme leagues
+(totals only) and offered at Realistic and Amplified. Decided after seeing the results.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
