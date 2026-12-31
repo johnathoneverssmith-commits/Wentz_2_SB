@@ -138,8 +138,10 @@ export function FortuneShop() {
     (teams[own]?.applied ?? []).filter((a) => a.kind === "jinx").map((a) => ({ k, ...a })),
   );
 
-  const sealed = view?.purchases.filter((p) => p.status === "sealed") ?? [];
-  const done = view?.purchases.filter((p) => p.status !== "sealed") ?? [];
+  // the games can be watched before the league has moved on to the roll itself: until then there is nothing to reveal
+  const waiting = (p: ShopPurchase) => p.status === "sealed" || (p.status === "revealed" && !state.randomEvents?.rolls[`${p.season}|${p.window}`]);
+  const sealed = view?.purchases.filter(waiting) ?? [];
+  const done = view?.purchases.filter((p) => !waiting(p)) ?? [];
 
   return (
     <GdPage code={own} className="fortune-shop">
