@@ -84,6 +84,12 @@ export function applyInjuries(state: LeagueState, results: GameResult[], season:
   }
 }
 
+/** "out 3–5 weeks": how long, as the reports show it. */
+export function injuryDuration(inj: InjuryStatus): string {
+  const [lo, hi] = inj.weeks_out_est ?? [1, 1];
+  return lo === hi ? `${hi} week${hi === 1 ? "" : "s"}` : `${lo}–${hi} weeks`;
+}
+
 /**
  * A week goes by. Everyone hurt gets a week closer, and whoever has run out
  * of weeks is back.

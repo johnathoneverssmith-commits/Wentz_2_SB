@@ -238,7 +238,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What the report says",
         body: [
-          "Questionable is out about a week or less, doubtful about two, out is three or more. An injured starter doesn't play; the depth chart and the engine fill in behind him, and a position wiped out entirely is filled with a replacement-level player.",
+          "Questionable is out about a week or less, doubtful about two, out is three or more. A player listed as out doesn't play; the depth chart and the engine fill in behind him, and if everyone at a position is out the least hurt of them suits up. Questionable and doubtful players still play. The free-agency screens have an Injuries tab with your own injured players, how long each is out and who is healthy behind him.",
         ],
       },
     ],
@@ -368,7 +368,8 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What a grade is",
         body: [
-          "Each unit (quarterback, receivers, running back, tight end, offensive line, pass rush, interior line, linebackers, corners, safeties) is graded on its starters as the depth chart sets them: the average of its starters, pulled toward the weakest, ranked against every other team.",
+          "Each unit (quarterback, receivers, running back, tight end, offensive line, pass rush, interior line, linebackers, corners, safeties) is graded on the starters who would play today, as the depth chart sets them: the average of its starters, pulled toward the weakest, ranked against every other team.",
+          "A player listed as out, or holding out, is left out of every team's grades and his replacement graded in his place; the card shows him as injured with how long he is out. Your grades use the injury report as of the games you have watched. The offense and defense ranks on the hub read the same way; the draft grade and team ratings are of the healthy roster and ignore injuries.",
           "A weak starter drags a unit down more than his share, and complete units count for more than the average of their parts. Outside linebacker isn't a lineup slot in the engine and is left out. The top priorities are the units where an upgrade would add the most.",
           "You can open it from the draft, free agency, a trade and the deadline without leaving what you are doing.",
         ],

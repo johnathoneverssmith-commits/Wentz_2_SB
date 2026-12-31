@@ -23,6 +23,7 @@ import { TEAMS_BY_CODE } from "@/data/teams";
 import type { ContractOffer, Player } from "@/domain";
 import { playerPriorities } from "@/sim/priorities";
 import { RosterNeeds } from "@/components/RosterNeeds";
+import { YourInjuries, injuriesLabel } from "@/components/YourInjuries";
 import { useStore } from "@/state/store";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
@@ -231,6 +232,7 @@ export function FreeAgencyBoard() {
         tabs={[
           { id: "unsigned", label: "Unsigned" },
           { id: "needs", label: "Roster Needs" },
+          { id: "injuries", label: injuriesLabel(s, code) },
           { id: "signed", label: "Signed" },
         ]}
         active={active}
@@ -352,6 +354,10 @@ export function FreeAgencyBoard() {
         ) : (
           <div className="emptystate">Pick a team first.</div>
         )}
+      </Panel>
+
+      <Panel id="injuries" open={active === "injuries"}>
+        {code ? <YourInjuries team={code} /> : <div className="emptystate">Pick a team first.</div>}
       </Panel>
 
       <Panel id="signed" open={active === "signed"}>

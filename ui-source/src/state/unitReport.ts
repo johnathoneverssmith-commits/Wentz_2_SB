@@ -1,5 +1,7 @@
 import type { LeagueState, Player, Position } from "@/domain";
 
+import { availableRoster, injuryDuration } from "./injuries.ts";
+
 import { REPLACEMENT_RATING, strengthOf, unitGainer, UNITS } from "./unitValue";
 
 /**
@@ -20,6 +22,18 @@ export interface UnitStarter {
   overall: number;
 }
 
+/** A hurt (or holding out) player at one of a unit's positions. */
+export interface UnitAbsence {
+  id: string;
+  name: string;
+  position: string;
+  overall: number;
+  /** "Out 3–5 weeks", "Holding out", … */
+  note: string;
+  /** hurt but playing anyway: questionable, doubtful, or the only one left */
+  playing: boolean;
+}
+
 export interface UnitRow {
   key: string;
   label: string;
@@ -32,6 +46,8 @@ export interface UnitRow {
   /** how much the engine pays for a point here, relative to the other units */
   weight: number;
   starters: UnitStarter[];
+  /** who is hurt or holding out at these positions; the grade is of who plays without them */
+  injured: UnitAbsence[];
   /** the starter the unit is pulled toward — only named when he costs it something */
   weakLink: UnitStarter | null;
   /**
@@ -78,17 +94,27 @@ export function gradeFor(rank: number, teams: number): string {
 
 type Lines = Map<string, Map<string, Player[]>>;
 
-/** Every team's depth order at every unit position, in one pass over the players. */
-function depthLines(s: LeagueState): Lines {
+/**
+ * Every team's depth order at every unit position, in one pass over the players. `gameDay` leaves out whoever the engine
+ * would (`availableRoster`: listed out, or holding out), so a grade is of the men who would actually take the field.
+ */
+function depthLines(s: LeagueState, gameDay = false): Lines {
   const out: Lines = new Map();
   for (const code of Object.keys(s.teams)) out.set(code, new Map());
+  const rosters = new Map<string, Player[]>();
   for (const p of Object.values(s.players)) {
-    if (p.retired || !p.nfl_team) continue;
-    const team = out.get(p.nfl_team);
-    if (!team) continue;
-    const list = team.get(p.position) ?? [];
+    if (p.retired || !p.nfl_team || !out.has(p.nfl_team)) continue;
+    const list = rosters.get(p.nfl_team) ?? [];
     list.push(p);
-    team.set(p.position, list);
+    rosters.set(p.nfl_team, list);
+  }
+  for (const [code, roster] of rosters) {
+    const team = out.get(code)!;
+    for (const p of gameDay ? availableRoster(roster) : roster) {
+      const list = team.get(p.position) ?? [];
+      list.push(p);
+      team.set(p.position, list);
+    }
   }
   for (const [code, team] of out) {
     for (const [pos, list] of team) {
@@ -126,8 +152,29 @@ function startersFor(lines: Map<string, Player[]> | undefined, key: string): Uni
 
 const UPGRADE_TO = 80;
 
+function absences(s: LeagueState, teamCode: string, positions: readonly string[], lines: Lines): UnitAbsence[] {
+  const out: UnitAbsence[] = [];
+  for (const p of Object.values(s.players)) {
+    if (p.retired || p.nfl_team !== teamCode || !positions.includes(p.position)) continue;
+    const holdout = p.holdout === p.nfl_team;
+    if (!p.injury_status && !holdout) continue;
+    const playing = !!lines.get(teamCode)?.get(p.position)?.includes(p);
+    const inj = p.injury_status;
+    const word = inj ? inj.status.charAt(0).toUpperCase() + inj.status.slice(1) : "";
+    out.push({
+      id: p.id,
+      name: p.name,
+      position: p.position,
+      overall: p.overall,
+      note: inj ? `${word}, ${injuryDuration(inj)}` : "Holding out",
+      playing,
+    });
+  }
+  return out.sort((a, b) => b.overall - a.overall);
+}
+
 export function unitReport(s: LeagueState, teamCode: string): UnitReport {
-  const lines = depthLines(s);
+  const lines = depthLines(s, true);
   const codes = [...lines.keys()];
   const units: UnitRow[] = [];
   for (const key of Object.keys(UNITS)) {
@@ -150,6 +197,7 @@ export function unitReport(s: LeagueState, teamCode: string): UnitReport {
       grade: gradeFor(rank, codes.length),
       weight: unit.weight,
       starters,
+      injured: absences(s, teamCode, Object.keys(unit.slots), lines),
       weakLink: starters.length > 1 && unit.weakLink > 0 && mean - low >= 4 ? weakest : null,
       upgradeValue: (strengthOf(unit, upgraded) - strength) * unit.weight,
       upgradeRank: 1 + strengths.filter((v) => v > strengthOf(unit, upgraded) + 1e-9).length,
@@ -283,7 +331,7 @@ export function projectedStrengths(
 }
 
 export function sideRatings(s: Pick<LeagueState, "players" | "teams" | "depthChart">): Record<string, SideRatings> {
-  const lines = depthLines(s as LeagueState);
+  const lines = depthLines(s as LeagueState, true);
   const codes = [...lines.keys()];
   const side = (code: string, keys: string[]): number => {
     let num = 0;

@@ -19,3 +19,4 @@
 .unit-card-detail th { text-align:left; font-weight:600; color:#9fb8c6; padding:4px 8px 4px 0; border-bottom:1px solid #28434d; }
 .unit-card-detail td { padding:5px 8px 5px 0; border-bottom:1px solid #1a2e38; color:#e3eff5; }
 .unit-card-detail tr.weak td { color:#ffb4bf; font-weight:600; }
+.unit-card-injured { font-size:12px; font-weight:600; color:#ffd08a; }
