@@ -215,3 +215,19 @@ says so. Pricing code must otherwise stay as frozen (checked at 74f802f9: `bookP
 since c918fd3b; `bookSim` only gained the replay-a-subset option, `rules` only a refusal's wording).
 
 This decides which markets may open, not that betting is switched on.
+
+## Extreme market block reviewed (1a44ef59, at e3be4b25): no finding
+
+- Acceptance above is met. One rule (`marketsFor`) limits a league above Amplified, or with an unknown setting, to
+  totals: board list and offerings, quote, placement (re-checked, so an earlier moneyline quote is refused), futures, and
+  the no-totals-market case (no betting, no waiting). The talent setting locks once a league starts
+  (`cleanConfigPatch`). How It Works and the betting screen say why.
+- Pricing is the frozen one: `bookPrice`, `offerings` unchanged since c918fd3b; `config` only adds `marketsFor`; the
+  800-replay change is gone.
+- A totals-only board filled in every Extreme confirmation league.
+- It also blocks season futures at Extreme (beyond the three markets asked for). Futures are off everywhere anyway.
+- **For any switch-on:** name `BETTING_MARKETS=moneyline,spread,total,parlay`. Never `all` or `future`: that would open
+  futures in realistic and amplified leagues, which the book does not price and nothing here has passed. Leave
+  `BETTING_BOOK` at the simulating book.
+- Checks (local, not CI): online `keep-awake`, `betting*`, `side-games*` on PostgreSQL 16, 196 passed, 1 skipped; online
+  and UI typecheck passed; `howItWorks` 10 passed. The betting screen was not tried in a browser.
