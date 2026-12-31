@@ -82,10 +82,10 @@ describe("the client merge: a ledger the server cleared leaves the screen", () =
     spendReport(s, me, s.draftClass[50]!.id, HUMAN_POINTS);
     useStore.setState({ ...(s as object), viewerGmId: "gm_you" } as never);
     expect(useStore.getState().scouting).toBeDefined();
-    // the server's next pull: no ledger (JSON drops the key). Without the explicit key this would be a no-op.
+    // the server's next pull: no ledger (JSON drops the key). The store's merge alone would keep it.
     const { scouting: _gone, ...pulled } = JSON.parse(JSON.stringify(s)) as LeagueState;
-    useStore.setState({ ...pulled } as never);
-    expect(useStore.getState().scouting).toBeDefined(); // the failure mode this guards against
+    useStore.setState({ week: pulled.week } as never);
+    expect(useStore.getState().scouting).toBeDefined(); // a partial update leaves it
     useStore.setState(asViewer(pulled as LeagueState, "gm_you") as never);
     expect(useStore.getState().scouting).toBeUndefined();
   });

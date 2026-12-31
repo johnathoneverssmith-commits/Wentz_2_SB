@@ -333,7 +333,7 @@ export function DraftRoom() {
   // scouting (rookie draft, leagues that opted in): this GM's own reports only
   const scoutingOn = mode === "rookie" && !!s.config.scouting && !!code && !!draft;
   const myReports = scoutingOn ? reportsFor(s, code!, draft!.year) : {};
-  const pointsLeft = scoutingOn ? HUMAN_POINTS - pointsSpent(s, code!, draft!.year) : 0;
+  const pointsLeft = scoutingOn ? Math.max(0, HUMAN_POINTS - pointsSpent(s, code!, draft!.year)) : 0;
   // the talk about this class: public information, and sometimes wrong (`state/draftHype.ts`)
   const hype = mode === "rookie" ? draftHype(s.draftClass, s.seed ?? 0, draft.year) : null;
   const topTarget = mode === "rookie" ? myTargets.find((id) => available.some((a) => a.id === id)) : undefined;

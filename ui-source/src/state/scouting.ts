@@ -20,7 +20,7 @@
  * and the noise is not stored.
  *
  * Budget. Everyone spends 1 point per basic report. A person has `HUMAN_POINTS`;
- * a CPU GM has `CPU_POINTS` (half), at every difficulty. CPU teams choose targets from public information only
+ * a CPU GM has `CPU_POINTS` (the same number), at every difficulty. CPU teams choose targets from public information only
  * (`suggestTargets`), the same function a person can press as "Scout my needs".
  *
  * Plain data in, plain data out. `makeReport` is the one function that reads a
@@ -30,8 +30,8 @@
 import type { DraftProspect, LeagueState, Position } from "@/domain";
 import { POSITION_VALUE, expectedRatings } from "./draftBoard.ts";
 
-/** Reports a person can buy per draft. 24 basic reports at positions of need is the measured design (PR #107). */
-export const HUMAN_POINTS = 24;
+/** Reports a person can buy per draft. */
+export const HUMAN_POINTS = 5;
 /** Price of one basic report, in points. */
 export const BASIC_COST = 1;
 /** Noise sd of a basic report, in rating points. */
@@ -133,10 +133,10 @@ export function makeReport(args: {
   return { estimate: Math.round(estimate), lo: Math.round(estimate - Z80 * sd), hi: Math.round(estimate + Z80 * sd) };
 }
 
-/** Reports each CPU GM buys, at every difficulty. Measured in `docs/scouting-pilot-results.md`: at 24 the CPUs match a person and the human edge is gone; at 12 a person who scouts at need keeps one. */
-export const CPU_POINTS = 12;
+/** Reports each CPU GM buys, at every difficulty: the same as a person. */
+export const CPU_POINTS = 5;
 
-/** Points this team may spend this draft: a person gets `HUMAN_POINTS`, a CPU GM `CPU_POINTS`, whatever the difficulty. */
+/** Points this team may spend this draft: a person gets `HUMAN_POINTS`, a CPU GM `CPU_POINTS`, whatever the difficulty. A league that bought more under an older limit keeps them and can buy no more. */
 export function budgetFor(s: Pick<LeagueState, "gms" | "teams">, team: string): number {
   return s.gms.some((g) => g.isHuman && g.teamCode === team) ? HUMAN_POINTS : CPU_POINTS;
 }

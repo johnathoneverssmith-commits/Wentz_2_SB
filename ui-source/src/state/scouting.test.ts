@@ -22,7 +22,7 @@ function leagueAtDraft(seed = 7, scouting = true): { s: LeagueState; me: string 
 }
 
 describe("scouting slice: budget, flow, and what a report may reveal", () => {
-  it("a finite budget: the 25th report is refused, and a repeat is refused without charging", () => {
+  it("a finite budget: the sixth report is refused, and a repeat is refused without charging", () => {
     const { s, me } = leagueAtDraft();
     const ids = s.draftClass.map((p) => p.id);
     for (let i = 0; i < HUMAN_POINTS; i++) expect(spendReport(s, me, ids[i]!, HUMAN_POINTS).ok).toBe(true);
@@ -96,7 +96,8 @@ describe("scouting slice: budget, flow, and what a report may reveal", () => {
   it("CPU parity: a CPU GM never has more points than a person, buys with the same function, and spends only on prospects", () => {
     const { s, me } = leagueAtDraft();
     expect(budgetFor(s, "XXX")).toBe(CPU_POINTS);
-    expect(CPU_POINTS).toBe(12);
+    expect(CPU_POINTS).toBe(5);
+    expect(HUMAN_POINTS).toBe(5);
     expect(budgetFor(s, me)).toBe(HUMAN_POINTS);
     const cpu = Object.keys(s.teams).find((t) => t !== me)!;
     const ledger = reportsFor(s, cpu, s.draft!.year);

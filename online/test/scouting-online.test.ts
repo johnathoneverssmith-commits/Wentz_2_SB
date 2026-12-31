@@ -267,14 +267,14 @@ describe("online scouting: concurrent spending", () => {
   });
 
   maybe("two GMs at once each spend their own budget, and read the same number for the same prospect", async () => {
-    const shared = ids.slice(70, 90);
+    const shared = ids.slice(70, 70 + HUMAN_POINTS);
     const [oa, ob] = await Promise.all([scout(users.a, { prospectIds: shared }), scout(users.b, { prospectIds: shared })]);
     const ledger = (await rawLedger())!;
-    expect(Object.keys(ledger.reports[TEAM.a]!)).toHaveLength(20);
-    expect(Object.keys(ledger.reports[TEAM.b]!)).toHaveLength(20);
+    expect(Object.keys(ledger.reports[TEAM.a]!)).toHaveLength(HUMAN_POINTS);
+    expect(Object.keys(ledger.reports[TEAM.b]!)).toHaveLength(HUMAN_POINTS);
     for (const id of shared) expect(ledger.reports[TEAM.a]![id]).toEqual(ledger.reports[TEAM.b]![id]);
-    expect(oa.json.left).toBe(HUMAN_POINTS - 20);
-    expect(ob.json.left).toBe(HUMAN_POINTS - 20);
+    expect(oa.json.left).toBe(0);
+    expect(ob.json.left).toBe(0);
   });
 
   maybe("the salt is made once under concurrent first use", async () => {
