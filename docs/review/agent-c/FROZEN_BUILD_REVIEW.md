@@ -166,7 +166,7 @@ bounds: moneyline 0.9, spread 0.8, total 0.9, parlay 1.6. A moneyline-only board
 failures above stand; test 3 is still pending.
 
 **Keep-awake (439aad46):** read, no finding so far; `keep-awake.test.ts` 4/4 passed and online typecheck passed. The
-betting server suites did **not** complete: run while the confirmation job held every core, many tests hit their 60-180 s
+first attempts at the betting server suites did **not** complete: run while the confirmation job held every core, many tests hit their 60-180 s
 time limits and the run was stopped at one hour. That is not a pass; rerun pending on an idle machine.
 
 ## Confirmation result for pricing 6d3c29b8 (all settings complete, 2026-12-31)
@@ -191,3 +191,8 @@ and 6 still pass, test 5 failures identical). Fix before the next confirmation.
 A total-only board filled in every league at 2-6 GMs (main setting). Opening total would still need the owner's
 decision; R167-1 and C166-1 are already fixed. Agent A reports the pricing is now being changed for Extreme; a new SHA
 needs the whole confirmation again, including total.
+
+**Keep-awake rerun (2787e08b, real PostgreSQL 16, local, not CI):** `keep-awake` and `betting*` 12 files, 173 passed,
+1 skipped, 0 failed, in 5 minutes. The earlier time-outs happened on the PGlite stand-in (`npm run online:db`) and did
+not recur here. No finding on 439aad46. Whether a server's requests to itself keep a Render instance awake is still
+unverified.
