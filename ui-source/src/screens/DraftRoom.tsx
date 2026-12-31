@@ -33,6 +33,7 @@ import { fitFor } from "@/state/unitReport";
 import { posLabel } from "@/util/format";
 import { PickMoments } from "@/components/PickMoments";
 import { ScoutingBrief } from "@/components/ScoutingBrief";
+import { draftHype, HYPE_HEADLINE } from "@/state/draftHype";
 import { HUMAN_POINTS, pointsSpent, reportsFor } from "@/state/scouting";
 
 interface Available {
@@ -333,6 +334,8 @@ export function DraftRoom() {
   const scoutingOn = mode === "rookie" && !!s.config.scouting && !!code && !!draft;
   const myReports = scoutingOn ? reportsFor(s, code!, draft!.year) : {};
   const pointsLeft = scoutingOn ? HUMAN_POINTS - pointsSpent(s, code!, draft!.year) : 0;
+  // the talk about this class: public information, and sometimes wrong (`state/draftHype.ts`)
+  const hype = mode === "rookie" ? draftHype(s.draftClass, s.seed ?? 0, draft.year) : null;
   const topTarget = mode === "rookie" ? myTargets.find((id) => available.some((a) => a.id === id)) : undefined;
   const suggestedId = yourPick && !complete ? (topTarget ?? bestPick()) : null;
   const suggested = suggestedId ? available.find((a) => a.id === suggestedId) : undefined;
@@ -358,6 +361,9 @@ export function DraftRoom() {
       )}
 
       <DecisionHeading code={code} title="Draft Room" subtitle={`${displaySeason(s)} ${mode === "fantasy" ? "Fantasy Draft" : "Rookie Draft"} · Round ${Math.min(round,maxRounds)} · ${mode === "rookie" ? "Linear" : cap(draft.order)}`} />
+      {mode === "rookie" && !complete && hype && (
+        <h2 className="draft-hype" data-testid="draft-hype">{HYPE_HEADLINE[hype]}</h2>
+      )}
       <ScoutingBrief profile={mode === "fantasy" ? (playerPoolOf(s) === "legacy" ? undefined : s.dna?.profile) : s.draftClassProfile} kind={mode === "fantasy" ? "league" : "class"} />
       <Ticker
         stats={[

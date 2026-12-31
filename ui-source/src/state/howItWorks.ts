@@ -46,6 +46,12 @@ export const HOW_IT_WORKS: HowTopic[] = [
         ],
       },
       {
+        heading: "The headline over the rookie board",
+        body: [
+          "Each rookie draft comes with a headline: quarterback-heavy, line-heavy, top-heavy, meat-and-potatoes and so on. It is the talk about the class, built from the public board (positions, projected rounds and college grades) with a mistake of its own, so it can be wrong. It never knows anyone's actual rating, everyone in the league sees the same one, and it does not change if you reload.",
+        ],
+      },
+      {
         heading: "Scouting reports (optional league setting)",
         body: [
           "When a league turns on Rookie scouting (a solo league in its settings, an online league when it is created), every GM can buy basic scouting reports before the rookie draft. You have 24 reports and each CPU GM has 12, whatever the difficulty. A report re-reads one prospect's rookie rating: a best guess and an 80% range around it. It is a better guess than the room's projection (it cuts the typical miss from about 8 points to about 5) but it is never exact, and a prospect you did not scout keeps the public projection. Asking twice returns the same report.",
