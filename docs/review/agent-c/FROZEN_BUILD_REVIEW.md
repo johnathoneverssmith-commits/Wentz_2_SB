@@ -172,7 +172,7 @@ time limits and the run was stopped at one hour. That is not a pass; rerun pendi
 ## Confirmation result for pricing 6d3c29b8 (all settings complete, 2026-12-31)
 
 **Test 3 (a GM who studies): passes** for moneyline, spread, total and parlay in all four settings (best upper bound
--2.2 or lower, limit +5). Model: `analysis/economy/betting/test3.mjs`, ridge regression on quote, line, side and team
+-3.0 or lower, limit +5). Model: `analysis/economy/betting/test3.mjs`, ridge regression on quote, line, side and team
 ratings rebuilt per seed (`ratings.mjs`), trained on 8 leagues (768384-391, amplified, window 1), so week and talent were
 not features. Its fitted weights are near zero: it found no lean to exploit. A cleverer model could do better.
 
