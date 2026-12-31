@@ -1,3 +1,4 @@
+import { bookReplays } from "../src/betting/config.js";
 import { describe, expect, it } from "vitest";
 
 import { MAX_PAYOUT, PRICING } from "../src/betting/config.js";
@@ -205,5 +206,11 @@ describe("the feature flag", () => {
     expect(bettingEnabled({})).toBe(false);
     expect(bettingEnabled({ BETTING_ENABLED: "1" })).toBe(true);
     expect(bettingEnabled({ BETTING_ENABLED: "true" })).toBe(false);
+  });
+});
+
+describe("how often the book plays each game", () => {
+  it("plays twice as often at Extreme, and as before at Realistic and Amplified", () => {
+    expect([1, 1.5, 2].map(bookReplays)).toEqual([400, 400, 800]);
   });
 });

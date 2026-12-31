@@ -71,6 +71,11 @@ export const BETTING_CONFIG = {
    */
   book: {
     replays: 400,
+    /**
+     * At the Extreme talent setting, where the random events drawn after betting closes move a game twice as far and 400 replays
+     * missed the accuracy limit for moneyline, spread and parlay (docs/POINTS_BETTING.md). About twice the wait.
+     */
+    extremeReplays: 800,
     hold: 0.1,
     /** the chances spread and total lines are set at (and their complements): the three tiers, and two parlay legs */
     lineTargets: [0.25, 0.293, 0.5, 0.707, 0.75],
@@ -82,6 +87,9 @@ export const BETTING_CONFIG = {
     tierTolerance: 0.03,
   },
 } as const;
+
+/** How often the book plays each game, for a league's talent scale (1 realistic, 1.5 amplified, 2 extreme). */
+export const bookReplays = (talentScale: number): number => (talentScale >= 2 ? BETTING_CONFIG.book.extremeReplays : BETTING_CONFIG.book.replays);
 
 export const MIN_STAKE = BETTING_CONFIG.minStake;
 export const MAX_STAKE = BETTING_CONFIG.maxStake;

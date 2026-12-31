@@ -85,7 +85,7 @@ is left in place for season futures and behind `BETTING_BOOK=linear`.
   preseason's random events are drawn by its own dice. Its dice come from a per-window secret unrelated to the league's.
 * **What is offered.** Moneylines between 30% and 70%; spreads and totals at half-point lines set near 25, 29, 50, 71 and 75%; parlays
   of two of those from different games. A bet request may name a listed line. Only the window's first week is on the board.
-* **Settings** (`BETTING_CONFIG.book`, none owner-approved): 400 replays, 10% margin, a board offering within 9.5 points of its tier.
+* **Settings** (`BETTING_CONFIG.book`, none owner-approved): 400 replays (800 at Extreme talent), 10% margin, a board offering within 9.5 points of its tier.
 * **Unwatched results, and the early start** (owner: "Start odds early"). A block's injuries are written to the players the moment it
   is simulated, and a preseason's carry into the season, so **nothing** of a book is read (lines, odds, progress, suspensions,
   draft, allowance) until every human GM has watched every game already played and can see every checkpoint's events
@@ -131,6 +131,24 @@ nothing to judge and Agent C's scorer prints it as a failure. No fresh leagues w
 
 Not run: tests 1 and 3, the extreme and later-window arms, futures (**division and champion are not priced by the book: leave `future` out
 of `BETTING_MARKETS`**). A moneyline-only board rarely fills; moneylines appear on the mixed board.
+
+**Extreme talent** (owner: "fix extreme too"). Agent C's confirmation of `6d3c29b8`: total passes every setting; spread, moneyline
+and parlay failed only the accuracy test at Extreme (upper bound 2.3 / 2.4 / 2.8, limit 2), with no lean in either direction.
+Cause: the first window closes on the press that draws the preseason's random events, so the book averages over events while the
+games are played after one draw. An injured starting quarterback in that draw moved games by 8 to 14 points on development leagues;
+the second window, whose events are drawn before betting, is far more accurate. More replays do not remove that part, only the
+book's own noise. On 24 development leagues (seeds 9601-9624, three GMs):
+
+| replays | accuracy above noise, upper bound (moneyline / spread / total / parlay) | wait at 0.1 CPU |
+|---|---|---|
+| 400 | 2.1 / 1.9 / 1.5 / 2.5 | 65-70 min |
+| 600 | 2.0 / 1.7 / 1.3 / 1.6 | about 100 min |
+| 800 (chosen) | 1.9 / 1.7 / 1.2 / 1.8 | about 130-140 min |
+
+The margin on moneyline is 0.1 and Agent C's leagues scored worse than these at 400, so **this may not be enough**; it needs a new
+confirmation (Extreme arm with `--book 800`). Blending spread and total with a normal curve did not help. Removing the rest would
+take drawing the preseason events before betting opens, which is a game-rule change and the owner's to make. Only the Extreme
+setting changed: Realistic and Amplified quote exactly as before.
 
 To switch on (owner approval needed): `BETTING_ENABLED=1`, `BETTING_MARKETS=moneyline,spread,total,parlay`, and the league's own switch.
 
