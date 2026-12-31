@@ -3,7 +3,7 @@ import { AssetNavigation, AssetSummary, type AssetStep } from "@/components/deci
 import { RosterNeeds } from "@/components/RosterNeeds";
 import { millions } from "@/util/format";
 import { TradeAcceptConfirm, describePackage } from "@/components/TradeAcceptConfirm";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GmCard } from "@/components/GmIdentity";
 import { PAST_DEADLINE_MESSAGE, pastTradeDeadline } from "@/state/tradeDeadline";
 import { tradeUnitImpact } from "@/state/unitReport";
@@ -25,6 +25,7 @@ import { pickTradeValue } from "@/sim/MockSimulationService";
 import { checkTrade, useStore } from "@/state/store";
 import { TRADE_WINDOW_MESSAGE } from "@/state/transactionWindows";
 import { useLeagueActions } from "@/state/useLeagueActions";
+import { pruneSelection } from "@/state/tradeSelection";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
 import { ordinal, posLabel } from "@/util/format";
 
@@ -44,6 +45,12 @@ export function TradeProposal() {
   const [give, setGive] = useState<string[]>([]);
   const [get, setGet] = useState<string[]>([]);
   const [tradeId, setTradeId] = useState<string | null>(null);
+  // a trade that goes through unticks what moved, however it went through
+  useEffect(() => {
+    if (!myCode) return;
+    setGive((ids) => pruneSelection(s, myCode, ids));
+    setGet((ids) => pruneSelection(s, partner, ids));
+  }, [s, myCode, partner]);
   // a refusal from the server, which arrives after the click rather than
   // before it — locally `checkTrade` has already greyed the button out
   const [onlineError, setOnlineError] = useState<string | null>(null);

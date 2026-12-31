@@ -15,6 +15,7 @@ import { TEAMS, TEAMS_BY_CODE } from "@/data/teams";
 import { byTradeAssetOrder, pickKey, pickLabel, picksOwnedBy, tradedPickLabel } from "@/state/draftPicks";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
 import { useStore } from "@/state/store";
+import { pruneSelection } from "@/state/tradeSelection";
 import { tradeVerdict } from "@/state/tradeModel";
 import {
   leagueVoteBlock,
@@ -160,9 +161,11 @@ export function TradeDeadlineRoom() {
           </button>
         </div>
       )}
-      {duty === "propose" && <ProposeTurn code={code} busy={busy} onSubmit={submit} />}
+      {/* keyed by the point in the deadline: CPU teams answer and take their turns inside one update, so without a key the
+          form stayed mounted from one of this GM's turns to the next, still holding what had just been traded away */}
+      {duty === "propose" && <ProposeTurn key={deadlineTurnToken(s)} code={code} busy={busy} onSubmit={submit} />}
       {(duty === "respond" || duty === "final") && (
-        <RespondTurn offer={d.active!} code={code} duty={duty} busy={busy} onSubmit={submit} />
+        <RespondTurn key={deadlineTurnToken(s)} offer={d.active!} code={code} duty={duty} busy={busy} onSubmit={submit} />
       )}
       {duty === null && (
         <Waiting
@@ -210,6 +213,12 @@ function ProposeTurn({
   const [assetStep,setAssetStep] = useState<AssetStep>("you");
   const [give, setGive] = useState<string[]>([]);
   const [get, setGet] = useState<string[]>([]);
+
+  // and within one turn, nothing that has left its team stays ticked
+  useEffect(() => {
+    setGive((ids) => pruneSelection(s, code, ids));
+    setGet((ids) => pruneSelection(s, partner, ids));
+  }, [s, code, partner]);
 
   const pickRows = (team: string) =>
     picksOwnedBy(s, team).map((pk) => ({
