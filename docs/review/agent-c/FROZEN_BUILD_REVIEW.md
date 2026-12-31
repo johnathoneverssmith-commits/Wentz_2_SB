@@ -168,3 +168,26 @@ failures above stand; test 3 is still pending.
 **Keep-awake (439aad46):** read, no finding so far; `keep-awake.test.ts` 4/4 passed and online typecheck passed. The
 betting server suites did **not** complete: run while the confirmation job held every core, many tests hit their 60-180 s
 time limits and the run was stopped at one hour. That is not a pass; rerun pending on an idle machine.
+
+## Confirmation result for pricing 6d3c29b8 (all settings complete, 2026-12-31)
+
+**Test 3 (a GM who studies): passes** for moneyline, spread, total and parlay in all four settings (best upper bound
+-2.2 or lower, limit +5). Model: `analysis/economy/betting/test3.mjs`, ridge regression on quote, line, side and team
+ratings rebuilt per seed (`ratings.mjs`), trained on 8 leagues (768384-391, amplified, window 1), so week and talent were
+not features. Its fitted weights are near zero: it found no lean to exploit. A cleverer model could do better.
+
+**Harness slip found:** `betting-fit/week.mjs` marks only one team as human, so board exclusions covered one GM, not
+three. Rescoring the same replays with all three changes no verdict (the recorded boards differ only slightly; tests 2, 4
+and 6 still pass, test 5 failures identical). Fix before the next confirmation.
+
+| market | tests 2, 4, 6 | test 3 | test 5 main / realistic / extreme / later (upper, limit 2) | verdict |
+|---|---|---|---|---|
+| total | pass | pass | 1.3 / 1.1 / 1.5 / 0.9 | **passes the pricing bar** |
+| spread | pass | pass | 1.7 / 1.6 / **2.3** / 0.8 | fails |
+| moneyline | pass | pass | 1.9 / 1.6 / **2.4** / 0.9 | fails |
+| parlay | pass | pass | 1.7 / 1.3 / **2.8** / 1.6 | fails |
+| division, champion | not priced by the book | | | off |
+
+A total-only board filled in every league at 2-6 GMs (main setting). Opening total would still need the owner's
+decision; R167-1 and C166-1 are already fixed. Agent A reports the pricing is now being changed for Extreme; a new SHA
+needs the whole confirmation again, including total.
