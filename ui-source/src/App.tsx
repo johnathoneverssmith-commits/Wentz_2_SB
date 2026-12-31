@@ -30,6 +30,11 @@ import { FreeAgencyBoard } from "./screens/FreeAgencyBoard.tsx";
 import { ScreenTransition } from "@/motion/ScreenTransition";
 import { FullBoxScore } from "./screens/FullBoxScore.tsx";
 import { HotSeat } from "./screens/HotSeat.tsx";
+import { RandomEventsScreen } from "./screens/RandomEventsScreen.tsx";
+import { engineOf } from "./sim/engineMode";
+import { visibleEvents } from "./state/eventNarrative";
+import { cardsAreCurrent, cardsCheckpoint, eventsShown, eventsShownKey } from "./state/eventReveals";
+import { viewerTeamCode } from "./state/selectors";
 import { GamePlanScreen } from "./screens/GamePlanScreen.tsx";
 import { HoodedFigureEncounter } from "./screens/HoodedFigureEncounter.tsx";
 import { LeagueDevelopments } from "./screens/LeagueDevelopments.tsx";
@@ -360,6 +365,26 @@ function useRemoval(): [Removal | null, () => void] {
   return [name, () => setName(null)];
 }
 
+/**
+ * New random events open their own screen once, from the screen the stage lives on: never out of a game, a results
+ * page or anything else being read. Online, a checkpoint's events reach a GM only once they have watched the games
+ * before it (the server removes them until then).
+ */
+function useShowNewEvents(holding: boolean): void {
+  const nav = useNavigate();
+  const { pathname } = useLocation();
+  const due = useStore((s) => {
+    const team = viewerTeamCode(s);
+    if (!team || engineOf(s) === "mock" || !cardsAreCurrent(s)) return false;
+    if (pathname !== currentScreen(s.stage, stepOf(s, s.viewerGmId)).route && pathname !== "/hub") return false;
+    if (visibleEvents(s, s.season, cardsCheckpoint(s)!, team).length === 0) return false;
+    return !eventsShown(eventsShownKey(s, onlineSession()?.leagueId ?? null, team));
+  });
+  useEffect(() => {
+    if (due && !holding) nav("/events");
+  }, [due, holding, nav]);
+}
+
 function AppInner() {
   // keyed on the route so navigating away from a crashed screen clears it
   const { pathname } = useLocation();
@@ -376,6 +401,7 @@ function AppInner() {
   const waitingRoom = currentScreen(stage, step).route;
   const holding = checkpoint !== null && (pathname === waitingRoom || pathname === "/");
   useFollowReleasedCheckpoint(holding);
+  useShowNewEvents(holding);
   const [movedOn, dismissMovedOn] = useFollowLeague(holding, resuming);
   return (
     <AppShell>
@@ -492,6 +518,7 @@ function AppInner() {
           <Route path="/results/:phase/:from/:to" element={<SeasonResults />} />
           <Route path="/results/:phase/:from/:to/:week" element={<SeasonResults />} />
           <Route path="/hot-seat" element={<HotSeat />} />
+          <Route path="/events" element={<RandomEventsScreen />} />
           <Route path="/game-plan" element={<GamePlanScreen />} />
           <Route path="/retirement" element={<RetirementReview />} />
           <Route path="/rookie-draft-summary" element={<RookieDraftSummary />} />

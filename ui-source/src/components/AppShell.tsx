@@ -57,6 +57,7 @@ import { AtmosphereBackdrop } from "@/visual/AtmosphereBackdrop";
 import { UnitGradesDock } from "./UnitGradesDock";
 import "./app-shell.css";
 import { useTeamTheme } from "./useTeamTheme.ts";
+import { cardsCheckpoint } from "@/state/eventReveals";
 import { Crown, SportsIcon, type SportsIconName } from "./roster/SportsPresentation";
 import "./roster/sports-shell.css";
 
@@ -116,6 +117,10 @@ const withBetting = (items: NavItem[], offered: boolean): NavItem[] => (isOnline
 
 /** The fortune shop, where the server has it and the league switched it on. */
 const withShop = (items: NavItem[], offered: boolean): NavItem[] => (isOnline() && offered ? [...items, { to: "/shop", label: "Fortune Shop", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items);
+
+/** The events screen, while this season has cards to show. */
+const withEvents = (items: NavItem[], offered: boolean): NavItem[] =>
+  offered ? [...items, { to: "/events", label: "Random events", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items;
 
 const active = ({ isActive }: { isActive: boolean }) => (isActive ? "active" : "");
 
@@ -250,6 +255,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     s.trades.filter((t) => t.status === "offered" && t.toTeam === teamCodeOf(s)).length,
   );
   const navBadges = { "/trade": offers };
+  const eventsOffered = useStore((s) => engineOf(s) !== "mock" && !!cardsCheckpoint(s));
   const stage = useStore((s) => s.stage);
   const paused = useStore((s) => !!s.pause);
   const season = useStore((s) => s.season);
@@ -344,7 +350,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </>
         )}
 
-        {!inSetup && seasonScreens && renderGroupedNav(withShop(withBetting(IN_SEASON_NAV, bettingOffered), shopOffered), navBadges, location.search)}
+        {!inSetup && seasonScreens && renderGroupedNav(withShop(withBetting(withEvents(IN_SEASON_NAV, eventsOffered), bettingOffered), shopOffered), navBadges, location.search)}
 
         {!inSetup && !seasonScreens && (
           <>
@@ -358,7 +364,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </NavLink>
             <div className="railgroup">Reference</div>
-            {renderGroupedNav(withShop(withBetting(OFFSEASON_REFERENCE_NAV, bettingOffered), shopOffered), navBadges, location.search)}
+            {renderGroupedNav(withShop(withBetting(withEvents(OFFSEASON_REFERENCE_NAV, eventsOffered), bettingOffered), shopOffered), navBadges, location.search)}
           </>
         )}
 

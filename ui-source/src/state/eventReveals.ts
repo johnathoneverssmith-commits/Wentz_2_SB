@@ -54,3 +54,45 @@ export function openedEvents(
   const shown = onCards ? events.filter((e) => revealed.has(e.id)) : [...events];
   return { shown, faceDown: shown.length < events.length };
 }
+
+/**
+ * Whether the latest cards still belong to the part of the season the league is in. After that they are old news: the
+ * events screen does not open on its own for them (it is still in the menu until the season turns over).
+ */
+export function cardsAreCurrent(s: Pick<LeagueState, "season" | "randomEvents" | "stage" | "tradeDeadline">): boolean {
+  switch (cardsCheckpoint(s)) {
+    case "preseason":
+      return (s.stage === "regularSeason" && !s.tradeDeadline) || s.stage === "leagueDevelopments";
+    case "deadline":
+      return s.stage.startsWith("tradeDeadline") || s.stage.startsWith("midseason") || (s.stage === "regularSeason" && !!s.tradeDeadline);
+    case "season":
+      return s.stage === "playoffs" || s.stage.startsWith("endOfSeason");
+    default:
+      return false;
+  }
+}
+
+/** The name a checkpoint's one automatic showing is remembered by: this league, team, season and checkpoint. */
+export function eventsShownKey(s: Pick<LeagueState, "season" | "randomEvents" | "seed">, leagueId: string | null, team: string): string {
+  return `events-shown:${leagueId ?? `solo-${s.seed ?? 0}`}:${team}:${s.season}|${cardsCheckpoint(s)}`;
+}
+
+const shownHere = new Set<string>();
+
+export function eventsShown(key: string): boolean {
+  if (shownHere.has(key)) return true;
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function rememberEventsShown(key: string): void {
+  shownHere.add(key);
+  try {
+    localStorage.setItem(key, "1");
+  } catch {
+    // remembered until the page is reloaded
+  }
+}

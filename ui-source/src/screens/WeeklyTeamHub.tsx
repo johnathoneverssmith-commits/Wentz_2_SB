@@ -7,7 +7,6 @@ import "@/design/gameday.css";
 import "@/design/gameday-blocks.css";
 import "@/design/next-step.css";
 import "@/components/dashboard/dashboard-gameday.css";
-import { RandomEventsPanel } from "@/components/events/RandomEventsPanel";
 import { RosterRepairNotice } from "@/components/RosterRepairNotice";
 import { LeagueWire } from "@/components/LeagueWire";
 import { seasonShape } from "@/state/leagueFormat";
@@ -262,7 +261,6 @@ export function WeeklyTeamHub() {
   return (
     <GdPage code={code} className="hub-gd">
       <RosterRepairNotice state={s} team={code} />
-      <RandomEventsPanel />
       {oppCode && opp && phase ? (
         <MatchupHeader
           code={code}

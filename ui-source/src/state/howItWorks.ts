@@ -398,7 +398,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "What a purchase does",
         body: [
           "It tilts the random events your league already draws at the end of the preseason and at the trade deadline: how likely a team's events are to be good or bad, and how big they are. It never adds an event, and a team nobody buys anything on keeps the ordinary odds. Events that move your standing with the owner or the fans are never tilted.",
-          "While a roll's cards are on your home screen, the shop does not name an event there until you have clicked its card open (another team's cards are under Around the league).",
+          "While a roll's cards are on the Random events screen, the shop does not name an event there until you have clicked its card open (another team's cards are under Around the league).",
           `No purchase takes the chance of a good event below ${TILT_LIMITS.floor * 100}% or above ${TILT_LIMITS.cap * 100}%. There is no shop in a league with random events Off. On the Low setting a team can draw no event at all, and then everything bought on it is returned.`,
         ],
       },
@@ -513,7 +513,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Who sees what",
         body: [
-          "The events show on the screen you land on at each checkpoint (the hub after the preseason, the trade-deadline room, the playoff bracket): your own team's first, the rest of the league folded below. Online, a checkpoint's events reach you only once you have watched the games before it. Events on a human GM's team are visible to everyone; a CPU team's owner and fan events are private to nobody in particular, because no one runs them. Watching the pop-ups never rolls or applies anything again, and a replay of a game always plays with what the game was played with, this season or in a past one: online, the league keeps what each archived game was played with for as long as it keeps the game (the last five seasons of your games, two for preseason), and a past game replays only for a GM who had watched it. If the game engine has changed since a game was played, its replay is refused and the score and box score stand. The Hooded Figure keeps its own rules: a team it has hit this season gets no bad ordinary event, and players it sidelined are never picked.",
+          "At each of those three checkpoints a Random events screen opens once, the first time you are on that stage's screen with events you may see: your own team's first, the rest of the league folded below. Random events in the menu brings it back until the season turns over. Online, a checkpoint's events reach you only once you have watched the games before it. Events on a human GM's team are visible to everyone; a CPU team's owner and fan events are private to nobody in particular, because no one runs them. Opening the screen never rolls or applies anything again, and a replay of a game always plays with what the game was played with, this season or in a past one: online, the league keeps what each archived game was played with for as long as it keeps the game (the last five seasons of your games, two for preseason), and a past game replays only for a GM who had watched it. If the game engine has changed since a game was played, its replay is refused and the score and box score stand. The Hooded Figure keeps its own rules: a team it has hit this season gets no bad ordinary event, and players it sidelined are never picked.",
         ],
       },
     ],
@@ -618,6 +618,7 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/betting": ["betting"],
   "/shop": ["fortuneShop"],
   "/hot-seat": ["gmFiring", "randomEvents"],
+  "/events": ["randomEvents"],
   "/league-developments": ["randomEvents"],
   "/end-of-season": ["awards"],
   "/season-complete": ["awards", "gmFiring"],
