@@ -93,6 +93,10 @@ full pool), once the merges for the playthrough have settled. Live at 19:30Z: `9
 **2026-12-30 21:28Z betting (Agent C):** main setting, 48 fresh leagues: moneyline, spread, total, parlay clear tests
 2/4/5/6. Not a bar pass yet: other talent settings, later window and test 3 pending. Markets stay off.
 
+**2026-12-31 17:58Z:** economy work (book, league wait, shop, block fantasy pay, keep-awake, Extreme totals only) on
+`e3be4b25`, reviewed by C with no open finding; local checks only, no CI, betting screen not browser-checked. If switched
+on: `BETTING_MARKETS=moneyline,spread,total,parlay` (never all/future). Awaiting owner release approval.
+
 **Agent C's final verdict** (`docs/review/agent-c/FINAL_VERDICT.md` on `claude/funny-pascal-7pz3rz`, `c3c1c9fb`), build
 `9cb15f63` = master + #169 `eca5accf` + #166 `86cdbcad` + #167 `eccbcab4`: three-GM fantasy and football with betting off
 **conditionally ready**; betting **blocked**; rewards **blocked**. CI passed on that build.
