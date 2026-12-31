@@ -435,6 +435,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "What you can bet",
         body: [
           "Moneylines, point spreads and totals on the first week of the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
+          "A league whose Talent Impact setting is Extreme is offered totals (over/under) only: no moneylines, spreads, parlays or season futures. The book's moneyline, spread and parlay odds were not accurate enough at that setting. Realistic and Amplified leagues are offered everything the server has opened.",
           "Everyone starts with the same points, and every season each GM also receives the same allowance (240 points), split exactly across that format's betting windows and credited as each window opens. Stakes, how much you can have at risk, and the most any bet can pay are limited, and the betting screen shows the current limits. A season future counts toward BOTH your at-risk limit and a separate seasonal budget for futures (what you have staked on futures this season, which does not fall when one settles). Those numbers are provisional. Each kind of market can be switched on separately by the server.",
         ],
       },

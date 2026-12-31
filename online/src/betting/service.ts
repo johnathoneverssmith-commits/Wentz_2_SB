@@ -19,9 +19,9 @@ import { markRevealed, markRoundRevealed, revealedWeek, visibleBracket, visibleG
 
 import { ActionError, pool, readLeague } from "../db.js";
 import { bettingOnFor } from "../sideGames.js";
-import { BETTING_CONFIG, MAX_PAYOUT, MAX_STAKE, MIN_STAKE, QUOTE_TTL_MS, MAX_PARLAY_LEGS, MIN_PARLAY_LEGS, HOLD, bettingEnabled, enabledMarkets, exposureLimits, gateOfLeg, type MarketKind } from "./config.js";
+import { BETTING_CONFIG, MAX_PAYOUT, MAX_STAKE, MIN_STAKE, QUOTE_TTL_MS, MAX_PARLAY_LEGS, MIN_PARLAY_LEGS, HOLD, bettingEnabled, enabledMarkets, exposureLimits, gateOfLeg, marketsFor, TOTALS_ONLY, type MarketKind } from "./config.js";
 import { ACTIVATION_REFUSAL, checkActivation } from "./prerequisites.js";
-import { blockBeingPlayed, closeWindow, missedThisSeason } from "./close.js";
+import { blockBeingPlayed, closeWindow, missedThisSeason, leagueMarkets } from "./close.js";
 import { assertTurn, draftView, ensureDraft, seatedHumans, exclusivityOn, lockDraft, recordTurn, type DraftHooks, type DraftRow, type WindowDraft } from "./draft.js";
 import { marketKey, offeringKey } from "./draftRules.js";
 import { TIERS, TIER_LABEL, buildOfferings, futureCandidates, singleCandidates, type Offering } from "./offerings.js";
@@ -249,6 +249,7 @@ async function shareWindows(c: pg.PoolClient, leagueId: string, keys: string[]):
 async function activationFor(leagueId: string): Promise<{ ok: boolean; status: number; reason: string; missing: string[] }> {
   if (!(await bettingOnFor(pool, leagueId))) return { ok: false, status: 409, reason: LEAGUE_OFF, missing: ["The commissioner's switch for this league"] };
   if (enabledMarkets().size === 0) return { ok: false, status: 503, reason: NO_MARKETS, missing: ["At least one kind of market opened by the server"] };
+  if ((await leagueMarkets(pool, leagueId)).size === 0) return { ok: false, status: 409, reason: TOTALS_ONLY, missing: ["The totals market opened by the server, or a Talent impact of Amplified or Realistic"] };
   if (await missedThisSeason(pool, leagueId)) return { ok: false, status: 409, reason: MISSED_SEASON, missing: ["The next preseason"] };
   const a = await checkActivation(leagueId);
   return { ok: a.ok, status: 503, reason: a.ok ? "" : ACTIVATION_REFUSAL, missing: a.missing.map((m) => m.label) };
@@ -261,10 +262,14 @@ export const BEING_PLAYED = "This block of games is being played right now, so i
 export const LEAGUE_OFF = "Points betting is switched off in this league. Nothing was placed or debited.";
 export const NO_MARKETS = "Points betting has no markets open on this server yet: a kind of bet opens only once its odds have been checked. No points have been issued, and nothing waits for a betting draft.";
 export const SHORT_BOARD = "This block's games can't fill a complete betting board (three selections for every GM), so there is no betting draft for it. No points were credited for it, and the league doesn't wait for it.";
-function assertMarketsOpen(reqs: readonly LegRequest[]): void {
-  const on = enabledMarkets();
+const marketsOf = (s: LeagueState): ReadonlySet<MarketKind> => marketsFor(talentScaleOf(s.config));
+
+function assertMarketsOpen(s: LeagueState, reqs: readonly LegRequest[]): void {
+  const on = marketsOf(s);
   const need = new Set<MarketKind>(reqs.map((r) => gateOfLeg(r.kind)));
   if (reqs.length > 1) need.add("parlay");
+  const enabled = enabledMarkets();
+  for (const k of need) if (!on.has(k) && enabled.has(k)) throw new Refusal(TOTALS_ONLY, "market_off");
   for (const k of need) if (!on.has(k)) throw new Refusal(`${k === "future" ? "Season futures aren't" : k === "parlay" ? "Parlays aren't" : `The ${k} market isn't`} available yet.`, "market_off");
 }
 
@@ -352,7 +357,7 @@ export function discloseBlockResults(state: LeagueState, started: readonly { kin
 
 /** Creates the window's draft (order and the fixed board) if it is not there yet. Public pricing information only. */
 export async function ensureWindowDraft(leagueId: string, s: LeagueState, win: Window): Promise<WindowDraft> {
-  const gates = enabledMarkets();
+  const gates = marketsOf(s);
   const futuresOn = gates.has("future") && win.futures && futuresOffered(s);
   const gameGates = new Set([...gates].filter((k) => k === "moneyline" || k === "spread" || k === "total"));
   let book: Book | null = null;
@@ -499,7 +504,7 @@ async function currentBook(leagueId: string, s: LeagueState): Promise<Book | nul
 }
 
 function priceSlip(leagueId: string, s: LeagueState, reqs: LegRequest[], stake: number, book: Book | null) {
-  assertMarketsOpen(reqs);
+  assertMarketsOpen(s, reqs);
   const input = pricingInputOf(leagueId, s);
   const win = windowOf(s);
   const legs = reqs.map((r) => legFromRequest(r, input, win, s, book));
@@ -833,7 +838,8 @@ export async function board(leagueId: string, userId: string) {
   const s = loaded.state;
   const seat = await seatOf(pool, leagueId, userId, s);
   const activation = await activationFor(leagueId);
-  const gates = enabledMarkets();
+  const gates = marketsOf(s);
+  const marketNote = gates.size < enabledMarkets().size ? TOTALS_ONLY : null;
   const win = windowOf(s);
   const locked = win ? await isLocked(pool, leagueId, [win.lockKey]) : true;
   const playing = !!win && (await blockBeingPlayed(pool, leagueId));
@@ -911,7 +917,7 @@ export async function board(leagueId: string, userId: string) {
   const offerings = !open || !draftRow || draftRow.status !== "open"
     ? []
     : draftRow.offerings
-        .filter((o) => !claimed.has(o.id))
+        .filter((o) => !claimed.has(o.id) && o.reqs.every((r) => gates.has(gateOfLeg(r.kind))) && (o.reqs.length === 1 || gates.has("parlay")))
         .map((o) => {
           let legs: Leg[];
           try {
@@ -946,6 +952,7 @@ export async function board(leagueId: string, userId: string) {
       balance: { available: 0, reserved: 0, settledNet: 0, recoveryDue: 0, maxExposure: lim0.singles, exposureLeft: lim0.singles, futuresExposure: 0, maxFuturesExposure: lim0.futures, futuresExposureLeft: lim0.futures },
       limits: { minStake: MIN_STAKE, maxStake: MAX_STAKE, maxPayout: MAX_PAYOUT, parlayLegs: [MIN_PARLAY_LEGS, MAX_PARLAY_LEGS], startingBalance: ECONOMY_CONFIG.startingBalance, maxParlayStake: BETTING_CONFIG.maxParlayStake, maxShareOfAvailable: BETTING_CONFIG.maxShareOfAvailable, maxFuturesShareOfAvailable: BETTING_CONFIG.maxFuturesShareOfAvailable, hold: HOLD, provisional: true },
       markets: { enabled: [...gates] },
+      marketNote,
       activation: { ok: false, missing: activation.missing },
       window: null,
       draft: null,
@@ -1000,6 +1007,7 @@ export async function board(leagueId: string, userId: string) {
       },
       limits: { minStake: MIN_STAKE, maxStake: MAX_STAKE, maxPayout: MAX_PAYOUT, parlayLegs: [MIN_PARLAY_LEGS, MAX_PARLAY_LEGS], startingBalance: ECONOMY_CONFIG.startingBalance, maxParlayStake: BETTING_CONFIG.maxParlayStake, maxShareOfAvailable: BETTING_CONFIG.maxShareOfAvailable, maxFuturesShareOfAvailable: BETTING_CONFIG.maxFuturesShareOfAvailable, hold: HOLD, provisional: true },
       markets: { enabled: [...gates] },
+      marketNote,
       funds: {
         timeline: fundsTimeline(s),
         pending: pendingFunds(s, bets.rows),

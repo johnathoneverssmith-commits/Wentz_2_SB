@@ -115,6 +115,19 @@ export function enabledMarkets(env: NodeJS.ProcessEnv = process.env): ReadonlySe
   return new Set(MARKET_KINDS.filter((k) => names.includes(k)));
 }
 
+/**
+ * THE ONE RULE for which markets a league is offered, whatever BETTING_MARKETS names. Above Amplified (talent scale 1.5: Extreme,
+ * or anything unknown) only totals: moneyline, spread and parlay failed the accuracy bar at Extreme. Owner exception (2026-12-31),
+ * not a pass of the bar. Season futures are off there too: nothing but totals has been accepted at that setting.
+ */
+export function marketsFor(talentScale: number, env: NodeJS.ProcessEnv = process.env): ReadonlySet<MarketKind> {
+  const on = enabledMarkets(env);
+  return talentScale <= 1.5 ? on : new Set([...on].filter((k) => k === "total"));
+}
+
+export const TOTALS_ONLY =
+  "This league's Talent impact setting is Extreme, where only totals (over/under) are offered: moneyline, spread and parlay odds weren't accurate enough there.";
+
 /** The gate a leg belongs to: both season futures share the one `future` gate. */
 export const gateOfLeg = (kind: "moneyline" | "spread" | "total" | "division" | "champion"): MarketKind => (kind === "division" || kind === "champion" ? "future" : kind);
 

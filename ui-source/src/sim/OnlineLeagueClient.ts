@@ -190,6 +190,8 @@ export interface BettingBoard {
   closedReason: string | null;
   /** something about this board every GM should know (a tier with no parlay) */
   boardNote?: string | null;
+  /** why some kinds of bet are not offered in this league (Extreme talent: totals only) */
+  marketNote?: string | null;
   /** which kinds of market this server has opened (each has its own gate), and whether betting may be activated here at all */
   markets: { enabled: string[] };
   activation: { ok: boolean; missing: string[] };

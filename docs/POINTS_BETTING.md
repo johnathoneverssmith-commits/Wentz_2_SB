@@ -132,6 +132,13 @@ nothing to judge and Agent C's scorer prints it as a failure. No fresh leagues w
 Not run: tests 1 and 3, the extreme and later-window arms, futures (**division and champion are not priced by the book: leave `future` out
 of `BETTING_MARKETS`**). A moneyline-only board rarely fills; moneylines appear on the mixed board.
 
+**Extreme talent: totals only** (owner exception, 2026-12-31, "drop the Extreme fix": **not a pass of the bar**). Agent C's
+confirmation of `6d3c29b8`: total passes every setting; spread, moneyline and parlay failed the accuracy test at Extreme only
+(upper bound 2.3 / 2.4 / 2.8, limit 2). So in a league whose talent scale is above 1.5 (Extreme, or anything unknown) the server
+offers totals alone, whatever `BETTING_MARKETS` names (`marketsFor` in `config.ts`): the others are not listed, and are refused at
+quote and placement; with totals not opened either, the league has no betting and never waits. Season futures are off there too.
+Bets already placed still settle. Pricing and replay counts are unchanged.
+
 To switch on (owner approval needed): `BETTING_ENABLED=1`, `BETTING_MARKETS=moneyline,spread,total,parlay`, and the league's own switch.
 
 To reproduce: `analysis/economy/betting-fit/week.mjs` (one league's book and truth replays) then `week-score.mjs` (writes the files
