@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 
 import { bookCandidates, bookOddsX100 } from "../../../online/src/betting/bookPrice.ts";
-import { BETTING_CONFIG, bookReplays } from "../../../online/src/betting/config.ts";
+import { BETTING_CONFIG } from "../../../online/src/betting/config.ts";
 import { buildOfferings } from "../../../online/src/betting/offerings.ts";
 import { assertLegAllowed, combinedOddsX100, settleGameLeg } from "../../../online/src/betting/rules.ts";
 import { TEAMS_BY_CODE } from "../../../ui-source/src/data/teams.ts";
@@ -16,7 +16,7 @@ const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
   return i < 0 ? dflt : process.argv[i + 1];
 };
-const asked = Number(arg("replays", "0")); // 0: what the server plays at the file's talent setting
+const replays = Number(arg("replays", String(BETTING_CONFIG.book.replays)));
 const hold = Number(arg("hold", String(BETTING_CONFIG.book.hold)));
 const gms = Number(arg("gms", "3"));
 const teams = Object.fromEntries(Object.entries(TEAMS_BY_CODE).map(([c, t]) => [c, { conference: t.conference, division: t.division }]));
@@ -24,9 +24,6 @@ mkdirSync(outDir, { recursive: true });
 
 for (const file of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
   const d = JSON.parse(readFileSync(`${dir}/${file}`, "utf8"));
-  const replays = asked || bookReplays(d.talent === "extreme" ? 2 : 1);
-  const have = Object.values(d.book)[0].length;
-  if (have < replays) throw new Error(`${file}: ${have} book replays, ${replays} needed (week.mjs --book ${replays})`);
   const scores = Object.fromEntries(Object.entries(d.book).map(([game, list]) => [game, list.slice(0, replays).flat()]));
   const truth = d.truth;
   const reps = Object.values(truth)[0].length;

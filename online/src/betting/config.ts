@@ -71,11 +71,6 @@ export const BETTING_CONFIG = {
    */
   book: {
     replays: 400,
-    /**
-     * At the Extreme talent setting, where the random events drawn after betting closes move a game twice as far and 400 replays
-     * missed the accuracy limit for moneyline, spread and parlay (docs/POINTS_BETTING.md). About twice the wait.
-     */
-    extremeReplays: 800,
     hold: 0.1,
     /** the chances spread and total lines are set at (and their complements): the three tiers, and two parlay legs */
     lineTargets: [0.25, 0.293, 0.5, 0.707, 0.75],
@@ -87,9 +82,6 @@ export const BETTING_CONFIG = {
     tierTolerance: 0.03,
   },
 } as const;
-
-/** How often the book plays each game, for a league's talent scale (1 realistic, 1.5 amplified, 2 extreme). */
-export const bookReplays = (talentScale: number): number => (talentScale >= 2 ? BETTING_CONFIG.book.extremeReplays : BETTING_CONFIG.book.replays);
 
 export const MIN_STAKE = BETTING_CONFIG.minStake;
 export const MAX_STAKE = BETTING_CONFIG.maxStake;
@@ -122,6 +114,19 @@ export function enabledMarkets(env: NodeJS.ProcessEnv = process.env): ReadonlySe
   if (names.includes("all")) return new Set(MARKET_KINDS);
   return new Set(MARKET_KINDS.filter((k) => names.includes(k)));
 }
+
+/**
+ * THE ONE RULE for which markets a league is offered, whatever BETTING_MARKETS names. Above Amplified (talent scale 1.5: Extreme,
+ * or anything unknown) only totals: moneyline, spread and parlay failed the accuracy bar at Extreme. Owner exception (2026-12-31),
+ * not a pass of the bar. Season futures are off there too: nothing but totals has been accepted at that setting.
+ */
+export function marketsFor(talentScale: number, env: NodeJS.ProcessEnv = process.env): ReadonlySet<MarketKind> {
+  const on = enabledMarkets(env);
+  return talentScale <= 1.5 ? on : new Set([...on].filter((k) => k === "total"));
+}
+
+export const TOTALS_ONLY =
+  "This league's Talent impact setting is Extreme, where only totals (over/under) are offered: moneyline, spread and parlay odds weren't accurate enough there.";
 
 /** The gate a leg belongs to: both season futures share the one `future` gate. */
 export const gateOfLeg = (kind: "moneyline" | "spread" | "total" | "division" | "champion"): MarketKind => (kind === "division" || kind === "champion" ? "future" : kind);

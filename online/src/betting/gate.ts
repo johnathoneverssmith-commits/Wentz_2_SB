@@ -20,7 +20,8 @@ import type { LeagueState } from "@/domain";
 
 import { pool, readLeague } from "../db.js";
 import { bettingOnFor } from "../sideGames.js";
-import { bookFor, unwatchedGms, replaysNeeded } from "./book.js";
+import { bookFor, unwatchedGms } from "./book.js";
+import { BETTING_CONFIG } from "./config.js";
 import { bettingDraftBlocks, closeDraftForAdvance } from "./draft.js";
 import { onTheClock, type DraftCursor } from "./draftRules.js";
 import { bettingAvailability, ensureWindowDraft } from "./service.js";
@@ -43,7 +44,7 @@ async function bookWait(leagueId: string, s: LeagueState, win: Window): Promise<
   const waiting = unwatchedGms(s);
   if (waiting.length) return `The next block is waiting for betting: ${waiting.map((g) => g.name).join(", ")} still to watch the games already played. The odds are shown once everyone has.`;
   const book = await bookFor(leagueId, s, win);
-  return `The next block is waiting for betting: the odds are being worked out (${book?.replays ?? 0} of ${replaysNeeded(s)} replays).`;
+  return `The next block is waiting for betting: the odds are being worked out (${book?.replays ?? 0} of ${BETTING_CONFIG.book.replays} replays).`;
 }
 
 /** BEFORE the league row is locked: opens the draft for the block the next press would play, if betting is on and it is due. */

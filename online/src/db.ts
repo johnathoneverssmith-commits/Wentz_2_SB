@@ -12,7 +12,8 @@ import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs, takeStartedBlocks } from "./blockJobs.js";
 import { closeMarketsForJobs } from "./betting/close.js";
-import { bettingEnabled, enabledMarkets } from "./betting/config.js";
+import { talentScaleOf } from "@/state/talentImpact.ts";
+import { bettingEnabled, marketsFor } from "./betting/config.js";
 import { discloseBlockResults, finalizeEndedSeason, recordUnfinishedSeason, settleAtCheckpoint, settleEndedSeasons } from "./betting/service.js";
 import { bettingOnFor } from "./sideGames.js";
 import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
@@ -725,7 +726,7 @@ async function withLeagueLocked<T>(
         // file): every other league's reveals are untouched
         const betting =
           bettingEnabled() &&
-          ((enabledMarkets().size > 0 && (await bettingOnFor(client, leagueId))) ||
+          ((marketsFor(talentScaleOf(out.state.config)).size > 0 && (await bettingOnFor(client, leagueId))) ||
             ((await client.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 UNION ALL SELECT 1 FROM bets WHERE league_id = $1 LIMIT 1`, [leagueId])).rowCount ?? 0) > 0);
         if (betting) discloseBlockResults(out.state, startedBlocks, stageBefore);
       } catch (err) {

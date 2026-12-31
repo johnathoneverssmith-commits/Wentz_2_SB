@@ -161,6 +161,7 @@ export function Betting() {
             ) : (
               <p>{board.closedReason}</p>
             )}
+            {board.marketNote && <p className="bet-note" data-testid="bet-market-note">{board.marketNote}</p>}
             {board.funds && (
               <div className="bet-note" data-testid="bet-funds">
                 {board.funds.allowance.on && board.funds.allowance.window !== null && (

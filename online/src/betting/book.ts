@@ -1,6 +1,6 @@
 /**
  * The simulating book's storage and its background work. For each open betting window it replays the window's first week
- * `bookReplays` times (`config.ts`; `bookSim.ts`), one replay at a time in the simulation worker and only while that worker is
+ * `BETTING_CONFIG.book.replays` times (`bookSim.ts`), one replay at a time in the simulation worker and only while that worker is
  * idle, saving after every one, so a restart carries on. Prices are read from the finished replays (`bookPrice.ts`).
  *
  * The work starts as soon as the rosters are there to replay, before GMs have watched what was played; nothing of it is read
@@ -20,9 +20,8 @@ import type { BookState } from "../keepAwake.js";
 import { bettingOnFor } from "../sideGames.js";
 import { runBookReplay, simIdle } from "../simPool.js";
 import type { BookScores } from "./bookPrice.js";
-import { talentScaleOf } from "@/state/talentImpact.ts";
 import { BOOK_STAGES, bookKey, publicCopy } from "./bookSim.js";
-import { bookReplays } from "./config.js";
+import { BETTING_CONFIG } from "./config.js";
 import { windowOf, type Window } from "./windows.js";
 
 /** The server prices game markets from replays unless it is set to the old linear model, which fails the pass bar. */
@@ -44,8 +43,6 @@ export interface Book {
  * seen them the book neither replays nor quotes: its lines would tell a GM what happened, and lines worked out without them
  * would hand an edge to whoever has watched.
  */
-export const replaysNeeded = (s: LeagueState): number => bookReplays(talentScaleOf(s.config));
-
 export const waitingOnViewers = (s: LeagueState): boolean => unwatchedGms(s).length > 0;
 
 export function unwatchedGms(s: LeagueState): LeagueState["gms"] {
@@ -102,7 +99,7 @@ export async function bookFor(leagueId: string, s: LeagueState, win: Window): Pr
   if (!row) return null;
   const now = rosterMarks(s);
   const changed = new Set(Object.keys(now).filter((t) => now[t] !== row.rosters[t]));
-  const needed = replaysNeeded(s);
+  const needed = BETTING_CONFIG.book.replays;
   const have = samples(row.scores);
   return { week: row.week, done: have >= needed, replays: Math.min(have, needed), needed, scores: row.scores, changed };
 }
@@ -129,7 +126,7 @@ export async function advanceBook(leagueId: string): Promise<boolean> {
     row.rosters = marks;
     await pool.query(`UPDATE betting_books SET rosters = $3, scores = $4, updated_at = now() WHERE league_id = $1 AND window_key = $2 AND replays = $5`, [leagueId, win.lockKey, JSON.stringify(marks), JSON.stringify(row.scores), row.replays]);
   }
-  const needed = replaysNeeded(s);
+  const needed = BETTING_CONFIG.book.replays;
   if (samples(row.scores) >= needed) return false;
   const short = Object.keys(row.scores).filter((g) => row!.scores[g]!.length / 2 < needed);
   const only = short.length && short.length < Object.keys(row.scores).length ? short : undefined;

@@ -1,7 +1,9 @@
 import type pg from "pg";
 
 import { bettingOnFor } from "../sideGames.js";
-import { enabledMarkets } from "./config.js";
+import { talentScaleOf } from "@/state/talentImpact.ts";
+import type { LeagueConfig } from "@/domain";
+import { marketsFor, type MarketKind } from "./config.js";
 import { futuresLockKey, lockKeyFor } from "./windows.js";
 
 /** The mark on a season that was played without betting: it starts at the next preseason, never part-way through. */
@@ -36,6 +38,12 @@ export async function closeWindow(c: pg.PoolClient, leagueId: string, lockKey: s
   await c.query(`UPDATE betting_drafts SET status = 'complete', completed_at = COALESCE(completed_at, now()), completed_by = COALESCE(completed_by, 'checkpoint'), version = version + (status = 'open')::int WHERE league_id = $1 AND window_key = $2`, [leagueId, lockKey]);
 }
 
+/** The markets this league is offered (`marketsFor`), from its saved talent setting. */
+export async function leagueMarkets(c: pg.PoolClient | pg.Pool, leagueId: string): Promise<ReadonlySet<MarketKind>> {
+  const r = await c.query<{ config: LeagueConfig | null }>(`SELECT state->'config' AS config FROM league_state WHERE league_id = $1`, [leagueId]);
+  return marketsFor(talentScaleOf(r.rows[0]?.config ?? {}));
+}
+
 /**
  * Called by `withLeague` inside the advancement's own transaction, under the league row lock, BEFORE the block is simulated and
  * before anything is committed: the block's market window (and, for the season's first block, the futures window) closes
@@ -50,7 +58,7 @@ export async function closeMarketsForJobs(c: pg.PoolClient, leagueId: string, se
     if (j.kind !== "block" || j.phase !== "REG" || j.from == null) continue;
     // betting could not have been played on this block, and this season has never had a draft: it has missed the season.
     // (A server switch turned off part-way through a season that has drafts leaves no mark, so turning it back on resumes it.)
-    if (!((await bettingOnFor(c, leagueId)) && enabledMarkets().size > 0)) {
+    if (!((await bettingOnFor(c, leagueId)) && (await leagueMarkets(c, leagueId)).size > 0)) {
       await c.query(
         `INSERT INTO betting_market_locks (league_id, lock_key, status)
          SELECT $1, $2, 'closed' WHERE NOT EXISTS (SELECT 1 FROM betting_drafts WHERE league_id = $1 AND season = $3)
