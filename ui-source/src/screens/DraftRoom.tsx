@@ -34,6 +34,7 @@ import { posLabel } from "@/util/format";
 import { PickMoments } from "@/components/PickMoments";
 import { ScoutingBrief } from "@/components/ScoutingBrief";
 import { draftHype, HYPE_HEADLINE } from "@/state/draftHype";
+import { expectedRatings } from "@/state/draftBoard";
 import { HUMAN_POINTS, pointsSpent, reportsFor } from "@/state/scouting";
 
 interface Available {
@@ -58,7 +59,7 @@ export function DraftRoom() {
   const [boardView, rememberBoard] = useListMemory(
     memoryScope,
     { sort: "board", limit: 100 },
-    { sort: (v) => ["board", "name", "rating", "age"].includes(v), limit: (v) => v >= 100 && v <= 5000 },
+    { sort: (v) => ["board", "name", "rating", "age", "scouted"].includes(v), limit: (v) => v >= 100 && v <= 5000 },
   );
   const sort = boardView.sort as DecisionSort;
   const setSort = (v: DecisionSort) => rememberBoard({ sort: v });
@@ -243,7 +244,15 @@ export function DraftRoom() {
   // One control set for the board: a name search as well as a position, and
   // the same `position` drives the league draft board tab below.
   // the board is in draft-board order; search and position are the controls
-  const sortedAvailable = useMemo(() => sortDecisionRows(available.map(p => ({...p, rating:p.ovr})), sort), [available, sort]);
+  // scouting (rookie draft, leagues that opted in): this GM's own reports only
+  const scoutingOn = mode === "rookie" && !!s.config.scouting && !!code && !!draft;
+  const myReports = useMemo(() => (scoutingOn ? reportsFor(s, code!, draft!.year) : {}), [scoutingOn, s.scouting, code, draft?.year]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what "sort by scouted projections" reads: a report's estimate, else the public projection for his draft slot
+  const projections = useMemo(() => (scoutingOn ? expectedRatings(s.draftClass, 1) : null), [scoutingOn, s.draftClass]);
+  const sortedAvailable = useMemo(
+    () => sortDecisionRows(available.map(p => ({...p, rating:p.ovr, scouted: myReports[p.id]?.estimate ?? projections?.get(p.id)})), sort === "scouted" && !scoutingOn ? "board" : sort),
+    [available, sort, scoutingOn, myReports, projections],
+  );
   const market = useListFilter<Available>(sortedAvailable, boardLimit, undefined, memoryScope);
   useScrollMemory(memoryScope, sortedAvailable.length > 0);
   // public figures only (never potential): what a comparison may show
@@ -330,9 +339,6 @@ export function DraftRoom() {
   // your stars first: the highest target still on the board (the draft
   // preview is where they're set — they used to go nowhere)
   const myTargets = draftTargetsFor(s, s.viewerGmId);
-  // scouting (rookie draft, leagues that opted in): this GM's own reports only
-  const scoutingOn = mode === "rookie" && !!s.config.scouting && !!code && !!draft;
-  const myReports = scoutingOn ? reportsFor(s, code!, draft!.year) : {};
   const pointsLeft = scoutingOn ? Math.max(0, HUMAN_POINTS - pointsSpent(s, code!, draft!.year)) : 0;
   // the talk about this class: public information, and sometimes wrong (`state/draftHype.ts`)
   const hype = mode === "rookie" ? draftHype(s.draftClass, s.seed ?? 0, draft.year) : null;
@@ -417,7 +423,7 @@ export function DraftRoom() {
       {active !== "needs" && (
         <div style={{ padding: "12px 26px", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
           {active === "available" && !complete && <NeedsFilter roster={myRoster} positions={market.positions} value={posFilter} onChange={market.setPosition} />}
-          {market.controls}<DecisionSortControl value={sort} onChange={setSort} ratingLabel={mode === "rookie" ? "College grade" : undefined}/>
+          {market.controls}<DecisionSortControl value={sort} onChange={setSort} ratingLabel={mode === "rookie" ? "College grade" : undefined} scouted={scoutingOn}/>
         </div>
       )}
 
@@ -499,8 +505,9 @@ export function DraftRoom() {
         )}
         {scoutingOn && !complete && (
           <div className="notice" role="status" data-testid="scouting-strip" style={{ marginBottom: 12 }}>
-            <strong>Scouting:</strong> {pointsLeft} of {HUMAN_POINTS} reports left. A report re-reads a prospect's rookie rating
-            (a best guess and an 80% range); it is never exact, and unscouted prospects keep the public projection.{" "}
+            <strong>Scouting:</strong> {pointsLeft} of {HUMAN_POINTS} reports left. A report gives a best guess at a prospect's rookie
+            rating, a range, and a confidence: the chance his rating really is inside the range. Sort by scouted
+            projections to rank the board by your reports, and by the public projection where you have none.{" "}
             <button type="button" className="btn-primary" style={{ fontSize: 11, padding: "5px 10px" }} disabled={pointsLeft <= 0} onClick={() => void actions.scoutProspects("needs")}>
               Scout my needs
             </button>
@@ -566,11 +573,15 @@ export function DraftRoom() {
                       myReports[p.id] ? (
                         <span data-testid="scout-report" style={{ display: "block", fontSize: 11, fontWeight: 650 }}>
                           Scouted: about {myReports[p.id]!.estimate} as a rookie ({myReports[p.id]!.lo}–{myReports[p.id]!.hi})
+                          {myReports[p.id]!.confidence != null && `, ${myReports[p.id]!.confidence}% confidence`}
                         </span>
                       ) : !complete ? (
+                        <>
+                        {sort === "scouted" && <span style={{ fontSize: 11, marginRight: 6 }}>Public projection about {Math.round(projections!.get(p.id)!)}</span>}
                         <button type="button" className="btnlink" disabled={pointsLeft <= 0} aria-label={`Scout ${p.name}`} onClick={() => void actions.scoutProspects([p.id])}>
                           {pointsLeft > 0 ? `Scout (1 of ${pointsLeft})` : "No reports left"}
                         </button>
+                        </>
                       ) : null
                     )}
                     {p.scout && <span className="draft-sub" style={{ display: "block", color: "var(--ink-dim)", marginTop: 2 }}>{p.scout}</span>}

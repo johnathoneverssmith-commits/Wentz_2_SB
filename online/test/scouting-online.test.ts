@@ -14,7 +14,7 @@ import { pool, readLeague, withLeague } from "../src/db.js";
 import { server } from "../src/index.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
 import { onStageEntered } from "../src/phases.js";
-import { SALT_BYTES, saltedNormal } from "../src/scouting.js";
+import { SALT_BYTES, saltedDraw } from "../src/scouting.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
 /**
@@ -56,7 +56,7 @@ const view = async (user: string, id = leagueId) => {
 };
 type Out = {
   ok?: boolean; version?: string; error?: string;
-  purchased?: { id: string; report: { estimate: number } }[]; owned?: { id: string; report: { estimate: number } }[];
+  purchased?: { id: string; report: { estimate: number; lo: number; hi: number; confidence: number } }[]; owned?: { id: string; report: { estimate: number; lo: number; hi: number; confidence: number } }[];
   refused?: { id: string; reason: string }[]; left?: number;
 };
 const scout = async (user: string, body: unknown, id = leagueId) => {
@@ -156,8 +156,6 @@ describe("online scouting: the secret and the opening", () => {
 
   maybe("noise is not a function of the seed the clients are sent", async () => {
     const s = (await readLeague(leagueId))!.state;
-    const expected = expectedRatings(s.draftClass, 1);
-    const rank = publicRanks(s.draftClass, expected);
     const sample = ids.slice(40, 60);
     const out = await scout(users.a, { prospectIds: sample });
     expect(out.status).toBe(200);
@@ -165,10 +163,10 @@ describe("online scouting: the secret and the opening", () => {
     let differs = 0;
     for (const p of out.json.purchased!) {
       const pr = s.draftClass.find((x) => x.id === p.id)!;
-      const fromSeed = makeReport({ seed: s.seed ?? 0, year: s.draft!.year, prospect: pr, projection: expected.get(p.id)!, rank: rank.get(p.id)! });
-      const fromSalt = makeReport({ seed: 0, year: s.draft!.year, prospect: pr, projection: expected.get(p.id)!, rank: rank.get(p.id)!, z: saltedNormal(salt, s.draft!.year, p.id) });
-      expect(p.report.estimate).toBe(fromSalt.estimate);
-      if (fromSeed.estimate !== p.report.estimate) differs++;
+      const fromSeed = makeReport({ seed: s.seed ?? 0, year: s.draft!.year, prospect: pr });
+      const fromSalt = makeReport({ seed: 0, year: s.draft!.year, prospect: pr, draw: (y, id, what) => saltedDraw(salt, y, id, what) });
+      expect(p.report).toEqual(fromSalt);
+      if (fromSeed.estimate !== p.report.estimate || fromSeed.confidence !== p.report.confidence) differs++;
     }
     expect(differs).toBeGreaterThan(0);
   });

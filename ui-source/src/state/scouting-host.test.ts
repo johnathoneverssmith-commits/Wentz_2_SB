@@ -38,7 +38,7 @@ describe("the host seam", () => {
     const id = s.draftClass[40]!.id;
     const solo = spendReport(s, me, id, HUMAN_POINTS);
     delete s.scouting!.reports[me];
-    setScoutingProvider(() => ({ noise: () => 2.5 }));
+    setScoutingProvider(() => ({ draw: () => 0.999 }));
     const hosted = spendReport(s, me, id, HUMAN_POINTS);
     expect(solo.ok && hosted.ok).toBe(true);
     delete s.scouting!.reports[me];

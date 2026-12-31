@@ -1180,7 +1180,7 @@ function CreateLeague({
             {scoutingOffered && (
               <OnlineSetting
                 label="Rookie scouting"
-                hint="Off: the draft is as it always was. On: every GM, CPU GMs included, can buy 5 scouting reports on rookie prospects in each rookie draft. Your reports are yours alone. Fixed once the league is created."
+                hint="Off: the draft is as it always was. On: every GM, CPU GMs included, can buy 5 scouting reports on rookie prospects in each rookie draft. Each report says how confident it is, and is wrong the rest of the time. Your reports are yours alone. Fixed once the league is created."
               >
                 <select value={scouting ? "on" : "off"} onChange={(e) => setScouting(e.target.value === "on")}>
                   <option value="off">Off</option>
