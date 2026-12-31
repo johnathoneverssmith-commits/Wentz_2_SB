@@ -177,7 +177,7 @@ ratings rebuilt per seed (`ratings.mjs`), trained on 8 leagues (768384-391, ampl
 not features. Its fitted weights are near zero: it found no lean to exploit. A cleverer model could do better.
 
 **Harness slip found:** `betting-fit/week.mjs` marks only one team as human, so board exclusions covered one GM, not
-three. Rescoring the same replays with all three changes no verdict (the recorded boards differ only slightly; tests 2, 4
+three. Rescoring the same replays with all three changes no verdict (`three_gms.mjs`; test 3 used the rescored files; the recorded boards differ only slightly; tests 2, 4
 and 6 still pass, test 5 failures identical). Fix before the next confirmation.
 
 | market | tests 2, 4, 6 | test 3 | test 5 main / realistic / extreme / later (upper, limit 2) | verdict |
