@@ -9,6 +9,7 @@
  * years of capital on one player — and none of it was expressible.
  */
 import { marketScale } from "./capEconomy.ts";
+import { rookieRoundOrders } from "./draftOrder.ts";
 import type { DraftPickAsset, LeagueState } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { ROSTER_SIZE } from "@/sim/roster-template";
@@ -195,12 +196,64 @@ export function awardCompensatoryPicks(state: LeagueState): { team: string; roun
   return awarded;
 }
 
+/** Games a team must have played before its record says anything about where its pick will land. */
+const PROJECTION_GAMES = 3;
+
+/** The slot order of the season as it stands, kept until a record changes (every pick price asks for it). */
+const orderCache = new WeakMap<object, { key: string; orders: (round: number) => string[] }>();
+function slotOrders(s: LeagueState): (round: number) => string[] {
+  let key = `${s.season}|${s.seed}|${s.games.length}|${s.bracket?.champion ?? ""}`;
+  for (const t of Object.values(s.teams)) key += `|${t.wins},${t.losses},${t.ties},${t.pointsFor - t.pointsAgainst}`;
+  const hit = orderCache.get(s.teams);
+  if (hit?.key === key) return hit.orders;
+  const rounds = new Map<number, string[]>();
+  const orders = rookieRoundOrders(s);
+  const cached = (round: number): string[] => {
+    let o = rounds.get(round);
+    if (!o) rounds.set(round, (o = orders(round)));
+    return o;
+  };
+  orderCache.set(s.teams, { key, orders: cached });
+  return cached;
+}
+
 /**
- * How much this pick is worth relative to a .500 team's pick in the same
- * round, from the record of the team whose pick it is (playtest finding
- * 14): a winless team's first is a top-five selection, an unbeaten team's
- * is the last of the night. 0.6 (best) .. 1.5 (worst), 1.0 until three games
- * are in. A later draft's pick is only half as sure of the projection.
+ * The slot (1 = first in its round) the pick would be if the season ended today, or null while there is nothing to go on.
+ *
+ * It reads the records on `s`, which are the ones this GM has watched: a league sent to a client has its unwatched games
+ * stripped and its standings recomputed, and a solo league has only the weeks it has played.
+ */
+function slotToday(s: LeagueState, pick: DraftPickAsset): number | null {
+  const team = s.teams[pick.originalTeam];
+  if (!team || pick.comp) return null;
+  if (team.wins + team.losses + team.ties < PROJECTION_GAMES) return null;
+  const at = slotOrders(s)(pick.round).indexOf(pick.originalTeam);
+  return at < 0 ? null : at + 1;
+}
+
+/** How much of this season's projection still holds for a draft this far out. */
+const certainty = (s: LeagueState, pick: DraftPickAsset): number => 0.5 ** Math.max(0, pick.year - s.season);
+
+/**
+ * The projected pick number, overall. A later draft's pick is pulled toward the middle of its round (halfway for the next
+ * one, three quarters for the one after), since nobody knows how good its team will be by then; `rough` says so.
+ */
+export function projectedPick(s: LeagueState, pick: DraftPickAsset): { overall: number; rough: boolean } | null {
+  const slot = slotToday(s, pick);
+  if (slot === null) return null;
+  const teams = Object.keys(s.teams).length;
+  const middle = (teams + 1) / 2;
+  const earlierComps = Object.values(s.draftPicks ?? {}).filter((p) => p.comp && p.year === pick.year && p.round < pick.round).length;
+  return {
+    overall: (pick.round - 1) * teams + earlierComps + Math.round(middle + (slot - middle) * certainty(s, pick)),
+    rough: pick.year > s.season,
+  };
+}
+
+/**
+ * How much this pick is worth relative to a middling team's pick in the same round, from its projected slot (playtest
+ * finding 14): from 1.5 for the first of the round to 0.6 for the last, 1.0 until three games are in, and closer to 1 for
+ * each later draft.
  *
  * Lives here, used by `tradeAssetValue`, so the CPU values a pick the same
  * way when it builds an offer as when it judges one. The builder used to
@@ -209,13 +262,11 @@ export function awardCompensatoryPicks(state: LeagueState): { team: string; roun
  * 41 points in the human's favour by the league's own chart.
  */
 export function pickSlotFactor(s: LeagueState, pick: DraftPickAsset): number {
-  const team = s.teams[pick.originalTeam];
-  if (!team) return 1;
-  const games = team.wins + team.losses + team.ties;
-  if (games < 3) return 1;
-  const winPct = (team.wins + team.ties * 0.5) / games;
-  const full = 1.5 - winPct * 0.9;
-  return pick.year <= s.season ? full : 1 + (full - 1) / 2;
+  const slot = slotToday(s, pick);
+  const teams = Object.keys(s.teams).length;
+  if (slot === null || teams < 2) return 1;
+  const full = 1.5 - (0.9 * (slot - 1)) / (teams - 1);
+  return 1 + (full - 1) * certainty(s, pick);
 }
 
 /**

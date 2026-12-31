@@ -169,7 +169,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Quarterbacks and picks",
         body: [
-          "A franchise quarterback (his team's starter, 84 or better, not at the end of his career) costs far more than his rating alone says. Picks follow the old draft-value chart, round one worth roughly 2.8 times round two, scaled by where the pick is projected to land and discounted the further away its draft is.",
+          "A franchise quarterback (his team's starter, 84 or better, not at the end of his career) costs far more than his rating alone says. Picks follow the old draft-value chart, round one worth roughly 2.8 times round two, scaled by where the pick is projected to land and discounted the further away its draft is. The projection is the draft order if the season ended today, from the games you have watched (three or more): the first pick of a round is worth about two and a half times the last. For a later draft the projection counts less, halfway to average for the next one and three quarters for the one after. The trade screens show the projected pick number under each pick and each team's record under its name.",
           "This price is the market's, not the engine's: free-agent salaries use a separate position scale, so the two can disagree about who is underpriced.",
         ],
       },
