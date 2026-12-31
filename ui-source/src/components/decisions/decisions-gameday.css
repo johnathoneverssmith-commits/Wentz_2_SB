@@ -424,9 +424,11 @@
     line-height: 1.25;
   }
 }
+/* the narrowest phones have no width to give: any larger and the line wraps in a wide fallback font */
 @media (max-width: 359px) {
-  .decision-gd .draft-avail--prospects .draft-sub {
-    font-size: 11px;
+  .decision-gd .draft-avail .draft-sub {
+    font-size: 10.5px;
+    line-height: 1.25;
   }
 }
 .decision-gd .draft-pick {
