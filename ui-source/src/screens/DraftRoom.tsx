@@ -409,7 +409,7 @@ export function DraftRoom() {
       />
 
       {active !== "needs" && (
-        <div style={{ padding: "12px 26px 0", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+        <div style={{ padding: "12px 26px", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
           {active === "available" && !complete && <NeedsFilter roster={myRoster} positions={market.positions} value={posFilter} onChange={market.setPosition} />}
           {market.controls}<DecisionSortControl value={sort} onChange={setSort} ratingLabel={mode === "rookie" ? "College grade" : undefined}/>
         </div>
@@ -443,8 +443,7 @@ export function DraftRoom() {
             </span>
             {suggested && (
               <button
-                className="btn-primary"
-                style={{ fontSize: 11.5, padding: "7px 12px" }}
+                className="btn-primary draft-pick"
                 disabled={picking}
                 onClick={() => setConfirming(suggested.id)}
               >
@@ -556,7 +555,7 @@ export function DraftRoom() {
                         <span title="One of your draft targets" style={{ marginLeft: 6, color: "var(--notice)" }}>★</span>
                       )
                     )}
-                    <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-faint)" }}>{p.sub}</span>
+                    <span className="draft-sub" style={{ display: "block", color: "var(--ink-faint)" }}>{p.sub}</span>
                     {scoutingOn && (
                       myReports[p.id] ? (
                         <span data-testid="scout-report" style={{ display: "block", fontSize: 11, fontWeight: 650 }}>
@@ -568,7 +567,7 @@ export function DraftRoom() {
                         </button>
                       ) : null
                     )}
-                    {p.scout && <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-dim)", marginTop: 2 }}>{p.scout}</span>}
+                    {p.scout && <span className="draft-sub" style={{ display: "block", color: "var(--ink-dim)", marginTop: 2 }}>{p.scout}</span>}
                   </td>
                   <td className="c" data-label="Position">{posLabel(p.position)}</td>
                   <td className="c" data-label={mode === "rookie" ? "College grade" : "OVR"}>
@@ -581,8 +580,7 @@ export function DraftRoom() {
                       <span style={{ fontSize: 11, color: "var(--ink-faint)" }}>Undrafted</span>
                     ) : (
                     <button
-                      className="btn-primary"
-                      style={{ fontSize: 11, padding: "6px 10px" }}
+                      className="btn-primary draft-pick"
                       disabled={!yourPick || picking}
                       // a hundred identical "Draft" buttons, to a screen reader
                       aria-label={`Draft ${p.name}`}
