@@ -79,6 +79,7 @@ const IN_SEASON_NAV: NavItem[] = [
   { to: "/roster?tab=cap", label: "Finances & Cap" },
   { to: "/league-rosters", label: "League Rosters" },
   { to: "/coaching", label: "Coaching Staff" },
+  { to: "/hot-seat", label: "Your Job" },
   { to: "/trade", label: "Trade History" },
   { to: "/free-agency", label: "Free Agent Market" },
   { to: "/schedule", label: "Full Schedule", group: "League" },
@@ -105,6 +106,7 @@ const OFFSEASON_REFERENCE_NAV: NavItem[] = [
   // the market has to be reachable from wherever you happen to be.
   { to: "/free-agency", label: "Free Agent Market" },
   { to: "/coaching", label: "Coaching Staff" },
+  { to: "/hot-seat", label: "Your Job" },
   { to: "/history", label: "League History" },
   { to: "/fantasy", label: "Fantasy Football" },
 ];

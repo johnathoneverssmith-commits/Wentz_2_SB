@@ -483,6 +483,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
           "A GM's score starts at 60 and is read off the last five seasons with the current team: +4 per win above .500 (−4 per win below), +10 for making the playoffs (−2 for missing them), +5 for each round the team gets past before the final and +15 for the title.",
           `Secure is 55 or more, warm 40 to 54, hot seat 20 to 39, and below ${FIRE_BELOW} is fired. A playoff drought costs more from the third winless January on, and nobody is fired before their third season with a team.`,
           "A fired GM takes over one of the league's worst teams. A team whose seat is open for a new person to claim is not on offer. CPU GMs are judged on the same kind of score, hired from a pool, and replaced with someone who plays a different style.",
+          "Your Job, in the menu, shows where you stand during the season: your record and playoff result from the games you have been shown, added to your reviewed seasons. Nobody is fired until the season is over.",
         ],
       },
     ],
