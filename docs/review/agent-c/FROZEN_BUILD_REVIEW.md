@@ -160,3 +160,11 @@ The bar says a market may be turned on only if it passes every test in every set
 this frozen version **moneyline, spread and parlay cannot be turned on**. Total is still a candidate. The later-window
 setting and test 3 are pending. Allowing the three markets only in realistic and amplified leagues would change the bar
 after seeing results; that is an owner decision, not something this review can grant.
+
+**Later-window setting** (24 leagues from 762384, window 2): all four markets clear tests 2, 4, 5 and 6. Accuracy upper
+bounds: moneyline 0.9, spread 0.8, total 0.9, parlay 1.6. A moneyline-only board filled in 7 of 24 leagues. The extreme
+failures above stand; test 3 is still pending.
+
+**Keep-awake (439aad46):** read, no finding so far; `keep-awake.test.ts` 4/4 passed and online typecheck passed. The
+betting server suites did **not** complete: run while the confirmation job held every core, many tests hit their 60-180 s
+time limits and the run was stopped at one hour. That is not a pass; rerun pending on an idle machine.
