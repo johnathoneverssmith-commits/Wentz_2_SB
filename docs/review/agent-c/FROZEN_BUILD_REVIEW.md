@@ -196,3 +196,22 @@ needs the whole confirmation again, including total.
 1 skipped, 0 failed, in 5 minutes. The earlier time-outs happened on the PGlite stand-in (`npm run online:db`) and did
 not recur here. No finding on 439aad46. Whether a server's requests to itself keep a Render instance awake is still
 unverified.
+
+## Owner decision (given directly to this session, 2026-12-31): keep 6d3c29b8, three markets off at Extreme
+
+The owner: "keep the current version, three markets off at Extreme". The Extreme fix (600fd0b4) is dropped. This is the
+owner's **exception to the bar's "every setting" rule, made after seeing the results. It is not a pass.**
+
+| league talent setting | total | spread | moneyline | parlay | division, champion |
+|---|---|---|---|---|---|
+| realistic, amplified | passed | passed | passed (on its own board: usually cannot fill) | passed | off |
+| extreme | passed | **off** | **off** | **off** (total-only parlays included) | off |
+
+**Not built yet.** At 2787e08b / 74f802f9 `BETTING_MARKETS` is one server-wide list and nothing in the betting code
+limits a market by talent setting. Opening spread, moneyline or parlay today would open them in Extreme leagues too.
+Acceptance for the change: in an Extreme league those three are absent from the board and refused on quote and
+placement, the books' replays and total are unchanged, realistic and amplified leagues are unaffected, and How It Works
+says so. Pricing code must otherwise stay as frozen (checked at 74f802f9: `bookPrice`, `offerings`, `config` unchanged
+since c918fd3b; `bookSim` only gained the replay-a-subset option, `rules` only a refusal's wording).
+
+This decides which markets may open, not that betting is switched on.
