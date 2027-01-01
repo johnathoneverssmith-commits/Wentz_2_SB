@@ -145,6 +145,12 @@ export function availableRoster(roster: Player[], alsoOut?: ReadonlySet<string>)
 }
 
 /**
+ * Who a unit grade counts: the same fit men the engine would pick from. For display only, never to build a game's squad:
+ * that is `squadForGame` (random events), which is the only game-day caller of `availableRoster`.
+ */
+export const fitToGrade = (roster: Player[]): Player[] => availableRoster(roster);
+
+/**
  * Injured reserve.
  *
  * During the season a player expected to miss at least four weeks goes on

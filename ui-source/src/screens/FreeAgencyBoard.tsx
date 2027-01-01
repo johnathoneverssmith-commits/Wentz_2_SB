@@ -25,6 +25,7 @@ import { playerPriorities } from "@/sim/priorities";
 import { RosterNeeds } from "@/components/RosterNeeds";
 import { YourInjuries, injuriesLabel } from "@/components/YourInjuries";
 import { useStore } from "@/state/store";
+import { schemeFitOn } from "@/state/schemeTags";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
 import { millions, posLabel, seconds } from "@/util/format";
@@ -331,7 +332,7 @@ export function FreeAgencyBoard() {
                             </div>
                           ))}
                       <p style={{ margin: "8px 0 0", fontSize: 11, color: "var(--ink-faint)" }}>
-                        Priorities: {playerPriorities(p).ranked.join(" · ")}.
+                        Priorities: {playerPriorities(p).ranked.filter((x) => schemeFitOn(s.config) || x !== "scheme fit").join(" · ")}.
                       </p>
                     </>
                   )

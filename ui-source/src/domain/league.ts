@@ -119,6 +119,11 @@ export interface LeagueConfig {
    */
   schemeFit?: "legacy" | "derived";
   /**
+   * Whether scheme fit counts: in the engine's games, in what CPU teams value and on screen. Absent or false: off (the
+   * default); coaching itself is unaffected. When on, `schemeFit` above says how it is read.
+   */
+  useSchemeFit?: boolean;
+  /**
    * Where the opening players come from. Absent or "legacy": the shipped real
    * NFL player pool (authored ratings, real teams) topped up with generated
    * depth where a real roster is short; "legacy" is the stored name for it.

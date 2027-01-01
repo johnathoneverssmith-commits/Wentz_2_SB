@@ -1,6 +1,6 @@
 import type { LeagueState, Player, Position } from "@/domain";
 
-import { availableRoster, injuryDuration } from "./injuries.ts";
+import { fitToGrade, injuryDuration } from "./injuries.ts";
 
 import { REPLACEMENT_RATING, strengthOf, unitGainer, UNITS } from "./unitValue";
 
@@ -96,7 +96,7 @@ type Lines = Map<string, Map<string, Player[]>>;
 
 /**
  * Every team's depth order at every unit position, in one pass over the players. `gameDay` leaves out whoever the engine
- * would (`availableRoster`: listed out, or holding out), so a grade is of the men who would actually take the field.
+ * would (`fitToGrade`: listed out, or holding out), so a grade is of the men who would actually take the field.
  */
 function depthLines(s: LeagueState, gameDay = false): Lines {
   const out: Lines = new Map();
@@ -110,7 +110,7 @@ function depthLines(s: LeagueState, gameDay = false): Lines {
   }
   for (const [code, roster] of rosters) {
     const team = out.get(code)!;
-    for (const p of gameDay ? availableRoster(roster) : roster) {
+    for (const p of gameDay ? fitToGrade(roster) : roster) {
       const list = team.get(p.position) ?? [];
       list.push(p);
       team.set(p.position, list);

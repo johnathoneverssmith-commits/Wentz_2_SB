@@ -11,7 +11,7 @@ import type { LeagueState } from "@/domain";
 
 const league = (schemeFit?: "legacy" | "derived"): LeagueState => {
   const { schemeFit: _drop, ...rest } = DEFAULT_CONFIG;
-  const s = createLeague(3, { ...rest, ...(schemeFit ? { schemeFit } : {}) });
+  const s = createLeague(3, { ...rest, useSchemeFit: true, ...(schemeFit ? { schemeFit } : {}) });
   fillRosterGaps(s);
   return s;
 };
@@ -34,8 +34,9 @@ describe("scheme-fit flag", () => {
     expect("schemeFit" in engineStaffFor(l, code)).toBe(false);
     expect(Object.values(engineStaffsFor(d)).every((st) => st.schemeFit === "derived")).toBe(true);
     expect(Object.values(engineStaffsFor(l)).some((st) => "schemeFit" in st)).toBe(false);
-    // a bare { coaches } (old callers, tests) is legacy too
-    expect("schemeFit" in engineStaffFor({ coaches: {} } as never, code)).toBe(false);
+    // scheme fit off (the default, and any save without the setting): "off", whatever the mode
+    expect(engineStaffFor({ ...d, config: { ...d.config, useSchemeFit: false } }, code).schemeFit).toBe("off");
+    expect(engineStaffFor({ coaches: {} } as never, code).schemeFit).toBe("off");
   });
 });
 

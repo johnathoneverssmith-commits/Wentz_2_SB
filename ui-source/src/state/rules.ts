@@ -83,7 +83,7 @@ import { POSITION_VALUE, effectiveByPosition, expectedRatings, freeAgentAlternat
 import { difficultyFor, recordAiOutcomes, strategyOf } from "./aiGms.ts";
 import { commitmentsOf } from "./contractValue.ts";
 import { outlookFor } from "./faValue.ts";
-import { effectiveSchemeTags } from "./schemeTags";
+import { effectiveSchemeTags, schemeFitOn } from "./schemeTags";
 import { chooseStructure, cpuExtension, cpuOfferYears } from "./cpuContracts.ts";
 import { readTeamTimeline } from "./teamTimeline.ts";
 import { updateHoodedFigureStreaks } from "./hoodedFigure.ts";
@@ -1234,7 +1234,7 @@ export function offerScore(o: ContractOffer, subject: Subject, subjectId: string
       const ranked = playerPriorities(p).ranked;
       if (ranked.includes("winning now")) bonus += (team.ratings.overall - 75) / 60;
       if (ranked.includes("a starting role")) bonus += (positionalNeed(s, o.teamCode, p.position) - 10) / 120;
-      if (ranked.includes("scheme fit")) {
+      if (ranked.includes("scheme fit") && schemeFitOn(s.config)) {
         const oc = Object.values(s.coaches).find((c) => c.team === o.teamCode && c.role === "OC") ?? null;
         const dc = Object.values(s.coaches).find((c) => c.team === o.teamCode && c.role === "DC") ?? null;
         bonus += (sim.computeSchemeFit(p, oc, dc) - 62) / 180;
@@ -1527,7 +1527,7 @@ const DEF_SCHEME_TAGS: Record<string, readonly string[]> = {
 
 /** Fraction of `teamCode`'s active roster whose scheme_tags overlap `scheme`'s tags. */
 export function rosterSchemeFit(s: LeagueState, teamCode: string, role: "OC" | "DC", scheme: string | undefined): number {
-  if (!scheme) return 0;
+  if (!scheme || !schemeFitOn(s.config)) return 0;
   const table = role === "OC" ? OFF_SCHEME_TAGS : DEF_SCHEME_TAGS;
   const want = new Set(table[scheme] ?? []);
   if (want.size === 0) return 0;
@@ -2503,6 +2503,7 @@ export function cleanConfigPatch(
     else if (k === "draftSimulateAfterPicks" && typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= ROSTER_SIZE)
       out.draftSimulateAfterPicks = v;
     else if (k === "eventFrequency" && oneOf(v, ["off", "low", "medium", "high"] as const)) out.eventFrequency = v;
+    else if (k === "useSchemeFit" && typeof v === "boolean") out.useSchemeFit = v;
     else if (k === "talentImpact" && oneOf(v, ["realistic", "amplified", "extreme"] as const)) out.talentImpact = v;
     else if (k === "difficulty" && oneOf(v, ["casual", "standard", "competitive", "expert", "master"] as const)) out.difficulty = v;
     else if (k === "leagueFormat" && oneOf(v, ["nfl", "humansOnly"] as const)) out.leagueFormat = v;

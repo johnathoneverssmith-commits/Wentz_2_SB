@@ -946,6 +946,7 @@ function CreateLeague({
   const [faRounds, setFaRounds] = useState<string>("3");
   const [difficulty, setDifficulty] = useState<Difficulty>("standard");
   const [talentImpact, setTalentImpact] = useState<TalentImpact>("amplified");
+  const [useSchemeFit, setUseSchemeFit] = useState(false);
   const [eventFrequency, setEventFrequency] = useState<EventFrequency>("medium");
   const gameDayHours: DeadlineChoice = 24;
   // Rookie scouting is offered only where the server has it switched on, and only at creation
@@ -993,6 +994,7 @@ function CreateLeague({
                 faHumanRounds: faRounds === "all" ? null : Number(faRounds),
                 difficulty,
                 talentImpact,
+                useSchemeFit,
                 eventFrequency,
                 ...(scoutingOffered && scouting ? { scouting: true } : {}),
                 ...universePatch({ kind: universe, eraId }),
@@ -1188,6 +1190,13 @@ function CreateLeague({
                 </select>
               </OnlineSetting>
             )}
+
+            <OnlineSetting label="Scheme fit" hint="Off (the default): only the coaches themselves count. On: starters who suit a coordinator's scheme play a little better and others a little worse.">
+              <select value={useSchemeFit ? "on" : "off"} onChange={(e) => setUseSchemeFit(e.target.value === "on")}>
+                <option value="off">Off</option>
+                <option value="on">On</option>
+              </select>
+            </OnlineSetting>
 
             <OnlineSetting label="Talent impact" hint={TALENT_IMPACT_HINT[talentImpact]}>
               <select value={talentImpact} onChange={(e) => setTalentImpact(e.target.value as TalentImpact)}>
