@@ -245,3 +245,13 @@ This decides which markets may open, not that betting is switched on.
   the roll is revealed" and stay there. Fix: apply that only to the current and previous season.
 - Checks (local, not CI): UI typecheck passed; UI tests 1572 passed, 4 skipped. CI `test` was still running when read.
   Not tried in a browser.
+
+## PR #179 at 93915d1e: review passed (2027-01-01)
+
+- R179-1 fixed (old purchases are no longer shown as sealed). Nit left: a purchase old enough to have had its roll
+  deleted reads "No events." rather than saying the roll is no longer kept.
+- CI on this head: `test` passed, both advisory browser jobs passed (`deploy` skipped, as on any pull request). UI
+  typecheck passed locally. The branch is not behind `master` (ee89a28c).
+- The betting, shop and fantasy-pay code in it was reviewed earlier (`ECONOMY_BRANCH_REVIEW.md`, `PR1*_REVIEW.md`,
+  `SIMULATING_BOOK_CHECK.md` and this file). No open blocker; all switches off.
+- A merge to `master` deploys both Render services.
