@@ -74,6 +74,11 @@ async function actOn(stage: Stage): Promise<void> {
     // Change 13: the summary and rookie signings are one stage and two
     // per-GM steps — `offseasonSignings` is never a stage the league lands
     // on, so signing the class means taking the step inside this one.
+    // the contract window and re-signing: the staff takes both
+    case "offseasonContracts":
+    case "offseasonResign":
+      useStore.getState().contractTurn({ kind: "delegate" });
+      break;
     case "offseasonDraftSummary": {
       useStore.getState().stepForward("rookieSignings");
       for (const r of s().draft?.results ?? []) {

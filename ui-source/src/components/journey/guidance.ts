@@ -2,6 +2,7 @@ import type {LeagueState, Stage} from '@/domain';
 import {currentScreen, displaySeasonFor} from '@/state/stageMachine';
 import {stepOf, viewerWeek} from '@/state/reveal';
 import {onTheClock as faClock} from '@/state/freeAgencyEvent';
+import {contractOnTheClock} from '@/state/contractEvents';
 import {coachingOnTheClock} from '@/state/coachingDraft';
 import {coachingMarketOnTheClock} from '@/state/coachingMarket';
 import {isHoodedFigureEligible} from '@/state/hoodedFigure';
@@ -39,6 +40,8 @@ const CONTENT: Record<Stage,Instructions> = {
  endOfSeasonConsolation:seasonReview,
  offseasonHotSeat:{next:'Review your job security and any team choice, then continue to retirements.',why:'Follow the screen requirements before continuing your franchise with the next season.'},
  offseasonRetirement:{next:'Review retirements and the draft preview, then check in for the rookie draft.',why:'Plan around players leaving your roster. Annual aging and progression are handled by the game; reloading does not repeat them.'},
+ offseasonContracts:{next:'Restructure, extend or release on your turn, up to ten moves, or hand the window to your staff.',why:'Turns run worst record first, one move or pass each. Make room here for the players you want to re-sign next.'},
+ offseasonResign:{next:'Re-sign your own expiring players one at a time on your turn, or hand it to your staff.',why:'This is your only exclusive chance at them: a player accepts a fair offer. Anyone you pass over goes to free agency after the draft.'},
  offseasonDraftPrep:{next:'Review your roster needs and draft preview, then check in for the rookie draft.',why:'Scouting projections are estimates. College Grade is not the rookie’s eventual OVR.'},
  offseasonDraft:{next:'Scout the class and select a prospect when your team is on the clock.',why:'Non-playoff teams select first; playoff finish affects the later order. Picks can be traded, and staff handles rounds beyond your manual setting.'},
  offseasonDraftSummary:{next:'Review your selections, then continue to rookie signings.',why:'The drafted prospect is not yet a signed roster player. Review each signing and the roster it will join.'},
@@ -66,6 +69,7 @@ export function journeyGuidance(s:LeagueState, connection:Connection) {
  if(s.stage==='coachingDraft'){turnBased=true;clock=coachingOnTheClock(s);}
  if(s.stage==='coachingHiring'&&s.coachingMarket){turnBased=true;clock=coachingMarketOnTheClock(s);}
  if(s.stage==='freeAgency'||s.stage==='midseasonFreeAgency'){turnBased=true;clock=faClock(s);}
+ if(s.stage==='offseasonContracts'||s.stage==='offseasonResign'){turnBased=true;clock=contractOnTheClock(s);}
  if(s.stage==='tradeDeadline'){turnBased=true;const a=s.tradeDeadline?.active;clock=a?(a.awaiting==='recipient'?a.toTeam:a.fromTeam):deadlineClock(s);}
  if(turnBased) status=me&&((s.stage==='tradeDeadline'&&pendingFor(s,me))||clock===me)?'Your turn':clock?`Waiting for ${teamFullName(clock)}`:'Preparing the next step';
  if(connection==='online'&&s.readiness[s.viewerGmId]){status='Checked in — waiting for the league';content={...content,next:'Wait for the other GMs. Use the waiting room to take back your check-in before the league advances.'};}

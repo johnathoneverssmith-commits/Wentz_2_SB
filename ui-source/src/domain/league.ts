@@ -46,6 +46,8 @@ export type Stage =
   | "offseasonDraft"
   | "offseasonDraftSummary" // Change 13: how round one went, before signings
   | "offseasonSignings"
+  | "offseasonContracts" // turn-based restructures, extensions and releases (`state/contractEvents.ts`)
+  | "offseasonResign" // turn-based re-signing of expired players
   | "offseasonFreeAgency" // 5-day, starts on Day 1
   | "offseasonDepthChart"; // re-order depth chart, then next preseason
 
@@ -87,6 +89,9 @@ export interface LeagueConfig {
    * all of them.
    */
   faHumanRounds?: number | null;
+  /** contract-window and re-signing rounds a GM takes by hand before their staff does; `null` or absent: all */
+  contractHumanRounds?: number | null;
+  resignHumanRounds?: number | null;
   gameDayDeadlineHours: DeadlineChoice;
   offseasonStageDeadlineHours: DeadlineChoice;
   /** how well the AI GMs optimise their roster / game decisions. */
@@ -312,6 +317,7 @@ export interface PendingGameDay {
 
 import type { CoachingDraftState } from "@/state/coachingDraft";
 import type { FreeAgencyEventState } from "@/state/freeAgencyEvent";
+import type { ContractEventState } from "@/state/contractEvents";
 import type { TrainingCampState } from "@/state/trainingCamp";
 import type { TradeDeadlineState } from "@/state/tradeDeadline";
 import type { RevealState } from "@/state/reveal";
@@ -410,6 +416,8 @@ export interface LeagueState {
   coachingDraft: CoachingDraftState | null;
   /** The five-round turn-based free-agency market. */
   freeAgencyEvent: FreeAgencyEventState | null;
+  /** The off-season contract window or re-signing window; absent in older saves. */
+  contractEvent?: ContractEventState | null;
   /** Per-team camp plans and their saved results. */
   trainingCamp: TrainingCampState | null;
   /** The three-round turn-based deadline. Null until the stage opens. */

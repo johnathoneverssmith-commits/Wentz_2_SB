@@ -18,6 +18,7 @@ import { onStoreHydrated, useStore } from "@/state/store";
 
 import { CoachingDraftRoom } from "./screens/CoachingDraftRoom.tsx";
 import { CoachingDraftSummary } from "./screens/CoachingDraftSummary.tsx";
+import { ContractWindow } from "@/screens/ContractWindow";
 import { FreeAgencyBoardTurns } from "./screens/FreeAgencyBoardTurns.tsx";
 import { FreeAgencySummary } from "./screens/FreeAgencySummary.tsx";
 import { TrainingCamp } from "./screens/TrainingCamp.tsx";
@@ -194,7 +195,7 @@ const CHECKPOINTS: Partial<Record<string, { from: string; to: string }>> = {
   endOfSeasonWin: { from: "Season Complete", to: "Hot Seat" },
   endOfSeasonConsolation: { from: "Season Complete", to: "Hot Seat" },
   offseasonHotSeat: { from: "Hot Seat", to: "Retirements" },
-  offseasonRetirement: { from: "Draft Preview", to: "Rookie Draft" },
+  offseasonRetirement: { from: "Draft Preview", to: "Contract Adjustments" },
   trainingCamp: { from: "Training Camp", to: "Re-order Depth Chart" },
   trainingCampResults: { from: "Training Camp", to: "Re-order Depth Chart" },
 };
@@ -264,6 +265,8 @@ const SELF_ENDING = new Set<string>([
   "coachingDraft",
   "freeAgency",
   "midseasonFreeAgency",
+  "offseasonContracts",
+  "offseasonResign",
   "tradeDeadline",
 ]);
 
@@ -496,6 +499,8 @@ function AppInner() {
           <Route path="/coaching-draft" element={<CoachingDraftRoom />} />
           <Route path="/coaching-draft-summary" element={<CoachingDraftSummary />} />
           <Route path="/free-agency-board" element={<FreeAgencyBoardTurns />} />
+          <Route path="/contract-window" element={<ContractWindow />} />
+          <Route path="/re-signing" element={<ContractWindow />} />
           <Route path="/free-agency-summary" element={<FreeAgencySummary />} />
           <Route path="/training-camp" element={<TrainingCamp />} />
           <Route path="/training-camp-results" element={<TrainingCampResults />} />

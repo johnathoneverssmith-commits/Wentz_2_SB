@@ -180,7 +180,8 @@ describe("a GM's picks still unsigned when rookie signings close", () => {
     s.gms[1]!.teamCode = "BUF";
     s.gms[1]!.isHuman = true;
     s.stage = "offseasonRetirement";
-    advanceStage(s); // into the rookie draft
+    // the contract window and re-signing come first; the commissioner's press plays them out
+    for (let i = 0; i < 3 && (s.stage as string) !== "offseasonDraft"; i++) advanceStage(s);
     expect(s.stage as string).toBe("offseasonDraft");
     // nobody shows up: every human pick is the staff's, until the board is done
     for (let i = 0; i < 80 && (s.stage as string) === "offseasonDraft"; i++) {
