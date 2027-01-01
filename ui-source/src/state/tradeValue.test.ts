@@ -67,6 +67,9 @@ describe("stars cost stars", () => {
     const qb = rated(71, tradePositionWeight("QB", 71));
     expect(qb + pickTradeValue(2)).toBeLessThan(0.8 * pickTradeValue(1, true));
   });
+  it("a 76 quarterback is nowhere near a 96 receiver", () => {
+    expect(rated(76, tradePositionWeight("QB", 76))).toBeLessThan(0.35 * rated(96, TRADE_POSITION_VALUE.WR));
+  });
   it("a first is worth more where scouting finds better players", () => {
     expect(pickTradeValue(1, true)).toBeGreaterThan(pickTradeValue(1, false));
   });
