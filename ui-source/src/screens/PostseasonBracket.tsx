@@ -24,7 +24,6 @@ import { onlineSession } from "@/state/online";
 import { revealedRounds, visibleBracket } from "@/state/reveal";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { useStore } from "@/state/store";
-import { RandomEventsPanel } from "@/components/events/RandomEventsPanel";
 import { viewerTeamCode } from "@/state/selectors";
 import { ordinal } from "@/util/format";
 
@@ -198,7 +197,6 @@ export function PostseasonBracket() {
         sub={b.champion ? `${TEAMS_BY_CODE[b.champion]!.label} won the ${roundLabelFor(b, "SB")}.` : `Now: ${roundLabelFor(b, b.currentRound)}.`}
       />
       )}
-      <RandomEventsPanel />
       {!ownGame && (
       <Ticker
         stats={[

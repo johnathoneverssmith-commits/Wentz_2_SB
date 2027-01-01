@@ -4,7 +4,7 @@ import { beginDraft, applyPick, bestAvailable, readRookieBoard } from "./rules.t
 import { expectedRatings } from "./draftBoard.ts";
 import { difficultyProfile } from "./aiDifficulty.ts";
 import {
-  BASIC_COST, CPU_POINTS, HUMAN_POINTS, budgetFor, makeReport, pointsSpent, publicRanks, reportsFor, runCpuScouting, spendReport, suggestTargets,
+  BASIC_COST, CPU_POINTS, HUMAN_POINTS, budgetFor, makeReport, pointsSpent, reportsFor, runCpuScouting, spendReport, suggestTargets,
 } from "./scouting.ts";
 import type { LeagueState } from "@/domain";
 import { gauss, needPositions, scoutingViewFor } from "./scouting.ts";
@@ -22,7 +22,7 @@ function leagueAtDraft(seed = 7, scouting = true): { s: LeagueState; me: string 
 }
 
 describe("scouting slice: budget, flow, and what a report may reveal", () => {
-  it("a finite budget: the 25th report is refused, and a repeat is refused without charging", () => {
+  it("a finite budget: the sixth report is refused, and a repeat is refused without charging", () => {
     const { s, me } = leagueAtDraft();
     const ids = s.draftClass.map((p) => p.id);
     for (let i = 0; i < HUMAN_POINTS; i++) expect(spendReport(s, me, ids[i]!, HUMAN_POINTS).ok).toBe(true);
@@ -45,20 +45,19 @@ describe("scouting slice: budget, flow, and what a report may reveal", () => {
     for (const id of suggestTargets(s, me, HUMAN_POINTS)) spendReport(s, me, id, HUMAN_POINTS);
     const stored = reportsFor(s, me, s.draft!.year);
     expect(Object.keys(stored).length).toBeGreaterThan(0);
-    for (const r of Object.values(stored)) expect(Object.keys(r).sort()).toEqual(["estimate", "hi", "lo"]);
+    for (const r of Object.values(stored)) expect(Object.keys(r).sort()).toEqual(["confidence", "estimate", "hi", "lo"]);
     // the whole scouting ledger, serialised the way a save or a pull would carry it, names no hidden field
     const wire = JSON.stringify(s.scouting);
-    expect(wire).not.toMatch(/trueOverall|eps|potential|noise/);
+    expect(wire).not.toMatch(/trueOverall|potential|wrong/);
     // and it names only prospects that were actually bought
     expect(Object.keys(stored).sort()).toEqual(Object.keys(stored).filter((id) => s.draftClass.some((p) => p.id === id)).sort());
   });
 
   it("a report is not the truth: it is never exactly the hidden rating for every prospect, and the band is a range", () => {
     const { s } = leagueAtDraft();
-    const exp = expectedRatings(s.draftClass, 1), rank = publicRanks(s.draftClass, exp);
     let exact = 0;
     for (const p of s.draftClass) {
-      const r = makeReport({ seed: s.seed ?? 0, year: s.draft!.year, prospect: p, projection: exp.get(p.id)!, rank: rank.get(p.id)! });
+      const r = makeReport({ seed: s.seed ?? 0, year: s.draft!.year, prospect: p });
       if (r.estimate === p.trueOverall) exact++;
       expect(r.hi).toBeGreaterThan(r.lo);
     }
@@ -96,7 +95,8 @@ describe("scouting slice: budget, flow, and what a report may reveal", () => {
   it("CPU parity: a CPU GM never has more points than a person, buys with the same function, and spends only on prospects", () => {
     const { s, me } = leagueAtDraft();
     expect(budgetFor(s, "XXX")).toBe(CPU_POINTS);
-    expect(CPU_POINTS).toBe(12);
+    expect(CPU_POINTS).toBe(5);
+    expect(HUMAN_POINTS).toBe(5);
     expect(budgetFor(s, me)).toBe(HUMAN_POINTS);
     const cpu = Object.keys(s.teams).find((t) => t !== me)!;
     const ledger = reportsFor(s, cpu, s.draft!.year);
@@ -174,5 +174,36 @@ describe("scouting slice: budget, flow, and what a report may reveal", () => {
     expect(Math.abs(lo - 0.1)).toBeLessThan(0.006);
     expect(Math.abs(hi - 0.1)).toBeLessThan(0.006);
     expect(gauss("same")).toBe(gauss("same"));
+  });
+
+  it("confidence is honest: the true rating is outside the range exactly as often as the report says it may be", () => {
+    // 60 seeds x 5 classes x 320 prospects, grouped by the stated confidence
+    const by = new Map<number, { n: number; inside: number }>();
+    let low = 0, high = 0, rightTotal = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      for (let year = 2027; year <= 2031; year++) {
+        for (let i = 1; i <= 320; i++) {
+          const trueOverall = 45 + ((i * 7) % 45);
+          const r = makeReport({ seed, year, prospect: { id: `d${year}_${i}`, trueOverall } });
+          const row = by.get(r.confidence!) ?? { n: 0, inside: 0 };
+          row.n++;
+          if (trueOverall >= r.lo && trueOverall <= r.hi) {
+            row.inside++;
+            rightTotal++;
+            if (trueOverall < r.estimate) low++;
+            if (trueOverall > r.estimate) high++;
+          }
+          by.set(r.confidence!, row);
+        }
+      }
+    }
+    expect([...by.keys()].sort((a, b) => a - b)).toEqual(Array.from({ length: 31 }, (_, i) => 60 + i));
+    for (const [confidence, { n, inside }] of by) {
+      const p = confidence / 100;
+      // within four standard errors, for every one of the 31 levels
+      expect(Math.abs(inside / n - p), `at ${confidence}%`).toBeLessThan(4 * Math.sqrt((p * (1 - p)) / n));
+    }
+    // a right range is not centred on the truth: it sits to either side alike
+    expect(Math.abs(low - high) / rightTotal).toBeLessThan(0.02);
   });
 });

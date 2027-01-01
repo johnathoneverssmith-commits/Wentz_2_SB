@@ -126,6 +126,7 @@ import {
   type SaveStatus,
 } from "./durableSave.ts";
 import { archiveSeasonGames, withLeagueArchive } from "./gameHistory.ts";
+import { withoutStaleLeagueFields } from "./leagueFields.ts";
 import { applyInjuries, clearInjuries, healOneWeek } from "./injuries.ts";
 import { rolloverRandomEvents, runCheckpointOnEntry } from "./randomEvents.ts";
 import {
@@ -973,7 +974,7 @@ export const useStore = create<Store>()(
         setResetRefused(null);
         // instant, Mock-backed skeleton — always playable, never blocks on the network
         // `scouting` is cleared explicitly: set() merges, and a ledger left from the dynasty being replaced would score this league's prospects (ids repeat by year)
-        set(() => ({ ...createLeague(seed, config), scouting: undefined }) as Store);
+        set(() => withoutStaleLeagueFields({ ...createLeague(seed, config), scouting: undefined }) as Store);
         try {
           // a League DNA league already has its players: the adapter's real pool would replace them
           const fictional = !!get().dna;
@@ -1993,6 +1994,8 @@ export const useStore = create<Store>()(
       // (no `window`: a Node process importing the store — the online server, most tests — has nowhere to save)
       storage: hasWindow ? deferOnlineCopy(durable.storage) : undefined,
       partialize: partializeLeague,
+      // loading a save over a league already in the store (leaving an online league) must not keep that league's fields
+      merge: (persisted, current) => ({ ...current, ...withoutStaleLeagueFields(persisted as Partial<Store>) }),
     },
   ),
 );
@@ -2008,7 +2011,7 @@ const setStateOnStore = useStore.setState;
   // is not written) until the server's league arrives. The server's copy is authoritative, so its arrival is what
   // opens the gate; the first write then replaces any older local copy (which moves to `#prev`, not away).
   if (isWholeLeague(partial) && slotFor(SAVE_KEY) === ONLINE_SAVE_KEY) durable.markHydrated(ONLINE_SAVE_KEY);
-  (setStateOnStore as (p: unknown, r?: boolean) => void)(withLeagueEngineFields(withLeagueArchive(withLeagueCapFields(partial))), replace);
+  (setStateOnStore as (p: unknown, r?: boolean) => void)(withoutStaleLeagueFields(withLeagueEngineFields(withLeagueArchive(withLeagueCapFields(partial)))), replace);
 }) as typeof setStateOnStore;
 /**
  * A whole league handed to `setState` (a restored backup, an online league) merges over the dynasty in the store, so

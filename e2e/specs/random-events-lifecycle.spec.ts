@@ -28,7 +28,7 @@ test.afterAll(() => tmp && rmSync(tmp, { recursive: true, force: true }));
 
 const ready = (page: Page) => page.getByRole("button", { name: "Ready for Game Day" });
 const cont = (page: Page) => page.getByRole("button", { name: "Continue", exact: true });
-const panel = (page: Page) => page.getByRole("dialog", { name: "Random events" });
+const panel = (page: Page) => page.getByRole("region", { name: "Random events" });
 const shot = (page: Page, name: string) => page.screenshot({ path: join(process.env.E2E_SHOTS ?? tmp, `${name}.png`), fullPage: false });
 
 async function openOnEngine(page: Page, origin: string): Promise<void> {
@@ -84,7 +84,7 @@ test.describe("random events through the real lifecycle", () => {
     const events = Object.values(at.randomEvents.rolls[key]).flatMap((r: any) => r.events);
     expect(events.length).toBeGreaterThan(32); // High: two or more a team
 
-    await page.goto("/?engine=browser#/trade-deadline");
+    await expect(page).toHaveURL(/#\/events$/); // it opened on its own, from the stage's screen
     await expect(panel(page)).toBeVisible();
     const n = await revealAll(page);
     expect(n).toBeGreaterThan(0);
@@ -96,14 +96,13 @@ test.describe("random events through the real lifecycle", () => {
 
     // reload: same rolls, byte for byte
     await page.reload();
-    await expect(panel(page).or(page.getByRole("button", { name: /Show trade deadline events/ }))).toBeVisible();
+    await expect(panel(page)).toBeVisible();
     expect(eventsJson(await readSavedState<any>(page), key)).toBe(rolled);
 
-    // moving about the app, and pressing Close and Show, changes nothing either
-    await page.goto("/?engine=browser#/hub");
-    await page.goto("/?engine=browser#/trade-deadline");
-    const reopened = page.getByRole("button", { name: /Show trade deadline events/ });
-    if (await reopened.isVisible().catch(() => false)) await reopened.click();
+    // moving about the app, leaving and coming back from the menu, changes nothing either
+    await panel(page).getByRole("button", { name: "Continue" }).click();
+    await expect(page).toHaveURL(/#\/trade-deadline$/);
+    await page.getByRole("link", { name: "Random events" }).click();
     await expect(panel(page)).toBeVisible();
     const after = await readSavedState<any>(page);
     expect(eventsJson(after, key)).toBe(rolled);
@@ -116,14 +115,14 @@ test.describe("random events through the real lifecycle", () => {
 test.describe("the end of the regular season", () => {
   test.use({ fixtureName: "season-week-17" });
 
-  test("rolls on entering the playoffs and shows on the bracket", async ({ page, origin }) => {
+  test("rolls on entering the playoffs and opens the events screen from the bracket", async ({ page, origin }) => {
     test.setTimeout(240_000);
     await openOnEngine(page, origin);
     const at = await playUntil(page, (s) => s.stage === "playoffs");
     const key = `${at.season}|season`;
     expect(Object.keys(at.randomEvents.rolls[key])).toHaveLength(32);
     const rolled = eventsJson(at, key);
-    await page.goto("/?engine=browser#/bracket");
+    await expect(page).toHaveURL(/#\/events$/);
     await expect(panel(page)).toBeVisible();
     await revealAll(page);
     await shot(page, "season-desktop");
@@ -135,7 +134,7 @@ test.describe("the end of the regular season", () => {
 test.describe("the end of the preseason", () => {
   test.use({ fixtureName: "preseason" });
 
-  test("rolls when the regular season opens, and the hub shows it before the first game", async ({ page, origin }) => {
+  test("rolls when the regular season opens, and the events screen opens before the first game", async ({ page, origin }) => {
     test.setTimeout(300_000);
     await openOnEngine(page, origin);
     const start = await readSavedState<any>(page);
@@ -146,7 +145,7 @@ test.describe("the end of the preseason", () => {
     expect(Object.keys(at.randomEvents.rolls[key])).toHaveLength(32);
     const rolled = eventsJson(at, key);
     expect(at.games.some((g: any) => g.phase === "REG" && g.played)).toBe(false); // nothing of the season has been played yet
-    await page.goto("/?engine=browser#/hub");
+    await expect(page).toHaveURL(/#\/events$/);
     await expect(panel(page)).toBeVisible();
     await revealAll(page);
     await shot(page, "preseason-desktop");

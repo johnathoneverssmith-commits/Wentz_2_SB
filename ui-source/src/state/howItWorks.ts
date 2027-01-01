@@ -46,11 +46,17 @@ export const HOW_IT_WORKS: HowTopic[] = [
         ],
       },
       {
+        heading: "The headline over the rookie board",
+        body: [
+          "Each rookie draft comes with a headline: quarterback-heavy, line-heavy, top-heavy, meat-and-potatoes and so on. It is the talk about the class, built from the public board (positions, projected rounds and college grades) with a mistake of its own, so it can be wrong. It never knows anyone's actual rating, everyone in the league sees the same one, and it does not change if you reload.",
+        ],
+      },
+      {
         heading: "Scouting reports (optional league setting)",
         body: [
-          "When a league turns on Rookie scouting (a solo league in its settings, an online league when it is created), every GM can buy basic scouting reports before the rookie draft. You have 24 reports and each CPU GM has 12, whatever the difficulty. A report re-reads one prospect's rookie rating: a best guess and an 80% range around it. It is a better guess than the room's projection (it cuts the typical miss from about 8 points to about 5) but it is never exact, and a prospect you did not scout keeps the public projection. Asking twice returns the same report.",
-          "\"Scout my needs\" spends your reports on the positions where your roster is thinnest, among the prospects near where you pick. That beats scouting the top of the board, which everyone already has well covered. CPU GMs choose their reports the same way, from public information only, and read their own reports the way you read yours. A report is private to the GM who bought it; the reports are cleared when the draft ends.",
-          "Scouting is a race, not a free edge: in testing, a GM who scouts at need gained about a tenth of a rating point on the CPUs, and a GM who skips it fell behind by about half that. In an online league the commissioner turns scouting on when the league is created, it cannot be changed later, and your reports are yours alone: no other GM can see which prospects you scouted or what the reports said.",
+          "When a league turns on Rookie scouting (a solo league in its settings, an online league when it is created), every GM can buy basic scouting reports before the rookie draft. You have 5 reports a draft and so does each CPU GM, whatever the difficulty. A report covers one prospect: a best guess at his rookie rating, a range of 4 points either side of it, and a confidence from 60% to 90%. The confidence is the real chance that his rating is inside the range; the rest of the time the report is wrong, and the range misses him by up to 8 points. A prospect you did not scout keeps the public projection, and \"Scouted projections\" in the sort menu ranks the board by your reports where you have them and the public projection where you don't. Asking twice returns the same report.",
+          "\"Scout my needs\" spends your reports on the positions where your roster is thinnest, among the prospects near where you pick. CPU GMs choose their reports the same way, from public information only, and read their own reports the way you read yours. A report is private to the GM who bought it; the reports are cleared when the draft ends.",
+          "In an online league the commissioner turns scouting on when the league is created, it cannot be changed later, and your reports are yours alone: no other GM can see which prospects you scouted or what the reports said.",
         ],
       },
       {
@@ -399,7 +405,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "What a purchase does",
         body: [
           "It tilts the random events your league already draws at the end of the preseason and at the trade deadline: how likely a team's events are to be good or bad, and how big they are. It never adds an event, and a team nobody buys anything on keeps the ordinary odds. Events that move your standing with the owner or the fans are never tilted.",
-          "While a roll's cards are on your home screen, the shop does not name an event there until you have clicked its card open (another team's cards are under Around the league).",
+          "While a roll's cards are on the Random events screen, the shop does not name an event there until you have clicked its card open (another team's cards are under Around the league).",
           `No purchase takes the chance of a good event below ${TILT_LIMITS.floor * 100}% or above ${TILT_LIMITS.cap * 100}%. There is no shop in a league with random events Off. On the Low setting a team can draw no event at all, and then everything bought on it is returned.`,
         ],
       },
@@ -484,6 +490,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
           "A GM's score starts at 60 and is read off the last five seasons with the current team: +4 per win above .500 (−4 per win below), +10 for making the playoffs (−2 for missing them), +5 for each round the team gets past before the final and +15 for the title.",
           `Secure is 55 or more, warm 40 to 54, hot seat 20 to 39, and below ${FIRE_BELOW} is fired. A playoff drought costs more from the third winless January on, and nobody is fired before their third season with a team.`,
           "A fired GM takes over one of the league's worst teams. A team whose seat is open for a new person to claim is not on offer. CPU GMs are judged on the same kind of score, hired from a pool, and replaced with someone who plays a different style.",
+          "Your Job, in the menu, shows where you stand during the season: your record and playoff result from the games you have been shown, added to your reviewed seasons. Nobody is fired until the season is over.",
         ],
       },
     ],
@@ -513,7 +520,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Who sees what",
         body: [
-          "The events show on the screen you land on at each checkpoint (the hub after the preseason, the trade-deadline room, the playoff bracket): your own team's first, the rest of the league folded below. Online, a checkpoint's events reach you only once you have watched the games before it. Events on a human GM's team are visible to everyone; a CPU team's owner and fan events are private to nobody in particular, because no one runs them. Watching the pop-ups never rolls or applies anything again, and a replay of a game always plays with what the game was played with, this season or in a past one: online, the league keeps what each archived game was played with for as long as it keeps the game (the last five seasons of your games, two for preseason), and a past game replays only for a GM who had watched it. If the game engine has changed since a game was played, its replay is refused and the score and box score stand. The Hooded Figure keeps its own rules: a team it has hit this season gets no bad ordinary event, and players it sidelined are never picked.",
+          "At each of those three checkpoints a Random events screen opens once, the first time you are on that stage's screen with events you may see: your own team's first, the rest of the league folded below. Random events in the menu brings it back until the season turns over. Online, a checkpoint's events reach you only once you have watched the games before it. Events on a human GM's team are visible to everyone; a CPU team's owner and fan events are private to nobody in particular, because no one runs them. Opening the screen never rolls or applies anything again, and a replay of a game always plays with what the game was played with, this season or in a past one: online, the league keeps what each archived game was played with for as long as it keeps the game (the last five seasons of your games, two for preseason), and a past game replays only for a GM who had watched it. If the game engine has changed since a game was played, its replay is refused and the score and box score stand. The Hooded Figure keeps its own rules: a team it has hit this season gets no bad ordinary event, and players it sidelined are never picked.",
         ],
       },
     ],
@@ -618,6 +625,7 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/betting": ["betting"],
   "/shop": ["fortuneShop"],
   "/hot-seat": ["gmFiring", "randomEvents"],
+  "/events": ["randomEvents"],
   "/league-developments": ["randomEvents"],
   "/end-of-season": ["awards"],
   "/season-complete": ["awards", "gmFiring"],

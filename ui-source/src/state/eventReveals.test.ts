@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RandomEvent } from "@/domain";
-import { cardsCheckpoint, openedEvents, rememberRevealed, revealedEvents, revealKey } from "./eventReveals";
+import { cardsAreCurrent, cardsCheckpoint, openedEvents, rememberRevealed, revealedEvents, revealKey } from "./eventReveals";
 import { shopConfirm, SHOP_CLOSED } from "./fortuneText";
 
 const events = [{ id: "a" }, { id: "b" }] as RandomEvent[];
@@ -43,5 +43,24 @@ describe("fortune shop wording", () => {
 
   it("says who can open a closed shop", () => {
     expect(SHOP_CLOSED).toContain("commissioner can turn it on");
+  });
+});
+
+describe("when the events screen opens on its own", () => {
+  const at = (checkpoint: string, stage: string, tradeDeadline: unknown = null, season = 2027) =>
+    ({ season, stage, tradeDeadline, randomEvents: { rolls: { [`2027|${checkpoint}`]: {} } } }) as never;
+
+  it("only while its own part of the season is on", () => {
+    expect(cardsAreCurrent(at("preseason", "regularSeason"))).toBe(true);
+    expect(cardsAreCurrent(at("preseason", "regularSeason", {}))).toBe(false);
+    expect(cardsAreCurrent(at("deadline", "tradeDeadline", {}))).toBe(true);
+    expect(cardsAreCurrent(at("deadline", "regularSeason", {}))).toBe(true);
+    expect(cardsAreCurrent(at("season", "playoffs", {}))).toBe(true);
+    expect(cardsAreCurrent(at("season", "offseasonDraft", {}))).toBe(false);
+  });
+
+  it("never in week 1 of the next season for last year's cards", () => {
+    expect(cardsAreCurrent(at("season", "preseason", null, 2028))).toBe(false);
+    expect(cardsAreCurrent(at("season", "regularSeason", null, 2028))).toBe(false);
   });
 });

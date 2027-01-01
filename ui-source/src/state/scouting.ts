@@ -1,67 +1,60 @@
 /**
- * Scouting, slice 1: one basic rating report per prospect, a finite budget,
- * the same menu and the same prices for a person and for the league's CPU GMs.
+ * Scouting: one report per prospect, a small budget, the same menu and the same price for a person and for the
+ * league's CPU GMs.
  *
- * What a report is. The public board (`expectedRatings`, the projected round and
- * range) already tells every GM what a prospect's slot is worth on average. The
- * part it cannot see is eps = trueOverall - projection (sd 6.6 at the top of
- * the board to 11.2 at the bottom). A basic report measures eps with noise
- * (sd 7) and shrinks it by the Bayes weight k = tau^2 / (tau^2 + 7^2), so the
- * estimate is calibrated and never exact:
+ * What a report is. A best guess at the prospect's rookie rating, a range around it, and a confidence: the chance
+ * that the true rating is inside the range. Confidence is 60 to 90 percent. A report is wrong exactly that often by
+ * construction: it first draws its confidence, then whether it is wrong (with chance 100 - confidence), then where the
+ * range sits. A right report's range holds the true rating, anywhere in it with equal chance; a wrong one misses it,
+ * by up to `MISS_SPREAD` points beyond the end.
  *
- *   estimate = projection + k * (eps + noise)
+ * The draws are seeded by (league seed, season, prospect), not by who asks and not by when: asking twice returns the
+ * same report, and two teams that scout the same prospect read the same one. There is no re-roll to exploit.
  *
- * The noise is seeded by (league seed, season, prospect), not by who asks and
- * not by when: asking twice returns the same report, and two teams that scout
- * the same prospect read the same number. There is no re-roll to exploit.
+ * What is stored is only `{ estimate, lo, hi, confidence }`: the true rating is not recoverable from it.
  *
- * What is stored is only `{ estimate, lo, hi }`. Neither the true rating nor eps
- * is recoverable from it: the stored number is a shrunk blend of eps and noise,
- * and the noise is not stored.
+ * Budget. Everyone spends 1 point per report. A person has `HUMAN_POINTS`; a CPU GM has `CPU_POINTS` (the same
+ * number), at every difficulty. CPU teams choose targets from public information only (`suggestTargets`), the same
+ * function a person can press as "Scout my needs".
  *
- * Budget. Everyone spends 1 point per basic report. A person has `HUMAN_POINTS`;
- * a CPU GM has `CPU_POINTS` (half), at every difficulty. CPU teams choose targets from public information only
- * (`suggestTargets`), the same function a person can press as "Scout my needs".
- *
- * Plain data in, plain data out. `makeReport` is the one function that reads a
- * hidden rating; it runs where the class is generated (the browser in a solo
- * game, the server online) and its output is the only thing that travels.
+ * Plain data in, plain data out. `makeReport` is the one function that reads a hidden rating; it runs where the class
+ * is generated (the browser in a solo game, the server online) and its output is the only thing that travels.
  */
 import type { DraftProspect, LeagueState, Position } from "@/domain";
 import { POSITION_VALUE, expectedRatings } from "./draftBoard.ts";
 
-/** Reports a person can buy per draft. 24 basic reports at positions of need is the measured design (PR #107). */
-export const HUMAN_POINTS = 24;
-/** Price of one basic report, in points. */
+/** Reports a person can buy per draft. */
+export const HUMAN_POINTS = 5;
+/** Price of one report, in points. */
 export const BASIC_COST = 1;
-/** Noise sd of a basic report, in rating points. */
-export const BASIC_SIGMA = 7;
-/** Measured sd of (true - projection) by public rank bucket of 32 (PR #107, 30 classes, 9,600 prospects). */
-const TAU_BY_BUCKET = [6.6, 7.7, 8.7, 8.9, 10.0, 10.4, 11.0, 11.0, 11.2];
-/** z for an 80% interval. */
-const Z80 = 1.2816;
+/** The range is the estimate plus and minus this many rating points. */
+export const HALF_RANGE = 4;
+/** How far beyond the end of its range a wrong report can miss. */
+export const MISS_SPREAD = 8;
+export const MIN_CONFIDENCE = 60;
+export const MAX_CONFIDENCE = 90;
 
 export interface ScoutReport {
-  /** the best estimate of his rookie rating after the report, rounded */
+  /** the best estimate of his rookie rating, the middle of the range */
   estimate: number;
-  /** an 80% interval around it */
   lo: number;
   hi: number;
+  /** the chance, in percent, that the true rating is inside the range (absent on reports bought before it existed) */
+  confidence?: number;
 }
 
 /**
- * Where a league's report noise comes from.
+ * Where a league's report draws come from.
  *
- * A solo league has no secret from its only player, so it keeps the seed-derived draw (`gauss`) and its saves read
- * exactly as before. An online server cannot do that: the seed travels in every pull. It registers a provider that
+ * A solo league has no secret from its only player, so it keeps the seed-derived draw (`uniform`). An online server cannot do that: the seed travels in every pull. It registers a provider that
  * answers per request, from inside the league's own transaction:
  *   undefined  no provider answer: the solo default (also what a test outside any league sees)
  *   null       scouting is switched off here: no ledger opens, no report can be bought, CPU teams buy nothing
- *   {noise}    a standard normal for (draft year, prospect id) drawn from a server-held secret
+ *   {draw}     a number in [0, 1) for (draft year, prospect id, what it is for), from a server-held secret
  * A provider may throw to say the secret is unavailable; that refuses the move with its message.
  */
 export interface ScoutingEnv {
-  noise: (year: number, prospectId: string) => number;
+  draw: (year: number, prospectId: string, what: string) => number;
 }
 let scoutingProvider: (() => ScoutingEnv | null | undefined) | null = null;
 export function setScoutingProvider(p: (() => ScoutingEnv | null | undefined) | null): void {
@@ -78,8 +71,6 @@ export interface ScoutingState {
   reports: Record<string, Record<string, ScoutReport>>;
 }
 
-const tauOf = (rank: number): number => TAU_BY_BUCKET[Math.min(TAU_BY_BUCKET.length - 1, Math.floor((rank - 1) / 32))]!;
-
 function hash(str: string): number {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
@@ -94,6 +85,10 @@ function mulberry32(seed: number): () => number {
     r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
     return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
   };
+}
+/** A number in [0, 1) from a key. Same key, same value. */
+export function uniform(key: string): number {
+  return mulberry32(hash(key))();
 }
 /** A standard normal from a key: Box-Muller on two independent draws of a PRNG seeded from the key. Same key, same value. */
 export function gauss(key: string): number {
@@ -117,26 +112,27 @@ export function makeReport(args: {
   seed: number;
   year: number;
   prospect: Pick<DraftProspect, "id" | "trueOverall">;
-  projection: number;
-  rank: number;
-  /** a standard normal from a server-held secret; absent = the seed-derived draw (solo) */
-  z?: number;
+  /** draws from a server-held secret; absent = the seed-derived ones (solo) */
+  draw?: ScoutingEnv["draw"];
 }): ScoutReport {
-  const { prospect, projection, rank } = args;
-  const tau = tauOf(rank);
-  const k = (tau * tau) / (tau * tau + BASIC_SIGMA * BASIC_SIGMA);
-  const eps = prospect.trueOverall - projection;
-  const noise = BASIC_SIGMA * (args.z ?? gauss(`${args.seed}|${args.year}|${prospect.id}|basic`));
-  const estimate = projection + k * (eps + noise);
-  // the posterior sd of eps given the report
-  const sd = Math.sqrt((tau * tau * BASIC_SIGMA * BASIC_SIGMA) / (tau * tau + BASIC_SIGMA * BASIC_SIGMA));
-  return { estimate: Math.round(estimate), lo: Math.round(estimate - Z80 * sd), hi: Math.round(estimate + Z80 * sd) };
+  const { prospect, year } = args;
+  const draw = args.draw ?? ((y, id, what) => uniform(`${args.seed}|${y}|${id}|${what}`));
+  const u = (what: string) => draw(year, prospect.id, what);
+  const confidence = MIN_CONFIDENCE + Math.floor(u("confidence") * (MAX_CONFIDENCE - MIN_CONFIDENCE + 1));
+  const wrong = u("wrong") >= confidence / 100;
+  // where the middle of the range sits, measured from the truth
+  const offset = wrong
+    ? (u("side") < 0.5 ? -1 : 1) * (HALF_RANGE + 1 + Math.floor(u("place") * MISS_SPREAD))
+    : Math.floor(u("place") * (2 * HALF_RANGE + 1)) - HALF_RANGE;
+  const estimate = prospect.trueOverall + offset;
+  const onScale = (x: number) => Math.max(0, Math.min(99, x));
+  return { estimate: onScale(estimate), lo: onScale(estimate - HALF_RANGE), hi: onScale(estimate + HALF_RANGE), confidence };
 }
 
-/** Reports each CPU GM buys, at every difficulty. Measured in `docs/scouting-pilot-results.md`: at 24 the CPUs match a person and the human edge is gone; at 12 a person who scouts at need keeps one. */
-export const CPU_POINTS = 12;
+/** Reports each CPU GM buys, at every difficulty: the same as a person. */
+export const CPU_POINTS = 5;
 
-/** Points this team may spend this draft: a person gets `HUMAN_POINTS`, a CPU GM `CPU_POINTS`, whatever the difficulty. */
+/** Points this team may spend this draft: a person gets `HUMAN_POINTS`, a CPU GM `CPU_POINTS`, whatever the difficulty. A league that bought more under an older limit keeps them and can buy no more. */
 export function budgetFor(s: Pick<LeagueState, "gms" | "teams">, team: string): number {
   return s.gms.some((g) => g.isHuman && g.teamCode === team) ? HUMAN_POINTS : CPU_POINTS;
 }
@@ -172,9 +168,7 @@ export function spendReport(s: LeagueState, team: string, prospectId: string, bu
   const mine = ledger(s, d.year).reports[team] ?? {};
   if (mine[prospectId]) return { ok: false, reason: "already-scouted" };
   if ((Object.keys(mine).length + 1) * BASIC_COST > budget) return { ok: false, reason: "no-points" };
-  const expected = expectedRatings(s.draftClass, 1);
-  const rank = publicRanks(s.draftClass, expected).get(prospectId)!;
-  const report = makeReport({ seed: s.seed ?? 0, year: d.year, prospect: p, projection: expected.get(prospectId)!, rank, ...(env ? { z: env.noise(d.year, prospectId) } : {}) });
+  const report = makeReport({ seed: s.seed ?? 0, year: d.year, prospect: p, ...(env ? { draw: env.draw } : {}) });
   (ledger(s, d.year).reports[team] ??= {})[prospectId] = report;
   return { ok: true, report, left: budget - (Object.keys(mine).length + 1) * BASIC_COST };
 }
