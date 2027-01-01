@@ -39,3 +39,16 @@ R180-1 fixed (every cut is judged; one refusal saves none of the batch, online a
 checks the expiring club, cap hits and guarantee bounds). CI on this head: `test` and the advisory Chromium job passed,
 `deploy` skipped; mergeable clean. Local: UI and online typecheck passed, `releaseBatch.test.ts` passed. The two owner
 notes above and the betting-bar rerun before any switch-on still stand. A merge deploys both services.
+
+## Delta 7449b213..695090e2 (traded draft picks): the fix works; one Low item
+
+The rollover now judges the pick cleanup by the stage being entered. Local probe: this season's picks are still there
+through the contract window and into the draft, and `tradedPicks.test.ts` passes.
+
+- **R180-4, Low:** `coachingHiring` is not in `PICKS_SPENT_STAGES` (`saveMigration.ts`), so after a season's rookie
+  draft the new backfill recreates the picks just used while the league sits at that stage (probe: 2028 reappears).
+  Training camp removes them again and trading is closed then, so the effect is display only. Fix: add the stage.
+- **For the owner:** leagues that already lost traded picks get the picks back for their original teams; the lost
+  trades are not restored.
+- The browser test now returns the fixture's traded picks before checking draft order; new-owner use is covered by the
+  unit test only. A new league also lists its first year's picks, which no draft uses, until training camp.
