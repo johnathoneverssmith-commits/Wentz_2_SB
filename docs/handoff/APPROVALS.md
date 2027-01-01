@@ -103,6 +103,12 @@ skip is proposed, not confirmed.
 setting; moneyline, spread and parlay failed test 5 at Extreme on 6d3c29b8. They are to be refused in Extreme leagues
 (totals only) and offered at Realistic and Amplified. Decided after seeing the results.
 
+**2026-12-31, to the coordinator (new feature list):** asked, among the defaults, "merge [PR 179] once CI and C's review pass?
+Merging deploys, with betting still off", the owner answered their own points and "all others should be default". Their points: the
+draft headline's hype can be wrong; the injuries tab shows your injuries and unit grades show injured players and grade the backup;
+up to 10 contract adjustments per off-season; "he" for everyone, the three GMs included. Merged as `a48a6e58`, live 00:25Z
+2027-01-01, betting false.
+
 ## Approved for playtesting and modelling only (enables nothing)
 
 **Confirmed by the owner directly** (2026-12-28, to the coordinator):
