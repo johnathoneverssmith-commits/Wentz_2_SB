@@ -1,0 +1,34 @@
+# PR #180 review (Agent C), head 94f2664c
+
+Asked to check four things. Report only. CI was still running when this was written.
+
+## Result: no blocker found in the four areas; three Low items and two notes for the owner
+
+**1. New off-season stages.** Turn order, stale turns (the screen sends a turn token; finish and hand-to-staff are safe
+to repeat), restarts (state is in the league document, opening is idempotent per season and window), forced advance,
+absent GMs, vacant seats and inbox/push all read correctly. A probe of 12 generated leagues with every team on CPU
+turns: 2676 staff moves, none refused by the rules, every window finished, no team over the cap afterwards.
+
+**2. Out-of-window limit.** Enforced on the server for restructure, extend and release.
+- **R180-1, Low:** a batch release is judged by its first cut only (`actions.ts` `releasePlayers`, `decideRelease`
+  `inBatch`). A team one player over the limit can release any number of players in that one call, outside the window.
+  Fix: let later cuts skip the gate only while the team is still over.
+
+**3. Scheme fit off by default and betting.** Every simulation, replay and the book's public copy get their staffs from
+`engineStaffFor`, so book and games agree. Not measured: the confirmation was run with scheme fit on, and `src/engine`
+changed. Recommendation: rerun the full bar on the merged engine before betting is switched on.
+- **Note for the owner:** leagues that already exist also switch to off, and settings lock once a league starts, so a
+  running league cannot turn it back on.
+
+**4. Updated tests.** 
+- **R180-2, Low:** `e2e/support/offseason.ts` accepts any logged re-signing by team: it does not check the player's
+  deal expired from that team, or the guarantee and cap hit.
+- **R180-3, Low:** the PR text says 37 database tests were skipped and one failed locally; only CI covers them.
+
+**Note for the owner:** a new online league defaults to 3 rounds by hand in each window. From round 4 the staff
+re-signs, releases and restructures for a GM without asking.
+
+## Not reviewed
+The events screen, scouting screens, trade and pick projection screens, injuries tab, job review and wording changes
+were not reviewed beyond a scan for unrevealed results (records are recomputed per viewer; the draft headline and job
+review use only public or watched information). Nothing was tried in a browser.
