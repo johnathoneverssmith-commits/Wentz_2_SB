@@ -3,7 +3,7 @@
 Thank you for testing. This is an early build of an NFL franchise simulation. Expect rough edges. This guide says what to
 use, what is known to be limited, what to try, and how to report a problem so we can reproduce it.
 
-*Draft for the owner to review before it goes to testers. It reflects `docs/alpha/ALPHA_READINESS.md` at master
+*Draft for the owner to review before it goes to testers. **Out of date on solo:** the "Two ways to play" section below describes the Mock simulator, but master now runs new solo dynasties on the browser engine (#138). It must be rewritten after the solo smoke test is re-run. It reflects `docs/alpha/ALPHA_READINESS.md` at master
 `6461f4b`; update both together.*
 
 ## Supported browsers
@@ -28,8 +28,9 @@ welcome; narrow screens down to 320 px wide were checked.
 
 ## Known limitations
 
-- **Online playoffs can stall** if none of the human teams is still alive in the bracket. Players see "Waiting for other
-  players" and no button. Tell the commissioner; do not keep retrying. (Tracked as alpha blocker B1.)
+- **Online playoffs:** if none of the human teams is still alive in the bracket, the commissioner plays the remaining rounds
+  with the "Play the round" button. Other players may see "Waiting for other players" until they do. (Issue #132, closed;
+  not re-verified by the audit.)
 - **Reloading during the online draft** can drop you on League Setup. Click the current stage in the left menu to return.
 - Stadium photos may be missing on the online site and show a skyline instead.
 - Your solo dynasty lives in this browser on this address. Clearing site data deletes it. Use **Download backup** on the setup

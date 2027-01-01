@@ -4,6 +4,20 @@ Audit of `origin/master` **`6461f4b69c16440d85048f248a3581f13779e27b`** (merge o
 **local result from a Linux container, not CI**. CI on the pull request is the authority. Where a number comes from
 another document, it says so.
 
+## 0. Status update (2027-01-01, master `c0e9be6`)
+
+The audit below describes master `6461f4b` (2026-11-20). Since then, per GitHub (not re-tested by me):
+
+| Item | Then | Now |
+|---|---|---|
+| **B1** online postseason stall (#132) | Open blocker | Issue **closed as completed**; my fix PR #137 was **closed unmerged**. The closing comment says master already handles it: #148 made season advances commissioner-only, and commit `4ff762be` gives the commissioner a "Play the <round>" button whether or not their team is still in. It reports four commissioner presses playing all four rounds with both human teams eliminated, on a local database (not browser or CI). **Not re-verified here.** So the stall is now resolved by a commissioner action, not automatically; I did not check the last-human-eliminated-mid-bracket and first-round-bye cases (both covered by #137's tests, which are not on master). |
+| **B2** solo runs the Mock | Decision required | #131 (opt-in browser engine) and **#138 (Phase 5b: the browser engine is the default for new solo dynasties)** are merged. Sections 4 and 6 below describe the earlier state. The solo smoke record (section 5) was on the Mock and **must be re-run** on the browser engine. |
+| #129 schedule solver | Open | Merged. |
+| D1 reload mid-draft (#133), D2 `/art` on the league origin (#134) | Open | Both issues still **open**; I did not re-check either on current master. PR #136 added the 15 missing stadium photos to `ui-source/public/art`, which does not change what the league origin serves. |
+| Live-browser checks (section 7) | Unverified | Still **unverified** (no access from this container). The localhost:8787 probe question may be moot for new dynasties if 5b stopped probing the adapter by default; not checked. |
+
+**Still to do before alpha:** re-run sections 5 and 6 on current master (solo on the browser engine, a phone, Firefox and Safari, the upgrade dialog); confirm D1 and D2; run the live checks; owner review of the tester guide.
+
 ## 1. Verdict
 
 | | |
@@ -15,7 +29,7 @@ another document, it says so.
 
 ## 2. Alpha blockers
 
-### B1. Online playoffs stall when no human team is still alive (High, reproduced twice; issue #132)
+### B1. Online playoffs stall when no human team is still alive (High, reproduced twice; issue #132; **closed since, see section 0**)
 **Where:** `online/src/blockJobs.ts` `readyEliminated`, `online/src/phases.ts` `clearReadinessOnline` / `readyUp`,
 `ui-source/src/screens/Checkpoint.tsx`.
 **What happens:** on entering `playoffs`, and again after every round, a human GM whose team is not alive is marked ready.
@@ -158,8 +172,8 @@ league origin (D2) and the `localhost:8787` permission prompt in real Chrome.
 
 ## 9. Alpha checklist
 
-- [ ] B1 fixed and an all-eliminated postseason test added
-- [ ] Owner decision on solo (B2): Phase 5 first, or online-only alpha with solo labelled
+- [~] B1: issue #132 closed; master lets the commissioner play the round (#148, `4ff762be`); not re-verified here, and no regression test for an all-eliminated postseason was added by me (#137 closed)
+- [~] Solo (B2): Phase 5b merged (browser engine default); solo smoke test not yet re-run on it
 - [x] #129 merged (schedule identical across Node and Chrome), per the #129 session; its container showed the old solver differing for 18/18 years
 - [~] Production smoke: both services matched on commit and engine at the last logged deploy (run #520); no live read yet; `/art` served on the league origin (D2)
 - [ ] Real Chrome on the deployed site: no permission prompt from the `localhost:8787` probe
