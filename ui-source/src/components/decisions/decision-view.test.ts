@@ -22,3 +22,9 @@ describe('decision presentation privacy and identity', () => {
   const rows=players.map(p=>publicDecisionRow(p)); expect(sortDecisionRows(rows.filter(p=>p.position==='K'),'rating').slice(0,1)[0]?.id).toBe('c');
  });
 });
+
+it("sorting by scouted projections uses the report where there is one and the public projection elsewhere", () => {
+  const row = (id: string, rating: number, scouted: number) => ({ id, name: id, rating, age: 21, scouted });
+  const rows = [row("grade", 95, 68), row("scouted", 80, 82), row("public", 85, 74)];
+  expect(sortDecisionRows(rows, "scouted").map((r) => r.id)).toEqual(["scouted", "public", "grade"]);
+});

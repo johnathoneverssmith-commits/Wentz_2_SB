@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { readSaveText, writeSaveText } from "../support/idb.ts";
 import {
   contractProblems,
   contractRuleQuotes,
@@ -22,7 +23,7 @@ import {
 } from "../support/offseason.ts";
 import { passThroughCoachingMarket } from "../support/market.ts";
 import { expectSeasonConsistent, readSeason, scheduledIn, teamIdentity } from "../support/season.ts";
-import { expect, test } from "../support/test.ts";
+import { SAVE_KEY, expect, test } from "../support/test.ts";
 
 /**
  * A finished season through the offseason and into the next, with the real controls.
@@ -122,6 +123,16 @@ test.describe("the offseason", () => {
     await page.goto("/");
     await expect(page).toHaveURL(/#\/end-of-season$/);
 
+    // The order oracle below reads the order the slots were earned in, so put this draft's traded picks back with their
+    // original teams. That a traded pick is used by its new owner is pinned in `tradedPicks.test.ts`.
+    const doc = JSON.parse((await readSaveText(page, SAVE_KEY))!) as { state: { season: number; draftPicks: Record<string, { year: number; ownedBy: string; originalTeam: string }> } };
+    const traded = Object.values(doc.state.draftPicks).filter((p) => p.year === doc.state.season && p.ownedBy !== p.originalTeam);
+    console.log("traded picks for this draft in the fixture:", traded.length);
+    for (const p of traded) p.ownedBy = p.originalTeam;
+    await writeSaveText(page, SAVE_KEY, JSON.stringify(doc));
+    await page.reload();
+    await expect(page).toHaveURL(/#\/end-of-season$/);
+
     // ---- the season is over and scored, before the offseason begins
     const base = await readLeague(page);
     const S = base.season;
@@ -163,7 +174,14 @@ test.describe("the offseason", () => {
     await reloadChangesNothing(page, /#\/retirement$/, "on the retirement review");
 
     // ---- leaving it retires them, once
-    await lastRole(page, "Advance to the Draft").click();
+    await lastRole(page, "Advance to Contracts").click();
+
+    // ---- the contract window and re-signing: the staff takes both (re-signing closes at once with nobody expiring)
+    await stageIs(page, "offseasonContracts");
+    await expect(page).toHaveURL(/#\/contract-window$/);
+    await page.getByRole("button", { name: "Delegate the rest to my staff" }).click();
+    const after = await stageIs(page, "offseasonResign", "offseasonDraft");
+    if (after.stage === "offseasonResign") await page.getByRole("button", { name: "Delegate the rest to my staff" }).click();
     const drafting = await stageIs(page, "offseasonDraft");
     const newlyRetired = retiredIds(drafting).filter((id) => !retiredIds(base).includes(id));
     expect(newlyRetired.length, "players retired as the review closed").toBeGreaterThan(0);

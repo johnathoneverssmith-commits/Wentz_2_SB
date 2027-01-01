@@ -3,7 +3,7 @@ import { AssetNavigation, AssetSummary, type AssetStep } from "@/components/deci
 import { RosterNeeds } from "@/components/RosterNeeds";
 import { millions } from "@/util/format";
 import { TradeAcceptConfirm, describePackage } from "@/components/TradeAcceptConfirm";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GmCard } from "@/components/GmIdentity";
 import { PAST_DEADLINE_MESSAGE, pastTradeDeadline } from "@/state/tradeDeadline";
 import { tradeUnitImpact } from "@/state/unitReport";
@@ -14,17 +14,14 @@ import { useListFilter } from "@/components/ListFilter";
 import { Card, Footer } from "@/components/primitives";
 import { TEAMS, TEAMS_BY_CODE } from "@/data/teams";
 import { MockSimulationService } from "@/sim/MockSimulationService";
-import {
-  futureDiscount,
-  pickKey,
-  pickLabel,
-  picksOwnedBy,
-  tradedPickLabel,
-} from "@/state/draftPicks";
-import { pickTradeValue } from "@/sim/MockSimulationService";
+import { tradedPickLabel } from "@/state/draftPicks";
+import { tradeAssetValue } from "@/sim/MockSimulationService";
+import { record } from "@/domain/team";
+import { tradePickRows } from "@/components/decisions/tradeRows";
 import { checkTrade, useStore } from "@/state/store";
 import { TRADE_WINDOW_MESSAGE } from "@/state/transactionWindows";
 import { useLeagueActions } from "@/state/useLeagueActions";
+import { pruneSelection } from "@/state/tradeSelection";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
 import { ordinal, posLabel } from "@/util/format";
 
@@ -44,6 +41,12 @@ export function TradeProposal() {
   const [give, setGive] = useState<string[]>([]);
   const [get, setGet] = useState<string[]>([]);
   const [tradeId, setTradeId] = useState<string | null>(null);
+  // a trade that goes through unticks what moved, however it went through
+  useEffect(() => {
+    if (!myCode) return;
+    setGive((ids) => pruneSelection(s, myCode, ids));
+    setGet((ids) => pruneSelection(s, partner, ids));
+  }, [s, myCode, partner]);
   // a refusal from the server, which arrives after the click rather than
   // before it — locally `checkTrade` has already greyed the button out
   const [onlineError, setOnlineError] = useState<string | null>(null);
@@ -102,30 +105,7 @@ export function TradeProposal() {
   );
 
   /** Picks appear in the same lists as players, under a `pick:` id. */
-  // where this year's picks would fall if the season ended today
-  const standing = useMemo(() => {
-    const order = Object.keys(s.teams).sort(
-      (a, b) =>
-        s.teams[a]!.wins - s.teams[b]!.wins || s.teams[b]!.losses - s.teams[a]!.losses || a.localeCompare(b),
-    );
-    return new Map(order.map((c, i) => [c, i + 1]));
-  }, [s.teams]);
-  const projectedSlot = (pk: { year: number; round: number; originalTeam: string }): string => {
-    const played = Object.values(s.teams).some((t) => t.wins + t.losses > 0);
-    if (!played || pk.year !== s.season) return ""; // this season's draft
-    const slot = standing.get(pk.originalTeam);
-    const n = Object.keys(s.teams).length;
-    return slot ? ` · projected #${(pk.round - 1) * n + slot}` : "";
-  };
-
-  const pickRows = (code: string) =>
-    picksOwnedBy(s, code).map((pk) => ({
-      id: `pick:${pickKey(pk.year, pk.round, pk.originalTeam)}`,
-      name: pickLabel(pk) + projectedSlot(pk),
-      position: "PICK",
-      overall: 0,
-      badge: `R${pk.round}`,
-    }));
+  const pickRows = (code: string) => tradePickRows(s, code);
 
   const myRoster = useMemo(
     () => (myCode ? [...teamRoster(s, myCode), ...pickRows(myCode)] : []),
@@ -199,7 +179,7 @@ export function TradeProposal() {
   const assetVal = (id: string): number => {
     if (id.startsWith("pick:")) {
       const pk = s.draftPicks[id.slice(5)];
-      return pk ? Math.round(pickTradeValue(pk.round) * futureDiscount(pk, s.season)) : 0;
+      return pk ? Math.round(tradeAssetValue(s, { kind: "pick", pick: pk })) : 0;
     }
     return Math.max(0, (s.players[id]?.overall ?? 0) - 50);
   };
@@ -266,7 +246,7 @@ export function TradeProposal() {
                     {from ? "wants" : "want"} {asked}
                   </p>
                   <p style={{ margin: "3px 0 0", fontSize: 12, color: "var(--ink-dim)" }}>
-                    They're offering {back}.
+                    {from ? "He's" : "They're"} offering {back}.
                   </p>
                   {(() => {
                     // the same read the deadline room gives: positive favours you
@@ -401,6 +381,7 @@ export function TradeProposal() {
       <div className="decision-trade-assets" data-step={assetStep}>
         <TradeColumn
           title={`${TEAMS_BY_CODE[myCode]!.label} sends`}
+          record={record(s.teams[myCode]!)}
           role="you"
           roster={myRoster}
           selected={give}
@@ -409,6 +390,7 @@ export function TradeProposal() {
         />
         <TradeColumn
           title={`${TEAMS_BY_CODE[partner]!.label} sends`}
+          record={record(s.teams[partner]!)}
           role="them"
           roster={theirRoster}
           selected={get}
@@ -454,7 +436,7 @@ export function TradeProposal() {
               : (evalResult as { refusal?: string }).refusal ?? verdict.text}
           </span>
         </div>
-        ) : <p className="decision-muted">A human GM decides whether to accept. No AI forecast predicts their decision.</p>}
+        ) : <p className="decision-muted">A human GM decides whether to accept. No AI forecast predicts his decision.</p>}
 
         {/* online: the other GM decides, then the league blocks it only if it's
             lopsided (the server's collusion guard) — there is no ballot */}
@@ -561,7 +543,7 @@ export function TradeProposal() {
         {actions.online && !trade && (
           <p style={{ margin: "12px 0 0", fontSize: 11.5, color: "var(--ink-faint)" }}>
             {partnerIsHuman
-              ? "Proposing sends the offer to the other GM. They'll see it next time they open the league — there's no answer to wait for here."
+              ? "Proposing sends the offer to the other GM. He'll see it next time he opens the league — there's no answer to wait for here."
               : "A CPU team answers on the spot."}
           </p>
         )}
@@ -603,7 +585,7 @@ export function TradeProposal() {
                           ? { ok: true, text: `${who} accepted. The players have moved.` }
                           : sent?.status === "rejected"
                             ? { ok: false, text: `${who} turned it down.` }
-                            : { ok: true, text: `Sent to ${gmName(partner) ?? who}. They'll answer from their own screen.` },
+                            : { ok: true, text: `Sent to ${gmName(partner) ?? who}. He'll answer from his own screen.` },
                       );
                     } else {
                       setOnlineError(res.reason ?? "That trade was refused.");
@@ -657,13 +639,13 @@ export function TradeProposal() {
  * second one, and two pickers that had to agree about what a pick id looks
  * like would eventually stop agreeing.
  */
-export function TradeColumn({title,role,roster,selected,onToggle,disabled=false}:{
- title:string;role:"you"|"them";roster:{id:string;name:string;position:string;overall:number;badge?:string}[];selected:string[];onToggle:(id:string)=>void;disabled?:boolean;
+export function TradeColumn({title,record,role,roster,selected,onToggle,disabled=false}:{
+ title:string;/** the team's record, under its name */record?:string;role:"you"|"them";roster:{id:string;name:string;position:string;overall:number;badge?:string;note?:string}[];selected:string[];onToggle:(id:string)=>void;disabled?:boolean;
 }) {
  const [limit,setLimit]=useState(150);
  const market=useListFilter(roster,limit,title);
  return <section className="decision-trade-column" data-side={role==='you'?'you':'them'} aria-label={title}>
-  <h2>{title}</h2>{market.controls}<div className="scroll-list short">{market.shown.map(p=>{const on=selected.includes(p.id);return <button type="button" key={p.id} className="decision-asset" data-asset-id={p.id} aria-pressed={on} disabled={disabled} aria-label={`${on?'Remove':'Add'} ${p.name}${p.position!=='PICK'?`, ${posLabel(p.position)} ${p.overall}`:''}`} onClick={()=>onToggle(p.id)}><span className="decision-asset-rating">{p.badge??p.overall}</span><strong>{p.name}<small>{p.position!=='PICK'?' · '+posLabel(p.position):' · Draft pick'}</small></strong><span aria-hidden="true">{on?'✓':'+'}</span></button>;})}</div>{market.matched>limit&&<button type="button" onClick={()=>setLimit(n=>n+150)}>Show more assets</button>}
+  <h2>{title}</h2>{record&&<p className="decision-muted" data-record>{record}</p>}{market.controls}<div className="scroll-list short">{market.shown.map(p=>{const on=selected.includes(p.id);return <button type="button" key={p.id} className="decision-asset" data-asset-id={p.id} aria-pressed={on} disabled={disabled} aria-label={`${on?'Remove':'Add'} ${p.name}${p.position!=='PICK'?`, ${posLabel(p.position)} ${p.overall}`:''}`} onClick={()=>onToggle(p.id)}><span className="decision-asset-rating">{p.badge??p.overall}</span><strong>{p.name}<small>{p.position!=='PICK'?' · '+posLabel(p.position):' · Draft pick'}</small>{p.note&&<small style={{display:'block'}}>{p.note}</small>}</strong><span aria-hidden="true">{on?'✓':'+'}</span></button>;})}</div>{market.matched>limit&&<button type="button" onClick={()=>setLimit(n=>n+150)}>Show more assets</button>}
  </section>;
 }
 

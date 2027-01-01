@@ -14,6 +14,7 @@
  * working game at risk for no gain today. Screens migrate to this hook one
  * at a time, and the ones that haven't go on calling the store directly.
  */
+import { checkOutOfWindowMove, type ContractTurnMove } from "./contractEvents.ts";
 import { FREE_AGENCY_WINDOW_MESSAGE, TRADE_WINDOW_MESSAGE } from "./transactionWindows";
 import type { GamePlan } from "./gamePlan.ts";
 import { useCallback, useEffect, useMemo } from "react";
@@ -123,6 +124,8 @@ export interface LeagueActions {
     /** the turn it was made for (`freeAgencyTurnToken`): online, a repeat of a move already played is refused */
     turn?: string;
   }) => Promise<ActionResult>;
+  /** A turn in the off-season contract or re-signing window, or leaving it for good. */
+  contractTurn: (move: (ContractTurnMove | { kind: "finish" | "delegate" }) & { turn?: string }) => Promise<ActionResult>;
   /** Sit out free agency or the deadline: your own turns in it are passed for you. */
   setSkip: (kind: "freeAgency" | "tradeDeadline", on: boolean) => Promise<ActionResult>;
   /** Take a coach in the coaching fantasy draft. */
@@ -301,9 +304,14 @@ export function useLeagueActions(): LeagueActions {
           return { ok: true };
         },
         releasePlayer: async (playerId) => {
+          const st = useStore.getState();
+          const p = st.players[playerId];
+          const gate = p ? checkOutOfWindowMove(st, p.nfl_team, p, "release") : { ok: true as const };
+          if (!gate.ok) return gate;
           store.releasePlayer(playerId);
           return { ok: true };
         },
+        contractTurn: async (move) => store.contractTurn(move),
         restructure: async (playerId) => store.restructurePlayer(playerId),
         extend: async (playerId, terms) => store.extendPlayer(playerId, terms),
         tender: async (playerId, kind) => store.tenderPlayer(playerId, kind),
@@ -323,10 +331,7 @@ export function useLeagueActions(): LeagueActions {
           for (const id of prospectIds) store.signRookie(id, code);
           return { ok: true };
         },
-        releasePlayers: async (playerIds) => {
-          for (const id of playerIds) store.releasePlayer(id);
-          return { ok: true };
-        },
+        releasePlayers: async (playerIds) => store.releaseBatch(playerIds),
         staffFix: async () => {
           const code = viewerTeamCode(store);
           if (!code) return { ok: false, reason: "No team selected." };
@@ -484,6 +489,8 @@ export function useLeagueActions(): LeagueActions {
         attempt(() => send((s) => s.client.scout(s.leagueId, ids === "needs" ? { needs: true } : { prospectIds: ids }))).then(after),
       stepForward: (step) =>
         attempt(() => send((s) => s.client.stepForward(s.leagueId, step, s.version))).then(after),
+      contractTurn: (move) =>
+        attempt(() => send((s) => s.client.contractTurn(s.leagueId, move, s.version))).then(after),
       freeAgencyTurn: (move) =>
         attempt(() => send((s) => s.client.freeAgencyTurn(s.leagueId, move, s.version))).then(after),
       setSkip: (kind, on) =>

@@ -1,3 +1,4 @@
+import { schemeFitOn } from "@/state/schemeTags";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { STAGE_HOME } from "@/state/stageMachine";
@@ -65,7 +66,8 @@ function NormalHub({ code }: { code: string | undefined }) {
   const roster = code ? teamRoster(s, code) : [];
   const oc = staff.OC ?? null;
   const dc = staff.DC ?? null;
-  const fitRows = roster.slice(0, 12).map((p) => ({ p, fit: sim.computeSchemeFit(p, oc, dc) }));
+  const useFit = schemeFitOn(s.config);
+  const fitRows = useFit ? roster.slice(0, 12).map((p) => ({ p, fit: sim.computeSchemeFit(p, oc, dc) })) : [];
   const actions = useLeagueActions();
   // the server's own rule (`refuseDuringBlock`): a block's games are played
   const hiringClosed = actions.online && (s.stage === "preseason" || s.stage === "regularSeason");
@@ -118,13 +120,13 @@ function NormalHub({ code }: { code: string | undefined }) {
       <GameDayMasthead
         code={code}
         title="Coaching staff"
-        sub={`${TEAMS_BY_CODE[code]!.label} front office. Your coaches, how well your players fit their schemes, and who you could hire instead.`}
+        sub={`${TEAMS_BY_CODE[code]!.label} front office. Your coaches${useFit ? ", how well your players fit their schemes," : ""} and who you could hire instead.`}
       />
       <Ticker
         stats={[
           { label: "Offensive scheme", value: schemeLabel(oc?.scheme), className: "sm" },
           { label: "Defensive scheme", value: schemeLabel(dc?.scheme), className: "sm" },
-          { label: "Avg scheme fit", value: `${avgFit}%`, className: avgFit >= 70 ? "good" : undefined },
+          ...(useFit ? [{ label: "Avg scheme fit", value: `${avgFit}%`, className: avgFit >= 70 ? "good" : undefined }] : []),
           { label: "Staff", value: `${COACH_ROLES.filter((r) => staff[r]).length} / ${COACH_ROLES.length}` },
         ]}
       />
@@ -132,7 +134,7 @@ function NormalHub({ code }: { code: string | undefined }) {
       <Tabs
         tabs={[
           { id: "current", label: "Current Staff" },
-          { id: "fit", label: "Scheme Fit" },
+          ...(useFit ? [{ id: "fit", label: "Scheme Fit" }] : []),
           { id: "market", label: `Available (${openCoaches.length})` },
         ]}
         active={active}
@@ -208,7 +210,7 @@ function NormalHub({ code }: { code: string | undefined }) {
           </tbody>
         </table>
       </Panel>
-      <Panel id="fit" open={active === "fit"}>
+      <Panel id="fit" open={useFit && active === "fit"}>
         <p className="cs-note">
           Against current schemes: {oc ? schemeLabel(oc.scheme) : "no OC"} (offense), {dc ? schemeLabel(dc.scheme) : "no DC"} (defense)
         </p>

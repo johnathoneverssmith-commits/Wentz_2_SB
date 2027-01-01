@@ -3,6 +3,7 @@ import { appendFileSync } from "node:fs";
 import type { LeagueConfig, LeagueState, Player } from "@/domain";
 import { bracketRounds } from "@/domain";
 import { marketScale } from "@/state/capEconomy.ts";
+import { contractOnTheClock, contractTurnToken } from "@/state/contractEvents.ts";
 import { availableCoaches, coachingOnTheClock, vacantRoles } from "@/state/coachingDraft.ts";
 import { coachingMarketOnTheClock, coachingTurnToken } from "@/state/coachingMarket.ts";
 import { extensionAsk } from "@/state/contracts.ts";
@@ -44,6 +45,7 @@ export type Move =
   | { do: "step"; step: string }
   | { do: "rookie"; id: string; released: boolean }
   | { do: "contract"; id: string; move: d.ContractMove }
+  | { do: "window"; move: Parameters<typeof d.decideContractTurn>[2] }
   | { do: "release"; id: string }
   | { do: "staffFix" }
   | { do: "job"; team: string };
@@ -72,6 +74,7 @@ export function decideMove(s: LeagueState, a: Actor, m: Move): void {
     case "step": return void d.decideStep(s, a, m.step);
     case "rookie": return void d.decideRookieOutcome(s, a, m.id, m.released);
     case "contract": return void d.decideContractMove(s, a, m.id, m.move);
+    case "window": return void d.decideContractTurn(s, a, m.move);
     case "release": return void d.decideRelease(s, a, m.id);
     case "staffFix": return void d.decideStaffFix(s, a);
     case "job": return void d.decideChooseJob(s, a, m.team);
@@ -289,6 +292,16 @@ export async function playLeague(spec: LeagueSpec, table: Table, hooks: { afterS
     const here = (): boolean => table.state().stage === stage;
     if (CONTRACT_STAGES.has(stage)) for (const a of humans()) if (!passive(a)) await manageContracts(a);
     switch (stage) {
+      // the contract window and re-signing: on the clock, a GM passes once; then hands the rest to the staff
+      case "offseasonContracts":
+      case "offseasonResign":
+        for (const a of humans()) {
+          const e = table.state().contractEvent;
+          if (!here() || !e || e.complete || e.delegated.includes(a.teamCode) || e.done.includes(a.teamCode)) continue;
+          if (!passive(a) && contractOnTheClock(table.state()) === a.teamCode) await move(a, { do: "window", move: { kind: "pass", turn: contractTurnToken(table.state()) } }, "window-pass");
+          if (here()) await move(a, { do: "window", move: { kind: "delegate" } }, "window-delegate");
+        }
+        break;
       case "fantasyDraft":
       case "offseasonDraft":
         for (let i = 0; i < 900 && here(); i++) {

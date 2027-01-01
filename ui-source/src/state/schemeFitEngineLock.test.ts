@@ -14,7 +14,7 @@ let posted: string[] = [];
 beforeEach(async () => {
   posted = [];
   await s().newLeague(5151);
-  useStore.setState({ stage: "regularSeason", week: 1 } as never);
+  useStore.setState({ stage: "regularSeason", week: 1, config: { ...s().config, useSchemeFit: true } } as never);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -35,6 +35,15 @@ describe("scheme fit with the simulator lock", () => {
   it("a new dynasty gets both settings: derived fit and a recorded simulator", () => {
     expect(s().config.schemeFit).toBe("derived");
     expect(s().simEngine).toBeDefined();
+  });
+
+  it("with scheme fit off, every staff posted says so", async () => {
+    useStore.setState({ simEngine: "engine", config: { ...s().config, useSchemeFit: false } } as never);
+    recordingAdapter();
+    await s().simulateGameDay();
+    const sent = staffsPosted();
+    expect(sent.length).toBeGreaterThan(0);
+    for (const staffs of sent) expect(Object.values(staffs).every((st) => st.schemeFit === "off")).toBe(true);
   });
 
   it("an engine-backed derived dynasty sends schemeFit: derived on every staff it posts", async () => {

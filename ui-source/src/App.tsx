@@ -18,6 +18,7 @@ import { onStoreHydrated, useStore } from "@/state/store";
 
 import { CoachingDraftRoom } from "./screens/CoachingDraftRoom.tsx";
 import { CoachingDraftSummary } from "./screens/CoachingDraftSummary.tsx";
+import { ContractWindow } from "@/screens/ContractWindow";
 import { FreeAgencyBoardTurns } from "./screens/FreeAgencyBoardTurns.tsx";
 import { FreeAgencySummary } from "./screens/FreeAgencySummary.tsx";
 import { TrainingCamp } from "./screens/TrainingCamp.tsx";
@@ -30,6 +31,11 @@ import { FreeAgencyBoard } from "./screens/FreeAgencyBoard.tsx";
 import { ScreenTransition } from "@/motion/ScreenTransition";
 import { FullBoxScore } from "./screens/FullBoxScore.tsx";
 import { HotSeat } from "./screens/HotSeat.tsx";
+import { RandomEventsScreen } from "./screens/RandomEventsScreen.tsx";
+import { engineOf } from "./sim/engineMode";
+import { visibleEvents } from "./state/eventNarrative";
+import { cardsAreCurrent, cardsCheckpoint, eventsShown, eventsShownKey } from "./state/eventReveals";
+import { viewerTeamCode } from "./state/selectors";
 import { GamePlanScreen } from "./screens/GamePlanScreen.tsx";
 import { HoodedFigureEncounter } from "./screens/HoodedFigureEncounter.tsx";
 import { LeagueDevelopments } from "./screens/LeagueDevelopments.tsx";
@@ -189,7 +195,7 @@ const CHECKPOINTS: Partial<Record<string, { from: string; to: string }>> = {
   endOfSeasonWin: { from: "Season Complete", to: "Hot Seat" },
   endOfSeasonConsolation: { from: "Season Complete", to: "Hot Seat" },
   offseasonHotSeat: { from: "Hot Seat", to: "Retirements" },
-  offseasonRetirement: { from: "Draft Preview", to: "Rookie Draft" },
+  offseasonRetirement: { from: "Draft Preview", to: "Contract Adjustments" },
   trainingCamp: { from: "Training Camp", to: "Re-order Depth Chart" },
   trainingCampResults: { from: "Training Camp", to: "Re-order Depth Chart" },
 };
@@ -259,6 +265,8 @@ const SELF_ENDING = new Set<string>([
   "coachingDraft",
   "freeAgency",
   "midseasonFreeAgency",
+  "offseasonContracts",
+  "offseasonResign",
   "tradeDeadline",
 ]);
 
@@ -360,6 +368,26 @@ function useRemoval(): [Removal | null, () => void] {
   return [name, () => setName(null)];
 }
 
+/**
+ * New random events open their own screen once, from the screen the stage lives on: never out of a game, a results
+ * page or anything else being read. Online, a checkpoint's events reach a GM only once they have watched the games
+ * before it (the server removes them until then).
+ */
+function useShowNewEvents(holding: boolean): void {
+  const nav = useNavigate();
+  const { pathname } = useLocation();
+  const due = useStore((s) => {
+    const team = viewerTeamCode(s);
+    if (!team || engineOf(s) === "mock" || !cardsAreCurrent(s)) return false;
+    if (pathname !== currentScreen(s.stage, stepOf(s, s.viewerGmId)).route && pathname !== "/hub") return false;
+    if (visibleEvents(s, s.season, cardsCheckpoint(s)!, team).length === 0) return false;
+    return !eventsShown(eventsShownKey(s, onlineSession()?.leagueId ?? null, team));
+  });
+  useEffect(() => {
+    if (due && !holding) nav("/events");
+  }, [due, holding, nav]);
+}
+
 function AppInner() {
   // keyed on the route so navigating away from a crashed screen clears it
   const { pathname } = useLocation();
@@ -376,6 +404,7 @@ function AppInner() {
   const waitingRoom = currentScreen(stage, step).route;
   const holding = checkpoint !== null && (pathname === waitingRoom || pathname === "/");
   useFollowReleasedCheckpoint(holding);
+  useShowNewEvents(holding);
   const [movedOn, dismissMovedOn] = useFollowLeague(holding, resuming);
   return (
     <AppShell>
@@ -470,6 +499,8 @@ function AppInner() {
           <Route path="/coaching-draft" element={<CoachingDraftRoom />} />
           <Route path="/coaching-draft-summary" element={<CoachingDraftSummary />} />
           <Route path="/free-agency-board" element={<FreeAgencyBoardTurns />} />
+          <Route path="/contract-window" element={<ContractWindow />} />
+          <Route path="/re-signing" element={<ContractWindow />} />
           <Route path="/free-agency-summary" element={<FreeAgencySummary />} />
           <Route path="/training-camp" element={<TrainingCamp />} />
           <Route path="/training-camp-results" element={<TrainingCampResults />} />
@@ -492,6 +523,7 @@ function AppInner() {
           <Route path="/results/:phase/:from/:to" element={<SeasonResults />} />
           <Route path="/results/:phase/:from/:to/:week" element={<SeasonResults />} />
           <Route path="/hot-seat" element={<HotSeat />} />
+          <Route path="/events" element={<RandomEventsScreen />} />
           <Route path="/game-plan" element={<GamePlanScreen />} />
           <Route path="/retirement" element={<RetirementReview />} />
           <Route path="/rookie-draft-summary" element={<RookieDraftSummary />} />

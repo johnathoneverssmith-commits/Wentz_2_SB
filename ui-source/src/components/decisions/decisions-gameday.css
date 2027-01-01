@@ -620,3 +620,6 @@
     white-space: nowrap;
   }
 }
+
+/* the talk about the rookie class, over the draft board */
+.decision-gd .draft-hype { margin: 0 26px 12px; font-family: var(--gd-display); font-size: 22px; line-height: 1.2; text-transform: uppercase; }

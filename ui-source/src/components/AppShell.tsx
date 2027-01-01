@@ -48,6 +48,7 @@ import type { SaveStatus } from "@/state/durableSave";
 import { teamFullName } from "@/data/teams";
 import { viewerWeek } from "@/state/reveal";
 import { onTheClock as faOnTheClock } from "@/state/freeAgencyEvent";
+import { contractOnTheClock } from "@/state/contractEvents";
 import { coachingOnTheClock } from "@/state/coachingDraft";
 import { onTheClock as deadlineOnTheClock, pendingFor } from "@/state/tradeDeadline";
 
@@ -57,6 +58,7 @@ import { AtmosphereBackdrop } from "@/visual/AtmosphereBackdrop";
 import { UnitGradesDock } from "./UnitGradesDock";
 import "./app-shell.css";
 import { useTeamTheme } from "./useTeamTheme.ts";
+import { cardsCheckpoint } from "@/state/eventReveals";
 import { Crown, SportsIcon, type SportsIconName } from "./roster/SportsPresentation";
 import "./roster/sports-shell.css";
 
@@ -79,6 +81,7 @@ const IN_SEASON_NAV: NavItem[] = [
   { to: "/roster?tab=cap", label: "Finances & Cap" },
   { to: "/league-rosters", label: "League Rosters" },
   { to: "/coaching", label: "Coaching Staff" },
+  { to: "/hot-seat", label: "Your Job" },
   { to: "/trade", label: "Trade History" },
   { to: "/free-agency", label: "Free Agent Market" },
   { to: "/schedule", label: "Full Schedule", group: "League" },
@@ -105,6 +108,7 @@ const OFFSEASON_REFERENCE_NAV: NavItem[] = [
   // the market has to be reachable from wherever you happen to be.
   { to: "/free-agency", label: "Free Agent Market" },
   { to: "/coaching", label: "Coaching Staff" },
+  { to: "/hot-seat", label: "Your Job" },
   { to: "/history", label: "League History" },
   { to: "/fantasy", label: "Fantasy Football" },
 ];
@@ -114,6 +118,10 @@ const withBetting = (items: NavItem[], offered: boolean): NavItem[] => (isOnline
 
 /** The fortune shop, where the server has it and the league switched it on. */
 const withShop = (items: NavItem[], offered: boolean): NavItem[] => (isOnline() && offered ? [...items, { to: "/shop", label: "Fortune Shop", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items);
+
+/** The events screen, while this season has cards to show. */
+const withEvents = (items: NavItem[], offered: boolean): NavItem[] =>
+  offered ? [...items, { to: "/events", label: "Random events", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items;
 
 const active = ({ isActive }: { isActive: boolean }) => (isActive ? "active" : "");
 
@@ -248,6 +256,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     s.trades.filter((t) => t.status === "offered" && t.toTeam === teamCodeOf(s)).length,
   );
   const navBadges = { "/trade": offers };
+  const eventsOffered = useStore((s) => engineOf(s) !== "mock" && !!cardsCheckpoint(s));
   const stage = useStore((s) => s.stage);
   const paused = useStore((s) => !!s.pause);
   const season = useStore((s) => s.season);
@@ -268,6 +277,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     if (s.stage === "freeAgency" || s.stage === "midseasonFreeAgency") return faOnTheClock(s) === me;
     if (s.stage === "coachingDraft") return coachingOnTheClock(s) === me;
+    if (s.stage === "offseasonContracts" || s.stage === "offseasonResign") return contractOnTheClock(s) === me;
     if (s.stage === "tradeDeadline") return pendingFor(s, me) != null;
     return false;
   });
@@ -278,6 +288,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     if (s.stage === "freeAgency" || s.stage === "midseasonFreeAgency") return faOnTheClock(s);
     if (s.stage === "coachingDraft") return coachingOnTheClock(s);
+    if (s.stage === "offseasonContracts" || s.stage === "offseasonResign") return contractOnTheClock(s) ?? null;
     if (s.stage === "tradeDeadline" && s.tradeDeadline) {
       const a = s.tradeDeadline.active;
       return a ? (a.awaiting === "recipient" ? a.toTeam : a.fromTeam) : deadlineOnTheClock(s);
@@ -342,7 +353,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </>
         )}
 
-        {!inSetup && seasonScreens && renderGroupedNav(withShop(withBetting(IN_SEASON_NAV, bettingOffered), shopOffered), navBadges, location.search)}
+        {!inSetup && seasonScreens && renderGroupedNav(withShop(withBetting(withEvents(IN_SEASON_NAV, eventsOffered), bettingOffered), shopOffered), navBadges, location.search)}
 
         {!inSetup && !seasonScreens && (
           <>
@@ -356,7 +367,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </NavLink>
             <div className="railgroup">Reference</div>
-            {renderGroupedNav(withShop(withBetting(OFFSEASON_REFERENCE_NAV, bettingOffered), shopOffered), navBadges, location.search)}
+            {renderGroupedNav(withShop(withBetting(withEvents(OFFSEASON_REFERENCE_NAV, eventsOffered), bettingOffered), shopOffered), navBadges, location.search)}
           </>
         )}
 
@@ -428,7 +439,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           // the commissioner paused the league (online): shown to every connected GM, announced to screen readers
           <div className="notice bad league-paused" role="status" aria-live="polite" style={{ maxWidth: 820, margin: "0 auto 16px" }}>
             <strong>The league is paused.</strong> The commissioner has stopped the clock; nothing advances and
-            moves are held until they resume. Your decisions so far are safe.
+            moves are held until he resumes. Your decisions so far are safe.
           </div>
         )}
         {session && <LeaguePlaying />}

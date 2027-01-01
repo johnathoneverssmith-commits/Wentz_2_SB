@@ -1,3 +1,4 @@
+import { CONTRACT_ROUND_CHOICES, RESIGN_ROUND_CHOICES } from "@/components/OffseasonRounds";
 import { ManualPicksInput } from "@/components/ManualPicksInput";
 import { ReadmitRemoved } from "../components/ReadmitRemoved";
 import { CopyButton, inviteLink } from "@/components/CopyButton";
@@ -684,7 +685,7 @@ function SignIn({
           {mode === "register"
             ? "Your name is how other GMs in the league will see you. Passwords need at least 8 characters."
             : mode === "reset"
-              ? "Accounts have no email, so resets go through your league's commissioner: ask them for a code. It works once, for 24 hours, and signs you out everywhere else."
+              ? "Accounts have no email, so resets go through your league's commissioner: ask him for a code. It works once, for 24 hours, and signs you out everywhere else."
               : invited
                 ? "No account yet? Create one below — it takes a name and a password."
                 : "No account yet? You'll need one before you can be invited to a league."}
@@ -944,8 +945,11 @@ function CreateLeague({
   const [simAfter, setSimAfter] = useState<string>("5");
   const [draftRounds, setDraftRounds] = useState<string>("3");
   const [faRounds, setFaRounds] = useState<string>("3");
+  const [contractRounds, setContractRounds] = useState<string>("3");
+  const [resignRounds, setResignRounds] = useState<string>("3");
   const [difficulty, setDifficulty] = useState<Difficulty>("standard");
   const [talentImpact, setTalentImpact] = useState<TalentImpact>("amplified");
+  const [useSchemeFit, setUseSchemeFit] = useState(false);
   const [eventFrequency, setEventFrequency] = useState<EventFrequency>("medium");
   const gameDayHours: DeadlineChoice = 24;
   // Rookie scouting is offered only where the server has it switched on, and only at creation
@@ -991,8 +995,11 @@ function CreateLeague({
                 draftSimulateAfterPicks: Number(simAfter),
                 draftHumanRounds: draftRounds === "all" ? null : Number(draftRounds),
                 faHumanRounds: faRounds === "all" ? null : Number(faRounds),
+                contractHumanRounds: contractRounds === "all" ? null : Number(contractRounds),
+                resignHumanRounds: resignRounds === "all" ? null : Number(resignRounds),
                 difficulty,
                 talentImpact,
+                useSchemeFit,
                 eventFrequency,
                 ...(scoutingOffered && scouting ? { scouting: true } : {}),
                 ...universePatch({ kind: universe, eraId }),
@@ -1114,11 +1121,30 @@ function CreateLeague({
                 ))}
               </select>
             </OnlineSetting>
-            <OnlineSetting label="Free agency rounds by hand" hint="How many of free agency's five rounds a human GM takes their own turn in. After them their staff takes the turn. You can change both at the start of each offseason.">
+            <OnlineSetting label="Free agency rounds by hand" hint="How many of free agency's five rounds a human GM takes his own turn in. After them his staff takes the turn. You can change both at the start of each offseason.">
               <select value={faRounds} onChange={(e) => setFaRounds(e.target.value)}>
                 {["1", "2", "3", "4", "all"].map((v) => (
                   <option key={v} value={v}>
                     {v === "all" ? "All 5" : v}
+                  </option>
+                ))}
+              </select>
+            </OnlineSetting>
+
+            <OnlineSetting label="Contract rounds by hand" hint="How many rounds of each off-season's contract window (up to 10 moves a team) a human GM takes his own turn in. After them his staff does.">
+              <select value={contractRounds} onChange={(e) => setContractRounds(e.target.value)}>
+                {CONTRACT_ROUND_CHOICES.map((v) => (
+                  <option key={v} value={v}>
+                    {v === "all" ? "All 10" : v}
+                  </option>
+                ))}
+              </select>
+            </OnlineSetting>
+            <OnlineSetting label="Re-signing rounds by hand" hint="How many re-signing rounds (one expiring player each, up to 32) a human GM takes his own turn in. After them his staff does.">
+              <select value={resignRounds} onChange={(e) => setResignRounds(e.target.value)}>
+                {RESIGN_ROUND_CHOICES.map((v) => (
+                  <option key={v} value={v}>
+                    {v === "all" ? "All 32" : v}
                   </option>
                 ))}
               </select>
@@ -1180,7 +1206,7 @@ function CreateLeague({
             {scoutingOffered && (
               <OnlineSetting
                 label="Rookie scouting"
-                hint="Off: the draft is as it always was. On: every GM can buy 24 basic scouting reports on rookie prospects before the draft (each CPU GM buys 12). Your reports are yours alone. Fixed once the league is created."
+                hint="Off: the draft is as it always was. On: every GM, CPU GMs included, can buy 5 scouting reports on rookie prospects in each rookie draft. Each report says how confident it is, and is wrong the rest of the time. Your reports are yours alone. Fixed once the league is created."
               >
                 <select value={scouting ? "on" : "off"} onChange={(e) => setScouting(e.target.value === "on")}>
                   <option value="off">Off</option>
@@ -1188,6 +1214,13 @@ function CreateLeague({
                 </select>
               </OnlineSetting>
             )}
+
+            <OnlineSetting label="Scheme fit" hint="Off (the default): only the coaches themselves count. On: starters who suit a coordinator's scheme play a little better and others a little worse.">
+              <select value={useSchemeFit ? "on" : "off"} onChange={(e) => setUseSchemeFit(e.target.value === "on")}>
+                <option value="off">Off</option>
+                <option value="on">On</option>
+              </select>
+            </OnlineSetting>
 
             <OnlineSetting label="Talent impact" hint={TALENT_IMPACT_HINT[talentImpact]}>
               <select value={talentImpact} onChange={(e) => setTalentImpact(e.target.value as TalentImpact)}>
@@ -1235,8 +1268,8 @@ function CreateLeague({
 
       <p className="online-note online-note--after">
         You'll be the commissioner, and can force the league on when it's stuck waiting. When a GM
-        runs out the clock on their turn — a draft pick, a coaching hire, a free-agency bid, a
-        trade — their staff takes it for them. Check-ins between stages wait for everyone.
+        runs out the clock on his turn — a draft pick, a coaching hire, a free-agency bid, a
+        trade — his staff takes it for him. Check-ins between stages wait for everyone.
       </p>
 
       {invite && (
@@ -1413,7 +1446,7 @@ function ManageGms({
                 onClick={() =>
                   run(async () => {
                     const r = await client.issueResetCode(leagueId, g.teamCode);
-                    return `Reset code for ${r.name}: ${r.code} — they use it under "Forgot your password?". Works once, for 24 hours.`;
+                    return `Reset code for ${r.name}: ${r.code} — he uses it under "Forgot your password?". Works once, for 24 hours.`;
                   })
                 }
                 // three of each, one per GM: say whose it is, and keep the

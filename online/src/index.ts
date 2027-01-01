@@ -27,6 +27,7 @@ import {
   contractMove,
   draftCoach,
   freeAgencyTurn,
+  contractTurn,
   setSkipPreference,
   submitHoodedFigurePayment,
   submitTrainingCamp,
@@ -806,6 +807,11 @@ post("/leagues/:id/actions/fa-turn", async (ctx) => {
   );
 });
 
+post("/leagues/:id/actions/contract-turn", async (ctx) => {
+  const a = await actor(ctx);
+  return contractTurn(a, field(ctx, "move", "object"));
+});
+
 post("/leagues/:id/actions/skip", async (ctx) => {
   const a = await actor(ctx);
   const kind = field<string>(ctx, "kind", "string");
@@ -981,10 +987,16 @@ function describeConfigChange(patch: Record<string, unknown>): string {
         return v == null ? "every pick by hand" : `${String(v)} manual pick${v === 1 ? "" : "s"} each`;
       case "talentImpact":
         return `talent impact to ${cap(v)}`;
+      case "useSchemeFit":
+        return `scheme fit ${v ? "on" : "off"}`;
       case "difficulty":
         return `AI difficulty to ${cap(v)}`;
       case "eventFrequency":
         return `random events to ${cap(v)}`;
+      case "contractHumanRounds":
+        return v == null ? "every contract round by hand" : `${String(v)} contract round${v === 1 ? "" : "s"} by hand`;
+      case "resignHumanRounds":
+        return v == null ? "every re-signing round by hand" : `${String(v)} re-signing round${v === 1 ? "" : "s"} by hand`;
       case "leagueFormat":
         return `the format to ${v === "humansOnly" ? "human GMs only" : "the full NFL"}`;
       default:

@@ -12,6 +12,8 @@ export const TURN_STAGES: ReadonlySet<string> = new Set([
   "coachingHiring",
   "freeAgency",
   "midseasonFreeAgency",
+  "offseasonContracts",
+  "offseasonResign",
   "tradeDeadline",
 ]);
 

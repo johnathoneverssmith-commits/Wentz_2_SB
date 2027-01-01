@@ -32,7 +32,7 @@ export function RemovedMembersView({
       {removed.length > 0 && (
         <>
           <p className="lobby-sub">
-            Removed from this league. Allowing someone back only lifts the bar: they still need the invite code and an open seat.
+            Removed from this league. Allowing someone back only lifts the bar: he still needs the invite code and an open seat.
           </p>
           {removed.map((m) => (
             <div key={m.userId} className="neg-row">

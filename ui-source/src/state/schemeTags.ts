@@ -7,6 +7,9 @@ import type { LeagueConfig, Player } from "@/domain";
 
 export type SchemeFitMode = NonNullable<LeagueConfig["schemeFit"]>;
 
+/** Whether coordinator scheme fit counts at all. Off unless a league turns it on, and for saves from before the setting. */
+export const schemeFitOn = (config: Pick<LeagueConfig, "useSchemeFit"> | undefined): boolean => config?.useSchemeFit === true;
+
 /** Absent = legacy: a save from before the flag plays exactly as it always did. */
 export const schemeFitModeOf = (config: Pick<LeagueConfig, "schemeFit">): SchemeFitMode =>
   config.schemeFit ?? "legacy";

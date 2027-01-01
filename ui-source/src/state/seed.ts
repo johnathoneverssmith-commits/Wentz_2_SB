@@ -67,6 +67,8 @@ export const DEFAULT_CONFIG: LeagueConfig = {
   // solo plays every round of the annual draft and of free agency by hand; an online league picks its own (the lobby defaults to three of each)
   draftHumanRounds: null,
   faHumanRounds: null,
+  contractHumanRounds: null,
+  resignHumanRounds: null,
   gameDayDeadlineHours: 12,
   offseasonStageDeadlineHours: 24,
   difficulty: "standard",
@@ -77,6 +79,8 @@ export const DEFAULT_CONFIG: LeagueConfig = {
   // new leagues read a player's scheme fit off his attributes; saves without
   // the field keep the legacy fit (see `schemeTags.ts`)
   schemeFit: "derived",
+  // too much to manage for most leagues: a league turns scheme fit on
+  useSchemeFit: false,
   // new leagues start from the shipped real NFL players ("legacy" is the stored value for that pool, kept so existing
   // saves and online leagues read unchanged); "fictional" is an explicit choice at creation (see `universe.ts`)
   playerPool: "legacy",
@@ -1555,11 +1559,8 @@ export function createLeague(seed = 1, configIn: LeagueConfig = DEFAULT_CONFIG):
   };
   recomputeTeamRatings(state);
   refreshClassProfile(state);
-  // draft capital exists from day one — it's tradeable before it's spent.
-  // From next season's draft: the first season is played after this
-  // offseason, so there is no draft for this one and its picks would be
-  // tradeable capital for a draft that never happens.
-  ensureDraftPicks(state, state.season + 1);
+  // draft capital exists from day one — it's tradeable before it's spent, this season's draft included
+  ensureDraftPicks(state, state.season);
   // the CPU general managers: named, with a philosophy and a skill (`aiGms.ts`)
   syncAiGms(state);
   return state;

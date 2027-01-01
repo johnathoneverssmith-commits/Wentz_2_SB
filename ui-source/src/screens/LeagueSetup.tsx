@@ -1,3 +1,4 @@
+import { CONTRACT_ROUND_CHOICES, RESIGN_ROUND_CHOICES } from "@/components/OffseasonRounds";
 import { useSetupCreating } from "@/components/journey/SetupCreationNotice";
 import { ScoutingBrief } from "@/components/ScoutingBrief";
 import { UniversePicker } from "@/components/journey/UniversePicker";
@@ -397,7 +398,7 @@ export function LeagueSetup() {
             ))}
           </select>
         </SettingRow>
-        <SettingRow label="Free agency rounds by hand" hint="How many of free agency's five rounds a human GM takes their own turn in. After them their staff takes the turn. You can change both at the start of each offseason.">
+        <SettingRow label="Free agency rounds by hand" hint="How many of free agency's five rounds a human GM takes his own turn in. After them his staff takes the turn. You can change both at the start of each offseason.">
           <select
             value={config.faHumanRounds == null ? "all" : String(config.faHumanRounds)}
             disabled={settingsLocked}
@@ -410,10 +411,36 @@ export function LeagueSetup() {
             ))}
           </select>
         </SettingRow>
+        <SettingRow label="Contract rounds by hand" hint="How many rounds of each off-season's contract window (up to 10 moves a team) a human GM takes his own turn in. After them his staff does.">
+          <select
+            value={config.contractHumanRounds == null ? "all" : String(config.contractHumanRounds)}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ contractHumanRounds: e.target.value === "all" ? null : Number(e.target.value) })}
+          >
+            {CONTRACT_ROUND_CHOICES.map((v) => (
+              <option key={v} value={v}>
+                {v === "all" ? "All 10" : v}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+        <SettingRow label="Re-signing rounds by hand" hint="How many of re-signing's rounds (one expiring player each, up to 32) a human GM takes his own turn in. After them his staff does.">
+          <select
+            value={config.resignHumanRounds == null ? "all" : String(config.resignHumanRounds)}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ resignHumanRounds: e.target.value === "all" ? null : Number(e.target.value) })}
+          >
+            {RESIGN_ROUND_CHOICES.map((v) => (
+              <option key={v} value={v}>
+                {v === "all" ? "All 32" : v}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
         {!online && (
           <SettingRow
-            label="Rookie scouting (pilot)"
-            hint="Off: the draft is exactly as it was. On: every GM can buy basic scouting reports on rookie prospects before the draft (you get 24, each CPU GM 12). A report is a better guess at a rookie's rating, never exact. (Online leagues choose this when they are created.)"
+            label="Rookie scouting"
+            hint="Off: the draft is exactly as it was. On: every GM can buy basic scouting reports on rookie prospects before the draft (you and each CPU GM get 5). A report gives a best guess, a range and a 60 to 90% confidence that the range is right; the rest of the time it is wrong. (Online leagues choose this when they are created.)"
           >
             <select
               value={config.scouting ? "on" : "off"}
@@ -433,6 +460,19 @@ export function LeagueSetup() {
             <SimulatorStatus />
           </SettingRow>
         )}
+        <SettingRow
+          label="Scheme fit"
+          hint="Off (the default): only the coaches themselves count. On: starters who suit a coordinator's scheme play a little better and others a little worse, and CPU teams weigh it."
+        >
+          <select
+            value={config.useSchemeFit ? "on" : "off"}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ useSchemeFit: e.target.value === "on" })}
+          >
+            <option value="off">Off</option>
+            <option value="on">On</option>
+          </select>
+        </SettingRow>
         <SettingRow
           label="Talent impact"
           hint={TALENT_IMPACT_HINT[config.talentImpact ?? "realistic"]}

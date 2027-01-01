@@ -7,7 +7,7 @@ import { currentBlock } from "@/state/revealBlocks.ts";
 import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "@/state/seed.ts";
 import { FIRST_BLOCK_LAST_WEEK, PRESEASON_WEEKS, REGULAR_SEASON_WEEKS } from "@/state/stageMachine.ts";
 import { coachingMarketOnTheClock, coachingTurnToken } from "@/state/coachingMarket.ts";
-import { decideCoachingMarketTurn, decideReveal, decideRevealRound } from "../src/decide.js";
+import { decideCoachingMarketTurn, decideContractTurn, decideReveal, decideRevealRound } from "../src/decide.js";
 import { readyUpLocal } from "../src/phases.js";
 
 /**
@@ -288,6 +288,18 @@ describe("the offseason, driven by the buttons", () => {
       }
       if (s.freeAgencyEvent) s.freeAgencyEvent.complete = true;
       const before = s.stage;
+      // the contract window and re-signing are turns too: each GM hands the rest to the staff
+      if (before === "offseasonContracts" || before === "offseasonResign") {
+        for (const g of s.gms.filter((x) => x.isHuman && x.teamCode)) {
+          if (s.stage === before && s.contractEvent && !s.contractEvent.complete && !s.contractEvent.delegated.includes(g.teamCode!)) {
+            decideContractTurn(s, { leagueId: "test", gmId: g.id, teamCode: g.teamCode!, userId: g.id }, { kind: "delegate" });
+          }
+        }
+        // the last hand-off finishes the window and moves the league, as free agency's last turn does
+        expect(s.stage, `${before} left turns open`).not.toBe(before);
+        route.push(before, s.stage);
+        continue;
+      }
       if (before === "coachingHiring") sawCoachingMarket = true;
       // the coaching market is turns, not a check-in: each GM passes when on the clock
       if (s.stage === "coachingHiring") {
@@ -307,6 +319,9 @@ describe("the offseason, driven by the buttons", () => {
     expect(s.stage).toBe("preseason");
     // Changes 12 and 13, in the order the spec puts them
     expect(route).toContain("offseasonRetirement");
+    expect(route).toContain("offseasonContracts");
+    // re-signing ran too; with no expiring player of either GM it finishes on the way in and the league passes through
+    expect(s.contractEvent).toMatchObject({ kind: "resign", complete: true });
     expect(route).toContain("offseasonDraft");
     expect(route).toContain("offseasonDraftSummary");
     expect(route).toContain("freeAgency");

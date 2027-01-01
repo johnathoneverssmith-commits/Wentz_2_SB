@@ -220,7 +220,7 @@ export function RetirementReview() {
         already fixed, so none of those could change anything the next screen
         is about — and free agency does not open for two more stages.
       */}
-      <ReadinessGate title="Draft readiness" label="Advance to the Draft" onAdvance={(r) => nav(r)} />
+      <ReadinessGate title="Draft readiness" label="Advance to Contracts" onAdvance={(r) => nav(r)} />
     </GdPage>
   );
 }

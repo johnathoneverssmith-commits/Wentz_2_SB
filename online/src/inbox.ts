@@ -7,6 +7,7 @@
  * that, and nothing here is a summary of what the league is doing without
  * them — that's the event feed's job.
  */
+import { contractEventKindOf, contractOnTheClock } from "@/state/contractEvents.ts";
 import { coachingMarketOnTheClock } from "@/state/coachingMarket.ts";
 import type { LeagueState } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
@@ -67,7 +68,7 @@ export interface InboxFacts {
   rosterCount: number;
   stage: string;
   /** Your turn in a turn-based event, if it is one — the inbox only knew the player draft. */
-  turn: "freeAgency" | "coachingDraft" | "coachingHiring" | "tradeDeadline" | null;
+  turn: "freeAgency" | "contracts" | "resign" | "coachingDraft" | "coachingHiring" | "tradeDeadline" | null;
   /** The commissioner has paused the league: every move is refused until they resume. */
   paused: boolean;
 }
@@ -98,7 +99,7 @@ const STAGE_TODO: Record<string, string> = {
   offseasonDepthChart: "Set your depth chart, then check in.",
   midseasonDepthChart: "Set your depth chart, then check in.",
 };
-const TURN_STAGES = new Set(["freeAgency", "midseasonFreeAgency", "coachingDraft", "coachingHiring", "tradeDeadline", "fantasyDraft", "offseasonDraft"]);
+const TURN_STAGES = new Set(["offseasonContracts", "offseasonResign", "freeAgency", "midseasonFreeAgency", "coachingDraft", "coachingHiring", "tradeDeadline", "fantasyDraft", "offseasonDraft"]);
 
 /** The same facts, taken from a state already in hand. Keeps the rules honest. */
 export function factsFromState(
@@ -118,6 +119,10 @@ export function factsFromState(
     !fa.complete &&
     fa.order[fa.turnIndex] === teamCode
       ? ("freeAgency" as const)
+      : contractEventKindOf(state.stage) && contractOnTheClock(state) === teamCode
+      ? state.stage === "offseasonContracts"
+        ? ("contracts" as const)
+        : ("resign" as const)
       : state.stage === "coachingDraft" && cd && cd.pickOrder[cd.currentPickIndex] === teamCode
         ? ("coachingDraft" as const)
         : state.stage === "coachingHiring" && coachingMarketOnTheClock(state) === teamCode
@@ -219,6 +224,12 @@ export async function inboxFacts(
               AND NOT COALESCE((s.state->'freeAgencyEvent'->>'complete')::boolean, false)
               AND s.state->'freeAgencyEvent'->'order'->>((s.state->'freeAgencyEvent'->>'turnIndex')::int) = $2
            THEN 'freeAgency'
+         WHEN s.state->>'stage' IN ('offseasonContracts', 'offseasonResign')
+              AND s.state->'contractEvent' IS NOT NULL
+              AND s.state->'contractEvent' <> 'null'::jsonb
+              AND NOT COALESCE((s.state->'contractEvent'->>'complete')::boolean, false)
+              AND s.state->'contractEvent'->'order'->>((s.state->'contractEvent'->>'turnIndex')::int) = $2
+           THEN CASE WHEN s.state->>'stage' = 'offseasonContracts' THEN 'contracts' ELSE 'resign' END
          WHEN s.state->>'stage' = 'coachingDraft'
               AND s.state->'coachingDraft' IS NOT NULL
               AND s.state->'coachingDraft' <> 'null'::jsonb
@@ -284,7 +295,7 @@ export function itemsFor(facts: InboxFacts): InboxItem[] {
       {
         kind: "ready",
         title: "The league is paused.",
-        detail: "The commissioner paused it. Nothing moves and the clocks are stopped until they resume.",
+        detail: "The commissioner paused it. Nothing moves and the clocks are stopped until he resumes.",
         href: "/",
         urgency: "whenever",
       },
@@ -304,7 +315,7 @@ export function itemsFor(facts: InboxFacts): InboxItem[] {
 
   // the other turn-based events: miss your turn and your staff takes it
   if (facts.turn) {
-    const where = { freeAgency: "free agency", coachingDraft: "the coaching draft", coachingHiring: "the coaching market", tradeDeadline: "the trade deadline" }[facts.turn];
+    const where = { freeAgency: "free agency", contracts: "the contract window", resign: "re-signing", coachingDraft: "the coaching draft", coachingHiring: "the coaching market", tradeDeadline: "the trade deadline" }[facts.turn];
     items.push({
       kind: "draft",
       title: `It's your turn in ${where}.`,

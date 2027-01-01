@@ -19,6 +19,7 @@ function league(schemeFit: "derived" | "legacy-absent"): LeagueState {
   const s = createLeague(2718, { ...DEFAULT_CONFIG, humanGmCount: 2, playerPool: "fictional" }); // derived vs legacy fit only differs for players with no scheme tags, which is the fictional pool
   fillRosterGaps(s);
   if (schemeFit === "legacy-absent") delete s.config.schemeFit;
+  s.config.useSchemeFit = true; // the two fit modes only matter in a league that turned scheme fit on
   s.gms[0]!.teamCode = "KC";
   s.gms[0]!.isHuman = true;
   s.gms[1]!.teamCode = "BUF";
@@ -51,7 +52,7 @@ describe("scheme-fit flag: saves", () => {
     const reloaded = migrateLeagueSave(JSON.parse(JSON.stringify(s)), CURRENT_SAVE_VERSION);
     expect("schemeFit" in reloaded.config).toBe(false);
     const staffs = Object.values(engineStaffsFor(reloaded));
-    expect(staffs.some((st) => "schemeFit" in st)).toBe(false);
+    expect(staffs.some((st) => "schemeFit" in st)).toBe(false); // on and legacy: the staff carries no mode
   });
 
   it("a derived league keeps the flag through serialisation, and on the staff payload sent to the engine", () => {
@@ -63,6 +64,34 @@ describe("scheme-fit flag: saves", () => {
     expect(pair.awayStaff.schemeFit).toBe("derived");
     expect(Object.values(engineStaffsFor(reloaded)).every((st) => st.schemeFit === "derived")).toBe(true);
   });
+});
+
+describe("scheme fit off (the default)", () => {
+  it("is off for a new league and for a save without the setting, and only the commissioner's patch turns it on", () => {
+    expect(createLeague(1, DEFAULT_CONFIG).config.useSchemeFit).toBe(false);
+    const s = league("derived");
+    delete s.config.useSchemeFit;
+    expect(Object.values(engineStaffsFor(s)).every((st) => st.schemeFit === "off")).toBe(true);
+    const clean = cleanConfigPatch({ stage: "setup", config: DEFAULT_CONFIG } as LeagueState, { useSchemeFit: true }, { creating: true });
+    expect(clean.ok && clean.patch.useSchemeFit).toBe(true);
+  });
+
+  it("plays the same game whichever way tags would be read, keeps the coaches, and replays it even after the setting moves", () => {
+    const a = league("derived");
+    const b = league("legacy-absent");
+    a.config.useSchemeFit = false;
+    delete b.config.useSchemeFit;
+    simulateBlock(a, "PRE", 1, 1);
+    simulateBlock(b, "PRE", 1, 1);
+    const scores = (s: LeagueState) => s.games.filter((g) => g.phase === "PRE").map((g) => `${g.id}:${g.homeScore}-${g.awayScore}`).sort();
+    expect(scores(a).length).toBeGreaterThan(0);
+    expect(scores(a)).toEqual(scores(b));
+    const game = a.games.find((g) => g.phase === "PRE" && g.week === 1)!;
+    expect(game.staffs?.home).toMatchObject({ schemeFit: "off" });
+    expect(game.staffs?.home.oc.scheme).toBeTruthy();
+    a.config.useSchemeFit = true;
+    expect(regenerateBroadcast(a, game.id)!.finalScore).toEqual([game.homeScore, game.awayScore]);
+  }, 300_000);
 });
 
 describe("scheme-fit flag: it reaches the games", () => {

@@ -5,7 +5,7 @@ import { readSaveText } from "../support/idb.ts";
 import { expect, SAVE_KEY, test } from "../support/test.ts";
 
 /**
- * The random-events pop-ups in a real browser. The fixture leagues play on the Mock simulator, which rolls no events
+ * The random-events screen in a real browser. The fixture leagues play on the Mock simulator, which rolls no events
  * on purpose, so these saves get a hand-written checkpoint (display only: nothing here rolls or applies an event) and
  * the screens are held to what the save says, and to leaving it untouched.
  */
@@ -62,9 +62,9 @@ async function open(page: Page, route: string, save: string) {
 }
 
 const eventsOf = async (page: Page) => JSON.stringify(JSON.parse((await readSaveText(page))!).state.randomEvents);
-const panel = (page: Page) => page.getByRole("dialog", { name: "Random events" });
+const panel = (page: Page) => page.getByRole("region", { name: "Random events" });
 
-test.describe("random events on the hub (end of preseason)", () => {
+test.describe("random events after the preseason", () => {
   test.use({ fixtureName: null });
 
   test("reveals each card with its effect and duration, then the owner and fans page, and closes and reopens", async ({ page }) => {
@@ -82,8 +82,13 @@ test.describe("random events on the hub (end of preseason)", () => {
     await next.click();
     await expect(panel(page).getByText(/Owner confidence:/)).toBeVisible();
     await panel(page).getByRole("button", { name: "Done" }).click();
+    // back on the hub, and it does not open again; the menu still has it
+    await expect(page).toHaveURL(/#\/hub$/);
     await expect(panel(page)).toHaveCount(0);
-    await page.getByRole("button", { name: /Show end of preseason events/ }).click();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: /Franchise command center/ })).toBeVisible();
+    await expect(page).toHaveURL(/#\/hub$/);
+    await page.getByRole("link", { name: "Random events" }).click();
     await expect(panel(page)).toBeVisible();
   });
 
@@ -91,14 +96,14 @@ test.describe("random events on the hub (end of preseason)", () => {
     await open(page, "/#/hub", withEvents("season-week-1", "preseason", EVENTS));
     const before = await eventsOf(page);
     for (let i = 0; i < EVENTS.length; i++) await panel(page).locator(".rev-card").nth(i).click();
-    await panel(page).getByRole("button", { name: "Close events" }).click();
+    await panel(page).getByRole("button", { name: "Continue" }).click();
     await page.reload();
-    await expect(page.getByRole("button", { name: /Show end of preseason events/ })).toBeVisible(); // the close is remembered
+    await expect(page).toHaveURL(/#\/hub$/); // shown once
     expect(await eventsOf(page)).toBe(before);
     // (playing a week is held to the same standard by random-events-lifecycle.spec.ts, on the real engine)
   });
 
-  test("a checkpoint with no events shows no pop-up", async ({ page }) => {
+  test("a checkpoint with no events opens no screen", async ({ page }) => {
     await open(page, "/#/hub", withEvents("season-week-1", "preseason", []));
     await expect(page.getByRole("heading", { name: /Franchise command center/ })).toBeVisible();
     await expect(panel(page)).toHaveCount(0);

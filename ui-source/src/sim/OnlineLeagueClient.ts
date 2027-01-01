@@ -18,6 +18,7 @@
  * moved on since, and the client is told to reload rather than silently
  * clobbering somebody.
  */
+import type { ContractTurnMove } from "@/state/contractEvents";
 import { sendOnce } from "@/state/pending";
 import { type Playing, type PlayingAnswer, untilPlayed } from "@/state/playing";
 import type { ContractOffer, GameBroadcast, LeagueConfig, LeagueState, Position } from "@/domain";
@@ -438,6 +439,12 @@ export class OnlineLeagueClient {
     ...move,
     version,
   });
+
+  contractTurn = (
+    leagueId: string,
+    move: (ContractTurnMove | { kind: "finish" | "delegate" }) & { turn?: string },
+    version: string,
+  ) => this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/contract-turn`, { move, version });
 
   setSkip = (leagueId: string, kind: "freeAgency" | "tradeDeadline", on: boolean, version: string) =>
     this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/skip`, { kind, on, version });

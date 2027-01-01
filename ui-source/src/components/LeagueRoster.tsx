@@ -83,10 +83,10 @@ export function LeagueRoster() {
           >
             Copy
           </button>{" "}
-          — they register, then enter it under Join a League.{" "}
+          — {open === 1 ? "he registers, then enters" : "they register, then enter"} it under Join a League.{" "}
           {stage === "setup"
-            ? "The league starts once every seat is taken, or when the commissioner starts without them."
-            : "They can join at any point in the season."}
+            ? `The league starts once every seat is taken, or when the commissioner starts without ${open === 1 ? "him" : "them"}.`
+            : `${open === 1 ? "He" : "They"} can join at any point in the season.`}
         </p>
       )}
     </div>

@@ -51,6 +51,7 @@ import {
   decidePlaceBid,
   decideProposeTrade,
   decideRelease,
+  decideContractTurn,
   decideStaffFix,
   decideRespondToTrade,
   decideWithdrawTrade,
@@ -210,6 +211,9 @@ export const freeAgencyTurn = (
   expectedVersion?: string,
 ) => run(actor, undefined, (s) => decideFreeAgencyTurn(s, actor, move));
 
+export const contractTurn = (actor: Actor, move: Parameters<typeof decideContractTurn>[2]) =>
+  run(actor, undefined, (s) => decideContractTurn(s, actor, move));
+
 export const setSkipPreference = (
   actor: Actor,
   kind: "freeAgency" | "tradeDeadline",
@@ -273,6 +277,8 @@ export const staffFix = (actor: Actor) => run(actor, undefined, (s) => decideSta
 
 export const releasePlayers = (actor: Actor, playerIds: string[]) =>
   run(actor, undefined, (s) => ({
+    // every cut is judged on the roster the ones before it left, so a batch stops being allowed once the team is legal;
+    // one refusal refuses the whole batch (nothing is saved)
     events: batchOf(playerIds).flatMap((id) => decideRelease(s, actor, id).events),
   }));
 

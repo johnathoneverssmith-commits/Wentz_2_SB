@@ -24,7 +24,6 @@ import { onlineSession } from "@/state/online";
 import { revealedRounds, visibleBracket } from "@/state/reveal";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { useStore } from "@/state/store";
-import { RandomEventsPanel } from "@/components/events/RandomEventsPanel";
 import { viewerTeamCode } from "@/state/selectors";
 import { ordinal } from "@/util/format";
 
@@ -198,7 +197,6 @@ export function PostseasonBracket() {
         sub={b.champion ? `${TEAMS_BY_CODE[b.champion]!.label} won the ${roundLabelFor(b, "SB")}.` : `Now: ${roundLabelFor(b, b.currentRound)}.`}
       />
       )}
-      <RandomEventsPanel />
       {!ownGame && (
       <Ticker
         stats={[
@@ -606,7 +604,7 @@ function RoundReveal() {
         {/* The commissioner plays every round, whether or not their own team is still in it: a button only the GMs still
             alive could see left the league with no way on once the commissioner's team was out. */}
         {commissionerOnly ? (
-          <p className="readiness-held" data-testid="commissioner-advances">The commissioner plays the round.{alive ? " Set your plan, then tell them you are ready." : ""}</p>
+          <p className="readiness-held" data-testid="commissioner-advances">The commissioner plays the round.{alive ? " Set your plan, then tell him you are ready." : ""}</p>
         ) : (
           <button
             className="btn-primary"

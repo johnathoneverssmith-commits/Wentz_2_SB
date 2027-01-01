@@ -83,7 +83,7 @@ import { POSITION_VALUE, effectiveByPosition, expectedRatings, freeAgentAlternat
 import { difficultyFor, recordAiOutcomes, strategyOf } from "./aiGms.ts";
 import { commitmentsOf } from "./contractValue.ts";
 import { outlookFor } from "./faValue.ts";
-import { effectiveSchemeTags } from "./schemeTags";
+import { effectiveSchemeTags, schemeFitOn } from "./schemeTags";
 import { chooseStructure, cpuExtension, cpuOfferYears } from "./cpuContracts.ts";
 import { readTeamTimeline } from "./teamTimeline.ts";
 import { updateHoodedFigureStreaks } from "./hoodedFigure.ts";
@@ -126,6 +126,9 @@ export function turnEventOpen(state: LeagueState): boolean {
     case "freeAgency":
     case "midseasonFreeAgency":
       return !!state.freeAgencyEvent && !state.freeAgencyEvent.complete;
+    case "offseasonContracts":
+    case "offseasonResign":
+      return !!state.contractEvent && !state.contractEvent.complete;
     case "tradeDeadline":
       return !!state.tradeDeadline && !state.tradeDeadline.done;
     default:
@@ -930,6 +933,18 @@ export function humanFaRounds(config: Pick<LeagueState["config"], "faHumanRounds
   return config.faHumanRounds ?? null;
 }
 
+/** The contract window's most moves per team, and the re-signing window's most rounds. */
+export const CONTRACT_MOVE_LIMIT = 10;
+export const RESIGN_ROUNDS = 32;
+
+/** The rounds of the contract or re-signing window a human GM takes by hand: a number, or `null` for all of them. */
+export function humanContractRounds(
+  config: Pick<LeagueState["config"], "contractHumanRounds" | "resignHumanRounds">,
+  kind: "adjust" | "resign",
+): number | null {
+  return (kind === "adjust" ? config.contractHumanRounds : config.resignHumanRounds) ?? null;
+}
+
 export function draftThresholdMet(s: LeagueState): boolean {
   // The rookie draft is hand-picked for the league's setting of rounds
   // (`draftHumanRounds`), and automatic after them, for every team: each
@@ -1234,7 +1249,7 @@ export function offerScore(o: ContractOffer, subject: Subject, subjectId: string
       const ranked = playerPriorities(p).ranked;
       if (ranked.includes("winning now")) bonus += (team.ratings.overall - 75) / 60;
       if (ranked.includes("a starting role")) bonus += (positionalNeed(s, o.teamCode, p.position) - 10) / 120;
-      if (ranked.includes("scheme fit")) {
+      if (ranked.includes("scheme fit") && schemeFitOn(s.config)) {
         const oc = Object.values(s.coaches).find((c) => c.team === o.teamCode && c.role === "OC") ?? null;
         const dc = Object.values(s.coaches).find((c) => c.team === o.teamCode && c.role === "DC") ?? null;
         bonus += (sim.computeSchemeFit(p, oc, dc) - 62) / 180;
@@ -1527,7 +1542,7 @@ const DEF_SCHEME_TAGS: Record<string, readonly string[]> = {
 
 /** Fraction of `teamCode`'s active roster whose scheme_tags overlap `scheme`'s tags. */
 export function rosterSchemeFit(s: LeagueState, teamCode: string, role: "OC" | "DC", scheme: string | undefined): number {
-  if (!scheme) return 0;
+  if (!scheme || !schemeFitOn(s.config)) return 0;
   const table = role === "OC" ? OFF_SCHEME_TAGS : DEF_SCHEME_TAGS;
   const want = new Set(table[scheme] ?? []);
   if (want.size === 0) return 0;
@@ -2481,9 +2496,9 @@ export function cleanConfigPatch(
   const roundsOk = (v: unknown, max: number): v is number | null =>
     v === null || (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= max);
   for (const [k, v] of Object.entries(patch)) {
-    if (k === "draftHumanRounds" || k === "faHumanRounds") {
+    if (k === "draftHumanRounds" || k === "faHumanRounds" || k === "contractHumanRounds" || k === "resignHumanRounds") {
       if (s.stage !== "setup" && !offseason.has(s.stage)) return { ok: false, reason: "That can be changed at setup and at the start of each offseason." };
-      if (!roundsOk(v, k === "draftHumanRounds" ? DRAFT_ROUNDS : FA_ROUNDS_MAX)) return { ok: false, reason: `"${k}" can't be set to that.` };
+      if (!roundsOk(v, k === "draftHumanRounds" ? DRAFT_ROUNDS : k === "contractHumanRounds" ? CONTRACT_MOVE_LIMIT : k === "resignHumanRounds" ? RESIGN_ROUNDS : FA_ROUNDS_MAX)) return { ok: false, reason: `"${k}" can't be set to that.` };
       out[k] = v;
       continue;
     }
@@ -2503,6 +2518,7 @@ export function cleanConfigPatch(
     else if (k === "draftSimulateAfterPicks" && typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= ROSTER_SIZE)
       out.draftSimulateAfterPicks = v;
     else if (k === "eventFrequency" && oneOf(v, ["off", "low", "medium", "high"] as const)) out.eventFrequency = v;
+    else if (k === "useSchemeFit" && typeof v === "boolean") out.useSchemeFit = v;
     else if (k === "talentImpact" && oneOf(v, ["realistic", "amplified", "extreme"] as const)) out.talentImpact = v;
     else if (k === "difficulty" && oneOf(v, ["casual", "standard", "competitive", "expert", "master"] as const)) out.difficulty = v;
     else if (k === "leagueFormat" && oneOf(v, ["nfl", "humansOnly"] as const)) out.leagueFormat = v;

@@ -13,6 +13,7 @@ import { pendingFor } from "@/state/tradeDeadline.ts";
 import { bracketRounds } from "@/domain";
 import {
   decideCoachingPick,
+  decideContractTurn,
   decideDeadlineTurn,
   decideDraftPick,
   decideFreeAgencyTurn,
@@ -74,6 +75,14 @@ const actorForTeam = (s: LeagueState, team: string | null | undefined) => {
 function act(s: LeagueState): void {
   const stage = s.stage;
   switch (stage) {
+    case "offseasonContracts":
+    case "offseasonResign":
+      for (const g of humans(s)) {
+        if (s.stage === stage && s.contractEvent && !s.contractEvent.complete && !s.contractEvent.delegated.includes(g.teamCode!)) {
+          decideContractTurn(s, actor(s, g.id), { kind: "delegate" });
+        }
+      }
+      break;
     case "fantasyDraft":
     case "offseasonDraft":
       for (let i = 0; i < 400 && s.stage === stage; i++) {

@@ -6,7 +6,7 @@ import { DRAFT_ROUNDS } from "./draftPicks.ts";
 import { FIRE_BELOW } from "./hotSeat.ts";
 import { FORTUNE } from "./fortune.ts";
 import { TILT_LIMITS } from "./randomEvents.ts";
-import { FA_ROUNDS_MAX } from "./rules.ts";
+import { CONTRACT_MOVE_LIMIT, FA_ROUNDS_MAX, RESIGN_ROUNDS } from "./rules.ts";
 import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 
 /**
@@ -46,11 +46,17 @@ export const HOW_IT_WORKS: HowTopic[] = [
         ],
       },
       {
+        heading: "The headline over the rookie board",
+        body: [
+          "Each rookie draft comes with a headline: quarterback-heavy, line-heavy, top-heavy, meat-and-potatoes and so on. It is the talk about the class, built from the public board (positions, projected rounds and college grades) with a mistake of its own, so it can be wrong. It never knows anyone's actual rating, everyone in the league sees the same one, and it does not change if you reload.",
+        ],
+      },
+      {
         heading: "Scouting reports (optional league setting)",
         body: [
-          "When a league turns on Rookie scouting (a solo league in its settings, an online league when it is created), every GM can buy basic scouting reports before the rookie draft. You have 24 reports and each CPU GM has 12, whatever the difficulty. A report re-reads one prospect's rookie rating: a best guess and an 80% range around it. It is a better guess than the room's projection (it cuts the typical miss from about 8 points to about 5) but it is never exact, and a prospect you did not scout keeps the public projection. Asking twice returns the same report.",
-          "\"Scout my needs\" spends your reports on the positions where your roster is thinnest, among the prospects near where you pick. That beats scouting the top of the board, which everyone already has well covered. CPU GMs choose their reports the same way, from public information only, and read their own reports the way you read yours. A report is private to the GM who bought it; the reports are cleared when the draft ends.",
-          "Scouting is a race, not a free edge: in testing, a GM who scouts at need gained about a tenth of a rating point on the CPUs, and a GM who skips it fell behind by about half that. In an online league the commissioner turns scouting on when the league is created, it cannot be changed later, and your reports are yours alone: no other GM can see which prospects you scouted or what the reports said.",
+          "When a league turns on Rookie scouting (a solo league in its settings, an online league when it is created), every GM can buy basic scouting reports before the rookie draft. You have 5 reports a draft and so does each CPU GM, whatever the difficulty. A report covers one prospect: a best guess at his rookie rating, a range of 4 points either side of it, and a confidence from 60% to 90%. The confidence is the real chance that his rating is inside the range; the rest of the time the report is wrong, and the range misses him by up to 8 points. A prospect you did not scout keeps the public projection, and \"Scouted projections\" in the sort menu ranks the board by your reports where you have them and the public projection where you don't. Asking twice returns the same report.",
+          "\"Scout my needs\" spends your reports on the positions where your roster is thinnest, among the prospects near where you pick. CPU GMs choose their reports the same way, from public information only, and read their own reports the way you read yours. A report is private to the GM who bought it; the reports are cleared when the draft ends.",
+          "In an online league the commissioner turns scouting on when the league is created, it cannot be changed later, and your reports are yours alone: no other GM can see which prospects you scouted or what the reports said.",
         ],
       },
       {
@@ -129,6 +135,39 @@ export const HOW_IT_WORKS: HowTopic[] = [
     ],
   },
   {
+    id: "contracts",
+    title: "Contracts and re-signing",
+    summary: "Two turn-based windows that open every off-season, before the rookie draft and free agency.",
+    sections: [
+      {
+        heading: "The order of the off-season",
+        body: [
+          "After the retirements come contract adjustments, then re-signing, then the rookie draft, then free agency. A player whose deal ran out at the end of the season is out of contract, but nobody else can bid for him until the re-signing window is over.",
+        ],
+      },
+      {
+        heading: "Contract adjustments",
+        body: [
+          `Each team may make up to ${CONTRACT_MOVE_LIMIT} moves: a restructure, an extension or a release each count as one. One move or pass per turn, worst record first. You can finish early, or hand the rest of the window to your staff. Your staff (and the CPU teams) only move what it takes to fit the expiring players worth keeping and to get under the cap: an overpriced backup is released first, then the biggest deals are restructured where later years can carry the money.`,
+          "Outside this window, extensions are only offered to end a holdout, and releases and restructures only when you have to get legal: at a free-agency summary, or whenever you are over the cap or the roster limit. The franchise tag, the fifth-year option and the practice squad are unchanged.",
+        ],
+      },
+      {
+        heading: "Re-signing",
+        body: [
+          `Up to ${RESIGN_ROUNDS} rounds, one of your own expiring players or a pass per turn, worst record first. He accepts a fair offer: at least 96% of the salary he asks for, for one to five years. It has to fit under this year's cap and the roster limit. Whoever you don't sign is a free agent once free agency opens.`,
+          "CPU teams use this heavily: stars, starters and young depth they want are kept when the cap allows, with a back-loaded deal for a good young player who only fits that way. A CPU team also still extends its core as the season ends.",
+        ],
+      },
+      {
+        heading: "By hand or by staff",
+        body: [
+          "Your league sets how many rounds you take yourself in each window (\"Contract rounds by hand\" and \"Re-signing rounds by hand\"); after them your staff takes your turns. Online, a turn left too long is taken by your staff.",
+        ],
+      },
+    ],
+  },
+  {
     id: "trades",
     title: "Trades",
     summary: "What the CPU will accept, and how packages are counted.",
@@ -169,7 +208,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Quarterbacks and picks",
         body: [
-          "A franchise quarterback (his team's starter, 84 or better, not at the end of his career) costs far more than his rating alone says. Picks follow the old draft-value chart, round one worth roughly 2.8 times round two, scaled by where the pick is projected to land and discounted the further away its draft is.",
+          "A franchise quarterback (his team's starter, 84 or better, not at the end of his career) costs far more than his rating alone says. Picks follow the old draft-value chart, round one worth roughly 2.8 times round two, scaled by where the pick is projected to land and discounted the further away its draft is. The projection is the draft order if the season ended today, from the games you have watched (three or more): the first pick of a round is worth about two and a half times the last. For a later draft the projection counts less, halfway to average for the next one and three quarters for the one after. The trade screens show the projected pick number under each pick and each team's record under its name.",
           "This price is the market's, not the engine's: free-agent salaries use a separate position scale, so the two can disagree about who is underpriced.",
         ],
       },
@@ -238,7 +277,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What the report says",
         body: [
-          "Questionable is out about a week or less, doubtful about two, out is three or more. An injured starter doesn't play; the depth chart and the engine fill in behind him, and a position wiped out entirely is filled with a replacement-level player.",
+          "Questionable is out about a week or less, doubtful about two, out is three or more. A player listed as out doesn't play; the depth chart and the engine fill in behind him, and if everyone at a position is out the least hurt of them suits up. Questionable and doubtful players still play. The free-agency screens have an Injuries tab with your own injured players, how long each is out and who is healthy behind him.",
         ],
       },
     ],
@@ -340,7 +379,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "The preseason lab",
         body: [
           "The Franchise Command Center automatically compares unsaved pass and blitz preferences against your saved plan during preseason. Save explicitly to use the plan; changing the preview never saves it. Other playbook settings stay intact. The lab requires the engine adapter in solo mode or the league server online. The standalone offline model does not simulate game-plan effects.",
-          "In the preseason, \"Test this plan\" plays your next game 160 times with the standard plan and 160 with yours, on the same random streams, and reports both win chances, the points per game it moves, and how sure that is. Against another person's team the lab assumes they play the standard plan (their saved plan is private); against a CPU team it uses the plan that GM really plays. A difference inside the noise reads \"too close to call\". From Week 1 on there is no answer key.",
+          "In the preseason, \"Test this plan\" plays your next game 160 times with the standard plan and 160 with yours, on the same random streams, and reports both win chances, the points per game it moves, and how sure that is. Against another person's team the lab assumes he plays the standard plan (his saved plan is private); against a CPU team it uses the plan that GM really plays. A difference inside the noise reads \"too close to call\". From Week 1 on there is no answer key.",
         ],
       },
     ],
@@ -368,7 +407,8 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What a grade is",
         body: [
-          "Each unit (quarterback, receivers, running back, tight end, offensive line, pass rush, interior line, linebackers, corners, safeties) is graded on its starters as the depth chart sets them: the average of its starters, pulled toward the weakest, ranked against every other team.",
+          "Each unit (quarterback, receivers, running back, tight end, offensive line, pass rush, interior line, linebackers, corners, safeties) is graded on the starters who would play today, as the depth chart sets them: the average of its starters, pulled toward the weakest, ranked against every other team.",
+          "A player listed as out, or holding out, is left out of every team's grades and his replacement graded in his place; the card shows him as injured with how long he is out. Your grades use the injury report as of the games you have watched. The offense and defense ranks on the hub read the same way; the draft grade and team ratings are of the healthy roster and ignore injuries.",
           "A weak starter drags a unit down more than his share, and complete units count for more than the average of their parts. Outside linebacker isn't a lineup slot in the engine and is left out. The top priorities are the units where an upgrade would add the most.",
           "You can open it from the draft, free agency, a trade and the deadline without leaving what you are doing.",
         ],
@@ -398,7 +438,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "What a purchase does",
         body: [
           "It tilts the random events your league already draws at the end of the preseason and at the trade deadline: how likely a team's events are to be good or bad, and how big they are. It never adds an event, and a team nobody buys anything on keeps the ordinary odds. Events that move your standing with the owner or the fans are never tilted.",
-          "While a roll's cards are on your home screen, the shop does not name an event there until you have clicked its card open (another team's cards are under Around the league).",
+          "While a roll's cards are on the Random events screen, the shop does not name an event there until you have clicked its card open (another team's cards are under Around the league).",
           `No purchase takes the chance of a good event below ${TILT_LIMITS.floor * 100}% or above ${TILT_LIMITS.cap * 100}%. There is no shop in a league with random events Off. On the Low setting a team can draw no event at all, and then everything bought on it is returned.`,
         ],
       },
@@ -415,7 +455,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "Nothing when you buy: your purchase stays sealed, and the die you watch never shows a result. The roll is drawn when the league moves on, and once you have watched up to it you see what happened and who tilted it.",
           "A Jinx buyer can't bet on anything that depends on that team for the rest of the season, and can't jinx a team while holding an open bet on it.",
-          "A Boost or Protect buyer can't bet on their own team for the block the purchase lands in (weeks starting the season for the preseason roll, the block after the trade deadline for the deadline roll; a two-roll Boost, both), and can't buy one while an open bet on their team in that block, or a season-long one, is waiting.",
+          "A Boost or Protect buyer can't bet on his own team for the block the purchase lands in (weeks starting the season for the preseason roll, the block after the trade deadline for the deadline roll; a two-roll Boost, both), and can't buy one while an open bet on his team in that block, or a season-long one, is waiting.",
         ],
       },
     ],
@@ -481,8 +521,9 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "The score",
         body: [
           "A GM's score starts at 60 and is read off the last five seasons with the current team: +4 per win above .500 (−4 per win below), +10 for making the playoffs (−2 for missing them), +5 for each round the team gets past before the final and +15 for the title.",
-          `Secure is 55 or more, warm 40 to 54, hot seat 20 to 39, and below ${FIRE_BELOW} is fired. A playoff drought costs more from the third winless January on, and nobody is fired before their third season with a team.`,
+          `Secure is 55 or more, warm 40 to 54, hot seat 20 to 39, and below ${FIRE_BELOW} is fired. A playoff drought costs more from the third winless January on, and nobody is fired before his third season with a team.`,
           "A fired GM takes over one of the league's worst teams. A team whose seat is open for a new person to claim is not on offer. CPU GMs are judged on the same kind of score, hired from a pool, and replaced with someone who plays a different style.",
+          "Your Job, in the menu, shows where you stand during the season: your record and playoff result from the games you have been shown, added to your reviewed seasons. Nobody is fired until the season is over.",
         ],
       },
     ],
@@ -512,7 +553,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Who sees what",
         body: [
-          "The events show on the screen you land on at each checkpoint (the hub after the preseason, the trade-deadline room, the playoff bracket): your own team's first, the rest of the league folded below. Online, a checkpoint's events reach you only once you have watched the games before it. Events on a human GM's team are visible to everyone; a CPU team's owner and fan events are private to nobody in particular, because no one runs them. Watching the pop-ups never rolls or applies anything again, and a replay of a game always plays with what the game was played with, this season or in a past one: online, the league keeps what each archived game was played with for as long as it keeps the game (the last five seasons of your games, two for preseason), and a past game replays only for a GM who had watched it. If the game engine has changed since a game was played, its replay is refused and the score and box score stand. The Hooded Figure keeps its own rules: a team it has hit this season gets no bad ordinary event, and players it sidelined are never picked.",
+          "At each of those three checkpoints a Random events screen opens once, the first time you are on that stage's screen with events you may see: your own team's first, the rest of the league folded below. Random events in the menu brings it back until the season turns over. Online, a checkpoint's events reach you only once you have watched the games before it. Events on a human GM's team are visible to everyone; a CPU team's owner and fan events are private to nobody in particular, because no one runs them. Opening the screen never rolls or applies anything again, and a replay of a game always plays with what the game was played with, this season or in a past one: online, the league keeps what each archived game was played with for as long as it keeps the game (the last five seasons of your games, two for preseason), and a past game replays only for a GM who had watched it. If the game engine has changed since a game was played, its replay is refused and the score and box score stand. The Hooded Figure keeps its own rules: a team it has hit this season gets no bad ordinary event, and players it sidelined are never picked.",
         ],
       },
     ],
@@ -526,7 +567,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "In a game",
         body: [
           "The head coach, offensive coordinator and defensive coordinator each nudge a few decisions: game management and aggression (fourth downs, the clock), discipline (penalties), the offensive coordinator's pass lean and play-calling, and the defense's blitz tendency. A league-average staff changes nothing.",
-          "A coordinator who runs a specific scheme (a West Coast or power-run offense, a Cover 2 or man-press defense) also gets a small bonus for starters who suit it and a small penalty for starters who don't, measured against how well the average team suits that scheme. Pro-style and multiple are the scheme-agnostic defaults and ask nothing of the roster. A player's suit comes from his scheme tags; a player with none (a rookie, a signed free agent, anyone in a fictional-player league) is read from his ratings instead, so a roster nobody tagged is not marked down for it. Leagues created before this change keep the older reading, where an untagged starter counts as suiting nothing, until the league is moved over.",
+          "Scheme fit is a league setting chosen before the league starts, off by default (and off for leagues saved before it). While it is off no game counts it, CPU teams ignore it when hiring coaches and weighing offers, and the fit screens are hidden; everything else about coaching works the same. Turned on, a coordinator who runs a specific scheme (a West Coast or power-run offense, a Cover 2 or man-press defense) also gets a small bonus for starters who suit it and a small penalty for starters who don't, measured against how well the average team suits that scheme. Pro-style and multiple are the scheme-agnostic defaults and ask nothing of the roster. A player's suit comes from his scheme tags; a player with none (a rookie, a signed free agent, anyone in a fictional-player league) is read from his ratings instead, so a roster nobody tagged is not marked down for it. Leagues created before this change keep the older reading, where an untagged starter counts as suiting nothing, until the league is moved over.",
         ],
       },
       {
@@ -540,7 +581,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "Every offseason",
         body: [
           "Staffs carry over from year to year, and turn over. Every coach is a year older: from 63 a coach may retire, and one who sits out two offseasons unsigned often does too. Computer-run teams also fire a head coach after four wins or fewer, or a coordinator whose unit ranked in the league's bottom eighth on a team that won six or fewer, and let expiring coaches on losing teams walk. Your own staff is never fired for you.",
-          "After free agency the coaching market opens, run in rounds like the coaching draft. New coaches arrive first, and the pool is fixed before anyone hires. A few are great players who retired three to five seasons ago: not every one of them takes up coaching, and each starts as a position coach for the group he played in (a quarterback coaches quarterbacks, a kicker special teams), or now and then as a coordinator, never as head coach. Having been a star helps a little and guarantees nothing — a legend can be an ordinary coach and an ordinary player a very good one. Each player becomes a coach at most once. The order is the reverse of the rookie draft's first round — the best record first — and it snakes: round 2 runs it backwards. Every team, person or computer, gets a turn in each round, and only the team on the clock can act. A turn is one hire or a pass. Hiring over someone on your staff lets him go and uses the turn; the coach you released goes back in the pool for the teams still to act, and cannot return to you this offseason. Everyone acts before the next round begins. The market ends after a round in which nobody hires, after round six, or when no coach is left. Computer teams fill empty jobs first and only upgrade a filled one for a clearly better coach, and not after round two. If a GM's clock runs out, their staff takes the turn: it fills the most important open job, or passes. You can also choose \"Let staff handle the market\" on the market screen (after a confirmation): your staff then takes each of your remaining turns the same way, without a clock, only your own team's turns, and you can take them back any time before the market closes. When the market closes you get a summary of your hires, the jobs the final fill covered and your staff as it stands, at the start of Training Camp. Only when the market is over is any job still empty filled, head coach first, in round-1 order, with the best coach left. An expiring coach of yours that you did not replace is re-signed for two years.",
+          "After free agency the coaching market opens, run in rounds like the coaching draft. New coaches arrive first, and the pool is fixed before anyone hires. A few are great players who retired three to five seasons ago: not every one of them takes up coaching, and each starts as a position coach for the group he played in (a quarterback coaches quarterbacks, a kicker special teams), or now and then as a coordinator, never as head coach. Having been a star helps a little and guarantees nothing — a legend can be an ordinary coach and an ordinary player a very good one. Each player becomes a coach at most once. The order is the reverse of the rookie draft's first round — the best record first — and it snakes: round 2 runs it backwards. Every team, person or computer, gets a turn in each round, and only the team on the clock can act. A turn is one hire or a pass. Hiring over someone on your staff lets him go and uses the turn; the coach you released goes back in the pool for the teams still to act, and cannot return to you this offseason. Everyone acts before the next round begins. The market ends after a round in which nobody hires, after round six, or when no coach is left. Computer teams fill empty jobs first and only upgrade a filled one for a clearly better coach, and not after round two. If a GM's clock runs out, his staff takes the turn: it fills the most important open job, or passes. You can also choose \"Let staff handle the market\" on the market screen (after a confirmation): your staff then takes each of your remaining turns the same way, without a clock, only your own team's turns, and you can take them back any time before the market closes. When the market closes you get a summary of your hires, the jobs the final fill covered and your staff as it stands, at the start of Training Camp. Only when the market is over is any job still empty filled, head coach first, in round-1 order, with the best coach left. An expiring coach of yours that you did not replace is re-signed for two years.",
         ],
       },
     ],
@@ -552,8 +593,8 @@ export const HOW_IT_WORKS: HowTopic[] = [
     sections: [
       {heading:"Start a franchise",body:["A solo dynasty is saved in this browser; its rivals run on this device. An online league has accounts, real GM seats and a shared server. Choose the mode before creating your league.","Setup leads into the fantasy player draft if enabled, then the coaching draft; in the coaching draft you can delegate your remaining picks to your staff, which fills only your open jobs, in order, the way computer-run teams do. Without a fantasy draft you keep the starting player rosters and begin with coaches. Fantasy rosters proceed from coaching to camp; other rosters go through free agency first."]},
       {heading:"Review, decide, commit",body:["The phase guide names your current personal step and the next decision. Browsing rosters, finances or history does not advance the league; use the return link to get back.","Draft picks and submitted bids commit when accepted by the game. A readiness check-in tells the league you are done with a stage. Online, you wait for the other GMs; you may take the check-in back while the stage is still open. The turn clock can let staff act during a draft, market or deadline; checkpoint readiness has no automatic turn clock."]},
-      {heading:"Play and continue",body:["Set camp focuses and review their results before finalizing your depth chart. Follow preseason and regular-season results, with a trading and free-agency checkpoint at the league’s deadline. Completed games have results, recaps and play-by-play; opening them never plays a second game.","Online results are revealed at your own pace. Other GMs can be ahead without changing your view; wait for your own revealed scores before judging standings. Online, the 18-week regular season is played in four blocks (weeks 1\u20134, 5\u20139, 10\u201313 and 14\u201318); the trade deadline and every event checkpoint stay at the week-9 mark. Through the season (preseason, regular season, playoffs) only the commissioner has an advance button: the GMs tell them out loud they are ready, and their one press plays the next block or round at once, without waiting on anyone else\u2019s check-in. The game supports different league sizes, so use the dates and rounds shown for your league."]},
-      {heading:"Another season",body:["After the playoffs, review awards, history, job security and retirements. Scout the new rookie class, draft and sign your selections, use annual free agency and training camp, then prepare the next preseason.","Keep using Continue and readiness inside this franchise. New solo dynasty creates a different league; it is not the way to begin the next season. Starting one keeps the dynasty you are leaving as a recovery copy in this browser (Restore previous dynasty brings it back; it covers one dynasty and clearing site data removes it), so download a backup for anything you want to keep for good. Reconnect to an online league instead of playing its disconnected copy."]},
+      {heading:"Play and continue",body:["Set camp focuses and review their results before finalizing your depth chart. Follow preseason and regular-season results, with a trading and free-agency checkpoint at the league’s deadline. Completed games have results, recaps and play-by-play; opening them never plays a second game.","Online results are revealed at your own pace. Other GMs can be ahead without changing your view; wait for your own revealed scores before judging standings. Online, the 18-week regular season is played in four blocks (weeks 1\u20134, 5\u20139, 10\u201313 and 14\u201318); the trade deadline and every event checkpoint stay at the week-9 mark. Through the season (preseason, regular season, playoffs) only the commissioner has an advance button: the GMs tell him out loud they are ready, and his one press plays the next block or round at once, without waiting on anyone else\u2019s check-in. The game supports different league sizes, so use the dates and rounds shown for your league."]},
+      {heading:"Another season",body:["After the playoffs, review awards, history, job security and retirements. Then make your contract moves and re-sign your expiring players, scout the new rookie class, draft and sign your selections, use annual free agency and training camp, then prepare the next preseason.","Keep using Continue and readiness inside this franchise. New solo dynasty creates a different league; it is not the way to begin the next season. Starting one keeps the dynasty you are leaving as a recovery copy in this browser (Restore previous dynasty brings it back; it covers one dynasty and clearing site data removes it), so download a backup for anything you want to keep for good. Reconnect to an online league instead of playing its disconnected copy."]},
     ],
   },
   {
@@ -601,6 +642,8 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/free-agency": ["freeAgency", "unitGrades"],
   "/free-agency-board": ["freeAgency", "unitGrades"],
   "/free-agency-summary": ["freeAgency"],
+  "/contract-window": ["contracts"],
+  "/re-signing": ["contracts", "freeAgency"],
   "/trade": ["trades", "tradeValue", "unitGrades"],
   "/trade-deadline": ["trades", "tradeValue", "unitGrades"],
   "/trade-summary": ["trades", "tradeValue"],
@@ -609,7 +652,7 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/retirement": ["regression", "injuries"],
   "/rookie-draft-summary": ["drafts"],
   "/rookie-signings": ["drafts"],
-  "/roster": ["unitGrades", "injuries", "recovery"],
+  "/roster": ["unitGrades", "injuries", "recovery", "contracts"],
   "/hub": ["gameSim", "playoffOdds", "injuries", "recovery", "strategyEffects"],
   "/game-plan": ["strategyEffects", "gameSim"],
   "/game-day": ["gameSim"],
@@ -617,6 +660,7 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/betting": ["betting"],
   "/shop": ["fortuneShop"],
   "/hot-seat": ["gmFiring", "randomEvents"],
+  "/events": ["randomEvents"],
   "/league-developments": ["randomEvents"],
   "/end-of-season": ["awards"],
   "/season-complete": ["awards", "gmFiring"],

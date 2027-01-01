@@ -16,6 +16,16 @@
  * `actions.ts` wraps each of these in `withLeague`, which supplies the row
  * lock, the version check and the event log.
  */
+import {
+  checkOutOfWindowMove,
+  contractEventKindOf,
+  contractOnTheClock,
+  contractTurnToken,
+  leaveContractEvent,
+  runContractCpuTurns,
+  takeContractTurn,
+  type ContractTurnMove,
+} from "@/state/contractEvents.ts";
 import { budgetFor, scoutBatch, suggestTargets, type ScoutBatchResult } from "@/state/scouting.ts";
 import { onlineScoutingAllowed, scoutContext, ScoutingUnavailable } from "./scouting.js";
 import { chooseGmStrategy } from "@/state/aiGms.ts";
@@ -467,6 +477,46 @@ export function decideFreeAgencyTurn(
 }
 
 /** Running one team's training camp. */
+export function decideContractTurn(
+  state: LeagueState,
+  actor: Actor,
+  move: (ContractTurnMove | { kind: "finish" | "delegate" }) & { turn?: string | undefined },
+): Decision {
+  const e = state.contractEvent;
+  if (!e || e.complete || contractEventKindOf(state.stage) !== e.kind) throw new ActionError("This window isn't open.");
+  if (!move || typeof move.kind !== "string") throw new ActionError("That isn't a move.");
+  if (move.turn !== undefined && move.turn !== contractTurnToken(state)) {
+    throw new ActionError("That was for an earlier turn — the window has moved on.", 409);
+  }
+  const what = e.kind === "adjust" ? "contract window" : "re-signing window";
+  let summary: string;
+  if (move.kind === "finish" || move.kind === "delegate") {
+    const out = leaveContractEvent(state, actor.teamCode, move.kind);
+    if (!out.ok) throw new ActionError(out.reason ?? "You can't do that now.");
+    summary =
+      move.kind === "finish"
+        ? `${city(actor.teamCode)} is done with the ${what}.`
+        : `${city(actor.teamCode)} handed the ${what} to the staff.`;
+  } else {
+    const turnMove = move as ContractTurnMove;
+    if (contractOnTheClock(state) !== actor.teamCode) throw new ActionError("It isn't your turn.", 409);
+    if (!["pass", "restructure", "extend", "release", "resign"].includes(turnMove.kind)) throw new ActionError("That isn't a move.");
+    if (turnMove.kind !== "pass" && typeof turnMove.playerId !== "string") throw new ActionError("No such player.", 404);
+    const name = turnMove.kind === "pass" ? "" : (state.players[turnMove.playerId]?.name ?? "a player");
+    const out = takeContractTurn(state, actor.teamCode, turnMove);
+    if (!out.ok) throw new ActionError(out.reason ?? "That move isn't allowed.");
+    const did = { pass: "passed", restructure: `restructured ${name}'s deal`, extend: `extended ${name}`, release: `released ${name}`, resign: `re-signed ${name}` };
+    summary = `${city(actor.teamCode)} ${did[turnMove.kind]}.`;
+  }
+
+  const humans = new Set(state.gms.filter((g) => g.isHuman && g.teamCode).map((g) => g.teamCode));
+  runContractCpuTurns(state, humans);
+  recomputeTeamRatings(state);
+  if (state.contractEvent?.complete) runPendingCpuTurns(state);
+  return { events: [{ teamCode: actor.teamCode, kind: "contract.turn", summary }] };
+}
+
+/** Running one team's training camp. */
 export function decideTrainingCamp(
   state: LeagueState,
   actor: Actor,
@@ -869,7 +919,7 @@ export function decideDraftPick(state: LeagueState, actor: Actor, selectedId: st
             {
               kind: "draft.completed",
               summary: autoCompleted
-                ? `Every GM has made their picks — the remaining ${autoCompleted} selection${autoCompleted === 1 ? " was" : "s were"} made automatically.`
+                ? `Every GM has made his picks — the remaining ${autoCompleted} selection${autoCompleted === 1 ? " was" : "s were"} made automatically.`
                 : "The draft is complete.",
             },
           ]
@@ -972,6 +1022,8 @@ export function decideRelease(state: LeagueState, actor: Actor, playerId: string
   // nothing
   const check = checkRelease(state, actor.teamCode, playerId);
   if (!check.ok) throw new ActionError(check.reason ?? "You can't release him.");
+  const gate = checkOutOfWindowMove(state, actor.teamCode, p, "release");
+  if (!gate.ok) throw new ActionError(gate.reason ?? "You can't release him now.");
   // (a release that would open a positional hole is refused inside `checkRelease`, shared with single-player)
   // and whoever a GM does release is not one the staff will sign back for them this season
   recordDeparture(state, actor.teamCode, playerId);
@@ -1039,6 +1091,10 @@ export function decideContractMove(
   const p = state.players[playerId];
   if (!p) throw new ActionError("No such player.", 404);
   if (p.nfl_team !== actor.teamCode && practiceSquadTeam(p) !== actor.teamCode) throw new ActionError("He isn't yours.", 403);
+  if (move.kind === "restructure" || move.kind === "extend") {
+    const gate = checkOutOfWindowMove(state, actor.teamCode, p, move.kind);
+    if (!gate.ok) throw new ActionError(gate.reason ?? "That move isn't allowed now.");
+  }
   // these two change who is on the roster, so they wait for the break like a release does (money moves do not)
   if (move.kind === "practiceSquad" || move.kind === "promote") refuseDuringBlock(state, "The practice squad");
   const out =
@@ -1216,6 +1272,14 @@ export function runPendingCpuTurns(state: LeagueState): boolean {
   if ((stage === "freeAgency" || stage === "midseasonFreeAgency") && state.freeAgencyEvent) {
     if (!state.freeAgencyEvent.complete) runCpuTurns(state, humans);
     if (state.freeAgencyEvent.complete) {
+      finish(stage);
+      return true;
+    }
+    return false;
+  }
+  if (contractEventKindOf(stage) && state.contractEvent) {
+    if (!state.contractEvent.complete) runContractCpuTurns(state, humans);
+    if (state.contractEvent.complete) {
       finish(stage);
       return true;
     }

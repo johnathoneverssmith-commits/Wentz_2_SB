@@ -62,6 +62,11 @@ async function actOn(stage: Stage): Promise<void> {
         useStore.getState().deadlineTurn({ kind: duty === "propose" ? "skip" : "deny" });
       }
       break;
+    // the contract window and re-signing: the staff takes both
+    case "offseasonContracts":
+    case "offseasonResign":
+      useStore.getState().contractTurn({ kind: "delegate" });
+      break;
     case "offseasonDraftSummary":
       useStore.getState().stepForward("rookieSignings");
       for (const r of s().draft?.results ?? []) {

@@ -116,7 +116,7 @@ test.describe('UI-4 controlled deadline counter presentation',()=>{
   await page.getByRole('button',{name:'Send Counter',exact:true}).click();await expect.poll(()=>transport.requests.length).toBe(1);
   {const {turn,...move}=transport.requests[0]!.payload.move as Record<string,unknown>;expect(move).toEqual({kind:'modify',proposerGives:[theirs.id],proposerGets:[mine.id,pickId]});expect(turn,'the move names the turn it was made for').toMatch(/^td\d+\./);}
   await expect(page.getByRole('button',{name:'Send Counter',exact:true})).toHaveCount(0);
-  transport.setViewer({teamCode:otherCode,gmId:proposer.id});await page.reload();await expect(page.getByText('They countered.',{exact:true})).toBeVisible();
+  transport.setViewer({teamCode:otherCode,gmId:proposer.id});await page.reload();await expect(page.getByText('He countered.',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Counter',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Accept',exact:true}).click();
   const confirmDialog=page.getByRole('alertdialog',{name:'Accept this trade?'});await expect(confirmDialog).toBeVisible();

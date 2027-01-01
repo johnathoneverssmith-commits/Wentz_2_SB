@@ -7,7 +7,6 @@ import "@/design/gameday.css";
 import "@/design/gameday-blocks.css";
 import "@/design/next-step.css";
 import "@/components/dashboard/dashboard-gameday.css";
-import { RandomEventsPanel } from "@/components/events/RandomEventsPanel";
 import { RosterRepairNotice } from "@/components/RosterRepairNotice";
 import { LeagueWire } from "@/components/LeagueWire";
 import { seasonShape } from "@/state/leagueFormat";
@@ -262,7 +261,6 @@ export function WeeklyTeamHub() {
   return (
     <GdPage code={code} className="hub-gd">
       <RosterRepairNotice state={s} team={code} />
-      <RandomEventsPanel />
       {oppCode && opp && phase ? (
         <MatchupHeader
           code={code}
@@ -838,12 +836,12 @@ function RevealControls() {
       <div className="readiness">
         <div className="readiness-top">
           <p>{phase === "PRE" ? "Preseason complete" : `Watched through Week ${lastWeek}`}</p>
-          <span>{onlineSession() ? (onlineSession()!.isCommissioner ? "Advance once everyone has told you they are ready" : "Waiting for the commissioner") : othersWaiting ? "Everyone else has checked in — the league is waiting on you" : "Ready whenever you are"}</span>
+          <span>{onlineSession() ? (onlineSession()!.isCommissioner ? "Advance once everyone has told you he is ready" : "Waiting for the commissioner") : othersWaiting ? "Everyone else has checked in — the league is waiting on you" : "Ready whenever you are"}</span>
         </div>
         {/* online, the commissioner alone advances the season, once the GMs have said they are ready */}
         {onlineSession() && !onlineSession()!.isCommissioner ? (
           <p className="readiness-held" data-testid="commissioner-advances" style={{ margin: 0 }}>
-            The commissioner advances the league when everyone has said they are ready. You don&rsquo;t need to press anything.
+            The commissioner advances the league when everyone has said he is ready. You don&rsquo;t need to press anything.
           </p>
         ) : (
         <button

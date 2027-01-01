@@ -11,20 +11,17 @@ import { useStore } from "@/state/store";
 import { viewerTeamCode } from "@/state/selectors";
 import "./events.css";
 
-const LABEL = { preseason: "End of preseason", deadline: "Trade deadline", season: "End of the regular season" } as const;
+export const EVENT_CHECKPOINT_LABEL = { preseason: "End of preseason", deadline: "Trade deadline", season: "End of the regular season" } as const;
 
 /**
- * Pop-up 1 (events) and pop-up 2 (the owner and the fans) for the latest checkpoint rolled. Display only:
- * it reads what was stored at the checkpoint and never rolls or applies anything, so opening it twice,
- * reloading, or closing it changes nothing. Motion is a CSS transition switched off by reduced motion.
+ * The events for the latest checkpoint rolled, then the owner and the fans: the body of the events screen. Display
+ * only: it reads what was stored at the checkpoint and never rolls or applies anything, so opening it twice or
+ * reloading changes nothing. Motion is a CSS transition switched off by reduced motion.
  */
-export function RandomEventsPanel() {
+export function RandomEventsPanel({ onDone }: { onDone: () => void }) {
   const s = useStore();
   const me = viewerTeamCode(s) ?? "";
   const checkpoint = cardsCheckpoint(s);
-  const mark = `events-seen:${s.season}|${checkpoint}`;
-  // closing is remembered for this checkpoint in this tab only; it is a view preference, never game state
-  const [closed, setClosed] = useState(() => (typeof sessionStorage !== "undefined" && sessionStorage.getItem(mark) === "1"));
   // remembered in this browser, so a reload keeps them open and the fortune shop knows which ones it may name
   const cards = revealKey(onlineSession()?.leagueId ?? null, me);
   const revealed = revealedEvents(cards);
@@ -34,21 +31,14 @@ export function RandomEventsPanel() {
     redraw((n) => n + 1);
   };
   const [page, setPage] = useState<1 | 2>(1);
-  // a league on the simplified simulator rolls none (the setup screen and How It Works say so); there is
-  // nothing to show here, and a standing notice would push the game action down every hub
-  if (engineOf(s) === "mock") return null;
-  if (!checkpoint) return null;
-  const events = visibleEvents(s, s.season, checkpoint, me);
-  if (events.length === 0) return null;
-  const setOpen = (v: boolean): void => {
-    setClosed(!v);
-    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(mark, v ? "0" : "1");
-  };
-  if (closed) {
+  // a league on the simplified simulator rolls none (the setup screen and How It Works say so)
+  const events = engineOf(s) === "mock" || !checkpoint ? [] : visibleEvents(s, s.season, checkpoint, me);
+  if (!checkpoint || events.length === 0) {
     return (
-      <button type="button" className="gd-btn rev-reopen" onClick={() => { setPage(1); setOpen(true); }}>
-        Show {LABEL[checkpoint].toLowerCase()} events ({events.length})
-      </button>
+      <>
+        <p className="emptystate">There are no events to show right now.</p>
+        <button type="button" className="gd-btn gd-go rev-continue" onClick={onDone}>Continue</button>
+      </>
     );
   }
   const rep = reputationOf(s, me);
@@ -83,10 +73,10 @@ export function RandomEventsPanel() {
   };
 
   return (
-    <section className="rev-pop" role="dialog" aria-label="Random events">
+    <section className="rev-pop" aria-label="Random events">
       <header className="rev-head">
-        <h2>{LABEL[checkpoint]}</h2>
-        <button type="button" className="gd-btn" onClick={() => setOpen(false)} aria-label="Close events">Close</button>
+        <h2>{EVENT_CHECKPOINT_LABEL[checkpoint]}</h2>
+        <button type="button" className="gd-btn" onClick={onDone}>Continue</button>
       </header>
       {page === 1 ? (
         <>
@@ -111,7 +101,7 @@ export function RandomEventsPanel() {
             <p key={e.id}>{eventLine(s, e)} <em>{eventEffect(e)}</em></p>
           ))}
           <p className="rev-sub">These feed your job-security score; they fade each offseason.</p>
-          <button type="button" className="gd-btn gd-go" onClick={() => setOpen(false)}>Done</button>
+          <button type="button" className="gd-btn gd-go" onClick={onDone}>Done</button>
         </div>
       )}
     </section>

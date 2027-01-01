@@ -128,9 +128,9 @@ export function FortuneShop() {
     const k = `${p.season}|${p.window}`;
     const events = state.randomEvents?.rolls[k]?.[p.target]?.events ?? [];
     if (!events.length) return "No events.";
-    // nothing a card on the home screen still hides is said here: the GM turns it over there first
+    // nothing a card on the events screen still hides is said here: the GM turns it over there first
     const { shown, faceDown } = openedEvents(state, k, events, revealedEvents(revealKey(session.leagueId, own)));
-    const where = p.target === own ? "on your home screen" : "on your home screen, under Around the league";
+    const where = p.target === own ? "on the Random events screen" : "on the Random events screen, under Around the league";
     if (!shown.length) return `Their events at that roll are still face down. Click their cards open ${where}.`;
     return `Their events at that roll: ${shown.map((e) => `${eventLine(state, e)} (${eventEffect(e)})`).join(" ")}${faceDown ? ` Others are still face down: click their cards open ${where}.` : ""}`;
   };

@@ -23,7 +23,9 @@ import { TEAMS_BY_CODE } from "@/data/teams";
 import type { ContractOffer, Player } from "@/domain";
 import { playerPriorities } from "@/sim/priorities";
 import { RosterNeeds } from "@/components/RosterNeeds";
+import { YourInjuries, injuriesLabel } from "@/components/YourInjuries";
 import { useStore } from "@/state/store";
+import { schemeFitOn } from "@/state/schemeTags";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
 import { millions, posLabel, seconds } from "@/util/format";
@@ -231,6 +233,7 @@ export function FreeAgencyBoard() {
         tabs={[
           { id: "unsigned", label: "Unsigned" },
           { id: "needs", label: "Roster Needs" },
+          { id: "injuries", label: injuriesLabel(s, code) },
           { id: "signed", label: "Signed" },
         ]}
         active={active}
@@ -329,7 +332,7 @@ export function FreeAgencyBoard() {
                             </div>
                           ))}
                       <p style={{ margin: "8px 0 0", fontSize: 11, color: "var(--ink-faint)" }}>
-                        Priorities: {playerPriorities(p).ranked.join(" · ")}.
+                        Priorities: {playerPriorities(p).ranked.filter((x) => schemeFitOn(s.config) || x !== "scheme fit").join(" · ")}.
                       </p>
                     </>
                   )
@@ -352,6 +355,10 @@ export function FreeAgencyBoard() {
         ) : (
           <div className="emptystate">Pick a team first.</div>
         )}
+      </Panel>
+
+      <Panel id="injuries" open={active === "injuries"}>
+        {code ? <YourInjuries team={code} /> : <div className="emptystate">Pick a team first.</div>}
       </Panel>
 
       <Panel id="signed" open={active === "signed"}>

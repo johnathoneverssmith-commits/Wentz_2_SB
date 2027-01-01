@@ -19,6 +19,7 @@ import { OvrPill, TeamBadge } from "@/components/bits";
 import { Card, CardHeader, Footer, Panel, Tabs, Ticker, useTabs } from "@/components/primitives";
 import { FitTag } from "@/components/FitTag";
 import { RosterNeeds } from "@/components/RosterNeeds";
+import { YourInjuries, injuriesLabel } from "@/components/YourInjuries";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { POSITIONS, type Player } from "@/domain";
 import {
@@ -328,6 +329,7 @@ export function FreeAgencyBoardTurns() {
         tabs={[
           { id: "unsigned", label: `Unsigned (${pool.length})` },
           { id: "needs", label: "Roster Needs" },
+          { id: "injuries", label: injuriesLabel(s, code) },
           { id: "signed", label: `Signed (${e.signed.length})` },
         ]}
         active={active}
@@ -425,6 +427,10 @@ export function FreeAgencyBoardTurns() {
 
       <Panel id="needs" open={active === "needs"}>
         <RosterNeeds roster={myRoster} />
+      </Panel>
+
+      <Panel id="injuries" open={active === "injuries"}>
+        {code ? <YourInjuries team={code} /> : <div className="emptystate">Pick a team first.</div>}
       </Panel>
 
       <Panel id="signed" open={active === "signed"}>

@@ -1,5 +1,7 @@
 import type { Coach, LeagueState } from "@/domain";
 
+import { schemeFitOn } from "./schemeTags.ts";
+
 /**
  * Coach ratings: the engine's scale and the franchise game's.
  *
@@ -59,8 +61,8 @@ export const coachToEngine = (key: CoachBand, uiValue: number): number => toEngi
 /** Structurally the engine's `Staff` (`src/engine/staff.ts`); kept local so
  *  the franchise layer does not import the engine. */
 export interface EngineStaff {
-  /** engine `Staff.schemeFit`: set from `LeagueConfig.schemeFit`, absent for a legacy league */
-  schemeFit?: "derived";
+  /** engine `Staff.schemeFit`: "off" unless the league turned scheme fit on, then `LeagueConfig.schemeFit` (absent = legacy) */
+  schemeFit?: "derived" | "off";
   headCoach: { name: string; gameManagement: number; discipline: number; aggression: number };
   oc: { name: string; rating: number; scheme: string; passBias: number; tempo: number };
   dc: { name: string; rating: number; scheme: string; blitzBias: number };
@@ -84,7 +86,8 @@ export function engineStaffFor(s: Pick<LeagueState, "coaches"> & { config?: Leag
   const oc = on("OC");
   const dc = on("DC");
   return {
-    ...(s.config?.schemeFit === "derived" ? { schemeFit: "derived" as const } : {}),
+    // every simulation and replay gets its staffs from here, so the setting cannot be missed at one call site
+    ...(!schemeFitOn(s.config) ? { schemeFit: "off" as const } : s.config?.schemeFit === "derived" ? { schemeFit: "derived" as const } : {}),
     headCoach: hc
       ? {
           name: hc.name,

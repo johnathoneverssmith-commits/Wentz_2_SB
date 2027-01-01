@@ -18,6 +18,15 @@
  * idempotent and takes the same row lock the action endpoints do, so running
  * it twice, or while somebody is mid-action, is safe.
  */
+import {
+  beginContractEvent,
+  contractEventKindOf,
+  contractOnTheClock,
+  contractTurnToken,
+  finishContractEvent,
+  runContractCpuTurns,
+  staffContractMove,
+} from "@/state/contractEvents.ts";
 import { pruneReplayBook } from "./replayBook.js";
 import { coachingMarketOnTheClock, coachingTurnToken, beginCoachingHiring, closeCoachingMarket, coachingMarketOpen, runCoachingCpuTurns } from "@/state/coachingMarket.ts";
 import { checkTrade,
@@ -69,6 +78,7 @@ import {
   decideDraftPick,
   decideFreeAgencyTurn,
   runPendingCpuTurns,
+  decideContractTurn,
 } from "./decide.js";
 import { beginFreeAgencyEvent, runCpuTurns } from "@/state/freeAgencyEvent.ts";
 import { reconciliationIssues } from "@/state/reconciliation.ts";
@@ -120,6 +130,8 @@ export function isTurnStage(stage: string): boolean {
     stage === "coachingHiring" ||
     stage === "freeAgency" ||
     stage === "midseasonFreeAgency" ||
+    stage === "offseasonContracts" ||
+    stage === "offseasonResign" ||
     stage === "tradeDeadline"
   );
 }
@@ -138,6 +150,7 @@ export function turnKey(state: LeagueState): string {
     d ? d.currentPickIndex : "",
     state.coachingDraft ? state.coachingDraft.currentPickIndex : "",
     fa ? `${fa.round}.${fa.turnIndex}` : "",
+    contractEventKindOf(state.stage) ? contractTurnToken(state) : "",
     state.stage === "coachingHiring" ? `m${coachingTurnToken(state)}${state.coachingMarket?.hiring?.complete ? "!" : ""}` : "",
     td ? `${td.round}.${td.index}.${td.active?.id ?? ""}.${td.active?.awaiting ?? ""}` : "",
   ].join("|");
@@ -233,7 +246,7 @@ export async function readyUp(
     const commissionerAdvance = COMMISSIONER_ADVANCE_STAGES.has(state.stage) && !!seat;
     if (commissionerAdvance && ready) {
       if (seat!.userId !== league.commissioner) {
-        throw new ActionError("Only the commissioner advances the league during the season. Tell them you're ready.", 403);
+        throw new ActionError("Only the commissioner advances the league during the season. Tell him you're ready.", 403);
       }
       for (const g of state.gms) if (g.isHuman && g.teamCode) state.readiness[g.id] = true;
     }
@@ -418,6 +431,8 @@ export function advanceStage(state: LeagueState): { moved: boolean; autopiloted:
   // a draft leaves with its board full — a threshold met on an autopick, or
   // a commissioner pushing the league on, drafts the rest first
   finishDraftBoard(state);
+  // and a contract window with every turn played: a forced advance forfeits nobody's re-signings
+  finishContractEvent(state);
   if (t.seasonRollover) rollOverSeason(state);
   if (t.resetStats) resetSeasonStats(state);
   state.stage = t.stage;
@@ -478,7 +493,7 @@ function finalizeSeasonNoting(state: LeagueState): void {
     noteEvent(state, {
       teamCode: team,
       kind: "contracts.expired",
-      summary: `${TEAMS_BY_CODE[team]?.label ?? team}'s ${sorted.length === 1 ? "contract" : "contracts"} ran out: ${andList(names)} ${sorted.length === 1 ? "is a free agent" : "are free agents"} now.`,
+      summary: `${TEAMS_BY_CODE[team]?.label ?? team}'s ${sorted.length === 1 ? "contract" : "contracts"} ran out: ${andList(names)}. You get the first chance to re-sign ${sorted.length === 1 ? "him" : "them"} in the off-season, before free agency.`,
     });
   }
 }
@@ -668,6 +683,15 @@ export function onStageEntered(state: LeagueState, from?: string): void {
       signUndraftedAsFreeAgents(state);
     }
     // every human may have skipped it: nothing left to wait for
+    runPendingCpuTurns(state);
+  }
+
+  // the off-season contract window, then re-signing: worst team first, CPU turns up to the first human's
+  const contractKind = contractEventKindOf(state.stage);
+  if (contractKind && from !== state.stage) {
+    beginContractEvent(state, contractKind);
+    runContractCpuTurns(state, humanTeamsOf(state));
+    // a window nobody owes a turn in is over on the spot
     runPendingCpuTurns(state);
   }
 
@@ -1100,6 +1124,7 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
   // a market or deadline that already finished and never left its stage (a
   // save from before `runPendingCpuTurns` moved finished events on): move it now
   if (
+    (contractEventKindOf(state.stage) && state.contractEvent?.complete) ||
     ((state.stage === "freeAgency" || state.stage === "midseasonFreeAgency") && state.freeAgencyEvent?.complete) ||
     (state.stage === "tradeDeadline" && state.tradeDeadline?.done)
   ) {
@@ -1114,7 +1139,9 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
         ? coachingMarketOnTheClock(state)
         : state.stage === "freeAgency" || state.stage === "midseasonFreeAgency"
         ? faOnTheClock(state)
-        : null;
+        : contractEventKindOf(state.stage)
+          ? (contractOnTheClock(state) ?? null)
+          : null;
   if (onClock && !actorFor(onClock)) {
     runPendingCpuTurns(state);
     return played;
@@ -1147,6 +1174,20 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
     if (actor && tryTurn(() => decideFreeAgencyTurn(state, actor, { pass: true }))) {
       played.push(actor.teamCode);
       tookTurn(actor.teamCode, "passed on their free-agency turn");
+    }
+    return played;
+  }
+  // an absent GM's staff makes their one move (or passes): a re-signing window passed in silence would cost players
+  if (contractEventKindOf(state.stage) && state.contractEvent && !state.contractEvent.complete) {
+    const on = contractOnTheClock(state);
+    const actor = on ? actorFor(on) : null;
+    if (actor) {
+      const move = staffContractMove(state, actor.teamCode) ?? ({ kind: "pass" } as const);
+      if (tryTurn(() => decideContractTurn(state, actor, move))) {
+        played.push(actor.teamCode);
+        const name = move.kind === "pass" ? "" : (state.players[move.playerId]?.name ?? "a player");
+        tookTurn(actor.teamCode, move.kind === "pass" ? "passed on their contract turn" : `made a contract move (${move.kind}: ${name})`);
+      }
     }
     return played;
   }
