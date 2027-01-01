@@ -24,6 +24,8 @@ beforeEach(() => {
 
 const target = () => {
   const p = Object.values(state.players).find((x) => x.nfl_team === alice.teamCode && !x.retired && !x.free_agent && x.contract)!;
+  // outside the contract window an extension is only open to end a holdout
+  p.holdout = alice.teamCode;
   return p;
 };
 

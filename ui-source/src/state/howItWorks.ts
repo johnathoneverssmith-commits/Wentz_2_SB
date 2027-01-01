@@ -6,7 +6,7 @@ import { DRAFT_ROUNDS } from "./draftPicks.ts";
 import { FIRE_BELOW } from "./hotSeat.ts";
 import { FORTUNE } from "./fortune.ts";
 import { TILT_LIMITS } from "./randomEvents.ts";
-import { FA_ROUNDS_MAX } from "./rules.ts";
+import { CONTRACT_MOVE_LIMIT, FA_ROUNDS_MAX, RESIGN_ROUNDS } from "./rules.ts";
 import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 
 /**
@@ -124,6 +124,39 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "Your league sets how many of the rounds you take your own turn in (the setting \"Free agency rounds by hand\"). After them your staff takes your turns. Skip Free Agency passes every turn of this market only; it switches itself off when the next market opens.",
           "Cap space, roster size and positional minimums are allowed to break during the market and are enforced when you check in at the summary. A gap that opens by itself (a contract running out, a retirement, a trade) is filled by your staff on request; you cannot open one by releasing a player, and the staff never sign back someone you released this season.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "contracts",
+    title: "Contracts and re-signing",
+    summary: "Two turn-based windows that open every off-season, before the rookie draft and free agency.",
+    sections: [
+      {
+        heading: "The order of the off-season",
+        body: [
+          "After the retirements come contract adjustments, then re-signing, then the rookie draft, then free agency. A player whose deal ran out at the end of the season is out of contract, but nobody else can bid for him until the re-signing window is over.",
+        ],
+      },
+      {
+        heading: "Contract adjustments",
+        body: [
+          `Each team may make up to ${CONTRACT_MOVE_LIMIT} moves: a restructure, an extension or a release each count as one. One move or pass per turn, worst record first. You can finish early, or hand the rest of the window to your staff. Your staff (and the CPU teams) only move what it takes to fit the expiring players worth keeping and to get under the cap: an overpriced backup is released first, then the biggest deals are restructured where later years can carry the money.`,
+          "Outside this window, extensions are only offered to end a holdout, and releases and restructures only when you have to get legal: at a free-agency summary, or whenever you are over the cap or the roster limit. The franchise tag, the fifth-year option and the practice squad are unchanged.",
+        ],
+      },
+      {
+        heading: "Re-signing",
+        body: [
+          `Up to ${RESIGN_ROUNDS} rounds, one of your own expiring players or a pass per turn, worst record first. He accepts a fair offer: at least 96% of the salary he asks for, for one to five years. It has to fit under this year's cap and the roster limit. Whoever you don't sign is a free agent once free agency opens.`,
+          "CPU teams use this heavily: stars, starters and young depth they want are kept when the cap allows, with a back-loaded deal for a good young player who only fits that way. A CPU team also still extends its core as the season ends.",
+        ],
+      },
+      {
+        heading: "By hand or by staff",
+        body: [
+          "Your league sets how many rounds you take yourself in each window (\"Contract rounds by hand\" and \"Re-signing rounds by hand\"); after them your staff takes your turns. Online, a turn left too long is taken by your staff.",
         ],
       },
     ],
@@ -553,7 +586,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {heading:"Start a franchise",body:["A solo dynasty is saved in this browser; its rivals run on this device. An online league has accounts, real GM seats and a shared server. Choose the mode before creating your league.","Setup leads into the fantasy player draft if enabled, then the coaching draft; in the coaching draft you can delegate your remaining picks to your staff, which fills only your open jobs, in order, the way computer-run teams do. Without a fantasy draft you keep the starting player rosters and begin with coaches. Fantasy rosters proceed from coaching to camp; other rosters go through free agency first."]},
       {heading:"Review, decide, commit",body:["The phase guide names your current personal step and the next decision. Browsing rosters, finances or history does not advance the league; use the return link to get back.","Draft picks and submitted bids commit when accepted by the game. A readiness check-in tells the league you are done with a stage. Online, you wait for the other GMs; you may take the check-in back while the stage is still open. The turn clock can let staff act during a draft, market or deadline; checkpoint readiness has no automatic turn clock."]},
       {heading:"Play and continue",body:["Set camp focuses and review their results before finalizing your depth chart. Follow preseason and regular-season results, with a trading and free-agency checkpoint at the league’s deadline. Completed games have results, recaps and play-by-play; opening them never plays a second game.","Online results are revealed at your own pace. Other GMs can be ahead without changing your view; wait for your own revealed scores before judging standings. Online, the 18-week regular season is played in four blocks (weeks 1\u20134, 5\u20139, 10\u201313 and 14\u201318); the trade deadline and every event checkpoint stay at the week-9 mark. Through the season (preseason, regular season, playoffs) only the commissioner has an advance button: the GMs tell them out loud they are ready, and their one press plays the next block or round at once, without waiting on anyone else\u2019s check-in. The game supports different league sizes, so use the dates and rounds shown for your league."]},
-      {heading:"Another season",body:["After the playoffs, review awards, history, job security and retirements. Scout the new rookie class, draft and sign your selections, use annual free agency and training camp, then prepare the next preseason.","Keep using Continue and readiness inside this franchise. New solo dynasty creates a different league; it is not the way to begin the next season. Starting one keeps the dynasty you are leaving as a recovery copy in this browser (Restore previous dynasty brings it back; it covers one dynasty and clearing site data removes it), so download a backup for anything you want to keep for good. Reconnect to an online league instead of playing its disconnected copy."]},
+      {heading:"Another season",body:["After the playoffs, review awards, history, job security and retirements. Then make your contract moves and re-sign your expiring players, scout the new rookie class, draft and sign your selections, use annual free agency and training camp, then prepare the next preseason.","Keep using Continue and readiness inside this franchise. New solo dynasty creates a different league; it is not the way to begin the next season. Starting one keeps the dynasty you are leaving as a recovery copy in this browser (Restore previous dynasty brings it back; it covers one dynasty and clearing site data removes it), so download a backup for anything you want to keep for good. Reconnect to an online league instead of playing its disconnected copy."]},
     ],
   },
   {
@@ -601,6 +634,8 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/free-agency": ["freeAgency", "unitGrades"],
   "/free-agency-board": ["freeAgency", "unitGrades"],
   "/free-agency-summary": ["freeAgency"],
+  "/contract-window": ["contracts"],
+  "/re-signing": ["contracts", "freeAgency"],
   "/trade": ["trades", "tradeValue", "unitGrades"],
   "/trade-deadline": ["trades", "tradeValue", "unitGrades"],
   "/trade-summary": ["trades", "tradeValue"],
@@ -609,7 +644,7 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/retirement": ["regression", "injuries"],
   "/rookie-draft-summary": ["drafts"],
   "/rookie-signings": ["drafts"],
-  "/roster": ["unitGrades", "injuries", "recovery"],
+  "/roster": ["unitGrades", "injuries", "recovery", "contracts"],
   "/hub": ["gameSim", "playoffOdds", "injuries", "recovery", "strategyEffects"],
   "/game-plan": ["strategyEffects", "gameSim"],
   "/game-day": ["gameSim"],

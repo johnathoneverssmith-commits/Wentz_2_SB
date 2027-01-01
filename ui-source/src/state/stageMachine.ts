@@ -60,6 +60,8 @@ export const STAGE_HOME: Record<Stage, string> = {
   offseasonHotSeat: "/hot-seat",
   offseasonRetirement: "/retirement",
   offseasonDraftPrep: "/retirement", // the old preview stage: its screen is gone, its readiness gate lives on the retirement screen
+  offseasonContracts: "/contract-window",
+  offseasonResign: "/re-signing",
   offseasonDraft: "/draft",
   offseasonDraftSummary: "/rookie-draft-summary",
   offseasonSignings: "/rookie-signings",
@@ -92,7 +94,9 @@ export const STAGE_READY_LABEL: Record<Stage, string> = {
   endOfSeasonWin: "Ready to advance to the offseason",
   endOfSeasonConsolation: "Ready to advance to the offseason",
   offseasonHotSeat: "Continue to the offseason",
-  offseasonRetirement: "Ready to advance to the draft",
+  offseasonRetirement: "Ready to advance to contracts",
+  offseasonContracts: "Contract window in progress",
+  offseasonResign: "Re-signing in progress",
   offseasonDraftPrep: "Ready to advance to the Rookie Draft",
   offseasonDraft: "Ready to advance to signings",
   offseasonDraftSummary: "Continue to Rookie Signings",
@@ -128,6 +132,8 @@ export const STAGE_LABEL: Record<Stage, string> = {
   offseasonHotSeat: "Hot Seat",
   offseasonRetirement: "Retirement Review",
   offseasonDraftPrep: "Draft Preview",
+  offseasonContracts: "Contract Adjustments",
+  offseasonResign: "Re-signing",
   offseasonDraft: "Rookie Draft", // not "NFL": humans-only leagues have one too
   offseasonDraftSummary: "Rookie Draft Summary",
   offseasonSignings: "Rookie Signings",
@@ -288,6 +294,11 @@ export function resolveTransition(
     // `offseasonDraftPrep` showed every GM the same preview twice, with a
     // ready-up on each. The prep stage remains only for leagues already in it.
     case "offseasonRetirement":
+      return { stage: "offseasonContracts", week: 0 };
+    // contracts first, then the players whose deals ran out, then the draft and free agency
+    case "offseasonContracts":
+      return { stage: "offseasonResign", week: 0 };
+    case "offseasonResign":
       return { stage: "offseasonDraft", week: 0 };
     case "offseasonDraftPrep":
       return { stage: "offseasonDraft", week: 0 };
@@ -347,6 +358,8 @@ const PREPARING_STAGES: ReadonlySet<Stage> = new Set<Stage>([
   "offseasonHotSeat",
   "offseasonRetirement",
   "offseasonDraftPrep",
+  "offseasonContracts",
+  "offseasonResign",
   "offseasonDraft",
   "offseasonDraftSummary",
   "offseasonSignings",

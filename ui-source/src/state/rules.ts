@@ -126,6 +126,9 @@ export function turnEventOpen(state: LeagueState): boolean {
     case "freeAgency":
     case "midseasonFreeAgency":
       return !!state.freeAgencyEvent && !state.freeAgencyEvent.complete;
+    case "offseasonContracts":
+    case "offseasonResign":
+      return !!state.contractEvent && !state.contractEvent.complete;
     case "tradeDeadline":
       return !!state.tradeDeadline && !state.tradeDeadline.done;
     default:
@@ -928,6 +931,18 @@ export function humanDraftRounds(config: Pick<LeagueState["config"], "draftHuman
 /** The free-agency rounds a human GM takes their own turn in: a number, or `null` for every round. */
 export function humanFaRounds(config: Pick<LeagueState["config"], "faHumanRounds">): number | null {
   return config.faHumanRounds ?? null;
+}
+
+/** The contract window's most moves per team, and the re-signing window's most rounds. */
+export const CONTRACT_MOVE_LIMIT = 10;
+export const RESIGN_ROUNDS = 32;
+
+/** The rounds of the contract or re-signing window a human GM takes by hand: a number, or `null` for all of them. */
+export function humanContractRounds(
+  config: Pick<LeagueState["config"], "contractHumanRounds" | "resignHumanRounds">,
+  kind: "adjust" | "resign",
+): number | null {
+  return (kind === "adjust" ? config.contractHumanRounds : config.resignHumanRounds) ?? null;
 }
 
 export function draftThresholdMet(s: LeagueState): boolean {
@@ -2481,9 +2496,9 @@ export function cleanConfigPatch(
   const roundsOk = (v: unknown, max: number): v is number | null =>
     v === null || (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= max);
   for (const [k, v] of Object.entries(patch)) {
-    if (k === "draftHumanRounds" || k === "faHumanRounds") {
+    if (k === "draftHumanRounds" || k === "faHumanRounds" || k === "contractHumanRounds" || k === "resignHumanRounds") {
       if (s.stage !== "setup" && !offseason.has(s.stage)) return { ok: false, reason: "That can be changed at setup and at the start of each offseason." };
-      if (!roundsOk(v, k === "draftHumanRounds" ? DRAFT_ROUNDS : FA_ROUNDS_MAX)) return { ok: false, reason: `"${k}" can't be set to that.` };
+      if (!roundsOk(v, k === "draftHumanRounds" ? DRAFT_ROUNDS : k === "contractHumanRounds" ? CONTRACT_MOVE_LIMIT : k === "resignHumanRounds" ? RESIGN_ROUNDS : FA_ROUNDS_MAX)) return { ok: false, reason: `"${k}" can't be set to that.` };
       out[k] = v;
       continue;
     }

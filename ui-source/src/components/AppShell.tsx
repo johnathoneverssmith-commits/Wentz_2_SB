@@ -48,6 +48,7 @@ import type { SaveStatus } from "@/state/durableSave";
 import { teamFullName } from "@/data/teams";
 import { viewerWeek } from "@/state/reveal";
 import { onTheClock as faOnTheClock } from "@/state/freeAgencyEvent";
+import { contractOnTheClock } from "@/state/contractEvents";
 import { coachingOnTheClock } from "@/state/coachingDraft";
 import { onTheClock as deadlineOnTheClock, pendingFor } from "@/state/tradeDeadline";
 
@@ -268,6 +269,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     if (s.stage === "freeAgency" || s.stage === "midseasonFreeAgency") return faOnTheClock(s) === me;
     if (s.stage === "coachingDraft") return coachingOnTheClock(s) === me;
+    if (s.stage === "offseasonContracts" || s.stage === "offseasonResign") return contractOnTheClock(s) === me;
     if (s.stage === "tradeDeadline") return pendingFor(s, me) != null;
     return false;
   });
@@ -278,6 +280,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     if (s.stage === "freeAgency" || s.stage === "midseasonFreeAgency") return faOnTheClock(s);
     if (s.stage === "coachingDraft") return coachingOnTheClock(s);
+    if (s.stage === "offseasonContracts" || s.stage === "offseasonResign") return contractOnTheClock(s) ?? null;
     if (s.stage === "tradeDeadline" && s.tradeDeadline) {
       const a = s.tradeDeadline.active;
       return a ? (a.awaiting === "recipient" ? a.toTeam : a.fromTeam) : deadlineOnTheClock(s);

@@ -77,6 +77,8 @@ export async function createOnlineLeague(
     // and of free agency by hand unless the commissioner says otherwise
     draftHumanRounds: 3,
     faHumanRounds: 3,
+    contractHumanRounds: 3,
+    resignHumanRounds: 3,
     ...clean.patch,
     ...(deadline(gameDayDeadlineHours) ? { gameDayDeadlineHours: deadline(gameDayDeadlineHours)! } : {}),
     ...(deadline(offseasonStageDeadlineHours)

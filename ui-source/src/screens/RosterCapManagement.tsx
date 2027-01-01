@@ -50,6 +50,7 @@ import {
   practiceSquadEligible,
 } from "@/state/practiceSquad";
 import { marketScale, minSalaryM } from "@/state/capEconomy";
+import { checkOutOfWindowMove } from "@/state/contractEvents";
 import { capUsed as contractsUsed, checkDemotion, checkRelease, positionalMinimums, releasePenalty } from "@/state/reconciliation";
 import { leagueStarterOverall } from "@/state/leagueStarters";
 import { unitReport, type UnitRow } from "@/state/unitReport";
@@ -298,7 +299,10 @@ export function RosterCapManagement() {
   const greyReasons = (p: Player): string[] => {
     const out: string[] = [];
     const lock = `the depth chart is locked until ${lockedUntil(s)}`;
-    const r = previewRestructure(p, s.season, minSalaryM(s));
+    const extend = checkOutOfWindowMove(s, code, p, "extend");
+    if (!extend.ok) out.push(`Extend: ${extend.reason}`);
+    const window_ = checkOutOfWindowMove(s, code, p, "restructure");
+    const r = window_.ok ? previewRestructure(p, s.season, minSalaryM(s)) : window_;
     if (!r.ok) out.push(`Restructure: ${r.reason}`);
     if (p.contract?.years_remaining === 1) {
       const tag = previewFranchiseTag(s, p);
@@ -317,7 +321,8 @@ export function RosterCapManagement() {
     }
     if (depthLocked) out.push(`Release and lineup moves: ${lock}.`);
     else {
-      const rel = checkRelease(s, code, p.id);
+      const outside = checkOutOfWindowMove(s, code, p, "release");
+      const rel = outside.ok ? checkRelease(s, code, p.id) : outside;
       if (!rel.ok) out.push(`Release: ${rel.reason}`);
     }
     return out;
@@ -325,7 +330,15 @@ export function RosterCapManagement() {
 
   const playerActions = (p: Player) => (
     <div className="gd-actions">
-      <button type="button" className="gd-btn gd-go" onClick={() => setExtending(p)}>Extend contract</button>
+      <button
+        type="button"
+        className="gd-btn gd-go"
+        onClick={() => setExtending(p)}
+        disabled={!checkOutOfWindowMove(s, code, p, "extend").ok}
+        title={checkOutOfWindowMove(s, code, p, "extend").reason}
+      >
+        Extend contract
+      </button>
       <p className="gd-actions-label">Lineup</p>
       <div className="gd-two">
         <button
@@ -371,8 +384,8 @@ export function RosterCapManagement() {
               });
             });
           }}
-          disabled={restructuring === p.id || !previewRestructure(p, s.season, minSalaryM(s)).ok}
-          title={previewRestructure(p, s.season, minSalaryM(s)).reason ?? "Convert salary to bonus: cheaper now, dearer later"}
+          disabled={restructuring === p.id || !checkOutOfWindowMove(s, code, p, "restructure").ok || !previewRestructure(p, s.season, minSalaryM(s)).ok}
+          title={checkOutOfWindowMove(s, code, p, "restructure").reason ?? previewRestructure(p, s.season, minSalaryM(s)).reason ?? "Convert salary to bonus: cheaper now, dearer later"}
         >
           Restructure
         </button>
@@ -463,8 +476,8 @@ export function RosterCapManagement() {
           className="gd-btn gd-cut btn-danger"
           onClick={() => setConfirming(p.id)}
           // the server won't release anyone mid-block either (`refuseDuringBlock`)
-          disabled={depthLocked || !checkRelease(s, code, p.id).ok}
-          title={depthLocked ? `Releases are locked until ${lockedUntil(s)}.` : checkRelease(s, code, p.id).reason}
+          disabled={depthLocked || !checkRelease(s, code, p.id).ok || !checkOutOfWindowMove(s, code, p, "release").ok}
+          title={depthLocked ? `Releases are locked until ${lockedUntil(s)}.` : (checkOutOfWindowMove(s, code, p, "release").reason ?? checkRelease(s, code, p.id).reason)}
         >
           Release
         </button>
@@ -683,7 +696,7 @@ export function RosterCapManagement() {
           <div className="notice gd-notice" role="status">
             <strong>Lineup moves and releases are locked until {lockedUntil(s)}.</strong> The league has
             already played this stretch of games with the roster you have now; you are only watching
-            the results. You can still extend and restructure contracts.
+            the results. Contract moves are made in the off-season contract window.
           </div>
         )}
         {inversions.map((inv) => (

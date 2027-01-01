@@ -67,6 +67,8 @@ export const DEFAULT_CONFIG: LeagueConfig = {
   // solo plays every round of the annual draft and of free agency by hand; an online league picks its own (the lobby defaults to three of each)
   draftHumanRounds: null,
   faHumanRounds: null,
+  contractHumanRounds: null,
+  resignHumanRounds: null,
   gameDayDeadlineHours: 12,
   offseasonStageDeadlineHours: 24,
   difficulty: "standard",

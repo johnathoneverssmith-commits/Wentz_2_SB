@@ -137,6 +137,8 @@ describe("resolveTransition", () => {
   it("offseason order: retirement (with its draft preview step) → draft → summary → free agency", () => {
     const chain = [
       "offseasonRetirement",
+      "offseasonContracts",
+      "offseasonResign",
       "offseasonDraftPrep",
       "offseasonDraft",
       "offseasonDraftSummary",
@@ -144,8 +146,10 @@ describe("resolveTransition", () => {
     ] as const;
     const nexts = chain.map((stage) => resolveTransition(base({ stage })).stage);
     expect(nexts).toEqual([
-      // retirement skips the old prep stage (the preview is its second step);
-      // a league already parked in prep still moves on to the draft
+      // retirement skips the old prep stage (the preview is its second step) and opens the contract window,
+      // then re-signing, then the draft; a league already parked in prep still moves on to the draft
+      "offseasonContracts",
+      "offseasonResign",
       "offseasonDraft",
       "offseasonDraft",
       // Change 13: the rookie draft ends at a summary, and rookie signings

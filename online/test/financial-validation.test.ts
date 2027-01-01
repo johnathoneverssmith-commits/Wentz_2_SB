@@ -105,7 +105,12 @@ describe("contract moves", () => {
     alice = actorFor(code);
     state.gms[0]!.teamCode = code;
   });
-  const mine = () => Object.values(state.players).find((x) => x.nfl_team === alice.teamCode && !x.retired && !x.free_agent && x.contract)!;
+  // outside the contract window an extension is only open to end a holdout, so this player is holding out
+  const mine = () => {
+    const p = Object.values(state.players).find((x) => x.nfl_team === alice.teamCode && !x.retired && !x.free_agent && x.contract)!;
+    p.holdout = alice.teamCode;
+    return p;
+  };
 
   it("refuses a guarantee larger than the deal can hold, even when salary is tiny", () => {
     const p = mine();

@@ -96,7 +96,14 @@ describe("a guaranteed contract through trade, release and rollover, persisted",
 
     const ch = releaseCharge(traded.players[xId]!);
     expect(ch.now + sum(ch.later)).toBeCloseTo(24, 1);
-    await withLeague(leagueId, async ({ state }) => ({ result: decideRelease(state, actor("KC"), xId), state }));
+    // mid-season a release is open only to a team that has to get legal, so KC is over its cap for the cut
+    await withLeague(leagueId, async ({ state }) => {
+      const total = state.teams.KC!.cap.total;
+      state.teams.KC!.cap.total = 1;
+      const result = decideRelease(state, actor("KC"), xId);
+      state.teams.KC!.cap.total = total;
+      return { result, state };
+    });
     const released = await stored();
     expect(owed(released, "KC") - kcOwed0).toBeCloseTo(24, 1); // once
     expect(released.teams.KC!.cap.deadLater).toEqual(ch.later);

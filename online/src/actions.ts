@@ -51,6 +51,7 @@ import {
   decidePlaceBid,
   decideProposeTrade,
   decideRelease,
+  decideContractTurn,
   decideStaffFix,
   decideRespondToTrade,
   decideWithdrawTrade,
@@ -210,6 +211,9 @@ export const freeAgencyTurn = (
   expectedVersion?: string,
 ) => run(actor, undefined, (s) => decideFreeAgencyTurn(s, actor, move));
 
+export const contractTurn = (actor: Actor, move: Parameters<typeof decideContractTurn>[2]) =>
+  run(actor, undefined, (s) => decideContractTurn(s, actor, move));
+
 export const setSkipPreference = (
   actor: Actor,
   kind: "freeAgency" | "tradeDeadline",
@@ -273,7 +277,8 @@ export const staffFix = (actor: Actor) => run(actor, undefined, (s) => decideSta
 
 export const releasePlayers = (actor: Actor, playerIds: string[]) =>
   run(actor, undefined, (s) => ({
-    events: batchOf(playerIds).flatMap((id) => decideRelease(s, actor, id).events),
+    // the first cut decides whether releases are open now; the rest are part of the same move
+    events: batchOf(playerIds).flatMap((id, i) => decideRelease(s, actor, id, { inBatch: i > 0 }).events),
   }));
 
 export const setDepthOrders = (actor: Actor, orders: { position: Position; playerIds: string[] }[]) =>

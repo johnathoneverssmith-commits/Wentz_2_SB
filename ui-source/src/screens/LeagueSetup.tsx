@@ -1,3 +1,4 @@
+import { CONTRACT_ROUND_CHOICES, RESIGN_ROUND_CHOICES } from "@/components/OffseasonRounds";
 import { useSetupCreating } from "@/components/journey/SetupCreationNotice";
 import { ScoutingBrief } from "@/components/ScoutingBrief";
 import { UniversePicker } from "@/components/journey/UniversePicker";
@@ -406,6 +407,32 @@ export function LeagueSetup() {
             {["1", "2", "3", "4", "all"].map((v) => (
               <option key={v} value={v}>
                 {v === "all" ? "All 5" : v}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+        <SettingRow label="Contract rounds by hand" hint="How many rounds of each off-season's contract window (up to 10 moves a team) a human GM takes their own turn in. After them their staff does.">
+          <select
+            value={config.contractHumanRounds == null ? "all" : String(config.contractHumanRounds)}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ contractHumanRounds: e.target.value === "all" ? null : Number(e.target.value) })}
+          >
+            {CONTRACT_ROUND_CHOICES.map((v) => (
+              <option key={v} value={v}>
+                {v === "all" ? "All 10" : v}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+        <SettingRow label="Re-signing rounds by hand" hint="How many of re-signing's rounds (one expiring player each, up to 32) a human GM takes their own turn in. After them their staff does.">
+          <select
+            value={config.resignHumanRounds == null ? "all" : String(config.resignHumanRounds)}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ resignHumanRounds: e.target.value === "all" ? null : Number(e.target.value) })}
+          >
+            {RESIGN_ROUND_CHOICES.map((v) => (
+              <option key={v} value={v}>
+                {v === "all" ? "All 32" : v}
               </option>
             ))}
           </select>

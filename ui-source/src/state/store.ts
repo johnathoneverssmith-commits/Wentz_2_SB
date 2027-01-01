@@ -129,6 +129,17 @@ import { archiveSeasonGames, withLeagueArchive } from "./gameHistory.ts";
 import { applyInjuries, clearInjuries, healOneWeek } from "./injuries.ts";
 import { rolloverRandomEvents, runCheckpointOnEntry } from "./randomEvents.ts";
 import {
+  beginContractEvent,
+  checkOutOfWindowMove,
+  contractEventKindOf,
+  contractTurnToken,
+  finishContractEvent,
+  leaveContractEvent,
+  runContractCpuTurns,
+  takeContractTurn,
+  type ContractTurnMove,
+} from "./contractEvents.ts";
+import {
   accrueSeasonStats,
   recomputeStandings,
   resetSeasonStats,
@@ -258,6 +269,8 @@ export interface StoreActions {
   setDepthOrder: (teamCode: string, position: Position, playerIds: string[]) => void;
 
   /** Convert base salary to prorated bonus: cheaper now, dearer later. */
+  /** A turn in the contract or re-signing window (`state/contractEvents.ts`), or leaving it. */
+  contractTurn: (move: (ContractTurnMove | { kind: "finish" | "delegate" }) & { turn?: string }) => ContractMoveResult;
   restructurePlayer: (playerId: string) => ContractMoveResult;
   /** Add years to a deal at a newly negotiated rate. */
   extendPlayer: (
@@ -276,7 +289,7 @@ export interface StoreActions {
   /** Cut a player from the roster. He goes straight onto the standing free
    *  agent market; his cap hit comes off the books and `releasePenalty`
    *  goes on as dead money (`applyRelease`). */
-  releasePlayer: (playerId: string) => void;
+  releasePlayer: (playerId: string, opts?: { inBatch?: boolean }) => void;
 
   proposeTrade: (toTeam: string, fromPlayerIds: string[], toPlayerIds: string[]) => string;
   /** Answer an offer the league made you. */
@@ -591,7 +604,8 @@ function settleTurnEvents(s: LeagueState): void {
     const marketDone = (from === "freeAgency" || from === "midseasonFreeAgency") && !!s.freeAgencyEvent?.complete;
     const deadlineDone = from === "tradeDeadline" && !!s.tradeDeadline?.done;
     const coachingDone = from === "coachingHiring" && !!s.coachingMarket?.hiring?.complete;
-    if (!marketDone && !deadlineDone && !coachingDone) return;
+    const contractsDone = !!contractEventKindOf(from) && !!s.contractEvent?.complete;
+    if (!marketDone && !deadlineDone && !coachingDone && !contractsDone) return;
     const t = resolveTransition(s, {});
     applyStageEntry(s, from, t.stage);
     s.stage = t.stage;
@@ -623,8 +637,9 @@ function humanTeamsOf(s: LeagueState): Set<string> {
  * which door the league came through.
  */
 function applyStageEntry(s: LeagueState, from: string, to: string): void {
-  // (runs before `s.stage` changes) a draft leaves with its board full
+  // (runs before `s.stage` changes) a draft leaves with its board full, and a contract window with every turn played
   finishDraftBoard(s);
+  finishContractEvent(s);
   // random events: a checkpoint is rolled once, as its stage opens and before the games it
   // affects are played; stored, so entering the stage again reads the same events back
   runCheckpointOnEntry(s, from, to);
@@ -732,8 +747,16 @@ function applyStageEntry(s: LeagueState, from: string, to: string): void {
   }
 
   // leaving retirement review → actually retire the players it showed
-  if (from === "offseasonRetirement" && (to === "offseasonDraftPrep" || to === "offseasonDraft")) {
+  if (from === "offseasonRetirement" && (to === "offseasonDraftPrep" || to === "offseasonContracts" || to === "offseasonDraft")) {
     commitRetirements(s);
+  }
+
+  // the contract window, then re-signing: CPU teams ahead of the first human take their turns straight away
+  const contractKind = contractEventKindOf(to);
+  if (contractKind && from !== to) {
+    beginContractEvent(s, contractKind);
+    // the destination, not `s.stage`: the callers set the stage only after this returns
+    runContractCpuTurns(s, humanTeamsOf(s));
   }
 
   // the catch-up mechanic's offer, generated once per eligible human GM the
@@ -1729,11 +1752,34 @@ export const useStore = create<Store>()(
           recomputeTeamRatings(s);
         }),
 
+      contractTurn: (move) => {
+        let result: ContractMoveResult = { ok: false, reason: "You don't have a team." };
+        set((s) => {
+          const mine = s.gms.find((g) => g.id === s.viewerGmId)?.teamCode;
+          if (!mine) return;
+          if (move.turn !== undefined && move.turn !== contractTurnToken(s)) {
+            result = { ok: false, reason: "That was for an earlier turn." };
+            return;
+          }
+          result =
+            move.kind === "finish" || move.kind === "delegate"
+              ? leaveContractEvent(s, mine, move.kind)
+              : takeContractTurn(s, mine, move as ContractTurnMove);
+          if (!result.ok) return;
+          runContractCpuTurns(s, humanTeamsOf(s));
+          recomputeTeamRatings(s);
+          settleTurnEvents(s);
+        });
+        return result;
+      },
+
       restructurePlayer: (playerId) => {
         let result: ContractMoveResult = { ok: false, reason: "Unknown player." };
         set((s) => {
           const p = s.players[playerId];
           if (!p || p.free_agent || p.retired) return;
+          result = checkOutOfWindowMove(s, p.nfl_team, p, "restructure");
+          if (!result.ok) return;
           result = restructureContract(p, s.season, minSalaryM(s));
           if (result.ok) recomputeTeamRatings(s);
         });
@@ -1745,6 +1791,8 @@ export const useStore = create<Store>()(
         set((s) => {
           const p = s.players[playerId];
           if (!p || p.free_agent || p.retired) return;
+          result = checkOutOfWindowMove(s, p.nfl_team.replace("PS:", ""), p, "extend");
+          if (!result.ok) return;
           result = extendContract(s, p, offer);
           if (result.ok) recomputeTeamRatings(s);
         });
@@ -1798,11 +1846,13 @@ export const useStore = create<Store>()(
         return result;
       },
 
-      releasePlayer: (playerId) =>
+      releasePlayer: (playerId, opts) =>
         set((s) => {
           const p = s.players[playerId];
           if (!p || p.free_agent || p.retired) return;
           if (!checkRelease(s, p.nfl_team, playerId).ok) return;
+          // a batch is allowed or refused as a whole, by the caller: its first cuts may be what makes the team legal
+          if (!opts?.inBatch && !checkOutOfWindowMove(s, p.nfl_team, p, "release").ok) return;
           applyRelease(s, p.nfl_team, playerId);
           recomputeTeamRatings(s);
         }),

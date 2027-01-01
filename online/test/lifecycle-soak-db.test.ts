@@ -124,6 +124,7 @@ describe.runIf(!!format)("several seasons in Postgres, every request sent twice"
           case "step": return actions.stepForward(a, m.step);
           case "rookie": return actions.settleRookie(a, m.id, m.released);
           case "contract": return actions.contractMove(a, m.id, m.move, seen);
+          case "window": return actions.contractTurn(a, m.move);
           case "release": return actions.releasePlayer(a, m.id);
           case "staffFix": return actions.staffFix(a);
           case "job": return actions.chooseJob(a, m.team);

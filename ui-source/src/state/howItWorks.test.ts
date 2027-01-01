@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { HOW_BY_ROUTE, HOW_IT_WORKS, topicsFor } from "./howItWorks.ts";
 import { DRAFT_ROUNDS } from "./draftPicks.ts";
-import { FA_ROUNDS_MAX } from "./rules.ts";
+import { CONTRACT_MOVE_LIMIT, FA_ROUNDS_MAX, RESIGN_ROUNDS } from "./rules.ts";
 import { MODELED } from "./teamProduction.ts";
 import { FIRE_BELOW, seasonDelta } from "./hotSeat.ts";
 import { DEFAULT_PLAN, rookieDevelopment } from "./gamePlan.ts";
@@ -18,7 +18,7 @@ import type { SeasonOutcome } from "@/domain";
  * pinned: every topic the app promises exists with text, every screen's topics
  * resolve, and the figures that are constants are the ones the text states.
  */
-const ALL = ["fortuneShop", "journey","drafts", "freeAgency", "trades", "tradeValue", "development", "regression", "injuries", "recovery", "gameSim", "strategyEffects", "awards", "unitGrades", "playoffOdds", "gmFiring", "randomEvents", "coachingEffects", "betting", "fantasyFootball"];
+const ALL = ["fortuneShop", "journey","drafts", "freeAgency", "contracts", "trades", "tradeValue", "development", "regression", "injuries", "recovery", "gameSim", "strategyEffects", "awards", "unitGrades", "playoffOdds", "gmFiring", "randomEvents", "coachingEffects", "betting", "fantasyFootball"];
 
 describe("how it works", () => {
   it("covers every system the app explains", () => {
@@ -43,6 +43,8 @@ describe("how it works", () => {
     const text = (id: string) => JSON.stringify(HOW_IT_WORKS.find((t) => t.id === id));
     expect(text("drafts")).toContain(`${DRAFT_ROUNDS} rounds`);
     expect(text("freeAgency")).toContain(`${FA_ROUNDS_MAX} rounds`);
+    expect(text("contracts")).toContain(`up to ${CONTRACT_MOVE_LIMIT} moves`);
+    expect(text("contracts")).toContain(`Up to ${RESIGN_ROUNDS} rounds`);
     expect(text("gmFiring")).toContain(`below ${FIRE_BELOW} is fired`);
   });
   it("labels the modelled matchup figures, and the text matches the tags", () => {

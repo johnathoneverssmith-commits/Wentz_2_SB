@@ -15,6 +15,7 @@
  * nothing to configure; `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (base64url,
  * raw) override it if set.
  */
+import { contractOnTheClock } from "@/state/contractEvents.ts";
 import { createECDH, createHmac, createCipheriv, createPrivateKey, randomBytes, sign } from "node:crypto";
 import type pg from "pg";
 
@@ -193,6 +194,9 @@ export function attentionOf(s: LeagueState): Attention {
     if (t) turn.add(t);
   } else if (s.stage === "freeAgency" || s.stage === "midseasonFreeAgency") {
     const t = faOnTheClock(s);
+    if (t) turn.add(t);
+  } else if (s.stage === "offseasonContracts" || s.stage === "offseasonResign") {
+    const t = contractOnTheClock(s);
     if (t) turn.add(t);
   } else if (s.stage === "coachingDraft") {
     const t = coachingOnTheClock(s);

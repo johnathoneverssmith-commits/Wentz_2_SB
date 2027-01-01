@@ -1,3 +1,4 @@
+import { CONTRACT_ROUND_CHOICES, RESIGN_ROUND_CHOICES } from "@/components/OffseasonRounds";
 import { ManualPicksInput } from "@/components/ManualPicksInput";
 import { ReadmitRemoved } from "../components/ReadmitRemoved";
 import { CopyButton, inviteLink } from "@/components/CopyButton";
@@ -944,6 +945,8 @@ function CreateLeague({
   const [simAfter, setSimAfter] = useState<string>("5");
   const [draftRounds, setDraftRounds] = useState<string>("3");
   const [faRounds, setFaRounds] = useState<string>("3");
+  const [contractRounds, setContractRounds] = useState<string>("3");
+  const [resignRounds, setResignRounds] = useState<string>("3");
   const [difficulty, setDifficulty] = useState<Difficulty>("standard");
   const [talentImpact, setTalentImpact] = useState<TalentImpact>("amplified");
   const [eventFrequency, setEventFrequency] = useState<EventFrequency>("medium");
@@ -991,6 +994,8 @@ function CreateLeague({
                 draftSimulateAfterPicks: Number(simAfter),
                 draftHumanRounds: draftRounds === "all" ? null : Number(draftRounds),
                 faHumanRounds: faRounds === "all" ? null : Number(faRounds),
+                contractHumanRounds: contractRounds === "all" ? null : Number(contractRounds),
+                resignHumanRounds: resignRounds === "all" ? null : Number(resignRounds),
                 difficulty,
                 talentImpact,
                 eventFrequency,
@@ -1119,6 +1124,25 @@ function CreateLeague({
                 {["1", "2", "3", "4", "all"].map((v) => (
                   <option key={v} value={v}>
                     {v === "all" ? "All 5" : v}
+                  </option>
+                ))}
+              </select>
+            </OnlineSetting>
+
+            <OnlineSetting label="Contract rounds by hand" hint="How many rounds of each off-season's contract window (up to 10 moves a team) a human GM takes their own turn in. After them their staff does.">
+              <select value={contractRounds} onChange={(e) => setContractRounds(e.target.value)}>
+                {CONTRACT_ROUND_CHOICES.map((v) => (
+                  <option key={v} value={v}>
+                    {v === "all" ? "All 10" : v}
+                  </option>
+                ))}
+              </select>
+            </OnlineSetting>
+            <OnlineSetting label="Re-signing rounds by hand" hint="How many re-signing rounds (one expiring player each, up to 32) a human GM takes their own turn in. After them their staff does.">
+              <select value={resignRounds} onChange={(e) => setResignRounds(e.target.value)}>
+                {RESIGN_ROUND_CHOICES.map((v) => (
+                  <option key={v} value={v}>
+                    {v === "all" ? "All 32" : v}
                   </option>
                 ))}
               </select>
