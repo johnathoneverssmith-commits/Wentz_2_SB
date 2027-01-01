@@ -351,7 +351,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Win probability",
         body: [
-          "The win chance on the hub and the matchup screen is the standard game plan against the other team's, from the gap in team overall, measured by simulating thousands of games. Home field is included. It is labelled \"with default game strategy\" because the plan you set can move it; in the preseason the Game Plan screen's lab measures exactly how much.",
+          "In the preseason the hub's win chance is the matchup lab's: the game engine plays your next game many times with your saved plan and the real rosters. Home field is included. At other times the hub and the matchup screen show a rougher estimate from the gap in team overall, for the standard game plan; it can differ a lot from how the game is really weighted.",
         ],
       },
     ],

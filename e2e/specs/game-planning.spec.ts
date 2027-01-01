@@ -27,6 +27,9 @@ for (const width of [1440, 390])
             const panel = page.getByRole('region', { name: 'Command center game plan' });
             await expect(panel).toBeVisible();
             await expect(panel.getByText('50%', { exact: true }).first()).toBeVisible();
+            // the banner and the matchup bar quote the lab's own measurement
+            await expect(page.locator('main')).toContainText('50% to win, on the standard plan');
+            await expect(page.getByRole('img', { name: /^\w+ 50%, \w+ 50%$/ })).toBeAttached();
             await panel.getByRole('slider', { name: 'Offensive pass bias' }).fill('12');
             await panel.getByRole('slider', { name: 'Offensive pass bias' }).focus();
             await page.keyboard.press('ArrowLeft');

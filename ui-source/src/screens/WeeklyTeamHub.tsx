@@ -54,6 +54,7 @@ import {
   weekGame,
 } from "@/state/selectors";
 import { winProbability } from "@/sim/win-probability";
+import type { LabReading } from "@/components/gamePlanning/PlanProjection";
 import { count, millions, ordinal, posLabel } from "@/util/format";
 
 // Was `0.5 + 0.02 * gap + a 4% home edge`, which was a guess in both terms.
@@ -82,6 +83,8 @@ export function WeeklyTeamHub() {
     [s.players, s.teams, s.depthChart],
   );
   const { waiting, reachFinal } = useFinalReached(s);
+  // the matchup lab's own measurement, handed up so the hub quotes the same number
+  const [measured, setMeasured] = useState<LabReading>({ pending: true });
   // "Show the results now" goes away when pressed: focus moves to the next action, not back to the top of the page
   const asked = useRef(false);
   const viewResults = useRef<HTMLButtonElement>(null);
@@ -240,7 +243,11 @@ export function WeeklyTeamHub() {
   const seenGames = online ? visibleGames(s, s.viewerGmId) : s.games;
   const produced = productionRanks(s, seenGames);
   const prod = teamProduction(seenGames, Object.keys(s.teams));
-  const winProb = opp ? favWinProb(team.ratings, opp.ratings, iHost, talentScaleOf(s.config)) : 50;
+  // Preseason: the engine's figure from the matchup lab below. Otherwise, and
+  // if it can't measure one, the estimate from team overall.
+  const estimate = opp ? favWinProb(team.ratings, opp.ratings, iHost, talentScaleOf(s.config)) : 50;
+  const reading = measured.answer?.opponent === oppCode ? measured.answer?.withPlan : undefined;
+  const winProb = !isPreseason ? estimate : (reading ?? (measured.pending || measured.answer ? null : estimate));
 
   const played = oppCode
     ? seenGames.find((x) => x.played && x.phase === phase && x.week === headerWeek && (x.homeTeam === code || x.awayTeam === code))
@@ -276,7 +283,7 @@ export function WeeklyTeamHub() {
               `Final: ${meta.label} ${iHost ? played.homeScore : played.awayScore}, ${TEAMS_BY_CODE[oppCode]!.label} ${iHost ? played.awayScore : played.homeScore}`
             ) : (
               <>
-                <strong>{winProb}%</strong> to win, on the standard plan
+                {winProb === null ? "Measuring the matchup…" : <><strong>{winProb}%</strong> to win{ownPlan ? ", on your saved plan" : ", on the standard plan"}</>}
               </>
             )
           }
@@ -411,7 +418,7 @@ export function WeeklyTeamHub() {
           { label: "Coaching", value: staffOvr, rank: staffRank },
         ]}
         offers={s.trades.filter(t => t.status === "offered" && t.toTeam === code).length} />
-      <CommandCenterGamePlan />
+      <CommandCenterGamePlan onReading={setMeasured} />
       <FanReactions />
       <div className="gd-hub">
       <Tabs
@@ -486,6 +493,7 @@ export function WeeklyTeamHub() {
             me={{ code, record: record(team), site: iHost ? "home" : "away" }}
             them={{ code: oppCode, record: record(opp), site: iHost ? "away" : "home" }}
             winProb={winProb}
+            basis={isPreseason && ownPlan && reading !== undefined ? "with your saved game plan" : undefined}
             metrics={[
               { label: "Team overall", a: team.ratings.overall, b: opp.ratings.overall },
               // the same engine-weighted ranks as Unit ranks on the overview —

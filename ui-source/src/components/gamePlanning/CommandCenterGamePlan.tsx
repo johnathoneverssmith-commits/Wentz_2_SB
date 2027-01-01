@@ -9,12 +9,12 @@ import { lastLeagueId, isOnline, onOnlineChange, onlineSession } from '@/state/o
 import { previewOpponent } from '@/state/planPreview';
 import { revealedWeek } from '@/state/reveal';
 import { canManagePlan } from './model';
-import { PlanProjection } from './PlanProjection';
+import { PlanProjection, type LabReading } from './PlanProjection';
 import { useProjectionContext } from './useProjectionContext';
 import './game-planning.css';
 const connection = () => isOnline() ? `online:${onlineSession()?.leagueId}` : lastLeagueId() ? 'detached' : 'solo';
 const signed = (n: number) => n > 0 ? `+${n}` : `${n}`;
-export function CommandCenterGamePlan() {
+export function CommandCenterGamePlan({ onReading }: { onReading?: (r: LabReading) => void } = {}) {
     const s = useStore();
     const actions = useLeagueActions();
     const mode = useSyncExternalStore(onOnlineChange, connection, () => 'solo');
@@ -31,6 +31,10 @@ export function CommandCenterGamePlan() {
     const next = s.stage === 'preseason' && code ? previewOpponent(s, code, revealedWeek(s, s.viewerGmId, 'PRE')) : null;
     const validNext = !!next && next.opponent !== code && !!s.teams[next.opponent] && Number.isInteger(next.week) && next.week > 0
         && [code, next.opponent].every(team => Object.values(s.players).some(p => p.nfl_team === team && !p.retired && !p.free_agent));
+    const lab = s.stage === 'preseason' && validNext && allowed;
+    useEffect(() => {
+        if (!lab) onReading?.({ pending: false });
+    }, [lab, onReading]);
     if (!code)
         return null;
     const dirty = JSON.stringify(saved) !== JSON.stringify(plan);
@@ -69,7 +73,7 @@ export function CommandCenterGamePlan() {
    <div className="game-plan-actions"><button type="button" className="btn-primary" disabled={!allowed || !dirty || busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save game plan'}</button><button type="button" disabled={!dirty || busy} onClick={() => { setPlan(saved); setNote(''); }}>Discard changes</button></div>
    <p role="status">{note || (dirty ? 'Unsaved preview. Save to use this plan.' : 'Using your saved plan.')}</p>
   </div>
-  {s.stage === 'preseason' ? (validNext && allowed ? <PlanProjection enabled context={context} saved={saved} plan={plan}/> : <aside className="game-plan-projection"><h3>Preseason matchup lab</h3><p>{!allowed ? 'Connect as this team’s GM to preview its plan.' : 'No valid scheduled opponent is available to preview.'}</p></aside>) : <aside className="game-plan-projection"><h3>Prepare your next game</h3><p>The matchup lab is available during preseason. Saved changes apply only to future simulations; they cannot change results already produced.</p></aside>}
+  {s.stage === 'preseason' ? (validNext && allowed ? <PlanProjection enabled context={context} saved={saved} plan={plan} onReading={onReading}/> : <aside className="game-plan-projection"><h3>Preseason matchup lab</h3><p>{!allowed ? 'Connect as this team’s GM to preview its plan.' : 'No valid scheduled opponent is available to preview.'}</p></aside>) : <aside className="game-plan-projection"><h3>Prepare your next game</h3><p>The matchup lab is available during preseason. Saved changes apply only to future simulations; they cannot change results already produced.</p></aside>}
   </div>
  </MotionSurface></section>;
 }

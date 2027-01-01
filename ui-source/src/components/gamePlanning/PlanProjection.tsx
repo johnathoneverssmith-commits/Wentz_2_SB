@@ -1,13 +1,24 @@
+import { useEffect } from 'react';
 import { TEAMS_BY_CODE } from '@/data/teams';
+import type { PlanPreviewAnswer } from '@/state/planPreview';
 import type { GamePlan } from '@/state/gamePlan';
 import { usePlanComparison } from './usePlanComparison';
-export function PlanProjection({ enabled, context, saved, plan }: {
+/** What the lab has measured for the saved plan: the hub quotes it, so its figures cannot differ. */
+export type LabReading = { pending: boolean; answer?: PlanPreviewAnswer };
+export function PlanProjection({ enabled, context, saved, plan, onReading }: {
+    onReading?: ((r: LabReading) => void) | undefined;
     enabled: boolean;
     context: object;
     saved: GamePlan;
     plan: GamePlan;
 }) {
     const p = usePlanComparison(enabled, context, saved, plan);
+    const answer = p.value?.saved;
+    const none = !!p.error || p.value === null;
+    useEffect(() => {
+        if (answer) onReading?.({ pending: false, answer });
+        else if (none) onReading?.({ pending: false });
+    }, [answer, none, onReading]);
     if (!enabled)
         return null;
     return <aside className="game-plan-projection" aria-label="Preseason win projection" aria-busy={p.busy}>
