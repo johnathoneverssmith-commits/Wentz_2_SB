@@ -354,6 +354,8 @@ export function cpuToCpuOffer(
   salt: number,
   /** a person's staff shopping for them: same eyes, but it works the phones every time it is asked */
   asStaff = false,
+  /** players already put forward, when a staff is listing alternatives */
+  skip?: ReadonlySet<string>,
 ): { toTeam: string; fromAssets: TradeAsset[]; toAssets: TradeAsset[] } | null {
   const isCpu = (code: string) => s.teams[code]?.controlledBy.kind === "ai";
   const me = s.teams[buyer];
@@ -378,7 +380,7 @@ export function cpuToCpuOffer(
   const found: { p: Player; team: string; g: number }[] = [];
   for (const team of sellers) {
     for (const p of ROSTER_OF(s, team)) {
-      if (p.overall < 75 || p.injury_status) continue;
+      if (p.overall < 75 || p.injury_status || skip?.has(p.id)) continue;
       if (isCornerstone(p)) continue;
       // a veteran's last year is a rental, which a contender is right to want; years after his decline are a liability
       if (p.age >= p.decline_age_threshold && (p.contract?.years_remaining ?? 0) >= 2) continue;
@@ -406,7 +408,8 @@ export function cpuToCpuOffer(
       // the seller must take it on its own reading, and the buyer must not be paying much over the chart for him
       willing: (g) => judgeWith(ctx, buyer, team, g, get).acceptLikelihood >= TRADE_ACCEPT_THRESHOLD + OFFER_MARGIN,
       floor: 0,
-      ceiling: 1.3,
+      // a staff advising a person pays less over the chart than a CPU club chasing a player
+      ceiling: asStaff ? 1.15 : 1.3,
     });
     if (give && give.length > 0) return { toTeam: team, fromAssets: give, toAssets: get };
   }

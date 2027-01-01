@@ -99,6 +99,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "How a round works",
         body: [
+          "At the trade deadline your staff puts forward up to three offers, each from a different staff member with their reason and cap effect, or says plainly that no trade is recommended.",
           "Your staff's free agency recommendations come as up to three options with the reason for each. They never take you more than $5M over the cap limit, and any that would go over says so and by how much. The same limit applies to turns your staff takes for you.",
           `The market runs ${FA_ROUNDS_MAX} rounds. In each round every team gets one turn: make one offer (a salary and a length) or pass. The order is set from roster strength when the market opens, strongest roster first.`,
           "Nobody signs when the offer arrives. At the end of the round every player with an offer picks the best one for him at once, so waiting until late in a round costs nothing and bidding early doesn't lock a player up. Offers that didn't win stay live into the next round.",

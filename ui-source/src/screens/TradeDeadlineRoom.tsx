@@ -4,6 +4,7 @@ import { AssetNavigation, AssetSummary, type AssetStep } from "@/components/deci
 import { tradeUnitImpact } from "@/state/unitReport";
 import { SkipToggle } from "@/components/SkipToggle";
 import { useStaffPlan } from "@/components/StaffPlan";
+import { deadlineAdviser, deadlineOptions, noTradeReason } from "@/state/deadlineAdvice";
 import { CommissionerTakeTurn } from "@/components/CommissionerTakeTurn";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -22,6 +23,7 @@ import {
   leagueVoteBlock,
   onTheClock,
   pendingFor,
+  idsOfAssets,
   staffDeadlineMove,
   TRADE_DEADLINE_ROUNDS,
   type DeadlineOffer,
@@ -149,12 +151,44 @@ export function TradeDeadlineRoom() {
             className="btnlink"
             disabled={busy}
             onClick={() => {
-              const plan = staffDeadlineMove(useStore.getState(), code);
+              const st = useStore.getState();
+              const plan = staffDeadlineMove(st, code);
               if (!plan) return;
               const { summary, ...move } = plan;
+              const send = (m: unknown) => submit(m as Parameters<typeof actions.deadlineTurn>[0]);
+              if (move.kind === "accept" || move.kind === "deny") {
+                void staff
+                  .ask({
+                    title: move.kind === "accept" ? `${deadlineAdviser(st, code)} recommends this trade:` : `No trade recommended, says ${deadlineAdviser(st, code)}:`,
+                    lines: [summary.charAt(0).toUpperCase() + summary.slice(1)],
+                    yes: move.kind === "accept" ? "Accept" : "Turn it down",
+                  })
+                  .then((ok) => ok && send(move));
+                return;
+              }
+              const options = deadlineOptions(st, code);
+              if (options.length === 0) {
+                void staff
+                  .ask({ title: "Your staff: no trade recommended.", lines: [noTradeReason(st, code)], yes: "Sit this round out" })
+                  .then((ok) => ok && send({ kind: "skip" }));
+                return;
+              }
               void staff
-                .ask({ title: "Your staff would:", lines: [summary.charAt(0).toUpperCase() + summary.slice(1)], yes: "Go ahead" })
-                .then((ok) => ok && submit(move as Parameters<typeof actions.deadlineTurn>[0]));
+                .choose({
+                  title: "Your staff's trade ideas (pick one):",
+                  lines: [],
+                  options: options.map((o) => ({
+                    label: o.offer,
+                    detail: `${o.staff}: ${o.why}${o.over ? "" : ` ${o.cap}`}`,
+                    warning: o.over ? o.cap : undefined,
+                  })),
+                  note: "The other team still has to accept.",
+                  no: "No trade",
+                })
+                .then((i) => {
+                  const o = i === null ? undefined : options[i];
+                  if (o) send({ kind: "propose", toTeam: o.toTeam, give: idsOfAssets(o.give), get: idsOfAssets(o.get) });
+                });
             }}
           >
             Let my staff handle this turn
