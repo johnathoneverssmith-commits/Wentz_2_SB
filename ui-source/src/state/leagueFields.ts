@@ -10,7 +10,7 @@ const OPTIONAL: Record<OptionalKey, true> = {
   agingIntegralSeason: true, rosterFillPending: true, staffFill: true, rosterRepairs: true, draftTargets: true, scouting: true,
   offenseAdjust: true, accruedSeason: true, champions: true, records: true, careerRecords: true, allPro: true, teamSeasons: true,
   hallOfFame: true, awards: true, coachingChanges: true, randomEvents: true, coachingMarket: true, coachSourcePlayerIds: true,
-  retireeEvidence: true, hotSeat: true,
+  retireeEvidence: true, hotSeat: true, contractEvent: true,
 };
 
 /**
