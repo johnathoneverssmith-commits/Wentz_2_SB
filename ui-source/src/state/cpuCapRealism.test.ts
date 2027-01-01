@@ -485,10 +485,13 @@ describe("a CPU team's offers in the free-agency market", () => {
     expect(offerRoomFor(s, code), "4 committed, one of the held-back spots now filled by that offer").toBeCloseTo(none - 4 + 1, 5);
   });
 
-  it("leaves a person's staff and their cap rules alone: the market suspends the cap for a GM", () => {
+  it("holds a person's staff to $5M over the cap, without the CPU's cushion", () => {
     const { s, code } = market(47);
     s.gms.push({ id: "g", teamCode: code, isHuman: true } as never);
     s.teams[code]!.cap.total = capUsedOf(s, code);
+    const move = chooseFaMove(s, code);
+    if (move.kind === "offer") expect(move.salary).toBeLessThanOrEqual(5);
+    s.teams[code]!.cap.total = capUsedOf(s, code) + 60;
     expect(chooseFaMove(s, code).kind).toBe("offer");
   });
 

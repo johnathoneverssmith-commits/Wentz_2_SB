@@ -56,19 +56,21 @@
 const HOME_EDGE = 0.1611;
 
 /**
- * Per point of starting-lineup overall, by talent impact.
+ * Per point of team overall, by talent impact.
  *
- * Re-measured (analysis/30 with `--talent`, 15,872 games each) after the
- * synergy layer and the team-strength index made rosters far more decisive
- * than when the first curve was fitted: that curve's 0.147 said a
- * four-point favourite wins 64% when the engine plays it at 87%, and the
- * Amplified setting new leagues default to makes it 94%. Fit error is about
- * one point of probability at every setting.
+ * Measured on a fantasy-drafted league (the default): 64 matchups at each
+ * setting, 160 engine games each, home edge held at the figure above
+ * (B = 0.11, 0.12, 0.17; average error 5 to 7 points). Team overall is only a
+ * rough guide to who wins between drafted rosters: who is where matters more
+ * than the average, which is why the preseason hub asks the engine instead.
+ * The slopes measured earlier on the real rosters and weakened copies of them
+ * (0.48 to 0.85) were several times too steep here: they put an 85 against an
+ * 81 at 95%. Gaps measured ran to four points either way.
  */
 const B_BY_TALENT: readonly [number, number][] = [
-  [1, 0.4777],
-  [1.5, 0.6869],
-  [2, 0.8471],
+  [1, 0.11],
+  [1.5, 0.122],
+  [2, 0.166],
 ];
 
 function slopeFor(talent: number): number {
