@@ -99,7 +99,6 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "How a round works",
         body: [
-          "At the trade deadline your staff puts forward up to three offers, each from a different staff member with their reason and cap effect, or says plainly that no trade is recommended.",
           "Your staff's free agency recommendations come as up to three options with the reason for each. They never take you more than $5M over the cap limit, and any that would go over says so and by how much. The same limit applies to turns your staff takes for you.",
           `The market runs ${FA_ROUNDS_MAX} rounds. In each round every team gets one turn: make one offer (a salary and a length) or pass. The order is set from roster strength when the market opens, strongest roster first.`,
           "Nobody signs when the offer arrives. At the end of the round every player with an offer picks the best one for him at once, so waiting until late in a round costs nothing and bidding early doesn't lock a player up. Offers that didn't win stay live into the next round.",
@@ -180,6 +179,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "How a deal is judged",
         body: [
+          "At the trade deadline your staff puts forward up to three offers, each from a different staff member with their reason and cap effect, or says plainly that no trade is recommended.",
           "Every asset has a trade value (see Trade value). A package counts its best player in full and each one after him for 45% of the one before, so extra players barely move a deal and a pile of spares never buys a star. Draft picks add up.",
           "The CPU accepts when it gets at least what it gives on its own reading, with a little to spare, adjusted for how much it needs the position. The more a deal favors you, the less likely it says yes, and from fifty-fifty up the answer is yes: the same answer to the same offer on every screen, in single-player and online, for the deadline and for your staff.",
           "A team reads the chart through its window. A rebuilding team values picks and young players a little more and veterans past their decline a little less; a contender values this season's starters more and picks less; a team close to the cap wants more to take on salary. A bad contract can be worth less than nothing, so a team taking one on wants paying: it counts the whole gap between his pay and what his play is worth, or what it would cost to release him if that is less, so an overpaid veteran is not taken for nothing, though a sweetener of real value still gets it done. A team shedding one counts only half the relief. A hole in a team’s lineup makes a player who fills it worth more to it, but only a little more, a quarter of his price at most, so a kicker or a backup is never worth far more than the chart says.",
