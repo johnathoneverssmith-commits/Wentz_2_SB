@@ -290,7 +290,9 @@ export interface StoreActions {
   /** Cut a player from the roster. He goes straight onto the standing free
    *  agent market; his cap hit comes off the books and `releasePenalty`
    *  goes on as dead money (`applyRelease`). */
-  releasePlayer: (playerId: string, opts?: { inBatch?: boolean }) => void;
+  releasePlayer: (playerId: string) => void;
+  /** Several cuts as one move: each is judged on what the ones before it left, and one refusal refuses them all. */
+  releaseBatch: (playerIds: string[]) => { ok: boolean; reason?: string };
 
   proposeTrade: (toTeam: string, fromPlayerIds: string[], toPlayerIds: string[]) => string;
   /** Answer an offer the league made you. */
@@ -1847,16 +1849,37 @@ export const useStore = create<Store>()(
         return result;
       },
 
-      releasePlayer: (playerId, opts) =>
+      releasePlayer: (playerId) =>
         set((s) => {
           const p = s.players[playerId];
           if (!p || p.free_agent || p.retired) return;
           if (!checkRelease(s, p.nfl_team, playerId).ok) return;
-          // a batch is allowed or refused as a whole, by the caller: its first cuts may be what makes the team legal
-          if (!opts?.inBatch && !checkOutOfWindowMove(s, p.nfl_team, p, "release").ok) return;
+          if (!checkOutOfWindowMove(s, p.nfl_team, p, "release").ok) return;
           applyRelease(s, p.nfl_team, playerId);
           recomputeTeamRatings(s);
         }),
+
+      releaseBatch: (playerIds) => {
+        let refused: string | undefined;
+        try {
+          set((s) => {
+            for (const id of playerIds) {
+              const p = s.players[id];
+              if (!p || p.free_agent || p.retired) continue;
+              const check = checkRelease(s, p.nfl_team, id);
+              const gate = check.ok ? checkOutOfWindowMove(s, p.nfl_team, p, "release") : check;
+              // throwing discards the draft: none of the batch is made
+              if (!gate.ok) throw new Error((refused = gate.reason ?? "You can't release him."));
+              applyRelease(s, p.nfl_team, id);
+            }
+            recomputeTeamRatings(s);
+          });
+        } catch (e) {
+          if (refused === undefined) throw e;
+          return { ok: false, reason: refused };
+        }
+        return { ok: true };
+      },
 
       signRookie: (prospectId, teamCode) =>
         set((s) => {

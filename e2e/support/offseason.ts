@@ -19,6 +19,7 @@ export interface PlayerRow {
   age: number;
   storedId: string;
   holdout: string | null;
+  expiredFrom: string | null;
   position: string;
   yearsPro: number;
   contract: Contract | null;
@@ -89,7 +90,7 @@ export async function readLeague(page: Page): Promise<League> {
     const capScale = typeof s.capScale === "number" && s.capScale > 0 ? (s.capScale as number) : 1;
     const players: League["players"] = {};
     for (const [id, p] of Object.entries(s.players as Record<string, any>)) {
-      players[id] = { id, storedId: p.id, holdout: p.holdout ?? null, position: p.position, yearsPro: p.years_pro, contract: p.contract ?? null, draftInfo: p.draft_info ?? null, retiredSeason: p.retired_season ?? null, age: p.age, team: p.nfl_team ?? "", fa: Boolean(p.free_agent), retired: Boolean(p.retired), years: p.contract ? p.contract.years_remaining : -1, hit: p.contract?.cap_hit_by_year?.[0] ?? 0, hits: p.contract?.cap_hit_by_year?.length ?? 0, overall: p.overall, out: p.injury_status?.weeks_out_est?.[0] ?? 0 };
+      players[id] = { id, storedId: p.id, holdout: p.holdout ?? null, expiredFrom: p.expired_from ?? null, position: p.position, yearsPro: p.years_pro, contract: p.contract ?? null, draftInfo: p.draft_info ?? null, retiredSeason: p.retired_season ?? null, age: p.age, team: p.nfl_team ?? "", fa: Boolean(p.free_agent), retired: Boolean(p.retired), years: p.contract ? p.contract.years_remaining : -1, hit: p.contract?.cap_hit_by_year?.[0] ?? 0, hits: p.contract?.cap_hit_by_year?.length ?? 0, overall: p.overall, out: p.injury_status?.weeks_out_est?.[0] ?? 0 };
     }
     const games = s.games as Array<{ phase: string }>;
     const d = s.draft as null | { mode: string; pickOrder: string[]; currentPickIndex: number; results: Array<{ pickNumber: number; round: number; teamCode: string; selectedId: string | null; selectedName: string | null }> };
@@ -478,6 +479,11 @@ export function expectContractContinuity(before: League, after: League, window: 
       expect(p.contract!.team_id, id + ": re-signing team").toBe(p.team);
       expect(p.contract!.years_remaining, id + ": re-signing years").toBe(back.years);
       expect(Math.abs(p.contract!.total_value - back.salary * back.years), id + ": re-signing pays the agreed total").toBeLessThan(0.11);
+      const hits = p.contract!.cap_hit_by_year;
+      expect(hits.length, id + ": re-signing lists every year").toBe(back.years);
+      expect(Math.abs(hits.reduce((a, b) => a + b, 0) - back.salary * back.years), id + ": re-signing cap hits add up to the deal").toBeLessThan(0.11);
+      expect(p.contract!.guaranteed, id + ": re-signing guarantee is within the deal").toBeLessThanOrEqual(p.contract!.total_value + 0.05);
+      expect(was.expiredFrom, id + ": only the club he expired from may re-sign him").toBe(p.team);
       continue;
     }
     const recorded = after.signings.find(x => x.playerId === id && x.teamCode === p.team && !before.signings.some(old => JSON.stringify(old) === JSON.stringify(x)));

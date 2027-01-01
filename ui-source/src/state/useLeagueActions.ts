@@ -331,14 +331,7 @@ export function useLeagueActions(): LeagueActions {
           for (const id of prospectIds) store.signRookie(id, code);
           return { ok: true };
         },
-        releasePlayers: async (playerIds) => {
-          const st = useStore.getState();
-          const first = playerIds.map((id) => st.players[id]).find((p) => !!p);
-          const gate = first ? checkOutOfWindowMove(st, first.nfl_team, first, "release") : { ok: true as const };
-          if (!gate.ok) return gate;
-          for (const id of playerIds) store.releasePlayer(id, { inBatch: true });
-          return { ok: true };
-        },
+        releasePlayers: async (playerIds) => store.releaseBatch(playerIds),
         staffFix: async () => {
           const code = viewerTeamCode(store);
           if (!code) return { ok: false, reason: "No team selected." };

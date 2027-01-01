@@ -1012,7 +1012,7 @@ export function decideStaffFix(state: LeagueState, actor: Actor): Decision {
   };
 }
 
-export function decideRelease(state: LeagueState, actor: Actor, playerId: string, opts: { inBatch?: boolean } = {}): Decision {
+export function decideRelease(state: LeagueState, actor: Actor, playerId: string): Decision {
   refuseDuringBlock(state, "Releasing players");
   const p = state.players[playerId];
   if (!p) throw new ActionError("No such player.", 404);
@@ -1022,11 +1022,8 @@ export function decideRelease(state: LeagueState, actor: Actor, playerId: string
   // nothing
   const check = checkRelease(state, actor.teamCode, playerId);
   if (!check.ok) throw new ActionError(check.reason ?? "You can't release him.");
-  // a batch is allowed or refused by its first cut: those cuts may be what makes the team legal
-  if (!opts.inBatch) {
-    const gate = checkOutOfWindowMove(state, actor.teamCode, p, "release");
-    if (!gate.ok) throw new ActionError(gate.reason ?? "You can't release him now.");
-  }
+  const gate = checkOutOfWindowMove(state, actor.teamCode, p, "release");
+  if (!gate.ok) throw new ActionError(gate.reason ?? "You can't release him now.");
   // (a release that would open a positional hole is refused inside `checkRelease`, shared with single-player)
   // and whoever a GM does release is not one the staff will sign back for them this season
   recordDeparture(state, actor.teamCode, playerId);

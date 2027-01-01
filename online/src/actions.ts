@@ -277,8 +277,9 @@ export const staffFix = (actor: Actor) => run(actor, undefined, (s) => decideSta
 
 export const releasePlayers = (actor: Actor, playerIds: string[]) =>
   run(actor, undefined, (s) => ({
-    // the first cut decides whether releases are open now; the rest are part of the same move
-    events: batchOf(playerIds).flatMap((id, i) => decideRelease(s, actor, id, { inBatch: i > 0 }).events),
+    // every cut is judged on the roster the ones before it left, so a batch stops being allowed once the team is legal;
+    // one refusal refuses the whole batch (nothing is saved)
+    events: batchOf(playerIds).flatMap((id) => decideRelease(s, actor, id).events),
   }));
 
 export const setDepthOrders = (actor: Actor, orders: { position: Position; playerIds: string[] }[]) =>
