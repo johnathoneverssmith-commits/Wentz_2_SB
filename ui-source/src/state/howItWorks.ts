@@ -169,7 +169,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Quarterbacks and picks",
         body: [
-          "A franchise quarterback (his team's starter, 84 or better, not at the end of his career) costs far more than his rating alone says. Picks follow the old draft-value chart, round one worth roughly 2.8 times round two, scaled by where the pick is projected to land and discounted the further away its draft is.",
+          "A franchise quarterback (his team's starter, 84 or better, not at the end of his career) costs far more than his rating alone says. Picks follow the old draft-value chart, round one worth roughly 2.8 times round two, scaled by where the pick is projected to land and discounted the further away its draft is. The projection is the draft order if the season ended today, from the games you have watched (three or more): the first pick of a round is worth about two and a half times the last. For a later draft the projection counts less, halfway to average for the next one and three quarters for the one after. The trade screens show the projected pick number under each pick and each team's record under its name.",
           "This price is the market's, not the engine's: free-agent salaries use a separate position scale, so the two can disagree about who is underpriced.",
         ],
       },
@@ -238,7 +238,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What the report says",
         body: [
-          "Questionable is out about a week or less, doubtful about two, out is three or more. An injured starter doesn't play; the depth chart and the engine fill in behind him, and a position wiped out entirely is filled with a replacement-level player.",
+          "Questionable is out about a week or less, doubtful about two, out is three or more. A player listed as out doesn't play; the depth chart and the engine fill in behind him, and if everyone at a position is out the least hurt of them suits up. Questionable and doubtful players still play. The free-agency screens have an Injuries tab with your own injured players, how long each is out and who is healthy behind him.",
         ],
       },
     ],
@@ -368,7 +368,8 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What a grade is",
         body: [
-          "Each unit (quarterback, receivers, running back, tight end, offensive line, pass rush, interior line, linebackers, corners, safeties) is graded on its starters as the depth chart sets them: the average of its starters, pulled toward the weakest, ranked against every other team.",
+          "Each unit (quarterback, receivers, running back, tight end, offensive line, pass rush, interior line, linebackers, corners, safeties) is graded on the starters who would play today, as the depth chart sets them: the average of its starters, pulled toward the weakest, ranked against every other team.",
+          "A player listed as out, or holding out, is left out of every team's grades and his replacement graded in his place; the card shows him as injured with how long he is out. Your grades use the injury report as of the games you have watched. The offense and defense ranks on the hub read the same way; the draft grade and team ratings are of the healthy roster and ignore injuries.",
           "A weak starter drags a unit down more than his share, and complete units count for more than the average of their parts. Outside linebacker isn't a lineup slot in the engine and is left out. The top priorities are the units where an upgrade would add the most.",
           "You can open it from the draft, free agency, a trade and the deadline without leaving what you are doing.",
         ],
@@ -526,7 +527,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "In a game",
         body: [
           "The head coach, offensive coordinator and defensive coordinator each nudge a few decisions: game management and aggression (fourth downs, the clock), discipline (penalties), the offensive coordinator's pass lean and play-calling, and the defense's blitz tendency. A league-average staff changes nothing.",
-          "A coordinator who runs a specific scheme (a West Coast or power-run offense, a Cover 2 or man-press defense) also gets a small bonus for starters who suit it and a small penalty for starters who don't, measured against how well the average team suits that scheme. Pro-style and multiple are the scheme-agnostic defaults and ask nothing of the roster. A player's suit comes from his scheme tags; a player with none (a rookie, a signed free agent, anyone in a fictional-player league) is read from his ratings instead, so a roster nobody tagged is not marked down for it. Leagues created before this change keep the older reading, where an untagged starter counts as suiting nothing, until the league is moved over.",
+          "Scheme fit is a league setting chosen before the league starts, off by default (and off for leagues saved before it). While it is off no game counts it, CPU teams ignore it when hiring coaches and weighing offers, and the fit screens are hidden; everything else about coaching works the same. Turned on, a coordinator who runs a specific scheme (a West Coast or power-run offense, a Cover 2 or man-press defense) also gets a small bonus for starters who suit it and a small penalty for starters who don't, measured against how well the average team suits that scheme. Pro-style and multiple are the scheme-agnostic defaults and ask nothing of the roster. A player's suit comes from his scheme tags; a player with none (a rookie, a signed free agent, anyone in a fictional-player league) is read from his ratings instead, so a roster nobody tagged is not marked down for it. Leagues created before this change keep the older reading, where an untagged starter counts as suiting nothing, until the league is moved over.",
         ],
       },
       {

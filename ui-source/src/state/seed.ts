@@ -77,6 +77,8 @@ export const DEFAULT_CONFIG: LeagueConfig = {
   // new leagues read a player's scheme fit off his attributes; saves without
   // the field keep the legacy fit (see `schemeTags.ts`)
   schemeFit: "derived",
+  // too much to manage for most leagues: a league turns scheme fit on
+  useSchemeFit: false,
   // new leagues start from the shipped real NFL players ("legacy" is the stored value for that pool, kept so existing
   // saves and online leagues read unchanged); "fictional" is an explicit choice at creation (see `universe.ts`)
   playerPool: "legacy",

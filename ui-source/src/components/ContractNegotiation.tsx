@@ -1,3 +1,5 @@
+import { schemeFitOn } from "@/state/schemeTags";
+import { useStore } from "@/state/store";
 import { useMemo, useState } from "react";
 
 import type { ContractOffer, FreePriorities } from "@/domain";
@@ -51,13 +53,14 @@ function NegotiationFields({
   /** An extension has no signing bonus: the control was there and the number went nowhere. */
   noBonus?: boolean;
 }) {
+  const schemeFit = useStore((s) => schemeFitOn(s.config));
   return (
     <>
       <p className="subhead" style={{ marginTop: 0 }}>
         What they're prioritising
       </p>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
-        {priorities.ranked.map((p, i) => (
+        {priorities.ranked.filter((p) => schemeFit || p !== "scheme fit").map((p, i) => (
           <span key={p} className="prio-chip">
             {i + 1}. {p.charAt(0).toUpperCase() + p.slice(1)}
           </span>

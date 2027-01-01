@@ -84,6 +84,12 @@ export function applyInjuries(state: LeagueState, results: GameResult[], season:
   }
 }
 
+/** "out 3–5 weeks": how long, as the reports show it. */
+export function injuryDuration(inj: InjuryStatus): string {
+  const [lo, hi] = inj.weeks_out_est ?? [1, 1];
+  return lo === hi ? `${hi} week${hi === 1 ? "" : "s"}` : `${lo}–${hi} weeks`;
+}
+
 /**
  * A week goes by. Everyone hurt gets a week closer, and whoever has run out
  * of weeks is back.
@@ -137,6 +143,12 @@ export function availableRoster(roster: Player[], alsoOut?: ReadonlySet<string>)
   }
   return [...healthy, ...bySpot.values()];
 }
+
+/**
+ * Who a unit grade counts: the same fit men the engine would pick from. For display only, never to build a game's squad:
+ * that is `squadForGame` (random events), which is the only game-day caller of `availableRoster`.
+ */
+export const fitToGrade = (roster: Player[]): Player[] => availableRoster(roster);
 
 /**
  * Injured reserve.

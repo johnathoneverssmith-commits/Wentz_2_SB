@@ -44,7 +44,7 @@ class Staff:
     dc: Coordinator
     # Scheme-fit mode (mirror of ``Staff.schemeFit``). None = legacy, byte-identical;
     # "derived" reads stored tags else attribute-derived ones and treats a unit with
-    # no usable tags as neutral.
+    # no usable tags as neutral; "off" counts no scheme fit.
     scheme_fit: str | None = None
 
 

@@ -74,6 +74,7 @@ describe("positionalNeed", () => {
 describe("rosterSchemeFit", () => {
   it("scores higher for a roster whose scheme_tags match the scheme", () => {
     const s = fixtureLeague();
+    s.config.useSchemeFit = true; // off by default, when it reads 0 for everyone
     const [teamA] = Object.keys(s.teams);
     for (const p of Object.values(s.players)) {
       if (p.nfl_team === teamA) p.scheme_tags = ["west_coast", "play_action"];

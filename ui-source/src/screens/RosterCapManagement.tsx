@@ -43,6 +43,7 @@ import {
 import { depthAt } from "@/state/seed";
 import { depthInversionAt } from "@/state/depthInversion";
 import { onInjuredReserve } from "@/state/injuries";
+import { schemeFitOn } from "@/state/schemeTags";
 import {
   checkPromote,
   PRACTICE_SQUAD_SIZE,
@@ -526,7 +527,7 @@ export function RosterCapManagement() {
                 window changes every fit on the roster, and the
                 engine's pool carries no `scheme_fit` at all, so the
                 stored field read "—%" for every real player. */}
-            <div><dt>Scheme fit</dt><dd>{sim.computeSchemeFit(p, oc, dc)}%</dd></div>
+            {schemeFitOn(s.config) && <div><dt>Scheme fit</dt><dd>{sim.computeSchemeFit(p, oc, dc)}%</dd></div>}
           </dl>
           <div className="roster-player-rating"><span>Overall {p.overall}</span><MotionMeter value={p.overall} label={`${p.name} overall`} tone="purple" /></div>
         </details>

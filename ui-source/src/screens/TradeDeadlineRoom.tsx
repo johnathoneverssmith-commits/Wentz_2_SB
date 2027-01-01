@@ -12,9 +12,12 @@ import { useNavigate } from "react-router-dom";
 import { TeamBadge } from "@/components/bits";
 import { Card, CardHeader, Footer, Ticker } from "@/components/primitives";
 import { TEAMS, TEAMS_BY_CODE } from "@/data/teams";
-import { byTradeAssetOrder, pickKey, pickLabel, picksOwnedBy, tradedPickLabel } from "@/state/draftPicks";
+import { byTradeAssetOrder, pickKey, pickLabel, tradedPickLabel } from "@/state/draftPicks";
+import { record } from "@/domain/team";
+import { projectionNote, tradePickRows } from "@/components/decisions/tradeRows";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
 import { useStore } from "@/state/store";
+import { pruneSelection } from "@/state/tradeSelection";
 import { tradeVerdict } from "@/state/tradeModel";
 import {
   leagueVoteBlock,
@@ -160,9 +163,11 @@ export function TradeDeadlineRoom() {
           </button>
         </div>
       )}
-      {duty === "propose" && <ProposeTurn code={code} busy={busy} onSubmit={submit} />}
+      {/* keyed by the point in the deadline: CPU teams answer and take their turns inside one update, so without a key the
+          form stayed mounted from one of this GM's turns to the next, still holding what had just been traded away */}
+      {duty === "propose" && <ProposeTurn key={deadlineTurnToken(s)} code={code} busy={busy} onSubmit={submit} />}
       {(duty === "respond" || duty === "final") && (
-        <RespondTurn offer={d.active!} code={code} duty={duty} busy={busy} onSubmit={submit} />
+        <RespondTurn key={deadlineTurnToken(s)} offer={d.active!} code={code} duty={duty} busy={busy} onSubmit={submit} />
       )}
       {duty === null && (
         <Waiting
@@ -211,14 +216,13 @@ function ProposeTurn({
   const [give, setGive] = useState<string[]>([]);
   const [get, setGet] = useState<string[]>([]);
 
-  const pickRows = (team: string) =>
-    picksOwnedBy(s, team).map((pk) => ({
-      id: `pick:${pickKey(pk.year, pk.round, pk.originalTeam)}`,
-      name: pickLabel(pk),
-      position: "PICK",
-      overall: 0,
-      badge: `R${pk.round}`,
-    }));
+  // and within one turn, nothing that has left its team stays ticked
+  useEffect(() => {
+    setGive((ids) => pruneSelection(s, code, ids));
+    setGet((ids) => pruneSelection(s, partner, ids));
+  }, [s, code, partner]);
+
+  const pickRows = (team: string) => tradePickRows(s, team);
 
   const mine = useMemo(
     () => [...teamRoster(s, code), ...pickRows(code)],
@@ -285,6 +289,7 @@ function ProposeTurn({
       <div className="decision-trade-assets" data-step={assetStep}>
         <TradeColumn
           title="You send"
+          record={record(s.teams[code]!)}
           role="you"
           roster={mine}
           disabled={busy}
@@ -293,6 +298,7 @@ function ProposeTurn({
         />
         <TradeColumn
           title={`${TEAMS_BY_CODE[partner]!.label} sends`}
+          record={record(s.teams[partner]!)}
           role="them"
           roster={theirs}
           disabled={busy}
@@ -395,14 +401,7 @@ function RespondTurn({
   const [proposerGets, setProposerGets] = useState<string[]>(() => idsOf(offer.toAssets));
 
   const other = offer.fromTeam === code ? offer.toTeam : offer.fromTeam;
-  const pickRows = (team: string) =>
-    picksOwnedBy(s, team).map((pk) => ({
-      id: `pick:${pickKey(pk.year, pk.round, pk.originalTeam)}`,
-      name: pickLabel(pk),
-      position: "PICK",
-      overall: 0,
-      badge: `R${pk.round}`,
-    }));
+  const pickRows = (team: string) => tradePickRows(s, team);
 
   const toggle = (set: (fn: (xs: string[]) => string[]) => void) => (id: string) =>
     set((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]));
@@ -449,8 +448,8 @@ function RespondTurn({
         })()}
 
         <div className="decision-incoming-packages">
-          <Package title={`${TEAMS_BY_CODE[offer.fromTeam]!.label} sends`} assets={offer.fromAssets} />
-          <Package title={`${TEAMS_BY_CODE[offer.toTeam]!.label} sends`} assets={offer.toAssets} />
+          <Package title={`${TEAMS_BY_CODE[offer.fromTeam]!.label} sends`} team={offer.fromTeam} assets={offer.fromAssets} />
+          <Package title={`${TEAMS_BY_CODE[offer.toTeam]!.label} sends`} team={offer.toTeam} assets={offer.toAssets} />
         </div>
       </div>
 
@@ -479,6 +478,7 @@ function RespondTurn({
         <><AssetNavigation step={assetStep} onChange={setAssetStep} give={oriented.give.length} get={oriented.get.length}/><div className="decision-trade-assets" data-step={assetStep}>
           <TradeColumn
             title={`${TEAMS_BY_CODE[offer.fromTeam]!.label} sends`}
+            record={record(s.teams[offer.fromTeam]!)}
             role={offer.fromTeam===code?"you":"them"}
             disabled={busy}
             roster={[...teamRoster(s, offer.fromTeam), ...pickRows(offer.fromTeam)]}
@@ -487,6 +487,7 @@ function RespondTurn({
           />
           <TradeColumn
             title={`${TEAMS_BY_CODE[offer.toTeam]!.label} sends`}
+            record={record(s.teams[offer.toTeam]!)}
             role={offer.toTeam===code?"you":"them"}
             disabled={busy}
             roster={[...teamRoster(s, offer.toTeam), ...pickRows(offer.toTeam)]}
@@ -598,19 +599,23 @@ function Waiting({
   );
 }
 
-function Package({ title, assets }: { title: string; assets: DeadlineOffer["fromAssets"] }) {
+function Package({ title, team, assets }: { title: string; team: string; assets: DeadlineOffer["fromAssets"] }) {
   const s = useStore();
   return (
     <div>
       <p className="subhead" style={{ marginTop: 0 }}>
         {title}
       </p>
+      <p className="decision-muted" data-record style={{ margin: "0 0 4px" }}>{s.teams[team] ? record(s.teams[team]!) : ""}</p>
       {assets.length === 0 && <p style={{ fontSize: 12, color: "var(--ink-faint)" }}>Nothing.</p>}
       {[...assets].sort(byTradeAssetOrder).map((a, i) => {
         if (a.kind === "pick" && a.pick) {
           return (
             <div key={`p${i}`} className="neg-row">
-              <span className="pname">{pickLabel(a.pick)}</span>
+              <span className="pname">
+                {pickLabel(a.pick)}
+                <span style={{ display: "block", fontSize: 11, color: "var(--ink-faint)", fontWeight: 400 }}>{projectionNote(s, a.pick)}</span>
+              </span>
               {/* whose slot it is decides where it lands; the round is already in the label */}
               <span style={{ fontSize: 12, color: "var(--ink-faint)" }}>
                 {TEAMS_BY_CODE[a.pick.originalTeam]?.label ?? a.pick.originalTeam}&rsquo;s pick

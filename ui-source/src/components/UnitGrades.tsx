@@ -43,7 +43,7 @@ export function UnitGrades({ teamCode }: { teamCode: string }) {
   const [open, setOpen] = useState<string | null>(null);
   /** Reserves behind the starters at the unit's positions, straight from the depth chart. */
   const depthFor = (u: UnitRow): { id: string; name: string; position: string; overall: number }[] =>
-    reservesFor(players, depthChart, teamCode, u.starters.map((p) => p.position), new Set(u.starters.map((p) => p.id))).map((p) => ({
+    reservesFor(players, depthChart, teamCode, u.starters.map((p) => p.position), new Set([...u.starters, ...u.injured].map((p) => p.id))).map((p) => ({
       id: p.id, name: p.name, position: p.position, overall: p.overall,
     }));
 
@@ -54,7 +54,8 @@ export function UnitGrades({ teamCode }: { teamCode: string }) {
       </p>
       <p className="unit-cards-note">
         Games are decided unit against unit. Each card ranks your starters as a group against the
-        league, and a group plays closer to its weakest starter than its average.
+        league, and a group plays closer to its weakest starter than its average. Anyone ruled out
+        is replaced by whoever would play, for every team.
       </p>
 
       <ul className="unit-grid" aria-label="Unit scorecards">
@@ -80,6 +81,12 @@ export function UnitGrades({ teamCode }: { teamCode: string }) {
                   Weak link: {u.weakLink.id ? `${u.weakLink.name} (${u.weakLink.overall})` : `no starting ${posLabel(u.weakLink.position)}`}
                 </div>
               )}
+              {u.injured.map((p) => (
+                <div key={p.id} className="unit-card-injured">
+                  INJURED: {p.name} ({p.overall}) · {p.note}
+                  {p.playing ? " · still playing" : ""}
+                </div>
+              ))}
               <button
                 type="button"
                 className="unit-card-toggle"
@@ -99,6 +106,9 @@ export function UnitGrades({ teamCode }: { teamCode: string }) {
                         <tr key={`${p.id ?? "v"}-${i}`} className={u.weakLink && p === u.weakLink ? "weak" : undefined}>
                           <td>{p.id ? p.name : "Vacant"}</td><td>{posLabel(p.position)}</td><td>{p.id ? p.overall : "—"}</td><td>Starter</td>
                         </tr>
+                      ))}
+                      {u.injured.filter((p) => !p.playing).map((p) => (
+                        <tr key={p.id} className="weak"><td>{p.name}</td><td>{posLabel(p.position)}</td><td>{p.overall}</td><td>Injured: {p.note}</td></tr>
                       ))}
                       {depth.map((p) => (
                         <tr key={p.id}><td>{p.name}</td><td>{posLabel(p.position)}</td><td>{p.overall}</td><td>Depth</td></tr>

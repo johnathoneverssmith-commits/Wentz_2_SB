@@ -434,6 +434,19 @@ export function LeagueSetup() {
           </SettingRow>
         )}
         <SettingRow
+          label="Scheme fit"
+          hint="Off (the default): only the coaches themselves count. On: starters who suit a coordinator's scheme play a little better and others a little worse, and CPU teams weigh it."
+        >
+          <select
+            value={config.useSchemeFit ? "on" : "off"}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ useSchemeFit: e.target.value === "on" })}
+          >
+            <option value="off">Off</option>
+            <option value="on">On</option>
+          </select>
+        </SettingRow>
+        <SettingRow
           label="Talent impact"
           hint={TALENT_IMPACT_HINT[config.talentImpact ?? "realistic"]}
         >

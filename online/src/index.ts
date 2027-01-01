@@ -981,6 +981,8 @@ function describeConfigChange(patch: Record<string, unknown>): string {
         return v == null ? "every pick by hand" : `${String(v)} manual pick${v === 1 ? "" : "s"} each`;
       case "talentImpact":
         return `talent impact to ${cap(v)}`;
+      case "useSchemeFit":
+        return `scheme fit ${v ? "on" : "off"}`;
       case "difficulty":
         return `AI difficulty to ${cap(v)}`;
       case "eventFrequency":

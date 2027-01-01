@@ -67,8 +67,9 @@ export interface Staff {
    * the staff already travels with every simulation and replay (season sim,
    * playoffs, the HTTP adapter, online blocks), so a league's flag cannot be
    * dropped at one call site.
+   * `"off"` counts no scheme fit for the unit at all, leaving the rest of the coaching as it is.
    */
-  schemeFit?: "derived" | undefined;
+  schemeFit?: "derived" | "off" | undefined;
   headCoach: HeadCoach;
   oc: OffensiveCoordinator;
   dc: DefensiveCoordinator;
