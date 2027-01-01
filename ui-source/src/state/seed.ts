@@ -857,15 +857,18 @@ function trimToLegalRoster(
   // Then the cap — against a budget, not the raw number. Every roster spot
   // still empty gets filled at the minimum right after this, so cutting to
   // exactly the cap just lands the team back over it once the depth arrives.
+  // A person's team is held to the cap itself and nothing tighter: a short roster is legal, so nobody is released to
+  // keep money back for empty spots or working room. Doing that released the players a GM had just signed (their new
+  // deals carry no guarantee, so they were the cheapest to cut) from a roster that was already legal.
   const limit = (): number =>
-    capTotal - Math.max(0, ROSTER_SIZE - roster.length) * MIN_SALARY_M;
+    cpu ? capTotal - Math.max(0, ROSTER_SIZE - roster.length) * MIN_SALARY_M : capTotal;
   // A team that has to cut at all cuts far enough to operate afterwards.
   // Shedding exactly enough to be legal leaves it at $0.0M of space, unable
   // to sign anyone all year; a team already under the limit is left alone.
   // `limit()` is re-read every pass because each cut opens a roster spot the
   // fill will charge the minimum for.
   const mustCut = used > limit();
-  const target = (): number => (mustCut ? limit() - CAP_WORKING_ROOM : limit());
+  const target = (): number => (mustCut && cpu ? limit() - CAP_WORKING_ROOM : limit());
   let guard = ROSTER_SIZE;
   while (used > target() && roster.length > 0 && guard-- > 0) {
     const dearest = (pool: Player[]): Player =>
@@ -1210,7 +1213,7 @@ export function fillRosterGaps(
       const pool = byPos.get(pos) ?? [];
       while (
         countAt(pos) < count &&
-        !(human && (roster.length >= ROSTER_SIZE || (spareGm && used + MIN_SALARY_M > capTotal)))
+        !(human && (roster.length >= ROSTER_SIZE || used + MIN_SALARY_M > capTotal))
       ) {
         let p: Player | undefined;
         let salary = MIN_SALARY_M;
