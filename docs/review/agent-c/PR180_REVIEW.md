@@ -52,3 +52,10 @@ through the contract window and into the draft, and `tradedPicks.test.ts` passes
   trades are not restored.
 - The browser test now returns the fixture's traded picks before checking draft order; new-owner use is covered by the
   unit test only. A new league also lists its first year's picks, which no draft uses, until training camp.
+
+## Head 232a4540: R180-4 fixed, CI `test` failed (looks intermittent)
+
+The one-line fix is right. CI: 2 online tests failed of 1584 (`fantasy-rewards-runner` "pays once", `hidden-draws`
+draft-class mean 1.5625, limit 1.5); browser job passed. Neither test is touched by the one-line change. Both files
+passed 3 of 3 runs locally on PostgreSQL 16. `hidden-draws` draws from a random key each run, so it can fail by chance.
+The rewards failure is a concurrency test that I have not explained. Not mergeable until CI is green.
