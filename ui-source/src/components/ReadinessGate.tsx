@@ -315,8 +315,12 @@ export function ReadinessGate({
           The league can't start until every seat is taken — otherwise whoever joins later
           arrives to a fantasy draft that already happened.
           {isCommissioner
-            ? " If they aren't coming, you can start without them and the AI will run the empty teams."
-            : " Your commissioner can start without them if they aren't coming."}
+            ? seatsOpen === 1
+              ? " If he isn't coming, you can start without him and the AI will run the empty team."
+              : " If they aren't coming, you can start without them and the AI will run the empty teams."
+            : seatsOpen === 1
+              ? " Your commissioner can start without him if he isn't coming."
+              : " Your commissioner can start without them if they aren't coming."}
         </p>
       )}
       <div className="readiness-actions" style={secondary ? { display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-start" } : undefined}>
@@ -407,8 +411,8 @@ export function ReadinessGate({
           </span>{" "}
           <CopyButton text={resetCode.code} />
           <br />
-          Send it to them. On the sign-in screen they choose &ldquo;Forgot your password?&rdquo; and
-          enter it with a new password. It works once, for 24 hours.{" "}
+          Send it to him. On the sign-in screen he chooses &ldquo;Forgot your password?&rdquo; and
+          enters it with a new password. It works once, for 24 hours.{" "}
           <button
             type="button"
             className="btnlink sm"
@@ -432,7 +436,7 @@ export function ReadinessGate({
 
 ` +
                   `The AI runs the empty ${teams} until someone joins with your invite code; ` +
-                  `they'll take a team as it stands then.`,
+                  `he'll take a team as it stands then.`,
               )
             ) {
               return;
@@ -451,7 +455,7 @@ export function ReadinessGate({
               .finally(() => setBusy(false));
           }}
         >
-          Start without them — the AI takes the {seatsOpen === 1 ? "empty team" : "empty teams"}
+          Start without {seatsOpen === 1 ? "him" : "them"} — the AI takes the {seatsOpen === 1 ? "empty team" : "empty teams"}
         </button>
       )}
     </div>

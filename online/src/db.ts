@@ -638,7 +638,7 @@ async function withLeagueLocked<T>(
     // A paused league moves for nobody but the recovery controls that say so
     // (`allowWhilePaused`): default-deny, so a new action cannot forget the check.
     if (loaded.state.pause && !opts.allowWhilePaused) {
-      throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when they do.", 423);
+      throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when he does.", 423);
     }
 
     // A press is having its games played from these plans (stepRunner.ts): what they are now, to tell whether this changes them

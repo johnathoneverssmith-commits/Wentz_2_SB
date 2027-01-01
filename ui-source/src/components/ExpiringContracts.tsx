@@ -91,7 +91,7 @@ export function ExpiringContracts({ teamCode }: { teamCode: string }) {
           <strong>
             {expiring.length === 1 ? "1 contract expires" : `${expiring.length} contracts expire`} after this season.
           </strong>{" "}
-          You get the first chance to re-sign them in the off-season, before anyone else can bid.
+          You get the first chance to re-sign {expiring.length === 1 ? "him" : "them"} in the off-season, before anyone else can bid.
           <div style={{ display: "grid", gap: 6, marginTop: 10 }}>
             {shown.map((p) => (
               <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12 }}>

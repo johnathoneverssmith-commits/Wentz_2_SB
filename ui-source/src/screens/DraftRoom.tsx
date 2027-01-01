@@ -706,7 +706,7 @@ export function DraftRoom() {
             ? "Every pick in this draft is made by hand."
             : picksLeftForYou > 0
               ? `${picksLeftForYou} more ${picksLeftForYou === 1 ? "pick" : "picks"} to make. The rest of the draft completes itself once every GM reaches ${threshold}.`
-              : "You're done. The draft completes once every other GM reaches their picks."}
+              : "You're done. The draft completes once every other GM reaches his picks."}
         </span>
       </Footer>
 

@@ -295,7 +295,7 @@ export function itemsFor(facts: InboxFacts): InboxItem[] {
       {
         kind: "ready",
         title: "The league is paused.",
-        detail: "The commissioner paused it. Nothing moves and the clocks are stopped until they resume.",
+        detail: "The commissioner paused it. Nothing moves and the clocks are stopped until he resumes.",
         href: "/",
         urgency: "whenever",
       },

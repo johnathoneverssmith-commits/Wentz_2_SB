@@ -57,7 +57,7 @@ function NegotiationFields({
   return (
     <>
       <p className="subhead" style={{ marginTop: 0 }}>
-        What they're prioritising
+        What he's prioritising
       </p>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
         {priorities.ranked.filter((p) => schemeFit || p !== "scheme fit").map((p, i) => (
@@ -78,14 +78,14 @@ function NegotiationFields({
         <span className="oswald">{millions(n.total)}</span>
       </div>
       <div className="neg-summary">
-        <span>Their read</span>
+        <span>His read</span>
         <span
           style={{
             color: n.verdict === "In range" ? "var(--good)" : n.verdict === "Light" ? "var(--notice)" : "var(--bad)",
             fontWeight: 600,
           }}
         >
-          {n.verdict} — they expect ~{millions(n.exp.baseSalary)}/yr, {millions(n.exp.guaranteed)} gtd
+          {n.verdict} — he expects ~{millions(n.exp.baseSalary)}/yr, {millions(n.exp.guaranteed)} gtd
         </span>
       </div>
     </>

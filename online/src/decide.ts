@@ -919,7 +919,7 @@ export function decideDraftPick(state: LeagueState, actor: Actor, selectedId: st
             {
               kind: "draft.completed",
               summary: autoCompleted
-                ? `Every GM has made their picks — the remaining ${autoCompleted} selection${autoCompleted === 1 ? " was" : "s were"} made automatically.`
+                ? `Every GM has made his picks — the remaining ${autoCompleted} selection${autoCompleted === 1 ? " was" : "s were"} made automatically.`
                 : "The draft is complete.",
             },
           ]

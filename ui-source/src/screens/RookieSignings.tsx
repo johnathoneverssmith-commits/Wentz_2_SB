@@ -295,7 +295,7 @@ export function RookieSignings() {
               if (
                 cost > capAfter &&
                 !confirm(
-                  `Signing all ${left.length} costs ${millions(cost)} this year and puts you ${millions(cost - capAfter)} over the cap. You'll have to clear it before the free-agency summary. Sign them all anyway?`,
+                  `Signing all ${left.length} costs ${millions(cost)} this year and puts you ${millions(cost - capAfter)} over the cap. You'll have to clear it before the free-agency summary. ${left.length === 1 ? "Sign him" : "Sign them all"} anyway?`,
                 )
               ) {
                 return;
