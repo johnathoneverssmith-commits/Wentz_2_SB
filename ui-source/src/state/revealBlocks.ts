@@ -1,6 +1,7 @@
 import type { LeagueState } from "@/domain";
 
 import { seasonShape, type SeasonShape } from "./leagueFormat";
+import { segmentBlock } from "./seasonSegments";
 
 /**
  * The precomputed blocks, and what sits at the end of each one.
@@ -88,6 +89,11 @@ export function currentBlock(s: LeagueState): Block | null {
   // online: a GM's copy has every unwatched game redacted to unplayed, so
   // the second half read as the first and the hub offered "Advance to Trade
   // Deadline" again after the deadline was over.
+  // online, the regular season may be four blocks (`state/seasonSegments.ts`)
+  if (s.seasonSegments) {
+    const seg = segmentBlock(s.seasonSegments, shape);
+    if (seg) return stable(`seg${s.seasonSegments.index}`, shape, () => seg);
+  }
   const pastDeadline =
     !!s.tradeDeadline ||
     s.games.some((g) => g.phase === "REG" && g.played && g.week > shape.deadlineWeek);

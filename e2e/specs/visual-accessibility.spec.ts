@@ -31,9 +31,15 @@ test.describe("setup: universe and team selection by keyboard", () => {
     const group = page.getByRole("radiogroup", { name: "Universe", exact: true });
     const radios = group.getByRole("radio");
     await expect(radios).toHaveCount(3);
-    await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true"); // fictional is the default
-    await expect(radios.nth(0)).toHaveAttribute("tabindex", "-1");
-    await radios.nth(1).focus();
+    await expect(radios.nth(0)).toContainText("Real NFL players");
+    await expect(radios.nth(1)).toContainText("Fictional players");
+    await expect(radios.nth(0)).toHaveAttribute("aria-checked", "true"); // real NFL players are the default
+    await expect(radios.nth(1)).toHaveAttribute("tabindex", "-1");
+    await radios.nth(0).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(radios.nth(1)).toBeFocused();
+    await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByLabel("Historical era")).toHaveCount(0);
     await page.keyboard.press("ArrowRight");
     await expect(radios.nth(2)).toBeFocused();
     await expect(radios.nth(2)).toHaveAttribute("aria-checked", "true");

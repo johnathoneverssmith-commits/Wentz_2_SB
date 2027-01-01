@@ -1,3 +1,4 @@
+import { applyCoachingMarketHire, applyCoachingMarketPass, checkCoachingMarketHire, coachingMarketOnTheClock, coachingTurnToken, beginCoachingHiring, closeCoachingMarket, coachingMarketOpen, runCoachingCpuTurns, isMarketDelegated, checkMarketDelegation, delegateMarketTurns, resumeMarketTurns } from "./coachingMarket.ts";
 import { beginSetupCreation } from "./setupCreationStatus";
 /**
  * The one league store: LeagueState + actions. immer-backed.
@@ -32,7 +33,7 @@ import {
 } from "@/domain";
 import { TEAMS } from "@/data/teams";
 import { HybridSimulationService } from "@/sim/HybridSimulationService";
-import { engineOf, isEngineUnavailable, type EngineMode } from "@/sim/engineMode";
+import { engineOf, EngineUnavailableError, isEngineUnavailable, type EngineMode } from "@/sim/engineMode";
 
 import {
   applyDraftSetting,
@@ -62,7 +63,7 @@ import {
   franchiseTag,
   restructureContract,
 } from "./contracts.ts";
-import { promoteFromPracticeSquad, toPracticeSquad } from "./practiceSquad.ts";
+import { promoteFromPracticeSquad } from "./practiceSquad.ts";
 import { ensureHotSeat, placeUnemployed, takeNewJob } from "./hotSeat.ts";
 import { cleanPlan, type GamePlan } from "./gamePlan.ts";
 import { ensureDraftPicks, forgetSpentPicks } from "./draftPicks.ts";
@@ -111,7 +112,7 @@ import {
 } from "./hoodedFigure.ts";
 import { generateAiTradeOffers } from "./aiTrades.ts";
 import { tradeAccepts } from "./tradeModel.ts";
-import { applyRelease, checkRelease, reconcileCpuTeam } from "./reconciliation.ts";
+import { applyRelease, checkRelease, demotePlayer, reconcileCpuTeam } from "./reconciliation.ts";
 import { runRepairCheckpoint } from "./rosterRepair.ts";
 import { draftClassTilt } from "./draftSupply.ts";
 import { classDnaForLeague } from "@/sim/leagueDna";
@@ -125,7 +126,20 @@ import {
   type SaveStatus,
 } from "./durableSave.ts";
 import { archiveSeasonGames, withLeagueArchive } from "./gameHistory.ts";
+import { withoutStaleLeagueFields } from "./leagueFields.ts";
 import { applyInjuries, clearInjuries, healOneWeek } from "./injuries.ts";
+import { rolloverRandomEvents, runCheckpointOnEntry } from "./randomEvents.ts";
+import {
+  beginContractEvent,
+  checkOutOfWindowMove,
+  contractEventKindOf,
+  contractTurnToken,
+  finishContractEvent,
+  leaveContractEvent,
+  runContractCpuTurns,
+  takeContractTurn,
+  type ContractTurnMove,
+} from "./contractEvents.ts";
 import {
   accrueSeasonStats,
   recomputeStandings,
@@ -237,12 +251,17 @@ export interface StoreActions {
     /** how the money is spread over the years (contractStructure.ts); absent = flat */
     structure?: "even" | "backloaded" | "frontloaded";
     pass?: boolean;
+    turn?: string;
   }) => { ok: boolean; reason?: string };
   /** Take a coach in the coaching fantasy draft. */
   draftCoach: (coachId: string) => { ok: boolean; reason?: string };
   delegateCoaching: () => { ok: boolean; reason?: string };
   /** Hire an out-of-work coach into his role, replacing whoever holds it. */
   hireCoach: (coachId: string) => { ok: boolean; reason?: string };
+  /** One turn of the offseason coaching market: a hire or a pass. `turn` pins the click to the turn it was made in. */
+  delegateMarket: () => { ok: boolean; reason?: string };
+  resumeMarket: () => { ok: boolean; reason?: string };
+  coachingMarketTurn: (move: { coachId?: string; pass?: boolean; turn?: string }) => { ok: boolean; reason?: string };
   signRookie: (prospectId: string, teamCode: string) => void;
   releaseRookie: (prospectId: string, teamCode: string) => void;
 
@@ -251,6 +270,8 @@ export interface StoreActions {
   setDepthOrder: (teamCode: string, position: Position, playerIds: string[]) => void;
 
   /** Convert base salary to prorated bonus: cheaper now, dearer later. */
+  /** A turn in the contract or re-signing window (`state/contractEvents.ts`), or leaving it. */
+  contractTurn: (move: (ContractTurnMove | { kind: "finish" | "delegate"; letWalk?: boolean }) & { turn?: string }) => ContractMoveResult;
   restructurePlayer: (playerId: string) => ContractMoveResult;
   /** Add years to a deal at a newly negotiated rate. */
   extendPlayer: (
@@ -270,6 +291,8 @@ export interface StoreActions {
    *  agent market; his cap hit comes off the books and `releasePenalty`
    *  goes on as dead money (`applyRelease`). */
   releasePlayer: (playerId: string) => void;
+  /** Several cuts as one move: each is judged on what the ones before it left, and one refusal refuses them all. */
+  releaseBatch: (playerIds: string[]) => { ok: boolean; reason?: string };
 
   proposeTrade: (toTeam: string, fromPlayerIds: string[], toPlayerIds: string[]) => string;
   /** Answer an offer the league made you. */
@@ -583,7 +606,9 @@ function settleTurnEvents(s: LeagueState): void {
     const from = s.stage;
     const marketDone = (from === "freeAgency" || from === "midseasonFreeAgency") && !!s.freeAgencyEvent?.complete;
     const deadlineDone = from === "tradeDeadline" && !!s.tradeDeadline?.done;
-    if (!marketDone && !deadlineDone) return;
+    const coachingDone = from === "coachingHiring" && !!s.coachingMarket?.hiring?.complete;
+    const contractsDone = !!contractEventKindOf(from) && !!s.contractEvent?.complete;
+    if (!marketDone && !deadlineDone && !coachingDone && !contractsDone) return;
     const t = resolveTransition(s, {});
     applyStageEntry(s, from, t.stage);
     s.stage = t.stage;
@@ -615,8 +640,12 @@ function humanTeamsOf(s: LeagueState): Set<string> {
  * which door the league came through.
  */
 function applyStageEntry(s: LeagueState, from: string, to: string): void {
-  // (runs before `s.stage` changes) a draft leaves with its board full
+  // (runs before `s.stage` changes) a draft leaves with its board full, and a contract window with every turn played
   finishDraftBoard(s);
+  finishContractEvent(s);
+  // random events: a checkpoint is rolled once, as its stage opens and before the games it
+  // affects are played; stored, so entering the stage again reads the same events back
+  runCheckpointOnEntry(s, from, to);
   // whoever the people took, the CPU teams each have a GM
   syncAiGms(s);
   // leaving setup in a humans-only league → the league becomes the GMs' teams
@@ -633,6 +662,19 @@ function applyStageEntry(s: LeagueState, from: string, to: string): void {
   if (from === "offseasonHotSeat") {
     placeUnemployed(s);
     recomputeTeamRatings(s);
+  }
+
+  // the offseason coaching market: candidates arrive as the window opens, and
+  // it closes (humans' fallbacks, CPU hires) however the league leaves it
+  if (to === "coachingHiring") {
+    beginCoachingHiring(s);
+    runCoachingCpuTurns(s, humanTeamsOf(s));
+  }
+  if (from === "coachingHiring" || to === "trainingCamp" || to === "preseason") {
+    if (coachingMarketOpen(s)) {
+      closeCoachingMarket(s);
+      recomputeTeamRatings(s);
+    }
   }
 
   // training camp: this season's camp, and every CPU team runs theirs as it
@@ -663,8 +705,10 @@ function applyStageEntry(s: LeagueState, from: string, to: string): void {
   // now, not at the rollover — they sat on every trade screen until then,
   // "projected #19" for a pick already used
   if (from === "offseasonDraft") forgetSpentPicks(s, s.season + 1);
-  // the same idempotent fixes the league server applies on every read
-  upgradeLeagueState(s);
+  // the same idempotent fixes the league server applies on every read. Judged by the stage being entered: at the
+  // season rollover the year has already turned while the stage has not, and judging by the old one deleted the new
+  // year's picks, so every pick traded for that draft went back to its original team
+  upgradeLeagueState(s, to as LeagueState["stage"]);
 
   if (from === "offseasonDraftSummary" && to === "freeAgency") {
     signAiDraftPicks(s);
@@ -683,7 +727,12 @@ function applyStageEntry(s: LeagueState, from: string, to: string): void {
   // Hard stop before the season: free agency is optional, so a team can
   // reach this point still short. Nobody takes the field without a full,
   // position-legal roster.
-  if (to === "preseason") {
+  // Once, on the way in: the gate is the last chance to field a legal roster before camp ends, not a weekly chore.
+  // Online runs it the same way (`onStageEntered`: `from !== "preseason"`); stepping from one preseason week to the
+  // next re-entered it here, after the previous week's injuries, and cut an injured-reserve player as "surplus" the
+  // moment the staff had signed his replacement (repair counts injured reserve as no spot and no body, this trim
+  // counted him as both). The staff's own weekly repair (`runRepairCheckpoint`, below) still runs on every entry.
+  if (to === "preseason" && from !== "preseason") {
     campCuts(s);
     fillRosterGaps(s, { lateMarket: true });
   }
@@ -703,8 +752,16 @@ function applyStageEntry(s: LeagueState, from: string, to: string): void {
   }
 
   // leaving retirement review → actually retire the players it showed
-  if (from === "offseasonRetirement" && (to === "offseasonDraftPrep" || to === "offseasonDraft")) {
+  if (from === "offseasonRetirement" && (to === "offseasonDraftPrep" || to === "offseasonContracts" || to === "offseasonDraft")) {
     commitRetirements(s);
+  }
+
+  // the contract window, then re-signing: CPU teams ahead of the first human take their turns straight away
+  const contractKind = contractEventKindOf(to);
+  if (contractKind && from !== to) {
+    beginContractEvent(s, contractKind);
+    // the destination, not `s.stage`: the callers set the stage only after this returns
+    runContractCpuTurns(s, humanTeamsOf(s));
   }
 
   // the catch-up mechanic's offer, generated once per eligible human GM the
@@ -816,6 +873,11 @@ export function chooseMockForThisDynasty(): boolean {
   setEngineIssue(null);
   return true;
 }
+/** A notice belongs to the dynasty that met it: whatever replaces that dynasty (new, restored) starts without it. */
+export function clearEngineIssue(): void {
+  setEngineIssue(null);
+  setEngineUpgrade(null);
+}
 export function onEngineIssue(fn: (msg: string | null) => void): () => void {
   engineIssueWatchers.add(fn);
   fn(engineIssue);
@@ -827,9 +889,75 @@ export async function retryEngine(): Promise<boolean> {
   if (ok) setEngineIssue(null);
   return ok;
 }
+/**
+ * The saved dynasty was played on a different engine build than the one now loading. Play is held until the player
+ * confirms the upgrade (`confirmEngineUpgrade`); nothing is played or changed meanwhile.
+ */
+export interface EngineUpgrade {
+  /** the version the dynasty has been played on */
+  from: string;
+  /** the version that is loading now */
+  to: string;
+}
+let engineUpgrade: EngineUpgrade | null = null;
+const engineUpgradeWatchers = new Set<(u: EngineUpgrade | null) => void>();
+function setEngineUpgrade(u: EngineUpgrade | null): void {
+  if (u?.from === engineUpgrade?.from && u?.to === engineUpgrade?.to) return;
+  engineUpgrade = u;
+  for (const fn of engineUpgradeWatchers) fn(u);
+}
+export function onEngineUpgrade(fn: (u: EngineUpgrade | null) => void): () => void {
+  engineUpgradeWatchers.add(fn);
+  fn(engineUpgrade);
+  return () => engineUpgradeWatchers.delete(fn);
+}
+/** The player accepted the upgrade: the dynasty now belongs to the new engine, and the held move can be made. */
+export function confirmEngineUpgrade(): boolean {
+  if (!engineUpgrade) return false;
+  const to = engineUpgrade.to;
+  useStore.setState({ simEngineVersion: to } as never);
+  setEngineUpgrade(null);
+  return true;
+}
+/** Why play is held right now, in words, or null; used where a loop has to say why it stopped. */
+const holdReason = (): string | null =>
+  engineUpgrade ? "The game engine has been updated since this dynasty was last played. Confirm the upgrade to carry on." : engineIssue;
+
+/**
+ * Before an engine-backed dynasty moves: is the engine now loading the one it has been played on? A dynasty with no
+ * recorded version (it predates the field, or was built against a developer's local adapter) is not held: its
+ * earlier engine cannot be known, so the current one is recorded and the move goes ahead. A recorded version that
+ * differs holds the move for the player's confirmation. Older engine builds are not kept, so there is no staying put.
+ */
+async function engineVersionAllows(): Promise<boolean> {
+  const s = useStore.getState();
+  if (engineOf(s) !== "engine") return true;
+  let current: string | undefined;
+  try {
+    // a save that names a build is never carried on by an engine that can't be named
+    current = await sim.engineVersion(!s.simEngineVersion);
+  } catch (e) {
+    // the engine could not start: the same notice (with Retry) as any other step that needs it
+    throw new EngineUnavailableError("starting the engine", e);
+  }
+  if (!current) return true;
+  const saved = s.simEngineVersion;
+  if (!saved) {
+    useStore.setState({ simEngineVersion: current } as never);
+    return true;
+  }
+  if (saved === current) {
+    setEngineUpgrade(null);
+    return true;
+  }
+  setEngineUpgrade({ from: saved, to: current });
+  return false;
+}
+
 /** Runs a simulator step; an unreachable engine becomes a notice and `onDown` instead of a half-made move or a crash. */
 async function engineStep<T, D>(work: () => Promise<T>, onDown: D): Promise<T | D> {
   try {
+    if (!(await engineVersionAllows())) return onDown;
     const out = await work();
     setEngineIssue(null);
     return out;
@@ -859,6 +987,8 @@ export const useStore = create<Store>()(
         // Observe initialization for the UI without changing generation or saved state.
         const finishCreating = beginSetupCreation();
         try {
+        // a notice about the dynasty being replaced says nothing about the new one (which tries the engine afresh)
+        clearEngineIssue();
         // The dynasty being replaced is kept first, in a place the new league's autosaves cannot reach. (The header
         // button asks for this itself, ahead of its confirmation, and refuses to go on without it; any other caller
         // gets the same best-effort copy.)
@@ -871,7 +1001,7 @@ export const useStore = create<Store>()(
         setResetRefused(null);
         // instant, Mock-backed skeleton — always playable, never blocks on the network
         // `scouting` is cleared explicitly: set() merges, and a ledger left from the dynasty being replaced would score this league's prospects (ids repeat by year)
-        set(() => ({ ...createLeague(seed, config), scouting: undefined }) as Store);
+        set(() => withoutStaleLeagueFields({ ...createLeague(seed, config), scouting: undefined }) as Store);
         try {
           // a League DNA league already has its players: the adapter's real pool would replace them
           const fictional = !!get().dna;
@@ -886,8 +1016,11 @@ export const useStore = create<Store>()(
             sim.sourceOf("schedule") === "engine" && sim.sourceOf("coach market") === "engine" && (fictional || sim.sourceOf("pool") === "engine")
               ? "engine"
               : "mock";
+          // the browser engine's version, so a later build of it is noticed; none when only the local adapter answered
+          const builtOn = built === "engine" ? await sim.engineVersion().catch(() => undefined) : undefined;
           set((s) => {
             s.simEngine = built;
+            s.simEngineVersion = builtOn;
             // the engine pool arrives unowned and unpaid — see `normalizePool`
             if (pool) {
               normalizePool(pool, s.config.fantasyDraft, seed);
@@ -1004,6 +1137,7 @@ export const useStore = create<Store>()(
               finalizeSeason(s);
               archiveSeasonGames(s); // last season's games stay reachable (tagged with the season they were played in)
               s.season += 1;
+              rolloverRandomEvents(s); // last year's modifiers go, reputation fades a quarter
               s.bracket = null;
               // Last season's deadline has to go with it: the stage machine only
               // opens a deadline when there isn't one, so leaving it here meant
@@ -1164,7 +1298,7 @@ export const useStore = create<Store>()(
                 shortcutGrant = true;
                 await get().simulateGameDay();
                 // the engine was unreachable: nothing was played, so there is nothing to finish
-                if (!get().pendingGameDay) throw new Error(engineIssue ?? "The week could not be simulated.");
+                if (!get().pendingGameDay) throw new Error(holdReason() ?? "The week could not be simulated.");
                 from ??= week;
                 to = week;
                 weeksPlayed++;
@@ -1537,6 +1671,68 @@ export const useStore = create<Store>()(
         return { ok: true };
       },
 
+      delegateMarket: () => {
+        const st = get();
+        const code = st.gms.find((g) => g.id === st.viewerGmId)?.teamCode;
+        if (!code) return { ok: false, reason: "You don't have a team." };
+        if (isMarketDelegated(st, code)) return { ok: true };
+        const check = checkMarketDelegation(st, code);
+        if (!check.ok) return check;
+        set((s) => {
+          delegateMarketTurns(s, code);
+          runCoachingCpuTurns(s, humanTeamsOf(s));
+          recomputeTeamRatings(s);
+          if (s.coachingMarket?.hiring?.complete) {
+            const t = resolveTransition(s, {});
+            applyStageEntry(s, s.stage, t.stage);
+            s.stage = t.stage;
+            s.week = t.week;
+            clearReadiness(s);
+          }
+        });
+        return { ok: true };
+      },
+
+      resumeMarket: () => {
+        const st = get();
+        const code = st.gms.find((g) => g.id === st.viewerGmId)?.teamCode;
+        if (!code) return { ok: false, reason: "You don't have a team." };
+        const check = checkMarketDelegation(st, code);
+        if (!check.ok) return check;
+        set((s) => {
+          resumeMarketTurns(s, code);
+        });
+        return { ok: true };
+      },
+
+      coachingMarketTurn: (move) => {
+        const st = get();
+        const code = st.gms.find((g) => g.id === st.viewerGmId)?.teamCode;
+        if (!code) return { ok: false, reason: "You don't have a team." };
+        if (st.stage !== "coachingHiring") return { ok: false, reason: "The coaching market isn't running." };
+        if (coachingMarketOnTheClock(st) !== code) return { ok: false, reason: "It isn't your turn." };
+        if (move.turn !== coachingTurnToken(st)) return { ok: false, reason: "That was for an earlier turn." };
+        if (!move.pass && !move.coachId) return { ok: false, reason: "Say which coach to hire, or pass." };
+        if (!move.pass && move.coachId) {
+          const check = checkCoachingMarketHire(st, code, move.coachId);
+          if (!check.ok) return check;
+        }
+        set((s) => {
+          if (move.pass) applyCoachingMarketPass(s, code);
+          else applyCoachingMarketHire(s, code, move.coachId!);
+          runCoachingCpuTurns(s, humanTeamsOf(s));
+          recomputeTeamRatings(s);
+          if (s.coachingMarket?.hiring?.complete) {
+            const t = resolveTransition(s, {});
+            applyStageEntry(s, s.stage, t.stage);
+            s.stage = t.stage;
+            s.week = t.week;
+            clearReadiness(s);
+          }
+        });
+        return { ok: true };
+      },
+
       hireCoach: (coachId) => {
         const st = get();
         const code = st.gms.find((g) => g.id === st.viewerGmId)?.teamCode;
@@ -1561,11 +1757,34 @@ export const useStore = create<Store>()(
           recomputeTeamRatings(s);
         }),
 
+      contractTurn: (move) => {
+        let result: ContractMoveResult = { ok: false, reason: "You don't have a team." };
+        set((s) => {
+          const mine = s.gms.find((g) => g.id === s.viewerGmId)?.teamCode;
+          if (!mine) return;
+          if (move.turn !== undefined && move.turn !== contractTurnToken(s)) {
+            result = { ok: false, reason: "That was for an earlier turn." };
+            return;
+          }
+          result =
+            move.kind === "finish" || move.kind === "delegate"
+              ? leaveContractEvent(s, mine, move.kind, "letWalk" in move && move.letWalk === true)
+              : takeContractTurn(s, mine, move as ContractTurnMove);
+          if (!result.ok) return;
+          runContractCpuTurns(s, humanTeamsOf(s));
+          recomputeTeamRatings(s);
+          settleTurnEvents(s);
+        });
+        return result;
+      },
+
       restructurePlayer: (playerId) => {
         let result: ContractMoveResult = { ok: false, reason: "Unknown player." };
         set((s) => {
           const p = s.players[playerId];
           if (!p || p.free_agent || p.retired) return;
+          result = checkOutOfWindowMove(s, p.nfl_team, p, "restructure");
+          if (!result.ok) return;
           result = restructureContract(p, s.season, minSalaryM(s));
           if (result.ok) recomputeTeamRatings(s);
         });
@@ -1577,6 +1796,8 @@ export const useStore = create<Store>()(
         set((s) => {
           const p = s.players[playerId];
           if (!p || p.free_agent || p.retired) return;
+          result = checkOutOfWindowMove(s, p.nfl_team.replace("PS:", ""), p, "extend");
+          if (!result.ok) return;
           result = extendContract(s, p, offer);
           if (result.ok) recomputeTeamRatings(s);
         });
@@ -1623,7 +1844,7 @@ export const useStore = create<Store>()(
               : kind === "option"
                 ? exerciseFifthYearOption(s, p)
                 : kind === "practiceSquad"
-                  ? toPracticeSquad(s, p)
+                  ? demotePlayer(s, p.nfl_team, p)
                   : promoteFromPracticeSquad(s, p);
           if (result.ok) recomputeTeamRatings(s);
         });
@@ -1635,9 +1856,32 @@ export const useStore = create<Store>()(
           const p = s.players[playerId];
           if (!p || p.free_agent || p.retired) return;
           if (!checkRelease(s, p.nfl_team, playerId).ok) return;
+          if (!checkOutOfWindowMove(s, p.nfl_team, p, "release").ok) return;
           applyRelease(s, p.nfl_team, playerId);
           recomputeTeamRatings(s);
         }),
+
+      releaseBatch: (playerIds) => {
+        let refused: string | undefined;
+        try {
+          set((s) => {
+            for (const id of playerIds) {
+              const p = s.players[id];
+              if (!p || p.free_agent || p.retired) continue;
+              const check = checkRelease(s, p.nfl_team, id);
+              const gate = check.ok ? checkOutOfWindowMove(s, p.nfl_team, p, "release") : check;
+              // throwing discards the draft: none of the batch is made
+              if (!gate.ok) throw new Error((refused = gate.reason ?? "You can't release him."));
+              applyRelease(s, p.nfl_team, id);
+            }
+            recomputeTeamRatings(s);
+          });
+        } catch (e) {
+          if (refused === undefined) throw e;
+          return { ok: false, reason: refused };
+        }
+        return { ok: true };
+      },
 
       signRookie: (prospectId, teamCode) =>
         set((s) => {
@@ -1825,6 +2069,8 @@ export const useStore = create<Store>()(
       // (no `window`: a Node process importing the store — the online server, most tests — has nowhere to save)
       storage: hasWindow ? deferOnlineCopy(durable.storage) : undefined,
       partialize: partializeLeague,
+      // loading a save over a league already in the store (leaving an online league) must not keep that league's fields
+      merge: (persisted, current) => ({ ...current, ...withoutStaleLeagueFields(persisted as Partial<Store>) }),
     },
   ),
 );
@@ -1840,8 +2086,22 @@ const setStateOnStore = useStore.setState;
   // is not written) until the server's league arrives. The server's copy is authoritative, so its arrival is what
   // opens the gate; the first write then replaces any older local copy (which moves to `#prev`, not away).
   if (isWholeLeague(partial) && slotFor(SAVE_KEY) === ONLINE_SAVE_KEY) durable.markHydrated(ONLINE_SAVE_KEY);
-  (setStateOnStore as (p: unknown, r?: boolean) => void)(withLeagueArchive(withLeagueCapFields(partial)), replace);
+  (setStateOnStore as (p: unknown, r?: boolean) => void)(withoutStaleLeagueFields(withLeagueEngineFields(withLeagueArchive(withLeagueCapFields(partial)))), replace);
 }) as typeof setStateOnStore;
+/**
+ * A whole league handed to `setState` (a restored backup, an online league) merges over the dynasty in the store, so
+ * anything it does not name is silently kept from that dynasty. For the two fields that say which engine a dynasty
+ * belongs to that is wrong: a league that names no `simEngineVersion` has none, and one that names no `simEngine` is an
+ * older save whose simulator is inferred from its own games (`engineOf`: weather on a played game means the engine, none
+ * means the Mock, nothing played means undecided), exactly as when it is loaded. Neither is borrowed from the dynasty it
+ * replaces, which would hold, record or play it on the wrong engine.
+ */
+function withLeagueEngineFields<T>(partial: T): T {
+  if (typeof partial !== "object" || partial === null) return partial;
+  const p = partial as Record<string, unknown>;
+  if (!("teams" in p) || !("players" in p)) return partial;
+  return { ...p, ...("simEngine" in p ? {} : { simEngine: undefined }), ...("simEngineVersion" in p ? {} : { simEngineVersion: undefined }) } as T;
+}
 function isWholeLeague(p: unknown): boolean {
   return typeof p === "object" && p !== null && "teams" in p && "players" in p;
 }

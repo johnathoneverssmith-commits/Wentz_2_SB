@@ -204,11 +204,16 @@ class Game:
         oc_s, dc_s = self._off_staff().oc, self._def_staff().dc
         oc = oc_offense_shift(oc_s)
         dc = dc_defense_shift(dc_s)
-        if self._off_staff().scheme_fit == "derived":
+        no_fit = {"complete": 0.0, "rush": 0.0}
+        if self._off_staff().scheme_fit == "off":
+            ofit = no_fit
+        elif self._off_staff().scheme_fit == "derived":
             ofit = off_scheme_fit_shift_derived(oc_s.scheme, self._off_lineup())
         else:
             ofit = off_scheme_fit_shift(oc_s.scheme, self._off_lineup())
-        if self._def_staff().scheme_fit == "derived":
+        if self._def_staff().scheme_fit == "off":
+            dfit = no_fit
+        elif self._def_staff().scheme_fit == "derived":
             dfit = def_scheme_fit_shift_derived(dc_s.scheme, self._def_lineup())
         else:
             dfit = def_scheme_fit_shift(dc_s.scheme, self._def_lineup())

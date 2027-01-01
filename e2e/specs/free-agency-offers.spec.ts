@@ -243,6 +243,10 @@ test.describe("offers in the mid-season market", () => {
     // the player's staff makes it legal, and the league can go on
     await page.getByRole("button", { name: "Let my staff fix the roster" }).click();
     await page.getByRole("button", { name: "Fix the roster", exact: true }).click();
+    // the staff never release a player rated 80 or higher on their own: when the books still need one to go, they ask
+    const releaseStars = page.getByRole("button", { name: "Release them", exact: true });
+    await expect(releaseStars.or(page.getByRole("button", { name: /^Advance to / }).and(page.locator(":enabled"))).first()).toBeVisible();
+    if (await releaseStars.isVisible()) await releaseStars.click();
     await expect(page.getByRole("button", { name: "Roster not legal" })).toBeHidden();
     const legal = await readLedger(page);
     expect(legal.roster.length).toBeLessThanOrEqual(53);

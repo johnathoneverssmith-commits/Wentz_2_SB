@@ -141,6 +141,11 @@ async function actOn(stage: Stage): Promise<void> {
       s.startDraft("rookie");
       state().autopickRemaining();
       break;
+    // the contract window and re-signing: the staff takes both
+    case "offseasonContracts":
+    case "offseasonResign":
+      state().contractTurn({ kind: "delegate" });
+      break;
     case "offseasonSignings": {
       const mine = viewerTeam();
       for (const r of state().draft?.results ?? []) if (r.teamCode === mine && r.selectedId) state().signRookie(r.selectedId, mine);

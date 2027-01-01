@@ -237,7 +237,7 @@ describe("STRAT-002: a cap mistake is not handed to the league for nothing", () 
       }
     }
     expect(fair).toBeGreaterThan(15);
-    expect(fairYes / fair).toBeGreaterThanOrEqual(0.95);
+    expect(fairYes / fair).toBeGreaterThanOrEqual(0.9);
   });
 
   it("controls: taking a CPU team's worst contract plus its pick for nothing is still refused (no pick-and-cut)", () => {

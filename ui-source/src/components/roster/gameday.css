@@ -271,7 +271,7 @@
   display: grid;
   place-items: center;
   border-right: 2px solid var(--gd-rule);
-  color: #8a98a6;
+  color: var(--gd-mute);
   font: 900 44px/1 var(--gd-display);
 }
 .gd-strip.selected .gd-slot {
@@ -401,59 +401,6 @@
 }
 .gd-ovr small {
   font: 700 12px/1 var(--gd-body);
-}
-.gd-ps {
-  margin-top: 14px;
-  padding: 16px 20px;
-  border: 2px dashed var(--gd-rule);
-}
-.gd-ps h3 {
-  margin: 0 0 6px;
-  font: 900 26px/1 var(--gd-display);
-  text-transform: uppercase;
-}
-.gd-ps p {
-  margin: 0;
-  max-width: 66ch;
-  color: var(--gd-mute);
-  line-height: 1.5;
-}
-.gd-ps ul {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.gd-ps li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 12px;
-  padding-top: 8px;
-  border-top: 1px solid var(--gd-soft);
-}
-.gd-ps-name b {
-  font: 800 20px/1 var(--gd-display);
-  text-transform: uppercase;
-  margin-right: 6px;
-}
-.gd-ps-ovr {
-  min-width: 44px;
-  padding: 4px 8px;
-  border: 2px solid var(--gd-rule);
-  text-align: center;
-  font: 900 24px/1 var(--gd-display);
-  background: var(--gd-team);
-  color: var(--gd-team-ink);
-}
-.gd-ps-ovr.elite {
-  background: var(--gd-accent);
-  color: var(--gd-on-accent);
-}
-.gd-ps-ovr.low {
-  background: #d6dee6;
-  color: var(--gd-ink);
 }
 /* The rows answer to the depth chart's own width, not the window's: beside
    the player card at 1280 the column is as narrow as a tablet's. */
@@ -1053,13 +1000,6 @@
     }
   .gd-strips {
       gap: 8px;
-    }
-  .gd-ps {
-      margin-top: 6px;
-      padding: 12px 14px;
-    }
-  .gd-ps h3 {
-      font-size: 22px;
     }
   .gd-needs,
   .gd .roster-finance-summary,

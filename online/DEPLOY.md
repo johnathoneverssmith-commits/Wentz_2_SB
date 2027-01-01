@@ -30,7 +30,9 @@ bug.
 3. Settings:
    - **Root Directory:** leave blank (repo root)
    - **Build Command:** `npm install`
-   - **Start Command:** `npm run online:start`
+   - **Start Command:** `node_modules/.bin/tsx --tsconfig online/tsconfig.json online/src/index.ts`
+     (what `npm run online:start` runs, without npm in between: npm's shell ends on the stop signal and the server under
+     it is never told, so a deploy cuts off whatever it was doing; see "Stopping and restarting")
 4. **Environment** → add:
    | Key | Value |
    |---|---|
@@ -38,6 +40,12 @@ bug.
    | `DATABASE_URL` | the Neon connection string from step 1 |
    | `SESSION_SECRET` | a long random string — generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
    | `CLIENT_ORIGIN` | leave blank for now; comes back in step 4 |
+   | `NFL_POOL_PATH` | a full league's player pool, which the engine centres its ratings on. Without one it uses the eight-player sample, and rosters hardly affect results: the server says so at start-up, and `/version` shows `referencePlayers: 8`. **On a league already in progress this changes results and retires stored replays: decide it first.** |
+   Optional, each needing its own decision: `BETTING_ENABLED=1` with `BETTING_MARKETS` opens points betting for **every** league whose
+   switch is on, which new leagues have by default (docs/POINTS_BETTING.md, "Measured calibration": a player who simulates the games
+   himself can still beat the odds), and `FORTUNE_SHOP_ENABLED=1` lets a commissioner switch the fortune shop on
+   for a league (docs/POINTS_BETTING.md, "Fortune shop"; off otherwise), and `FANTASY_ENABLED=0` stops new fantasy
+   football enrollments and drafts (docs/fantasy_football.md).
 5. Deploy. Note the URL Render gives this service
    (`https://<something>.onrender.com`) — the schema applies itself on
    first boot, no separate migration step needed.
@@ -164,3 +172,140 @@ name) and plays the rest; `--resume <leagueId> --users a,b` picks a league
 back up after a server restart. If you kill the server mid-request and every
 query then fails with "Connection terminated unexpectedly", restart
 `online:db` too — PGlite is one session behind every socket.
+
+## Blocks of games are played week by week (`STEP_BLOCKS`)
+
+When the league advances into a block that background preparation has not finished, the server plays it one week at a time,
+outside any database transaction, and keeps the league as it stands after each week in `block_runs` (one compressed row per
+league, removed when the block is committed; it holds unseen results, so do not read it out to anyone). The block is still
+committed all at once. This is what lets a small host (0.1 CPU, 512 MB) get through a block: a restart, a deploy or an idle
+host falling asleep costs the week being played and nothing else, and the next server finishes a press that was under way
+(at start-up, or within a minute).
+
+While a press waits for its games, changes to rosters and game plans are refused with 423; everyone sees which week is being
+played. A request is answered after `STEP_ANSWER_MS` at the latest, and the screen follows `GET /leagues/:id/playing`.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `STEP_BLOCKS` | on | `off`, `0`, `false`, `no`, `disabled`: play a whole block inside the advance transaction, as before |
+| `STEP_ANSWER_MS` | 15000 | how long a press is held before it is answered with its progress |
+
+`SIM_JOB_TIMEOUT_MS` applies to one week here, not to a block; a week that runs out of time is tried up to three times. The log
+has a `block-step` line for every block played this way (`resumed` is the number of weeks an earlier run had left).
+
+## Background precomputation of season blocks (`PREPARE_BLOCKS`)
+
+While a league waits at a checkpoint whose advance plays a **preseason or regular-season block**, the server plays that
+block speculatively, on a copy, on its own worker thread (`online/src/prepare.ts`, `prepWorker.ts`), and keeps the answer in
+memory. A press that finds every simulation input unchanged applies it instead of simulating; any other press simulates as
+it always did. Playoffs and every other offseason stage are never prepared. The only writer is still the existing advance
+transaction: it re-checks the seat, the commissioner and the checkpoint token under the row lock, then compares a fingerprint
+of the document it holds (after the real stage transition) with the one the result was computed from. Any commit that changes
+a simulation input (a roster, depth chart, game plan, staff, injury, setting, schedule...) also throws the result away at
+once and prepares again from the new document, after a quiet period.
+
+| Variable | Default | Valid | Meaning |
+|---|---|---|---|
+| `PREPARE_BLOCKS` | on | `off`, `0`, `false`, `no`, `disabled` turn it off | the switch; off means every press simulates exactly as before |
+| `PREPARE_DEBOUNCE_MS` | 4000 | 0-600000 | quiet time after the last change before a preparation starts |
+| `PREPARE_TTL_MS` | 1200000 | 1000-86400000 | how long a prepared result stays usable |
+| `PREPARE_MAX_ENTRIES` | 6 | 1-64 | most results kept, across leagues (oldest out first) |
+| `PREPARE_MAX_QUEUE` | 8 | 1-64 | most leagues waiting for the one preparation worker |
+| `PREPARE_MAX_CHARS` | 80000000 | 1e6-2e9 | most characters of results kept (a block's result is a few MB) |
+| `PREPARE_JOB_TIMEOUT_MS` | 120000 | 1000-600000 | how long a preparation may go without finishing another week before its worker is stopped |
+
+It is a cache in one process's memory: a restart, another server instance or an expiry is a miss, never a wrong answer.
+After a restart the leagues waiting at a checkpoint are prepared again; a result that expired or was evicted is prepared again
+when a member next opens the league (nobody about, nothing runs).
+
+A press always comes first. While any block is being played for real, the preparation in progress is stopped (`gave-way`) and
+started again afterwards. A press that arrives while its *own* block is being prepared from the same document waits for that
+run (`joined`, at most a third of what the request has left) rather than starting over; if it does not end in time, the block is
+simulated as usual.
+
+Log lines are `block-prep {...}` (`queued`, `prepared`, `invalidated`, `cancelled`, `hit`, `miss`, `expired`, `evicted`,
+`failed`, `gave-way`, `joined`, `late-output-discarded`, `disabled`); they carry ids, durations and reasons only, and a `league-tx` line says
+`"sim":"prepared"` when a press used one. Cost: one extra worker thread (its own CPU and memory, never the pool a real press
+uses) and, per preparation, roughly one block's simulation time plus a copy of the league document.
+
+## Simulation deadline and the request budget
+
+A season checkpoint plays its block of games on a worker thread while the league's transaction holds its row lock
+and a database connection. A worker that accepts a job and never answers would hold both for ever, so the work is
+bounded (`online/src/simPool.ts`, `online/src/db.ts`):
+
+| Variable | Default | Valid | Meaning |
+|---|---|---|---|
+| `LEAGUE_REQUEST_BUDGET_MS` | 270000 | whole ms, 10000-285000 | **the whole request**: the league's turn, a pooled connection, the row lock (`lock_timeout`) and the simulation all draw on it |
+| `SIM_JOB_TIMEOUT_MS` | 120000 | whole ms, 5000-240000 | how long a job may *run* on the worker, from dispatch (clamped to what the request has left) |
+| `SIM_QUEUE_WAIT_MS` | 30000 | whole ms, 1000-240000 | how long a job may *wait* behind other jobs before it is refused unstarted (enforced while it waits) |
+| `LEAGUE_QUEUE_WAIT_MS` | 120000 | whole ms | how long a request waits for its league's turn (it also counts against the budget) |
+
+Invalid values are ignored with a warning and the default is used. **The budget is not an absolute request deadline.**
+
+- *Obey it* (cut off at the budget's end with a 503 and nothing written): the wait for the league's turn, the wait for a
+  pooled connection, every wait for the league's row lock (`lock_timeout`), and the simulation on the worker (its queue
+  wait and deadline are clamped to what is left; a job whose budget is spent is never started, on the worker or on the
+  main thread). An expired request is never written: the budget is checked after the simulation and again just before
+  COMMIT is sent, and an expired request is rolled back.
+- *Can exceed it*: the simulation when it runs on the main thread (the fallback for a worker that cannot start or has
+  crashed) cannot be interrupted and blocks the event loop meanwhile, though its result is then discarded if the budget is
+  spent; any single database statement (no `statement_timeout`, which could cancel a COMMIT), after which the pre-COMMIT
+  check rolls the request back; and the COMMIT and the reply after it.
+- 270 s leaves the browser's 300 s action timeout 30 s for those, but a proxy in front of the server may give up sooner
+  than either; the client then reconciles (4-minute bounded recovery). A single advance is one dispatch however many jobs
+  it carries, so one deadline covers the batch.
+
+On a deadline, a refusal or an expired budget the transaction rolls back before COMMIT is sent (so "nothing was saved" is exact,
+and the same checkpoint token is still valid) and the GM gets a 503. If the connection is lost while COMMIT is in flight the
+answer is the commit-unknown one from #149 ("we can't tell whether that move went through"), never "not saved". A timed-out job is never re-run on the main
+thread. A league whose own jobs time out three times in a row is refused for 60 s without affecting other leagues;
+timeouts across several leagues quarantine the whole pool for 60 s. There is one worker for every league: while one
+league's job is hung (up to the deadline) other leagues' jobs wait behind it.
+
+Log lines: `block-sim` (`outcome` `timeout` / `queue-wait-exceeded` / `request-budget-exhausted` /
+`refused-quarantined` / `refused-league-quarantined` / `late-reply-discarded` / `terminate-failed`, with `deadlineMs`,
+`queueMs`) and `league-tx` (`sim: "timeout after N ms"`, `queueMs`, `lockedMs`).
+
+## How much server it needs
+
+Measured with `online/dev/advance-latency.ts`: this start command, real workers, PostgreSQL 16 on the same machine, one
+league, a 512 MB limit and a full reference pool, 2-3 presses a row. Median seconds from press to answer:
+
+| CPU | Preseason | Weeks 14-18 (the longest) | Wild Card round | Weeks 14-18 already prepared |
+|---|---|---|---|---|
+| 1 | 5.5 | 7.5 | 1.6 | 1.2 |
+| 0.5 | 11.9 | 19.5 | 3.2 | 2.8 |
+| 0.25 | 28 | 52 | 7.7 | 5.6 |
+| 0.1 | 77 s once, otherwise stopped at 120 s, nothing saved | stopped at 120 s, nothing saved | 56 | cannot be prepared (90 s limit) |
+
+- **0.5 CPU and 512 MB is the smallest size worth running.** 0.1 CPU cannot finish a season. Memory peaked at 381 MB.
+- Leagues share one simulation worker: three pressing at once wait for each other (4.4, 8.5 and 13.1 s on 4 CPUs).
+- Do not set `--max-old-space-size` above the instance's memory: Node sizes its heap to the machine by itself, and overriding
+  that got a 512 MB server killed.
+
+## Stopping and restarting
+
+On SIGTERM (every deploy sends one; `online/src/lifecycle.ts`) the server:
+
+1. starts no new league transaction: a new request, or one waiting its turn, gets a 503 saying nothing was saved. Preparation
+   stops and event streams close (browsers reconnect by themselves);
+2. gives the transactions already running `SHUTDOWN_GRACE_MS` to finish and answer;
+3. stops a simulation still running after that, which rolls its transaction back, so "nothing was saved" is exact and the same
+   press works on the next process. A COMMIT already sent is never interrupted: if its reply does not come, the answer is the
+   commit-unknown one;
+4. closes the database pool and exits, 0 if every transaction ended and 1 if one had to be abandoned. Log lines: `lifecycle {...}`.
+
+| Variable | Default | Valid | Meaning |
+|---|---|---|---|
+| `SHUTDOWN_GRACE_MS` | 20000 | whole ms, 0-280000 | step 2's wait. The whole stop takes up to 8 s more, and Render kills the process 30 s after SIGTERM unless the service sets a longer shutdown delay |
+
+**This needs the start command above.** Through `npm run` the server never receives the signal. That is safe (the database
+rolls the transaction back when the connection drops) but the GM who pressed gets a dropped connection instead of an answer.
+
+If a process freezes, or its machine disappears without closing its connections, PostgreSQL ends its league transaction itself
+30 s after the request's budget (`idle_in_transaction_session_timeout`, set for that transaction only), and the league can be
+written again. `DB_POOL_MAX` (default 8) must be a whole number above zero; anything else is the default.
+
+A new server applies `schema.sql` while the old one may still be playing. It waits 250 ms for a lock, lets go and tries again,
+so a deploy during a press neither fails it nor holds up other leagues; "schema ready" can come some seconds later.

@@ -1,3 +1,4 @@
+import { beginCoachingHiring, ensureCoachLifecycle } from "./coachingMarket.ts";
 import type { LeagueState } from "@/domain";
 import { ensureDraftPicks, forgetSpentPicks, pickKey } from "./draftPicks.ts";
 
@@ -58,7 +59,16 @@ export function migrateLeagueSave(persisted: unknown, version: number): LeagueSt
  * there was no such step: a league kept whatever shape it was created with.
  * Each fix here must be safe to apply to a league that already has it.
  */
-export function upgradeLeagueState(st: LeagueState): void {
+export function upgradeLeagueState(
+  st: LeagueState,
+  /** the stage being entered, for a caller that has not yet written it (the season has already turned over) */
+  stage: LeagueState["stage"] = st.stage,
+): void {
+  // coaches gain lifecycle fields (age, status); nobody moves
+  ensureCoachLifecycle(st);
+  // a save sitting in the coaching window with a market but no board (an earlier build's) gets its board
+  if (st.stage === "coachingHiring" && st.coachingMarket?.status === "open" && !st.coachingMarket.hiring) beginCoachingHiring(st);
+
   // No OLB slot exists on any depth chart; the pool's two OLBs (Frankie
   // Luvu, Isaiah Simmons — off-ball backers) sat unplayable, and "best fit"
   // still recommended signing them.
@@ -68,7 +78,10 @@ export function upgradeLeagueState(st: LeagueState): void {
   // league's first offseason, which has no draft at all — this season's
   // picks are spent (or never usable), yet they sat on every trade screen,
   // tradeable, until the rollover.
-  if (st.draftPicks && PICKS_SPENT_STAGES.has(st.stage)) forgetSpentPicks(st, st.season + 1);
+  if (st.draftPicks && PICKS_SPENT_STAGES.has(stage)) forgetSpentPicks(st, st.season + 1);
+  // and before it they must exist: a league's first draft had no picks to trade until it started, so a "first"
+  // traded for in year one was a year later than the one the GM thought he was getting
+  else if (st.draftPicks && st.teams && lacksThisDraft(st)) ensureDraftPicks(st, st.season);
 
   // an open offer can't include a pick that no longer exists (spent, or a
   // draft already held): it would trade nothing for something
@@ -83,16 +96,20 @@ export function upgradeLeagueState(st: LeagueState): void {
   }
 }
 
+/** Next year's picks are there and this year's are not: a league in its first season, made before they were. */
+const lacksThisDraft = (st: LeagueState): boolean => {
+  const years = new Set(Object.values(st.draftPicks).map((p) => p.year));
+  return !years.has(st.season) && years.has(st.season + 1);
+};
+
+// Only the stages after a season's rookie draft: before it (the league's opening stages, the contract window and
+// re-signing included) this season's picks are live, and dropping them threw away the ones a GM had traded for.
 const PICKS_SPENT_STAGES = new Set<string>([
-  "setup",
-  "fantasyDraft",
-  "fantasyDraftSummary",
-  "coachingDraft",
-  "coachingDraftSummary",
   "offseasonDraftSummary",
   "offseasonSignings",
   "freeAgency",
   "freeAgencySummary",
+  "coachingHiring",
   "offseasonFreeAgency",
   "trainingCamp",
   "trainingCampResults",

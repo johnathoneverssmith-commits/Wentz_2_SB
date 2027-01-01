@@ -833,14 +833,19 @@ export class Game {
     // league sets it for every team, so a mixed pair only occurs in tests.
     const offLine = [o.QB1, o.RB1, o.WR1, o.WR2, o.WR3, o.TE1, o.LT, o.LG, o.C, o.RG, o.RT];
     const defLine = [d.EDGE1, d.EDGE2, d.DT1, d.DT2, d.ILB1, d.ILB2, d.CB1, d.CB2, d.S1, d.S2];
+    const noFit = { complete: 0, rush: 0 };
     const ofit =
-      this.offStaff().schemeFit === "derived"
-        ? offSchemeFitShiftDerived(ocS.scheme, offLine)
-        : offSchemeFitShift(ocS.scheme, offLine.map((p) => p?.scheme_tags));
+      this.offStaff().schemeFit === "off"
+        ? noFit
+        : this.offStaff().schemeFit === "derived"
+          ? offSchemeFitShiftDerived(ocS.scheme, offLine)
+          : offSchemeFitShift(ocS.scheme, offLine.map((p) => p?.scheme_tags));
     const dfit =
-      this.defStaff().schemeFit === "derived"
-        ? defSchemeFitShiftDerived(dcS.scheme, defLine)
-        : defSchemeFitShift(dcS.scheme, defLine.map((p) => p?.scheme_tags));
+      this.defStaff().schemeFit === "off"
+        ? noFit
+        : this.defStaff().schemeFit === "derived"
+          ? defSchemeFitShiftDerived(dcS.scheme, defLine)
+          : defSchemeFitShift(dcS.scheme, defLine.map((p) => p?.scheme_tags));
     // The blitz against the personnel on both sides of it: corners who can
     // hold up alone let it get home and give little back; a great line picks
     // it up; a great quarterback punishes it. Centred on the reference
@@ -1602,6 +1607,7 @@ export class Game {
     }
     this.audit?.push({
       kind: "fourth",
+      team: this.pos as 0 | 1,
       act: act === "FIELD_GOAL" ? "FG" : act === "PUNT" ? "PUNT" : "GO",
       ydstogo: this.ydstogo,
       yardline100: this.yardline100,

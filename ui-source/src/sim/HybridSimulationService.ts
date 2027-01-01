@@ -64,7 +64,7 @@ import {
   type RawConferenceSeeding,
   type SchemeFitBaseline,
 } from "./HttpSimulationService.ts";
-import { availableRoster } from "@/state/injuries.ts";
+import { squadForGame, type RatingPhase } from "@/state/randomEvents.ts";
 import { filterHoodedFigureAvailable } from "@/state/hoodedFigure.ts";
 
 import { type DraftClassTilt, type DnaClassInput, generateDevelopmentCoaches, MockSimulationService } from "./MockSimulationService.ts";
@@ -73,6 +73,7 @@ import { Rng } from "./rng.ts";
 import { winProbability, type Venue } from "./win-probability.ts";
 import type { RetirementOutcome, SimulationService, TradeEvaluation } from "./SimulationService.ts";
 import { EngineUnavailableError, engineOf, type EngineMode, type EngineRequest } from "./engineMode.ts";
+import { browserEngineEnabled, currentEngineVersion, engineTransport } from "./engineWorker/transport.ts";
 
 // mirrors nfl-franchise-sim/src/engine/staff.ts's OFF_SCHEME_TAGS/DEF_SCHEME_TAGS
 const OFF_SCHEME_TAGS: Record<string, readonly string[]> = {
@@ -108,16 +109,20 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
  * Shared by the regular season and the playoffs; the playoffs used to send
  * no rosters at all, so the engine played them with real-life NFL teams.
  */
-function leagueRosters(state: LeagueState, week: number): Record<string, Player[]> {
+function leagueRosters(state: LeagueState, week: number, phase: RatingPhase): Record<string, Player[]> {
   const rosters: Record<string, Player[]> = {};
   for (const t of TEAMS.filter((x) => state.teams[x.code])) {
-    rosters[t.code] = availableRoster(
+    // injuries, then whoever a random event has sat for this game, and the ratings events have shifted
+    rosters[t.code] = squadForGame(
+      state,
       filterHoodedFigureAvailable(
         state,
         Object.values(state.players).filter((p) => p.nfl_team === t.code && !p.retired),
         week,
       ),
-    );
+      phase,
+      week,
+    ).squad;
   }
   return rosters;
 }
@@ -194,12 +199,31 @@ const engConfToUi = (c: string): "AFC" | "NFC" | "SB" => (c === "NFL" ? "SB" : (
 const ADAPTER_RETRY_MS = 30_000;
 
 export class HybridSimulationService implements SimulationService {
-  private readonly http = new HttpSimulationService();
+  private readonly http: HttpSimulationService;
   private readonly mock = new MockSimulationService();
   private baseline: SchemeFitBaseline | null = null;
   private baselineRequested = false;
   /** epoch ms before which the adapter is assumed still unreachable */
   private adapterDownUntil = 0;
+
+  /**
+   * `http` is where engine requests go. In a browser that is the engine in a Web Worker (with the local adapter as a
+   * developer's fallback on localhost only); with no page to run it in, or `?engine=adapter`, the local adapter.
+   */
+  constructor(opts: { http?: HttpSimulationService } = {}) {
+    this.http = opts.http ?? new HttpSimulationService(browserEngineEnabled() ? engineTransport() : undefined);
+    this.versioned = !opts.http && browserEngineEnabled();
+  }
+  private readonly versioned: boolean;
+
+  /**
+   * The version of the engine answering, to record in a save; `undefined` when nothing can be named (the local adapter).
+   * Starts the engine if it is not running; if it cannot start, throws what the player needs to read. `allowUnnamed` false (the save already names a build) refuses the local adapter as a stand-in.
+   */
+  async engineVersion(allowUnnamed = true): Promise<string | undefined> {
+    if (!this.versioned) return undefined; // the developer chose the adapter outright
+    return currentEngineVersion(undefined, allowUnnamed);
+  }
 
   /** Where each kind of answer last came from, so the store can record which simulator a new dynasty was built on. */
   private readonly sources = new Map<string, EngineMode>();
@@ -349,7 +373,7 @@ export class HybridSimulationService implements SimulationService {
     const slate = state.schedule.filter((g) => g.week === week && g.phase === phase);
     if (slate.length === 0) return [];
     return this.viaAdapter(async () => {
-      const rosters = leagueRosters(state, week);
+      const rosters = leagueRosters(state, week, phase);
       const viewerTeam = state.gms.find((g) => g.id === state.viewerGmId)?.teamCode;
       const viewerGame = slate.find((g) => g.homeTeam === viewerTeam || g.awayTeam === viewerTeam);
       return await this.http.simulateWeek(
@@ -379,7 +403,7 @@ export class HybridSimulationService implements SimulationService {
     const next = previewOpponent(state, team, revealedWeek(state, state.viewerGmId, "PRE"));
     if (!next) return null;
     const [homeTeam, awayTeam] = next.home ? [team, next.opponent] : [next.opponent, team];
-    const rosters = leagueRosters(state, next.week);
+    const rosters = leagueRosters(state, next.week, next.phase === "PRE" ? "PRE" : "REG");
     const out = await this.http.previewPlan({
       seed: state.season * 1_000_003 + next.week,
       phase: next.phase,
@@ -428,7 +452,7 @@ export class HybridSimulationService implements SimulationService {
       if (engineOf(state) === "mock") return this.mock.simulatePlayoffRound(state, round);
       throw new Error("The playoff bracket hasn't been set up for this season, so the round can't be played. Reload and continue from the end of the regular season.");
     }
-    const rosters = leagueRosters(state, playoffWeek(state));
+    const rosters = leagueRosters(state, playoffWeek(state) + Math.max(0, ROUND_ORDER.indexOf(round)), "POST");
     const depth = state.depthChart ?? {};
     const viewerTeam = state.gms.find((g) => g.id === state.viewerGmId)?.teamCode ?? null;
     // A playoff game is stored like any other: same id format, the engine's

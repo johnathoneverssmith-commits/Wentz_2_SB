@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { createServer } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { baseEnvironment } from "../../.claude/skills/wentz-verify/db-safety.mjs";
 import { killTree } from "../../.claude/skills/wentz-verify/run-checks.mjs";
+import { alive as aliveProcess, describeStatus } from "../../test/helpers/process-liveness.js";
 import { DEFAULT_PORT, isConnectionVariable, redact, resolveLauncherConfig, validateLeagueApi, type LauncherConfig } from "../dev/launcher-safety.ts";
 import { freePort, LauncherError, portInUse, startLocalServer, type RunningServer } from "../dev/local-launcher.ts";
 
@@ -35,14 +36,8 @@ const problems = (args: string[], env: NodeJS.ProcessEnv): string => {
   expect(r.ok, JSON.stringify(args)).toBe(false);
   return r.ok ? "" : r.problems.join("\n");
 };
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
+const alive = (pid: number): boolean => aliveProcess(pid); // gone or exited (zombie) is not a survivor; unknown is
+const describeProcess = (pid: number): string => describeStatus(pid);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe("choosing the database", () => {
@@ -240,10 +235,9 @@ describe("starting, and refusing to start", { timeout: 120_000 }, () => {
     expect(err).toBeInstanceOf(LauncherError);
     expect((err as Error).message).toMatch(/not ready after 8 s \(listening, but the schema was not applied\); its process tree was ended/);
     expect(Date.now() - t0).toBeLessThan(60_000);
-    const { readFileSync } = await import("node:fs");
     const grandchild = Number(readFileSync(pidFile, "utf8"));
     await sleep(1_500);
-    expect(alive(grandchild), "the server's own child process is still running").toBe(false);
+    expect(alive(grandchild), `the server's own child process is still running: ${describeProcess(grandchild)}`).toBe(false);
     rmSync(pidFile, { force: true });
   });
 

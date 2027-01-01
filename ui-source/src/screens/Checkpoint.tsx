@@ -137,7 +137,7 @@ export function Checkpoint({
               {/* moving on is for once; a GM who has gone for good holds every
                   stage after this too */}
               {isCommissioner &&
-                " If someone isn't coming back, reopen their seat from Manage GMs in the lobby — the AI runs the team until a new GM claims it."}
+                " If someone isn't coming back, reopen his seat from Manage GMs in the lobby — the AI runs the team until a new GM claims it."}
             </p>
           )}
 
@@ -155,7 +155,7 @@ export function Checkpoint({
                     `Move the league on without ${andList(waitingNames)}?
 
 ` +
-                      "They skip this stage's check-in and the league moves to the next stage for everyone.",
+                      `${waitingNames.length === 1 ? "He skips" : "They skip"} this stage's check-in and the league moves to the next stage for everyone.`,
                   )
                 ) {
                   return;
@@ -169,7 +169,7 @@ export function Checkpoint({
                   .finally(() => setForcing(false));
               }}
             >
-              {forcing ? "Moving the league on…" : "Commissioner: move the league on without them"}
+              {forcing ? "Moving the league on…" : `Commissioner: move the league on without ${waitingNames.length === 1 ? "him" : "them"}`}
             </button>
           )}
           {/* checking in was one-way: a GM who remembered an extension or a

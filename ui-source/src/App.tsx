@@ -1,3 +1,5 @@
+import { Betting } from "@/screens/Betting";
+import { FortuneShop } from "@/screens/FortuneShop";
 import { UpdateAvailable } from "@/components/UpdateAvailable";
 import { openSlots as countOpenSlots } from "@/state/rules";
 import { useEffect, useRef, useState } from "react";
@@ -16,6 +18,7 @@ import { onStoreHydrated, useStore } from "@/state/store";
 
 import { CoachingDraftRoom } from "./screens/CoachingDraftRoom.tsx";
 import { CoachingDraftSummary } from "./screens/CoachingDraftSummary.tsx";
+import { ContractWindow } from "@/screens/ContractWindow";
 import { FreeAgencyBoardTurns } from "./screens/FreeAgencyBoardTurns.tsx";
 import { FreeAgencySummary } from "./screens/FreeAgencySummary.tsx";
 import { TrainingCamp } from "./screens/TrainingCamp.tsx";
@@ -28,6 +31,11 @@ import { FreeAgencyBoard } from "./screens/FreeAgencyBoard.tsx";
 import { ScreenTransition } from "@/motion/ScreenTransition";
 import { FullBoxScore } from "./screens/FullBoxScore.tsx";
 import { HotSeat } from "./screens/HotSeat.tsx";
+import { RandomEventsScreen } from "./screens/RandomEventsScreen.tsx";
+import { engineOf } from "./sim/engineMode";
+import { visibleEvents } from "./state/eventNarrative";
+import { cardsAreCurrent, cardsCheckpoint, eventsShown, eventsShownKey } from "./state/eventReveals";
+import { viewerTeamCode } from "./state/selectors";
 import { GamePlanScreen } from "./screens/GamePlanScreen.tsx";
 import { HoodedFigureEncounter } from "./screens/HoodedFigureEncounter.tsx";
 import { LeagueDevelopments } from "./screens/LeagueDevelopments.tsx";
@@ -44,6 +52,7 @@ import { LeagueHistory } from "./screens/LeagueHistory.tsx";
 import { LeagueRosters } from "./screens/LeagueRosters.tsx";
 import { LeagueSetup } from "./screens/LeagueSetup.tsx";
 import { LeagueStatsRankings } from "./screens/LeagueStatsRankings.tsx";
+import { FantasyFootball } from "@/screens/FantasyFootball";
 import { OnlineLobby } from "./screens/OnlineLobby.tsx";
 import { PlayerStatistics } from "./screens/PlayerStatistics.tsx";
 import { PostseasonBracket } from "./screens/PostseasonBracket.tsx";
@@ -186,7 +195,7 @@ const CHECKPOINTS: Partial<Record<string, { from: string; to: string }>> = {
   endOfSeasonWin: { from: "Season Complete", to: "Hot Seat" },
   endOfSeasonConsolation: { from: "Season Complete", to: "Hot Seat" },
   offseasonHotSeat: { from: "Hot Seat", to: "Retirements" },
-  offseasonRetirement: { from: "Draft Preview", to: "Rookie Draft" },
+  offseasonRetirement: { from: "Draft Preview", to: "Contract Adjustments" },
   trainingCamp: { from: "Training Camp", to: "Re-order Depth Chart" },
   trainingCampResults: { from: "Training Camp", to: "Re-order Depth Chart" },
 };
@@ -209,6 +218,9 @@ function useCheckpoint(): { from: string; to: string } | null {
   const fantasy = useStore((s) => s.config.fantasyDraft);
   if (!isOnline()) return null;
   if (!readiness[viewerGmId]) return null;
+  // In the postseason "ready" is not a commitment: the server marks everyone whose team is out, and the commissioner's one
+  // press plays each round. Holding them here hid that press (and the rounds) from a commissioner whose team was out.
+  if (stage === "playoffs") return null;
   // with seats still empty the setup screen's own "start without them" is the
   // lever, and the checkpoint would hide it
   if (stage === "setup" && countOpenSlots({ gms, stage } as Parameters<typeof countOpenSlots>[0]) > 0) return null;
@@ -253,6 +265,8 @@ const SELF_ENDING = new Set<string>([
   "coachingDraft",
   "freeAgency",
   "midseasonFreeAgency",
+  "offseasonContracts",
+  "offseasonResign",
   "tradeDeadline",
 ]);
 
@@ -311,7 +325,15 @@ function useFollowLeague(held: boolean, resuming: boolean): [string | null, () =
     }
     // a note about one move is stale by the next
     setMovedOn(null);
-    if (!isOnline() || !before.online || held) return;
+    if (!isOnline() || held) return;
+    if (!before.online) {
+      // The reconnect after a reload, bringing a newer stage than this
+      // device's saved copy. The copy can have sent them to its own stage's
+      // screen first (a reload on the draft landed on League Setup and stayed
+      // there), so take them on from it, without the "league moved" note.
+      if (!SELF_ENDING.has(before.stage) && before.pathname === before.route && pathname === before.pathname) nav(route, { replace: true });
+      return;
+    }
     // a draft, a market or the deadline finishing is expected, and those
     // screens have their own "it's over" moment to leave from
     if (!before.ready && SELF_ENDING.has(before.stage)) return;
@@ -346,6 +368,26 @@ function useRemoval(): [Removal | null, () => void] {
   return [name, () => setName(null)];
 }
 
+/**
+ * New random events open their own screen once, from the screen the stage lives on: never out of a game, a results
+ * page or anything else being read. Online, a checkpoint's events reach a GM only once they have watched the games
+ * before it (the server removes them until then).
+ */
+function useShowNewEvents(holding: boolean): void {
+  const nav = useNavigate();
+  const { pathname } = useLocation();
+  const due = useStore((s) => {
+    const team = viewerTeamCode(s);
+    if (!team || engineOf(s) === "mock" || !cardsAreCurrent(s)) return false;
+    if (pathname !== currentScreen(s.stage, stepOf(s, s.viewerGmId)).route && pathname !== "/hub") return false;
+    if (visibleEvents(s, s.season, cardsCheckpoint(s)!, team).length === 0) return false;
+    return !eventsShown(eventsShownKey(s, onlineSession()?.leagueId ?? null, team));
+  });
+  useEffect(() => {
+    if (due && !holding) nav("/events");
+  }, [due, holding, nav]);
+}
+
 function AppInner() {
   // keyed on the route so navigating away from a crashed screen clears it
   const { pathname } = useLocation();
@@ -362,6 +404,7 @@ function AppInner() {
   const waitingRoom = currentScreen(stage, step).route;
   const holding = checkpoint !== null && (pathname === waitingRoom || pathname === "/");
   useFollowReleasedCheckpoint(holding);
+  useShowNewEvents(holding);
   const [movedOn, dismissMovedOn] = useFollowLeague(holding, resuming);
   return (
     <AppShell>
@@ -456,6 +499,8 @@ function AppInner() {
           <Route path="/coaching-draft" element={<CoachingDraftRoom />} />
           <Route path="/coaching-draft-summary" element={<CoachingDraftSummary />} />
           <Route path="/free-agency-board" element={<FreeAgencyBoardTurns />} />
+          <Route path="/contract-window" element={<ContractWindow />} />
+          <Route path="/re-signing" element={<ContractWindow />} />
           <Route path="/free-agency-summary" element={<FreeAgencySummary />} />
           <Route path="/training-camp" element={<TrainingCamp />} />
           <Route path="/training-camp-results" element={<TrainingCampResults />} />
@@ -478,6 +523,7 @@ function AppInner() {
           <Route path="/results/:phase/:from/:to" element={<SeasonResults />} />
           <Route path="/results/:phase/:from/:to/:week" element={<SeasonResults />} />
           <Route path="/hot-seat" element={<HotSeat />} />
+          <Route path="/events" element={<RandomEventsScreen />} />
           <Route path="/game-plan" element={<GamePlanScreen />} />
           <Route path="/retirement" element={<RetirementReview />} />
           <Route path="/rookie-draft-summary" element={<RookieDraftSummary />} />
@@ -486,7 +532,10 @@ function AppInner() {
           <Route path="/end-of-season" element={<EndOfSeasonAnnounce />} />
           <Route path="/season-complete" element={<SeasonComplete />} />
           <Route path="/history" element={<LeagueHistory />} />
+          <Route path="/betting" element={<Betting />} />
+          <Route path="/shop" element={<FortuneShop />} />
           <Route path="/online" element={<OnlineLobby />} />
+          <Route path="/fantasy" element={<FantasyFootball />} />
           {/* dev-only, like its link: a typed-in URL reached it in production */}
           {import.meta.env.DEV && <Route path="/gallery" element={<ScreenGallery />} />}
           {import.meta.env.DEV && <Route path="/visual-lab" element={<VisualLab />} />}

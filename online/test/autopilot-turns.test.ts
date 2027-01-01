@@ -7,7 +7,7 @@ import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "@/state/seed.ts";
 
 import { runPendingCpuTurns } from "../src/decide.js";
 import { takeNotes } from "../src/notes.js";
-import { autopilotAbsent, isTurnStage, turnKey } from "../src/phases.js";
+import { autopilotAbsent, isTurnStage, takeTurnChecked, turnKey } from "../src/phases.js";
 
 /**
  * An expired clock takes the absent GM's turn in every turn-based event.
@@ -94,5 +94,20 @@ describe("an expired clock in a turn-based event", () => {
       expect(isTurnStage(stage), stage).toBe(true);
     }
     expect(isTurnStage("freeAgencySummary")).toBe(false);
+  });
+});
+
+describe("the commissioner's staff turn names the turn it saw", () => {
+  it("a repeat of the press does not take the next GM's turn", () => {
+    const s = league("freeAgency");
+    beginFreeAgencyEvent(s);
+    runCpuTurns(s, humans);
+    const first = onTheClock(s)!;
+    expect(takeTurnChecked(s, first)).toEqual([first]);
+    // the reply was lost and the commissioner presses again for the same team: the other human is on the clock now
+    const next = onTheClock(s);
+    expect(next).not.toBe(first);
+    // refused (409); the caller's transaction rolls the attempt back, so the next GM's turn is never spent
+    expect(() => takeTurnChecked(s, first)).toThrow(/already been played/);
   });
 });

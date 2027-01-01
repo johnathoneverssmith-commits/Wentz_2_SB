@@ -1,6 +1,8 @@
 import { SetupCreationNotice } from "./journey/SetupCreationNotice";
 // shell-wide: setup, the how-it-works drawer and the 44px phone tap targets live here
 import "./journey/journey.css";
+import { usePending } from "@/state/pending";
+import { playingText, usePlaying } from "@/state/playing";
 import { leaveForDynasty } from "@/state/leagueOrigin";
 import { useEffect, useRef, useState } from "react";
 import { goLocal, lastLeagueId, onlineSession } from "@/state/online";
@@ -30,6 +32,9 @@ import {
   dismissResetRefused,
   onEngineChoice,
   onEngineIssue,
+  onEngineUpgrade,
+  confirmEngineUpgrade,
+  type EngineUpgrade,
   onResetRefused,
   onSaveStateChange,
   retryEngine,
@@ -37,10 +42,13 @@ import {
   useStore,
 } from "@/state/store";
 import { engineLabel, engineOf } from "@/sim/engineMode";
+import { EngineProgressLine } from "@/components/EngineProgressLine";
+import { useSetupCreating } from "@/components/journey/SetupCreationNotice";
 import type { SaveStatus } from "@/state/durableSave";
 import { teamFullName } from "@/data/teams";
 import { viewerWeek } from "@/state/reveal";
 import { onTheClock as faOnTheClock } from "@/state/freeAgencyEvent";
+import { contractOnTheClock } from "@/state/contractEvents";
 import { coachingOnTheClock } from "@/state/coachingDraft";
 import { onTheClock as deadlineOnTheClock, pendingFor } from "@/state/tradeDeadline";
 
@@ -50,6 +58,7 @@ import { AtmosphereBackdrop } from "@/visual/AtmosphereBackdrop";
 import { UnitGradesDock } from "./UnitGradesDock";
 import "./app-shell.css";
 import { useTeamTheme } from "./useTeamTheme.ts";
+import { cardsCheckpoint } from "@/state/eventReveals";
 import { Crown, SportsIcon, type SportsIconName } from "./roster/SportsPresentation";
 import "./roster/sports-shell.css";
 
@@ -72,6 +81,7 @@ const IN_SEASON_NAV: NavItem[] = [
   { to: "/roster?tab=cap", label: "Finances & Cap" },
   { to: "/league-rosters", label: "League Rosters" },
   { to: "/coaching", label: "Coaching Staff" },
+  { to: "/hot-seat", label: "Your Job" },
   { to: "/trade", label: "Trade History" },
   { to: "/free-agency", label: "Free Agent Market" },
   { to: "/schedule", label: "Full Schedule", group: "League" },
@@ -79,6 +89,7 @@ const IN_SEASON_NAV: NavItem[] = [
   { to: "/league-stats", label: "League Stats" },
   { to: "/player-stats", label: "Player Statistics" },
   { to: "/history", label: "League History" },
+  { to: "/fantasy", label: "Fantasy Football" },
 ];
 
 /**
@@ -97,8 +108,20 @@ const OFFSEASON_REFERENCE_NAV: NavItem[] = [
   // the market has to be reachable from wherever you happen to be.
   { to: "/free-agency", label: "Free Agent Market" },
   { to: "/coaching", label: "Coaching Staff" },
+  { to: "/hot-seat", label: "Your Job" },
   { to: "/history", label: "League History" },
+  { to: "/fantasy", label: "Fantasy Football" },
 ];
+
+/** Points betting exists only in online leagues, where the server keeps the points. */
+const withBetting = (items: NavItem[], offered: boolean): NavItem[] => (isOnline() && offered ? [...items, { to: "/betting", label: "Betting", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items);
+
+/** The fortune shop, where the server has it and the league switched it on. */
+const withShop = (items: NavItem[], offered: boolean): NavItem[] => (isOnline() && offered ? [...items, { to: "/shop", label: "Fortune Shop", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items);
+
+/** The events screen, while this season has cards to show. */
+const withEvents = (items: NavItem[], offered: boolean): NavItem[] =>
+  offered ? [...items, { to: "/events", label: "Random events", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items;
 
 const active = ({ isActive }: { isActive: boolean }) => (isActive ? "active" : "");
 
@@ -133,6 +156,35 @@ function useGameDayArrival(): void {
     }
     seen.current = key;
   }, [key, nav, pathname]);
+}
+
+/** A press the server has not answered for a moment: said out loud, so nobody presses it again wondering. */
+function ServerWorking() {
+  const pending = usePending();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pending) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), 700);
+    return () => clearTimeout(t);
+  }, [pending]);
+  if (!slow) return null;
+  return (
+    <div className="notice" role="status" data-testid="server-working" style={{ position: "fixed", left: "50%", top: 8, transform: "translateX(-50%)", zIndex: 1000, pointerEvents: "none" }}>
+      <strong>Working on it…</strong> no need to press again.
+    </div>
+  );
+}
+
+/** The league server is playing a block: every GM sees how far along it is, and why a roster change has to wait. */
+function LeaguePlaying() {
+  const now = usePlaying();
+  if (!now) return null;
+  return (
+    <div className="notice" role="status" data-testid="league-playing" style={{ maxWidth: 820, margin: "0 auto 16px" }}>
+      <strong>{playingText(now)}</strong> The results arrive together when the last game is done. Roster and game-plan changes wait
+      until then; you can leave this page.
+    </div>
+  );
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -180,8 +232,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // the dynasty's simulator is fixed; if it is the real engine and the engine is unreachable, play stops here
   const [engineIssue, setEngineIssueMsg] = useState<string | null>(null);
   useEffect(() => onEngineIssue(setEngineIssueMsg), []);
+  const creatingSetup = useSetupCreating();
   const [engineChoice, setEngineChoice] = useState(false);
   useEffect(() => onEngineChoice(setEngineChoice), []);
+  // the game engine was rebuilt since this dynasty last played: nothing moves until the player confirms
+  const [engineUpgrade, setEngineUpgradeState] = useState<EngineUpgrade | null>(null);
+  useEffect(() => onEngineUpgrade(setEngineUpgradeState), []);
   // a new dynasty that was not started because the current one could not be kept first
   const [refusedReset, setRefusedReset] = useState<ReturnType<typeof Object> | null>(null);
   useEffect(() => onResetRefused(setRefusedReset as never), []);
@@ -200,6 +256,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     s.trades.filter((t) => t.status === "offered" && t.toTeam === teamCodeOf(s)).length,
   );
   const navBadges = { "/trade": offers };
+  const eventsOffered = useStore((s) => engineOf(s) !== "mock" && !!cardsCheckpoint(s));
   const stage = useStore((s) => s.stage);
   const paused = useStore((s) => !!s.pause);
   const season = useStore((s) => s.season);
@@ -220,6 +277,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     if (s.stage === "freeAgency" || s.stage === "midseasonFreeAgency") return faOnTheClock(s) === me;
     if (s.stage === "coachingDraft") return coachingOnTheClock(s) === me;
+    if (s.stage === "offseasonContracts" || s.stage === "offseasonResign") return contractOnTheClock(s) === me;
     if (s.stage === "tradeDeadline") return pendingFor(s, me) != null;
     return false;
   });
@@ -230,6 +288,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     if (s.stage === "freeAgency" || s.stage === "midseasonFreeAgency") return faOnTheClock(s);
     if (s.stage === "coachingDraft") return coachingOnTheClock(s);
+    if (s.stage === "offseasonContracts" || s.stage === "offseasonResign") return contractOnTheClock(s) ?? null;
     if (s.stage === "tradeDeadline" && s.tradeDeadline) {
       const a = s.tradeDeadline.active;
       return a ? (a.awaiting === "recipient" ? a.toTeam : a.fromTeam) : deadlineOnTheClock(s);
@@ -237,6 +296,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return null;
   });
   const session = onlineSession();
+  // points betting is offered only where the server can run it and this league plays it (or this GM has points or bets to look at)
+  const [bettingOffered, setBettingOffered] = useState(false);
+  const [shopOffered, setShopOffered] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (session) void session.client.sideGames(session.leagueId).then((v) => {
+      if (!live) return;
+      setBettingOffered(v.betting.page);
+      setShopOffered(!!v.fortune?.page);
+    }, () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [session?.leagueId, stage]); // eslint-disable-line react-hooks/exhaustive-deps
   const step = useStore((st) => stepOf(st, st.viewerGmId));
   const screen = currentScreen(stage, step);
   // the tab title too: a league left open in a background tab is how most
@@ -280,7 +353,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </>
         )}
 
-        {!inSetup && seasonScreens && renderGroupedNav(IN_SEASON_NAV, navBadges, location.search)}
+        {!inSetup && seasonScreens && renderGroupedNav(withShop(withBetting(withEvents(IN_SEASON_NAV, eventsOffered), bettingOffered), shopOffered), navBadges, location.search)}
 
         {!inSetup && !seasonScreens && (
           <>
@@ -294,7 +367,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </NavLink>
             <div className="railgroup">Reference</div>
-            {renderGroupedNav(OFFSEASON_REFERENCE_NAV, navBadges, location.search)}
+            {renderGroupedNav(withShop(withBetting(withEvents(OFFSEASON_REFERENCE_NAV, eventsOffered), bettingOffered), shopOffered), navBadges, location.search)}
           </>
         )}
 
@@ -366,7 +439,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           // the commissioner paused the league (online): shown to every connected GM, announced to screen readers
           <div className="notice bad league-paused" role="status" aria-live="polite" style={{ maxWidth: 820, margin: "0 auto 16px" }}>
             <strong>The league is paused.</strong> The commissioner has stopped the clock; nothing advances and
-            moves are held until they resume. Your decisions so far are safe.
+            moves are held until he resumes. Your decisions so far are safe.
+          </div>
+        )}
+        {session && <LeaguePlaying />}
+        <ServerWorking />
+        {!creatingSetup && <EngineProgressLine className="notice" />}
+        {engineUpgrade && (
+          <div className="notice bad" role="alert" data-testid="engine-upgrade" style={{ maxWidth: 820, margin: "0 auto 16px" }}>
+            <strong>The game engine has been updated.</strong> This dynasty was last played on engine{" "}
+            <code>{engineUpgrade.from.slice(0, 8)}</code>; this page now carries <code>{engineUpgrade.to.slice(0, 8)}</code>.
+            The older engine isn&rsquo;t available any more, so the dynasty can only carry on on the new one. Everything already
+            played keeps its results and your schedule is unchanged, but games from here on are played by the new engine, and the
+            play-by-play of earlier games may no longer match what you watched. Nothing has been played or changed yet. After you
+            upgrade, Game Day carries on by itself; if you were fast-forwarding or finishing a week, press that button again.{" "}
+            <button type="button" className="btnlink sm" data-testid="confirm-engine-upgrade" onClick={() => confirmEngineUpgrade()}>
+              Upgrade the engine
+            </button>
           </div>
         )}
         {engineIssue && (
@@ -472,13 +561,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
         {simMode === "mock" && ["/hub", "/game-day", "/bracket"].includes(location.pathname) && (
           <div className="notice" role="status" data-testid="mock-mode" style={{ maxWidth: 820, margin: "16px auto 0", fontSize: 12.5 }}>
-            <strong>{engineLabel("mock")}.</strong> This dynasty was begun without the engine adapter, so its games use the simplified
-            built-in simulator (no play-by-play, weather or full box scores). It stays on it; it never switches to the real engine
-            midway. Start a new dynasty with the adapter running to play on the real engine.
+            <strong>{engineLabel("mock")}.</strong> This dynasty was begun on the simplified built-in simulator (no play-by-play,
+            weather or full box scores), and it stays on it; a dynasty never changes simulator midway. New dynasties are played on
+            the full game engine, which runs in your browser.
           </div>
         )}
-        <UnitGradesDock teamCode={teamCode} />
-        <HowItWorksDock />
+        {/* desktop: two floating buttons. Phone: one solid bar along the bottom edge, so neither sits on a control */}
+        <div className="dock-bar">
+          <HowItWorksDock />
+          <UnitGradesDock teamCode={teamCode} />
+        </div>
       </main>
     </div>
   );

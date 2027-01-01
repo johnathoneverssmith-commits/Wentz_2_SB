@@ -14,15 +14,18 @@
  * for them. So the local transition is skipped entirely, and the new stage
  * arrives the same way any other change does: pushed.
  */
+import { BettingWait } from "@/components/BettingWait";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import { playingText, usePlaying } from "@/state/playing";
 import { openSlots as countOpenSlots, rosterGate } from "@/state/rules";
 import { lastLeagueId, onlineSession } from "@/state/online";
 import { CopyButton } from "@/components/CopyButton";
 import { currentScreen, STAGE_HOME, STAGE_READY_LABEL } from "@/state/stageMachine";
 import { stepOf } from "@/state/reveal";
-import { isInSeason, useStore } from "@/state/store";
+import { advanceWanted } from "@/state/advanceWanted";
+import { isInSeason, onEngineIssue, onEngineUpgrade, useStore } from "@/state/store";
 import { useLeagueActions } from "@/state/useLeagueActions";
 
 /** Stages whose last check-in simulates the next block of games. */
@@ -36,6 +39,7 @@ export function ReadinessGate({
   disabled: disabledProp = false,
   disabledHint: hintProp,
   secondary,
+  note,
 }: {
   title?: string;
   onAdvance: (route: string) => void;
@@ -50,6 +54,8 @@ export function ReadinessGate({
   disabledHint?: string;
   /** a related control shown beside the main button (stacked below on a phone) */
   secondary?: ReactNode;
+  /** said in place of "Ready when you are": what this GM is ready with */
+  note?: ReactNode;
 }) {
   const actions = useLeagueActions();
   const hintId = useId();
@@ -106,6 +112,7 @@ export function ReadinessGate({
   const [busy, setBusy] = useState(false);
   // a block of games takes a while on the league server; after a few
   // seconds of "Simulating…" say so, rather than look stuck
+  const nowPlaying = usePlaying();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!busy) {
@@ -121,9 +128,16 @@ export function ReadinessGate({
   const onAdvanceRef = useRef(onAdvance);
   onAdvanceRef.current = onAdvance;
   const advancingRef = useRef(false);
+  // When the engine could not be had, the move was not made and everyone stays checked in. Retry clears the notice;
+  // this is what then makes the move again, instead of leaving a gate that says "moving on…" and does nothing.
+  const [engineIssue, setEngineIssueMsg] = useState<string | null>(null);
+  useEffect(() => onEngineIssue(setEngineIssueMsg), []);
+  const [engineUpgrade, setEngineUpgradeHeld] = useState(false);
+  useEffect(() => onEngineUpgrade((u) => setEngineUpgradeHeld(u !== null)), []);
   useEffect(() => {
     // the server owns the transition online; it arrives on the stream
-    if (online || !allReady) return;
+    // (and while the engine is reported down there is nothing to try until Retry clears it)
+    if (!advanceWanted({ online, allReady, engineIssue, engineUpgrade })) return;
     const t = setTimeout(async () => {
       if (advancingRef.current) return;
       advancingRef.current = true;
@@ -138,7 +152,7 @@ export function ReadinessGate({
       }
     }, 300);
     return () => clearTimeout(t);
-  }, [allReady, action, tryAdvance, online]);
+  }, [allReady, action, tryAdvance, online, engineIssue, engineUpgrade]);
 
   // An old stage's screen, opened again (the back button, a link from the
   // history) after the league moved on: its gate showed the *current*
@@ -177,14 +191,14 @@ export function ReadinessGate({
         <p>{title ?? "Readiness"}</p>
         {/* the one thing on the page that changes without the player doing
             anything — other GMs readying up — so it's worth announcing */}
-        <span aria-live="polite">
+        <span aria-live="polite" className={note ? "gd-next-note" : undefined}>
           {heldForSeats
             ? `Waiting on ${seatsOpen} more ${seatsOpen === 1 ? "GM" : "GMs"} to join`
             : waiting === 0
               ? "All GMs ready"
               : // a solo dynasty: "Waiting on 1 of 1 GM", meaning you
                 humans.length === 1 && humans[0]!.id === viewerGmId
-                ? "Ready when you are"
+                ? (note ?? "Ready when you are")
                 : `Waiting on ${waiting} of ${humans.length} GM${humans.length === 1 ? "" : "s"}`}
         </span>
       </div>
@@ -301,8 +315,12 @@ export function ReadinessGate({
           The league can't start until every seat is taken — otherwise whoever joins later
           arrives to a fantasy draft that already happened.
           {isCommissioner
-            ? " If they aren't coming, you can start without them and the AI will run the empty teams."
-            : " Your commissioner can start without them if they aren't coming."}
+            ? seatsOpen === 1
+              ? " If he isn't coming, you can start without him and the AI will run the empty team."
+              : " If they aren't coming, you can start without them and the AI will run the empty teams."
+            : seatsOpen === 1
+              ? " Your commissioner can start without him if he isn't coming."
+              : " Your commissioner can start without them if they aren't coming."}
         </p>
       )}
       <div className="readiness-actions" style={secondary ? { display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-start" } : undefined}>
@@ -347,7 +365,9 @@ export function ReadinessGate({
             // before a block — that one takes a while, and "Saving…" for
             // fifteen seconds read as stuck
             isInSeason(stage) || (lastIn && BLOCK_GATES.has(stage))
-            ? "Simulating…"
+            ? nowPlaying
+              ? playingText(nowPlaying)
+              : "Simulating…"
             : "Saving…"
           : disabled
             ? (disabledHint ?? "Not ready yet")
@@ -364,6 +384,7 @@ export function ReadinessGate({
       {secondary}
       </div>
       {disabled && disabledHint && <p id={hintId} className="readiness-held">{disabledHint}</p>}
+      <BettingWait />
       {/* the button is a toggle, but once pressed it read as a status line —
           nobody guessed a second press takes the check-in back */}
       {online && viewerReady && !busy && !disabled && (
@@ -390,8 +411,8 @@ export function ReadinessGate({
           </span>{" "}
           <CopyButton text={resetCode.code} />
           <br />
-          Send it to them. On the sign-in screen they choose &ldquo;Forgot your password?&rdquo; and
-          enter it with a new password. It works once, for 24 hours.{" "}
+          Send it to him. On the sign-in screen he chooses &ldquo;Forgot your password?&rdquo; and
+          enters it with a new password. It works once, for 24 hours.{" "}
           <button
             type="button"
             className="btnlink sm"
@@ -415,7 +436,7 @@ export function ReadinessGate({
 
 ` +
                   `The AI runs the empty ${teams} until someone joins with your invite code; ` +
-                  `they'll take a team as it stands then.`,
+                  `he'll take a team as it stands then.`,
               )
             ) {
               return;
@@ -434,7 +455,7 @@ export function ReadinessGate({
               .finally(() => setBusy(false));
           }}
         >
-          Start without them — the AI takes the {seatsOpen === 1 ? "empty team" : "empty teams"}
+          Start without {seatsOpen === 1 ? "him" : "them"} — the AI takes the {seatsOpen === 1 ? "empty team" : "empty teams"}
         </button>
       )}
     </div>

@@ -18,9 +18,11 @@ import {
   positionalMinimums,
   reconciliationIssues,
   planStaffTrim,
+  STAR_OVERALL,
   releasePenalty,
   rosterOf,
 } from "@/state/reconciliation";
+import { releaseTotals } from "@/state/releaseCost";
 import { ROSTER_SIZE } from "@/sim/roster-template";
 import { viewerTeamCode } from "@/state/selectors";
 import { useStore } from "@/state/store";
@@ -311,7 +313,7 @@ export function FreeAgencySummary() {
             {s.stage === "freeAgencySummary" && roster.length < ROSTER_SIZE && (
               <>
                 {" "}
-                Short of {ROSTER_SIZE} is fine: your staff fills the rest with minimum-salary depth
+                Short of {ROSTER_SIZE} is fine: your staff adds minimum-salary depth while there is cap room
                 when the preseason starts.
               </>
             )}
@@ -408,14 +410,27 @@ export function FreeAgencySummary() {
             className="btnlink"
             disabled={trimming}
             onClick={() => {
+              // the staff never release a player rated 80 or higher; if the roster still needs one to go, ask
+              const askAboutStars = async () => {
+                const more = planStaffTrim(useStore.getState(), code, true);
+                if (!more.some((p) => p.overall >= STAR_OVERALL)) return;
+                const yes = await staff.ask({
+                  title: "Getting legal would also take these releases:",
+                  lines: more.map((p) => `${p.name} (${posLabel(p.position)} ${p.overall})`),
+                  note: `Your staff won't release anyone rated ${STAR_OVERALL} or higher without your say-so. This can't be undone.`,
+                  yes: "Release them",
+                });
+                if (yes) await actions.releasePlayers(more.map((p) => p.id));
+              };
               // planned on a copy, shown before anything goes — releases
               // can't be undone and cost dead money
               const cuts = planStaffTrim(useStore.getState(), code);
               const short = issues.some((i) => i.kind === "position");
-              const cost = Math.round(cuts.reduce((n, p) => n + releasePenalty(p), 0) * 10) / 10;
+              // what the cuts leave owing: this year's dead money, and the guaranteed money that outlives the season
+              const { now: cost, later } = releaseTotals(cuts);
               const list = cuts.map((p) => `${p.name} (${posLabel(p.position)} ${p.overall})`).join(", ");
               const plan = [
-                cuts.length > 0 ? `Release ${list} (${millions(cost)} of dead money)` : "",
+                cuts.length > 0 ? `Release ${list} (${millions(cost)} of dead money${later > 0 ? `, and ${millions(later)} of guaranteed money still owed in later years` : ""})` : "",
                 // a hole at a position can't be cut away: the staff signs a
                 // street free agent into it, as it does for the CPU teams
                 short ? "Sign a one-year minimum free agent into each empty position" : "",
@@ -441,6 +456,7 @@ export function FreeAgencySummary() {
                   if (added.length > 0) parts.push(`It signed ${added.map((p) => `${p.name} (${posLabel(p.position)} ${p.overall})`).join(", ")}.`);
                   if (!res.ok) parts.push(res.reason ?? "The staff couldn't finish.");
                   setTrimNote(parts.join(" ") || null);
+                  return askAboutStars();
                 })
                 .finally(() => setTrimming(false));
               })();

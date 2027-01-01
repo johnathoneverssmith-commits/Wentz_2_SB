@@ -1,3 +1,5 @@
+import { schemeFitOn } from "@/state/schemeTags";
+import { useStore } from "@/state/store";
 import { useMemo, useState } from "react";
 
 import type { ContractOffer, FreePriorities } from "@/domain";
@@ -51,13 +53,14 @@ function NegotiationFields({
   /** An extension has no signing bonus: the control was there and the number went nowhere. */
   noBonus?: boolean;
 }) {
+  const schemeFit = useStore((s) => schemeFitOn(s.config));
   return (
     <>
       <p className="subhead" style={{ marginTop: 0 }}>
-        What they're prioritising
+        What he's prioritising
       </p>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
-        {priorities.ranked.map((p, i) => (
+        {priorities.ranked.filter((p) => schemeFit || p !== "scheme fit").map((p, i) => (
           <span key={p} className="prio-chip">
             {i + 1}. {p.charAt(0).toUpperCase() + p.slice(1)}
           </span>
@@ -75,14 +78,14 @@ function NegotiationFields({
         <span className="oswald">{millions(n.total)}</span>
       </div>
       <div className="neg-summary">
-        <span>Their read</span>
+        <span>His read</span>
         <span
           style={{
             color: n.verdict === "In range" ? "var(--good)" : n.verdict === "Light" ? "var(--notice)" : "var(--bad)",
             fontWeight: 600,
           }}
         >
-          {n.verdict} — they expect ~{millions(n.exp.baseSalary)}/yr, {millions(n.exp.guaranteed)} gtd
+          {n.verdict} — he expects ~{millions(n.exp.baseSalary)}/yr, {millions(n.exp.guaranteed)} gtd
         </span>
       </div>
     </>

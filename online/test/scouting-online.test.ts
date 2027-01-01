@@ -14,7 +14,7 @@ import { pool, readLeague, withLeague } from "../src/db.js";
 import { server } from "../src/index.js";
 import { claimTeam, createOnlineLeague } from "../src/leagues.js";
 import { onStageEntered } from "../src/phases.js";
-import { SALT_BYTES, saltedNormal } from "../src/scouting.js";
+import { SALT_BYTES, saltedDraw } from "../src/scouting.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
 
 /**
@@ -31,6 +31,7 @@ let leagueId = "";
 let plainId = "";
 let baseUrl = "";
 let baseline = "";
+const { onlineScoutingAllowed } = await import("../src/scouting.js");
 const savedSwitch = process.env.ONLINE_SCOUTING;
 
 const setup = (id: string, change: (s: LeagueState) => void) =>
@@ -56,7 +57,7 @@ const view = async (user: string, id = leagueId) => {
 };
 type Out = {
   ok?: boolean; version?: string; error?: string;
-  purchased?: { id: string; report: { estimate: number } }[]; owned?: { id: string; report: { estimate: number } }[];
+  purchased?: { id: string; report: { estimate: number; lo: number; hi: number; confidence: number } }[]; owned?: { id: string; report: { estimate: number; lo: number; hi: number; confidence: number } }[];
   refused?: { id: string; reason: string }[]; left?: number;
 };
 const scout = async (user: string, body: unknown, id = leagueId) => {
@@ -156,8 +157,6 @@ describe("online scouting: the secret and the opening", () => {
 
   maybe("noise is not a function of the seed the clients are sent", async () => {
     const s = (await readLeague(leagueId))!.state;
-    const expected = expectedRatings(s.draftClass, 1);
-    const rank = publicRanks(s.draftClass, expected);
     const sample = ids.slice(40, 60);
     const out = await scout(users.a, { prospectIds: sample });
     expect(out.status).toBe(200);
@@ -165,10 +164,10 @@ describe("online scouting: the secret and the opening", () => {
     let differs = 0;
     for (const p of out.json.purchased!) {
       const pr = s.draftClass.find((x) => x.id === p.id)!;
-      const fromSeed = makeReport({ seed: s.seed ?? 0, year: s.draft!.year, prospect: pr, projection: expected.get(p.id)!, rank: rank.get(p.id)! });
-      const fromSalt = makeReport({ seed: 0, year: s.draft!.year, prospect: pr, projection: expected.get(p.id)!, rank: rank.get(p.id)!, z: saltedNormal(salt, s.draft!.year, p.id) });
-      expect(p.report.estimate).toBe(fromSalt.estimate);
-      if (fromSeed.estimate !== p.report.estimate) differs++;
+      const fromSeed = makeReport({ seed: s.seed ?? 0, year: s.draft!.year, prospect: pr });
+      const fromSalt = makeReport({ seed: 0, year: s.draft!.year, prospect: pr, draw: (y, id, what) => saltedDraw(salt, y, id, what) });
+      expect(p.report).toEqual(fromSalt);
+      if (fromSeed.estimate !== p.report.estimate || fromSeed.confidence !== p.report.confidence) differs++;
     }
     expect(differs).toBeGreaterThan(0);
   });
@@ -267,19 +266,21 @@ describe("online scouting: concurrent spending", () => {
   });
 
   maybe("two GMs at once each spend their own budget, and read the same number for the same prospect", async () => {
-    const shared = ids.slice(70, 90);
+    const shared = ids.slice(70, 70 + HUMAN_POINTS);
     const [oa, ob] = await Promise.all([scout(users.a, { prospectIds: shared }), scout(users.b, { prospectIds: shared })]);
     const ledger = (await rawLedger())!;
-    expect(Object.keys(ledger.reports[TEAM.a]!)).toHaveLength(20);
-    expect(Object.keys(ledger.reports[TEAM.b]!)).toHaveLength(20);
+    expect(Object.keys(ledger.reports[TEAM.a]!)).toHaveLength(HUMAN_POINTS);
+    expect(Object.keys(ledger.reports[TEAM.b]!)).toHaveLength(HUMAN_POINTS);
     for (const id of shared) expect(ledger.reports[TEAM.a]![id]).toEqual(ledger.reports[TEAM.b]![id]);
-    expect(oa.json.left).toBe(HUMAN_POINTS - 20);
-    expect(ob.json.left).toBe(HUMAN_POINTS - 20);
+    expect(oa.json.left).toBe(0);
+    expect(ob.json.left).toBe(0);
   });
 
   maybe("the salt is made once under concurrent first use", async () => {
     await pool.query(`DELETE FROM league_secrets WHERE league_id = $1`, [leagueId]);
-    const outs = await Promise.all([users.a, users.b, users.c, users.a].map((u, i) => scout(u, { prospectIds: ids.slice(40 + i, 44 + i) })));
+    // a's two requests together ask for three prospects, inside its five reports, so the order they arrive in can't matter
+    const asks = [[users.a, [41, 42]], [users.b, [41, 43]], [users.c, [42, 43]], [users.a, [41, 43]]] as const;
+    const outs = await Promise.all(asks.map(([u, at]) => scout(u, { prospectIds: at.map((i) => ids[i]!) })));
     for (const o of outs) expect(o.status).toBe(200);
     expect(await secretRows()).toHaveLength(1);
     const ledger = (await rawLedger())!;
@@ -318,8 +319,18 @@ describe("online scouting: persistence", () => {
 });
 
 describe("online scouting: the switches and the secret", () => {
-  maybe("with ONLINE_SCOUTING off: the action refuses, the view hides the ledger, a new draft buys nothing, creation is refused", async () => {
+  it("is available unless the host sets ONLINE_SCOUTING=0", () => {
+    const was = process.env.ONLINE_SCOUTING;
     delete process.env.ONLINE_SCOUTING;
+    expect(onlineScoutingAllowed()).toBe(true);
+    process.env.ONLINE_SCOUTING = "0";
+    expect(onlineScoutingAllowed()).toBe(false);
+    if (was === undefined) delete process.env.ONLINE_SCOUTING;
+    else process.env.ONLINE_SCOUTING = was;
+  });
+
+  maybe("with ONLINE_SCOUTING=0: the action refuses, the view hides the ledger, a new draft buys nothing, creation is refused", async () => {
+    process.env.ONLINE_SCOUTING = "0";
     const out = await scout(users.a, { prospectIds: ids.slice(0, 2) });
     expect(out.status).toBe(400);
     expect(out.json.error).toMatch(/switched off/i);

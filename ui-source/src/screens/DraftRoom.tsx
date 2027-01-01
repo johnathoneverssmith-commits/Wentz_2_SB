@@ -1,12 +1,16 @@
 import { pruneComparison } from "@/components/decisions/decision-view";
 import { DecisionFrame, DecisionHeading, DecisionSortControl, DecisionComparison, CompareToggle, ConfirmDecision, toggleComparison } from "@/components/decisions/DecisionWorkspace";
 import { DraftContext } from "@/components/decisions/DraftContext";
-import { sortDecisionRows, resolveDecision, type DecisionSort } from "@/components/decisions/decision-view";
+import { sortDecisionRows, resolveDecision, type DecisionRow, type DecisionSort } from "@/components/decisions/decision-view";
 import { unitReport } from "@/state/unitReport";
 import { CommissionerTakeTurn } from "@/components/CommissionerTakeTurn";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ListEmpty } from "@/components/ListEmpty";
+import { DisabledReason } from "@/components/DisabledReason";
+import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
 import { projectedRookieRange } from "@/sim/draft-outcomes";
 import { displaySeason } from "@/state/stageMachine";
+import { playerPoolOf } from "@/state/universe";
 import { useNavigate } from "react-router-dom";
 
 import { GradePill, OvrPill, TeamBadge } from "@/components/bits";
@@ -18,6 +22,7 @@ import { useLeagueActions } from "@/state/useLeagueActions";
 import { lastLeagueId } from "@/state/online";
 import { Card, CardHeader, Footer, Panel, Tabs, Ticker, useTabs } from "@/components/primitives";
 import { FitTag } from "@/components/FitTag";
+import { NeedsFilter } from "@/components/NeedsFilter";
 import { RosterNeeds } from "@/components/RosterNeeds";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import type { DraftMode, Player, Position } from "@/domain";
@@ -28,6 +33,8 @@ import { fitFor } from "@/state/unitReport";
 import { posLabel } from "@/util/format";
 import { PickMoments } from "@/components/PickMoments";
 import { ScoutingBrief } from "@/components/ScoutingBrief";
+import { draftHype, HYPE_HEADLINE } from "@/state/draftHype";
+import { expectedRatings } from "@/state/draftBoard";
 import { HUMAN_POINTS, pointsSpent, reportsFor } from "@/state/scouting";
 
 interface Available {
@@ -45,12 +52,28 @@ export function DraftRoom() {
   const s = useStore();
   const nav = useNavigate();
   const { active, setActive } = useTabs("available");
-  const [sort, setSort] = useState<DecisionSort>("board");
+  const draftMode: string = s.draft?.mode ?? s.stage;
+  // Board view memory: per league, team and draft (season + kind), so the next
+  // draft never inherits this one's filters.
+  const memoryScope = listScope({ seed: s.seed, team: viewerTeamCode(s), generation: `${s.season}:${draftMode}`, list: "draft-board" });
+  const [boardView, rememberBoard] = useListMemory(
+    memoryScope,
+    { sort: "board", limit: 100 },
+    { sort: (v) => ["board", "name", "rating", "age", "scouted"].includes(v), limit: (v) => v >= 100 && v <= 5000 },
+  );
+  const sort = boardView.sort as DecisionSort;
+  const setSort = (v: DecisionSort) => rememberBoard({ sort: v });
   const [compared, setCompared] = useState<string[]>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [boardLimit, setBoardLimit] = useState(100);
+  const boardLimit = boardView.limit;
+  const setBoardLimit = (fn: (n: number) => number) => rememberBoard({ limit: fn(boardView.limit) });
   const [overlayDismissed, setOverlayDismissed] = useState(false);
-  const [inspect, setInspect] = useState<Player | null>(null);
+  const profile = useProfileRoute(profileLeague(s.seed));
+  const inspect: Player | null = (profile.id && s.players[profile.id]) || null;
+  const setInspect = (p: Player | null) => (p ? profile.open(p.id) : profile.close());
+  useEffect(() => {
+    if (profile.id && !s.players[profile.id]) profile.close();
+  }, [profile.id, s.players]); // eslint-disable-line react-hooks/exhaustive-deps
   // one pick in flight at a time: on a slow connection a second click used
   // to send a second pick, and a refused one said nothing at all
   // (the ref, because state lags: two clicks before a re-render both passed)
@@ -221,9 +244,20 @@ export function DraftRoom() {
   // One control set for the board: a name search as well as a position, and
   // the same `position` drives the league draft board tab below.
   // the board is in draft-board order; search and position are the controls
-  const sortedAvailable = useMemo(() => sortDecisionRows(available.map(p => ({...p, rating:p.ovr})), sort), [available, sort]);
-  const market = useListFilter<Available>(sortedAvailable, boardLimit);
-  const publicRows = available.map(p => ({id:p.id,name:p.name,position:p.position,rating:p.ovr,ratingLabel:mode === "rookie" ? "College grade" : "OVR",age:p.age,context:[p.sub,p.scout].filter(Boolean).join(" · ")}));
+  // scouting (rookie draft, leagues that opted in): this GM's own reports only
+  const scoutingOn = mode === "rookie" && !!s.config.scouting && !!code && !!draft;
+  const myReports = useMemo(() => (scoutingOn ? reportsFor(s, code!, draft!.year) : {}), [scoutingOn, s.scouting, code, draft?.year]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what "sort by scouted projections" reads: a report's estimate, else the public projection for his draft slot
+  const projections = useMemo(() => (scoutingOn ? expectedRatings(s.draftClass, 1) : null), [scoutingOn, s.draftClass]);
+  const sortedAvailable = useMemo(
+    () => sortDecisionRows(available.map(p => ({...p, rating:p.ovr, scouted: myReports[p.id]?.estimate ?? projections?.get(p.id)})), sort === "scouted" && !scoutingOn ? "board" : sort),
+    [available, sort, scoutingOn, myReports, projections],
+  );
+  const market = useListFilter<Available>(sortedAvailable, boardLimit, undefined, memoryScope);
+  useScrollMemory(memoryScope, sortedAvailable.length > 0);
+  // public figures only (never potential): what a comparison may show
+  const publicRow = (p: Available): DecisionRow => ({id:p.id,name:p.name,position:p.position,rating:p.ovr,ratingLabel:mode === "rookie" ? "College grade" : "OVR",age:p.age,context:[p.sub,p.scout].filter(Boolean).join(" · ")});
+  const publicRows = available.map(publicRow);
   useEffect(()=>setCompared(ids=>pruneComparison(ids,available)),[available]);
   useEffect(() => setConfirming(null), [draft?.currentPickIndex]);
   useEffect(() => { if (!yourPick || !available.some(p => p.id === confirming)) setConfirming(null); }, [yourPick, available, confirming]);
@@ -252,6 +286,16 @@ export function DraftRoom() {
   useEffect(() => {
     if (yourPick) setOverlayDismissed(false);
   }, [yourPick, draft?.currentPickIndex]);
+
+  // The AI-style suggestion walks every player on the board (need per position,
+  // surplus lines, shortlist). It depends on the store alone, not on the search
+  // box or the sort, so typing used to redo it on every keystroke: a lazy,
+  // once-per-state value keeps it off that path and still reads fresh state the
+  // moment `s` changes (a pick, a trade, a sign).
+  const bestPick = useMemo(() => {
+    let v: string | null | undefined;
+    return (): string | null => (v === undefined ? (v = bestAvailable(s)) : v);
+  }, [s]);
 
   const contextUnits = useMemo(() => {
     if (!draft || !code) return [];
@@ -295,12 +339,11 @@ export function DraftRoom() {
   // your stars first: the highest target still on the board (the draft
   // preview is where they're set — they used to go nowhere)
   const myTargets = draftTargetsFor(s, s.viewerGmId);
-  // scouting (rookie draft, leagues that opted in): this GM's own reports only
-  const scoutingOn = mode === "rookie" && !!s.config.scouting && !!code && !!draft;
-  const myReports = scoutingOn ? reportsFor(s, code!, draft!.year) : {};
-  const pointsLeft = scoutingOn ? HUMAN_POINTS - pointsSpent(s, code!, draft!.year) : 0;
+  const pointsLeft = scoutingOn ? Math.max(0, HUMAN_POINTS - pointsSpent(s, code!, draft!.year)) : 0;
+  // the talk about this class: public information, and sometimes wrong (`state/draftHype.ts`)
+  const hype = mode === "rookie" ? draftHype(s.draftClass, s.seed ?? 0, draft.year) : null;
   const topTarget = mode === "rookie" ? myTargets.find((id) => available.some((a) => a.id === id)) : undefined;
-  const suggestedId = yourPick && !complete ? (topTarget ?? bestAvailable(s)) : null;
+  const suggestedId = yourPick && !complete ? (topTarget ?? bestPick()) : null;
   const suggested = suggestedId ? available.find((a) => a.id === suggestedId) : undefined;
 
   return (
@@ -324,7 +367,10 @@ export function DraftRoom() {
       )}
 
       <DecisionHeading code={code} title="Draft Room" subtitle={`${displaySeason(s)} ${mode === "fantasy" ? "Fantasy Draft" : "Rookie Draft"} · Round ${Math.min(round,maxRounds)} · ${mode === "rookie" ? "Linear" : cap(draft.order)}`} />
-      <ScoutingBrief profile={mode === "fantasy" ? s.dna?.profile : s.draftClassProfile} kind={mode === "fantasy" ? "league" : "class"} />
+      {mode === "rookie" && !complete && hype && (
+        <h2 className="draft-hype" data-testid="draft-hype">{HYPE_HEADLINE[hype]}</h2>
+      )}
+      <ScoutingBrief profile={mode === "fantasy" ? (playerPoolOf(s) === "legacy" ? undefined : s.dna?.profile) : s.draftClassProfile} kind={mode === "fantasy" ? "league" : "class"} />
       <Ticker
         stats={[
           {
@@ -375,8 +421,9 @@ export function DraftRoom() {
       />
 
       {active !== "needs" && (
-        <div style={{ padding: "12px 26px 0", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-          {market.controls}<DecisionSortControl value={sort} onChange={setSort} ratingLabel={mode === "rookie" ? "College grade" : undefined}/>
+        <div style={{ padding: "12px 26px", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+          {active === "available" && !complete && <NeedsFilter roster={myRoster} positions={market.positions} value={posFilter} onChange={market.setPosition} />}
+          {market.controls}<DecisionSortControl value={sort} onChange={setSort} ratingLabel={mode === "rookie" ? "College grade" : undefined} scouted={scoutingOn}/>
         </div>
       )}
 
@@ -408,8 +455,7 @@ export function DraftRoom() {
             </span>
             {suggested && (
               <button
-                className="btn-primary"
-                style={{ fontSize: 11.5, padding: "7px 12px" }}
+                className="btn-primary draft-pick"
                 disabled={picking}
                 onClick={() => setConfirming(suggested.id)}
               >
@@ -435,10 +481,20 @@ export function DraftRoom() {
             {pickError}
           </div>
         )}
-        {filtered.length === 0 && (
-          <div className="emptystate" style={{ marginBottom: 12 }}>
-            No {positionFilterLabel(posFilter)} left on the board.
-          </div>
+        {filtered.length === 0 && (available.length === 0 ? (
+          <ListEmpty kind="none">Nobody is left on the board.</ListEmpty>
+        ) : (
+          <ListEmpty kind="filtered" onClear={market.clear}>
+            {market.query.trim() === ""
+              ? `No ${positionFilterLabel(posFilter)} left on the board.`
+              : `Nobody on the board matches “${market.query.trim()}”${posFilter !== "ALL" ? ` among ${positionFilterLabel(posFilter)}` : ""}.`}{" "}
+            {available.length} {available.length === 1 ? "prospect is" : "prospects are"} hidden by your filters.
+          </ListEmpty>
+        ))}
+        {!complete && !yourPick && (
+          <DisabledReason>
+            Draft buttons unlock on your pick{onClockTeam ? ` — ${TEAMS_BY_CODE[onClockTeam]?.abbr ?? onClockTeam} is on the clock` : ""}. You can search, sort, scout and compare in the meantime.
+          </DisabledReason>
         )}
         {mode === "rookie" && (
           <p className="decision-muted" data-testid="grade-legend">
@@ -449,15 +505,16 @@ export function DraftRoom() {
         )}
         {scoutingOn && !complete && (
           <div className="notice" role="status" data-testid="scouting-strip" style={{ marginBottom: 12 }}>
-            <strong>Scouting:</strong> {pointsLeft} of {HUMAN_POINTS} reports left. A report re-reads a prospect's rookie rating
-            (a best guess and an 80% range); it is never exact, and unscouted prospects keep the public projection.{" "}
+            <strong>Scouting:</strong> {pointsLeft} of {HUMAN_POINTS} reports left. A report gives a best guess at a prospect's rookie
+            rating, a range, and a confidence: the chance his rating really is inside the range. Sort by scouted
+            projections to rank the board by your reports, and by the public projection where you have none.{" "}
             <button type="button" className="btn-primary" style={{ fontSize: 11, padding: "5px 10px" }} disabled={pointsLeft <= 0} onClick={() => void actions.scoutProspects("needs")}>
               Scout my needs
             </button>
           </div>
         )}
         <div className="scroll-list" style={{ overflowX: "auto" }}>
-          <table className="stbl draft-avail" aria-label="Available draft players">
+          <table className={"stbl draft-avail" + (mode === "rookie" ? " draft-avail--prospects" : "")} aria-label="Available draft players">
             <thead>
               <tr>
                 <th>Player</th>
@@ -511,19 +568,23 @@ export function DraftRoom() {
                         <span title="One of your draft targets" style={{ marginLeft: 6, color: "var(--notice)" }}>★</span>
                       )
                     )}
-                    <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-faint)" }}>{p.sub}</span>
+                    <span className="draft-sub" style={{ display: "block", color: "var(--ink-faint)" }}>{p.sub}</span>
                     {scoutingOn && (
                       myReports[p.id] ? (
                         <span data-testid="scout-report" style={{ display: "block", fontSize: 11, fontWeight: 650 }}>
                           Scouted: about {myReports[p.id]!.estimate} as a rookie ({myReports[p.id]!.lo}–{myReports[p.id]!.hi})
+                          {myReports[p.id]!.confidence != null && `, ${myReports[p.id]!.confidence}% confidence`}
                         </span>
                       ) : !complete ? (
+                        <>
+                        {sort === "scouted" && <span style={{ fontSize: 11, marginRight: 6 }}>Public projection about {Math.round(projections!.get(p.id)!)}</span>}
                         <button type="button" className="btnlink" disabled={pointsLeft <= 0} aria-label={`Scout ${p.name}`} onClick={() => void actions.scoutProspects([p.id])}>
                           {pointsLeft > 0 ? `Scout (1 of ${pointsLeft})` : "No reports left"}
                         </button>
+                        </>
                       ) : null
                     )}
-                    {p.scout && <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-dim)", marginTop: 2 }}>{p.scout}</span>}
+                    {p.scout && <span className="draft-sub" style={{ display: "block", color: "var(--ink-dim)", marginTop: 2 }}>{p.scout}</span>}
                   </td>
                   <td className="c" data-label="Position">{posLabel(p.position)}</td>
                   <td className="c" data-label={mode === "rookie" ? "College grade" : "OVR"}>
@@ -536,8 +597,7 @@ export function DraftRoom() {
                       <span style={{ fontSize: 11, color: "var(--ink-faint)" }}>Undrafted</span>
                     ) : (
                     <button
-                      className="btn-primary"
-                      style={{ fontSize: 11, padding: "6px 10px" }}
+                      className="btn-primary draft-pick"
                       disabled={!yourPick || picking}
                       // a hundred identical "Draft" buttons, to a screen reader
                       aria-label={`Draft ${p.name}`}
@@ -546,7 +606,7 @@ export function DraftRoom() {
                       Draft
                     </button>
                     )}
-                    {mode === "rookie" && <CompareToggle row={publicRows.find(row=>row.id===p.id)!} selected={compared} onToggle={id=>setCompared(ids=>toggleComparison(ids,id))}/>}
+                    <CompareToggle row={publicRow(p)} selected={compared} onToggle={id=>setCompared(ids=>toggleComparison(ids,id))}/>
                   </td>
                 </tr>
               ))}
@@ -646,12 +706,13 @@ export function DraftRoom() {
             ? "Every pick in this draft is made by hand."
             : picksLeftForYou > 0
               ? `${picksLeftForYou} more ${picksLeftForYou === 1 ? "pick" : "picks"} to make. The rest of the draft completes itself once every GM reaches ${threshold}.`
-              : "You're done. The draft completes once every other GM reaches their picks."}
+              : "You're done. The draft completes once every other GM reaches his picks."}
         </span>
       </Footer>
 
       </div><aside className="decision-sidebar" aria-label="Draft context">
-        {mode === "rookie" ? <DecisionComparison rows={publicRows} ids={compared} onClear={()=>setCompared([])}/> : (
+        <DecisionComparison rows={publicRows} ids={compared} onClear={()=>setCompared([])}/>
+        {mode === "fantasy" && (
           <section className="decision-context" aria-label="Scouting dossier">
             <h2>Scouting dossier</h2>
             <p className="decision-muted">Click any player's name — on the board, in Recent Picks or on the League Draft Board — to open a full dossier: every skill against the league's positional average, age, OVR and contract details.</p>

@@ -33,6 +33,8 @@ const SCREENS: Array<{ to: string; title: string; note: string }> = [
   { to: "/coaching-draft", title: "Coaching Draft Room", note: "12-round snake" },
   { to: "/coaching-draft-summary", title: "Coaching Draft Summary", note: "Staff grades" },
   { to: "/free-agency-board", title: "Free Agency (turns)", note: "5 rounds, one offer each" },
+  { to: "/contract-window", title: "Contract adjustments", note: "10 moves a team, worst record first" },
+  { to: "/re-signing", title: "Re-signing", note: "one expiring player a turn" },
   { to: "/free-agency-summary", title: "Free Agency Summary", note: "Signings + reconciliation" },
   { to: "/training-camp", title: "Training Camp", note: "Position focuses" },
   { to: "/training-camp-results", title: "Training Camp Results", note: "Every delta" },

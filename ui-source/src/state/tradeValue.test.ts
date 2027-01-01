@@ -1,7 +1,10 @@
+import { planStaffTrim } from "./reconciliation.ts";
+import { trimRosters } from "./seed.ts";
+import { fillRosterGaps } from "./seed.ts";
 import { describe, expect, it } from "vitest";
 
 import type { LeagueState, Player, Position } from "@/domain";
-import { pickTradeValue, tradeAssetValue } from "@/sim/MockSimulationService";
+import { pickTradeValue, tradeAssetValue, playerTradeBase, TRADE_POSITION_VALUE, tradePositionWeight } from "@/sim/MockSimulationService";
 import { createLeague, DEFAULT_CONFIG } from "@/state/seed";
 
 /**
@@ -51,5 +54,37 @@ describe("trade value", () => {
     expect(value(s, "young")).toBeGreaterThan(value(s, "old") * 1.6);
     expect(value(s, "young")).toBeGreaterThan(value(s, "rental"));
     expect(value(s, "young")).toBeGreaterThan(value(s, "pricey"));
+  });
+});
+
+describe("stars cost stars", () => {
+  const rated = (overall: number, weight = 1) => playerTradeBase(overall) * weight;
+  it("two ordinary players and a second are nowhere near a 94", () => {
+    const pile = rated(79) + 0.45 * rated(72) + pickTradeValue(2);
+    expect(pile).toBeLessThan(0.6 * rated(94, TRADE_POSITION_VALUE.OG));
+  });
+  it("a backup quarterback and a second are not a first", () => {
+    const qb = rated(71, tradePositionWeight("QB", 71));
+    expect(qb + pickTradeValue(2)).toBeLessThan(0.8 * pickTradeValue(1, true));
+  });
+  it("a 76 quarterback is nowhere near a 96 receiver", () => {
+    expect(rated(76, tradePositionWeight("QB", 76))).toBeLessThan(0.35 * rated(96, TRADE_POSITION_VALUE.WR));
+  });
+  it("a first is worth more where scouting finds better players", () => {
+    expect(pickTradeValue(1, true)).toBeGreaterThan(pickTradeValue(1, false));
+  });
+});
+
+describe("a person's stars are never released for them", () => {
+  it("the staff plan and the automatic cuts leave players rated 80+ alone", () => {
+    const s = createLeague(41, { ...DEFAULT_CONFIG, humanGmCount: 1, playerPool: "legacy" });
+    fillRosterGaps(s);
+    const code = Object.keys(s.teams)[0]!;
+    s.teams[code]!.controlledBy = { kind: "human", gmId: s.gms[0]!.id } as never;
+    const stars = Object.values(s.players).filter((p) => p.nfl_team === code && p.overall >= 80 && !p.retired).length;
+    s.teams[code]!.cap.total = 20;
+    expect(planStaffTrim(s, code).filter((p) => p.overall >= 80)).toEqual([]);
+    trimRosters(s);
+    expect(Object.values(s.players).filter((p) => p.nfl_team === code && p.overall >= 80 && !p.retired).length).toBe(stars);
   });
 });

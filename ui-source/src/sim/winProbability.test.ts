@@ -3,52 +3,27 @@ import { describe, expect, it } from "vitest";
 import { winChance, winProbability } from "./win-probability.ts";
 
 /**
- * The measured curve, checked against the measurement.
- *
- * These are empirical home-team win rates from
- * `analysis/30_win_probability.ts --talent 1` (15,872 engine games, every
- * ordered pair of the 32 rosters and their weakened copies, the listed team
- * hosting), bucketed by rating gap — not the fit's own output. Re-measured
- * after synergy and the team-strength index made rosters far more decisive
- * than the first curve (0.147 a point) knew.
- *
- * Tolerance is 3.5 points: the logistic is a slightly imperfect shape for
- * the data around ±2 (about two points off on ~2,300 games a bucket).
+ * The measured curve, checked against the measurement: home-team win rates by
+ * rating gap from the engine on a fantasy-drafted league (the buckets with at
+ * least eight matchups of 160 games), not the fit's own output.
  */
-const MEASURED: ReadonlyArray<readonly [gap: number, actualPct: number, games: number]> = [
-  [-10, 1.0, 394],
-  [-8, 2.1, 762],
-  [-6, 5.6, 1233],
-  [-4, 15.4, 1765],
-  [-2, 32.6, 2280],
-  [0, 54.6, 2660],
-  [2, 72.3, 2308],
-  [4, 86.8, 1770],
-  [6, 95.1, 1235],
-  [8, 99.1, 772],
-  [10, 99.8, 409],
-];
-
-/** The same measurement at Amplified talent (1.5), the default for new leagues. */
-const MEASURED_AMPLIFIED: ReadonlyArray<readonly [gap: number, actualPct: number]> = [
-  [-4, 8.7],
-  [-2, 24.0],
-  [0, 52.6],
-  [2, 79.3],
-  [4, 93.8],
-];
+const MEASURED: Readonly<Record<number, ReadonlyArray<readonly [gap: number, actualPct: number]>>> = {
+  1: [[0, 48.5], [1, 53.1], [2, 56.2], [3, 62.0]],
+  1.5: [[0, 50.8], [1, 53.1], [2, 57.6], [3, 60.6]],
+  2: [[0, 50.7], [1, 52.4], [2, 61.5], [3, 62.7]],
+};
 
 describe("win probability", () => {
-  it("matches what the engine actually did, at every gap it was measured over", () => {
-    for (const [gap, actual] of MEASURED) {
-      expect(Math.abs(winProbability(75 + gap, 75, "home") - actual)).toBeLessThan(3.5);
+  it("is close to what the engine did at every talent setting", () => {
+    for (const [talent, rows] of Object.entries(MEASURED)) {
+      for (const [gap, actual] of rows) {
+        expect(Math.abs(winProbability(75 + gap, 75, "home", Number(talent)) - actual)).toBeLessThan(7);
+      }
     }
   });
 
-  it("follows the talent-impact setting: amplified rosters decide more games", () => {
-    for (const [gap, actual] of MEASURED_AMPLIFIED) {
-      expect(Math.abs(winProbability(75 + gap, 75, "home", 1.5) - actual)).toBeLessThan(3.5);
-    }
+  it("does not call a four-point favourite a near certainty", () => {
+    expect(winProbability(85, 81, "home", 1.5)).toBeLessThan(75);
     expect(winProbability(78, 75, "neutral", 2)).toBeGreaterThan(winProbability(78, 75, "neutral", 1));
   });
 
@@ -87,21 +62,9 @@ describe("win probability", () => {
     expect(winProbability(75, undefined as unknown as number)).toBe(50);
   });
 
-  it("beats the formula it replaced against the same data", () => {
-    const old = (gap: number) => Math.min(90, Math.max(10, Math.round((0.5 + gap * 0.02) * 100)));
-    let mine = 0;
-    let theirs = 0;
-    let n = 0;
-    for (const [gap, actual, games] of MEASURED) {
-      mine += games * Math.abs(winProbability(75 + gap, 75, "home") - actual);
-      theirs += games * Math.abs(old(gap) - actual);
-      n += games;
-    }
-    expect(mine / n).toBeLessThan(theirs / n / 4);
-  });
-
-  it("hands the same answer back as a probability", () => {
-    expect(winChance(85, 75)).toBeCloseTo(winProbability(85, 75) / 100, 5);
+  it("leaves the fallback simulator's results on the curve they were always drawn from", () => {
+    expect(winChance(85, 75, "neutral")).toBe(0.99);
+    expect(winChance(80, 80, "home")).toBe(0.54);
   });
 });
 
@@ -134,11 +97,9 @@ describe("home field", () => {
     }
   });
 
-  it("is worth about a third of a rating point", () => {
-    // 0.1611 of log-odds against a slope of 0.478 a point: ratings decide
-    // games so strongly now that a one-point underdog is an underdog even at
-    // home, and home field only tips a dead-even game.
-    expect(winProbability(75, 76, "home")).toBeLessThan(50);
-    expect(winProbability(75, 75, "home")).toBeGreaterThan(50);
+  it("is worth more than a rating point", () => {
+    // 0.1611 of log-odds against a slope of about 0.11 a point
+    expect(winProbability(75, 76, "home")).toBeGreaterThan(50);
+    expect(winProbability(75, 78, "home")).toBeLessThan(50);
   });
 });

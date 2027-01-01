@@ -51,7 +51,7 @@ test.describe('UI-5 first franchise through real controls',()=>{
   page.once('dialog',async d=>{expect(d.message()).toContain('Create a new solo setup');await d.accept();});
   await page.getByRole('button',{name:'Create league with this universe',exact:true}).click();await expect.poll(async()=>(await saved(page)).seed).toBe(8724);
   await page.getByRole('textbox',{name:/^Manual picks each/}).fill('1');
-  await page.getByRole('tab',{name:'Lobby',exact:true}).click();await expect(page.getByRole('region',{name:'League profile',exact:true})).toBeVisible();await page.getByRole('button',{name:/^Baltimore Ravens.*available$/}).click();
+  await page.getByRole('tab',{name:'Lobby',exact:true}).click();{const s=await saved(page);expect(s.config.playerPool,'a new league plays real NFL players unless fictional is chosen').toBe('legacy');expect(s.dna).toBeUndefined();}await page.getByRole('button',{name:/^Baltimore Ravens.*available$/}).click();
   await capture(page,'setup-desktop.png');await page.getByRole('button',{name:"I'm ready to begin",exact:true}).click();
   await expect(page).toHaveURL(/#\/draft$/);await page.getByRole('dialog').filter({hasText:'on the clock'}).click();
   const row=page.locator('.draft-avail tbody tr').first();const id=(await row.getAttribute('data-player-id'))!;await row.getByRole('button',{name:/^Draft /}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm pick',exact:true}).click();
@@ -67,6 +67,24 @@ test.describe('UI-5 first franchise through real controls',()=>{
   await expect(page.getByRole('heading',{name:'Coaching Draft Summary',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Advance to Training Camp',exact:true}).click();await expect(page).toHaveURL(/#\/training-camp$/);
   const state=await saved(page);const me=state.gms.find((g:any)=>g.id===state.viewerGmId).teamCode;expect(Object.values(state.coaches).filter((c:any)=>c.team===me)).toHaveLength(12);await page.reload();await expect(page.getByRole('heading',{name:'Training Camp',exact:true})).toBeVisible();
+ });
+});
+
+test.describe('UI-5 explicit fictional players',()=>{
+ test('choosing Fictional players makes a league with no real names and its own league profile',async({page})=>{
+  test.setTimeout(120_000);await page.setViewportSize({width:1440,height:1000});await page.goto('/#/setup');
+  await page.getByRole('tab',{name:'League Settings',exact:true}).click();
+  const group=page.getByRole('radiogroup',{name:'Universe',exact:true});
+  await group.getByRole('radio',{name:/^Fictional players/}).click();
+  await page.getByRole('textbox',{name:'Seed',exact:true}).fill('8725');
+  page.once('dialog',async d=>{expect(d.message()).toContain('Create a new solo setup');await d.accept();});
+  await page.getByRole('button',{name:'Create league with this universe',exact:true}).click();
+  await expect.poll(async()=>(await saved(page)).seed).toBe(8725);
+  const s=await saved(page);expect(s.config.playerPool).toBe('fictional');expect(s.dna).toBeDefined();
+  const names=Object.values(s.players).map((p:any)=>p.name);expect(names).not.toContain('Patrick Mahomes');expect(names).not.toContain('Josh Allen');
+  await page.getByRole('tab',{name:'Lobby',exact:true}).click();
+  const profile=page.getByRole('region',{name:'League profile',exact:true});await expect(profile).toBeVisible();
+  expect(await profile.innerText()).not.toMatch(/\b\d{2,}\s*(OVR|overall)/i);
  });
 });
 

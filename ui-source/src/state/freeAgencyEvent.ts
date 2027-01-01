@@ -5,6 +5,7 @@ import type { LeagueState, Player } from "@/domain";
 
 import { unitGainer } from "./unitValue.ts";
 import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
+import { termsProblem } from "./contractTerms.ts";
 import { contractTermsFor, humanFaRounds, isAiTeam, offerToContract, readTeamTimeline } from "./rules";
 import { capUsedOf } from "./seed.ts";
 import { marketScale, minSalaryM } from "./capEconomy.ts";
@@ -114,6 +115,15 @@ export function onTheClock(s: LeagueState): string | undefined {
   return e.order[e.turnIndex];
 }
 
+/**
+ * Names the turn a move was made for (stage, season, round, seat in the order). A request that carries it is applied
+ * only while that turn is still the one on the clock, so a retry after a lost reply cannot spend the next round's turn.
+ */
+export function freeAgencyTurnToken(s: LeagueState): string {
+  const e = s.freeAgencyEvent;
+  return e ? `fa${s.stage}.${s.season}.${e.round}.${e.turnIndex}` : "";
+}
+
 /** The leading offer for a player right now, for the board to show. */
 export function leadingOffer(s: LeagueState, playerId: string, index?: RosterRatings): Offer | null {
   const e = s.freeAgencyEvent;
@@ -152,14 +162,11 @@ export function checkOffer(
   if (e.signed.some((x) => x.playerId === playerId)) {
     return { ok: false, reason: "He's already signed." };
   }
-  if (!Number.isFinite(salary) || salary <= 0) return { ok: false, reason: "Enter a salary." };
+  // the figures may be whatever a client sent: real numbers only, and a salary that is still money once rounded to a tenth
   const maxDeal = Math.round(MAX_CONTRACT_M * marketScale(s) * 10) / 10;
-  if (salary > maxDeal) {
-    return { ok: false, reason: `No deal can pay more than $${maxDeal}M a year.` };
-  }
-  if (!Number.isInteger(years) || years < 1 || years > 5) {
-    return { ok: false, reason: "Contracts run one to five years." };
-  }
+  const problem = termsProblem({ salary, years }, maxDeal);
+  if (problem) return { ok: false, reason: problem };
+  if (Math.round(salary * 10) / 10 <= 0) return { ok: false, reason: "Enter a salary." };
   return { ok: true };
 }
 
@@ -249,6 +256,9 @@ export function resolveRound(s: LeagueState): void {
     });
   }
 
+  // the signings are on the books now, not when the market closes: the board shows `cap.used` as the room left to bid
+  for (const [code, team] of Object.entries(s.teams)) team.cap.used = capUsedOf(s, code);
+
   e.actedThisRound = [];
   e.turnIndex = 0;
 
@@ -321,6 +331,62 @@ export function offerRoomFor(s: LeagueState, teamCode: string): number {
   return team.cap.total - capUsedOf(s, teamCode) - committed - stillEmpty * minSalaryM(s);
 }
 
+/** The furthest over the cap a person's staff will ever take them with a signing, $M. */
+export const STAFF_MAX_OVER_M = 5;
+
+/** Cap room on the books, less what the team's live offers would cost if they all won, $M. */
+function capRoomNow(s: LeagueState, teamCode: string): number {
+  const team = s.teams[teamCode];
+  const e = s.freeAgencyEvent;
+  if (!team || !e) return Infinity;
+  const signed = new Set(e.signed.map((x) => x.playerId));
+  let committed = 0;
+  for (const [playerId, offers] of Object.entries(e.offers)) {
+    if (signed.has(playerId)) continue;
+    const mine = offers.filter((o) => o.teamCode === teamCode);
+    if (mine.length > 0) committed += Math.max(...mine.map((o) => o.salary));
+  }
+  return team.cap.total - capUsedOf(s, teamCode) - committed;
+}
+
+export type StaffFaOption = Extract<FaMove, { kind: "offer" }> & {
+  /** why him */
+  why: string;
+  /** what it does to the cap, and by how much it goes over when it does */
+  cap: string;
+};
+
+/** Up to three offers a person's staff would put to them, best first, none more than $5M over the cap. */
+export function staffFaOptions(s: LeagueState, teamCode: string, count = 3): StaffFaOption[] {
+  const out: StaffFaOption[] = [];
+  const exclude = new Set<string>();
+  const money = (n: number): string => `$${n.toFixed(1)}M`;
+  for (let i = 0; i < count * 4 && out.length < count; i++) {
+    const clear = chooseFaMove(s, teamCode, undefined, { exclude, anyWorth: false });
+    const move = clear.kind === "offer" ? clear : chooseFaMove(s, teamCode, undefined, { exclude, anyWorth: true });
+    if (move.kind === "pass") break;
+    exclude.add(move.playerId);
+    const p = s.players[move.playerId]!;
+    const here = Object.values(s.players)
+      .filter((x) => x.nfl_team === teamCode && !x.retired && !x.free_agent && x.position === p.position)
+      .map((x) => x.overall)
+      .sort((a, b) => b - a);
+    const fit =
+      here.length === 0
+        ? `You have nobody at ${p.position}.`
+        : p.overall > here[0]!
+          ? `Better than your best ${p.position} (${here[0]}).`
+          : `Depth at ${p.position}: your best is ${here[0]}.`;
+    const age = p.age <= 25 ? `Young (${p.age}), room to grow.` : p.age >= 30 ? `Veteran (${p.age}); help now, not later.` : `In his prime (${p.age}).`;
+    const ask = expectedSalary(p, marketScale(s));
+    const price = move.salary > ask + 0.05 ? `Beats a rival offer, above his ${money(ask)} ask.` : `At his ${money(ask)} asking price.`;
+    const left = capRoomNow(s, teamCode) - move.salary;
+    const cap = left >= 0 ? `Leaves ${money(left)} of cap room.` : `Exceeds the cap limit by ${money(-left)}.`;
+    out.push({ ...move, why: `${fit} ${age} ${price}${clear.kind === "offer" ? "" : " A smaller upgrade."}`, cap });
+  }
+  return out;
+}
+
 /** A CPU team's turn: choose, then do it. */
 export function cpuTurn(s: LeagueState, teamCode: string, index?: RoundIndex): void {
   const m = chooseFaMove(s, teamCode, index);
@@ -334,7 +400,13 @@ export function cpuTurn(s: LeagueState, teamCode: string, index?: RoundIndex): v
  * their turn (`staffFaMove`): the same evaluator, led by the GM's identity and
  * skill.
  */
-export function chooseFaMove(s: LeagueState, teamCode: string, index?: RoundIndex): FaMove {
+export function chooseFaMove(
+  s: LeagueState,
+  teamCode: string,
+  index?: RoundIndex,
+  /** for listing alternatives (`staffFaOptions`): players already listed, and whether a small upgrade will do */
+  alternatives?: { exclude: ReadonlySet<string>; anyWorth: boolean },
+): FaMove {
   const PASS: FaMove = { kind: "pass" };
   const e = s.freeAgencyEvent;
   if (!e) return PASS;
@@ -398,7 +470,7 @@ export function chooseFaMove(s: LeagueState, teamCode: string, index?: RoundInde
   const shortlist = shortlistByBaseScore(pool, valueOf, difficulty.candidateDepth);
   // a CPU team bids only what its cap room covers (a person's staff plays the same evaluator, without this)
   const priceScale = marketScale(s);
-  const room = isAiTeam(s, teamCode) ? offerRoomFor(s, teamCode) - OFFER_CUSHION_M * priceScale : Infinity;
+  const room = isAiTeam(s, teamCode) ? offerRoomFor(s, teamCode) - OFFER_CUSHION_M * priceScale : capRoomNow(s, teamCode) + STAFF_MAX_OVER_M;
 
   // Free Agency + Contracts optimization pass (free_agency.five_round_cpu):
   // chase a bid war less far, rebid less aggressively, and require a real
@@ -415,7 +487,8 @@ export function chooseFaMove(s: LeagueState, teamCode: string, index?: RoundInde
   const bar = signingBar(e.market ?? marketOfStage(s.stage));
   let target: Player | null = null;
   let bestGain = -Infinity;
-  for (const p of shortlist) {
+  for (const p of alternatives ? pool : shortlist) {
+    if (alternatives?.exclude.has(p.id)) continue;
     const lead = leadingOffer(s, p.id, idx.ratingsByTeam);
     const ask = expectedSalary(p, priceScale);
     const ceilingUnit = (deterministicNoiseUnit(teamCode, s.season, "fa_chase_ceiling", p.id) + 1) / 2; // [0,1]
@@ -430,7 +503,7 @@ export function chooseFaMove(s: LeagueState, teamCode: string, index?: RoundInde
     // what he is worth to the lineup, with Master's reading of the team's units where it has one
     const worth = valueOf(p) + (units ? difficulty.unitAwareness * units(p.position, p.overall) : 0);
     // not worth bidding on, whatever the GM's taste or the day's noise says (they choose among signings that are)
-    if (worth < bar) continue;
+    if (worth < bar && !alternatives?.anyWorth) continue;
     const gain =
       worth + noise +
       // the GM's identity: a bounded preference among similar signings, never a reason to take a clearly worse one

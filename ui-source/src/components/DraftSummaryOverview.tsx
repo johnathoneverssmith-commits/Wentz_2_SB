@@ -19,7 +19,7 @@ interface Row { code: string; r: Ratings }
  * the finished roster is) are shown as two separate things on purpose.
  */
 export function DraftSummaryOverview({
-  rows, code, humanTeams, grade, rookie, headlineGrade,
+  rows, code, humanTeams, grade, rookie, headlineGrade, classRank,
 }: {
   rows: Row[];
   code: string | undefined;
@@ -28,6 +28,8 @@ export function DraftSummaryOverview({
   rookie: boolean;
   /** the letter shown as the headline: the screen's own draft grade, or the class grade for a rookie draft */
   headlineGrade: string;
+  /** rookie drafts: teams from best to worst haul, as published */
+  classRank?: string[];
 }) {
   const s = useStore();
   const total = rows.length;
@@ -55,7 +57,11 @@ export function DraftSummaryOverview({
             <div><dt>Full roster quality</dt><dd>{mine.rosterOverall} · {ordinal(mine.rosterOverallRank)}{small}</dd></div>
           </dl>
           <p className="dso-explain">
-            The <strong>draft grade</strong> comes from where your starting lineup ranks right now. <strong>Roster quality</strong> counts every player on your roster, starters and depth. They can differ: a strong lineup on a thin roster grades well here, and a deep roster can still rank lower.
+            {rookie ? (
+              <>The <strong>class grade</strong> is a published-style ranking of the players each team took, as the public board projects them. It uses no scouting reports and says nothing about your current roster.</>
+            ) : (
+              <>The <strong>draft grade</strong> comes from where your starting lineup ranks right now. <strong>Roster quality</strong> counts every player on your roster, starters and depth. They can differ: a strong lineup on a thin roster grades well here, and a deep roster can still rank lower.</>
+            )}
           </p>
         </section>
       )}
@@ -82,9 +88,9 @@ export function DraftSummaryOverview({
       )}
 
       <section aria-label="Team rankings">
-        <h3>Every team, ranked by starting lineup</h3>
+        <h3>{rookie ? "Every team, ranked by draft class" : "Every team, ranked by starting lineup"}</h3>
         <ol className="dso-ranks">
-          {rows.map((row, i) => {
+          {(rookie && classRank ? [...rows].sort((a, b) => classRank.indexOf(a.code) - classRank.indexOf(b.code)) : rows).map((row, i) => {
             const open = openTeam === row.code;
             const t = TEAMS_BY_CODE[row.code];
             return (
@@ -93,7 +99,7 @@ export function DraftSummaryOverview({
                   <span className="n">{i + 1}</span>
                   <TeamBadge code={row.code} size={22} />
                   <span className="t">{t?.label ?? row.code}{humanTeams.includes(row.code) && <em> · GM</em>}</span>
-                  <span className="g">{grade(row.r.overallRank, total)}</span>
+                  <span className="g">{grade(rookie && classRank ? classRank.indexOf(row.code) + 1 : row.r.overallRank, total)}</span>
                   <span className="o">{row.r.overall}</span>
                 </button>
                 {open && (

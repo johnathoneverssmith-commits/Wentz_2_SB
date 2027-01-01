@@ -129,7 +129,7 @@ const LIBRARY: Record<Situation, string[]> = {
     "{gm} came up just short. The {unit} would like to apologise to everybody.",
     "{team} fell by a whisker. {star} was excellent and it did not matter even slightly.",
     "{team} lost narrowly, which in this league counts as character building. Allegedly.",
-    "{gm} was a play away. They are always a play away. That is the problem.",
+    "{gm} was a play away. He is always a play away. That is the problem.",
   ],
   undefeated: [
     "{team} haven't lost yet. {gm} has started using the word 'process' unironically.",

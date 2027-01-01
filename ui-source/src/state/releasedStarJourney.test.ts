@@ -108,7 +108,11 @@ describe("single-player: a released star is not signed back, and the franchise s
       const star = [...qbs()].sort((a, b) => b.overall - a.overall)[0]!;
       useStore.setState((s) => void (s.players[star.id]!.overall = 95));
       expect(qbs().length).toBeGreaterThan(1);
+      // a release in the preseason is only open to a team that has to get legal: put it over the cap for the cut
+      const cap = state().teams[mine]!.cap.total;
+      useStore.setState((s) => void (s.teams[mine]!.cap.total = 1));
       useStore.getState().releasePlayer(star.id);
+      useStore.setState((s) => void (s.teams[mine]!.cap.total = cap));
       expect(qbs().map((p) => p.id)).not.toContain(star.id);
       const history = (state() as unknown as { recentReleases?: { byTeam: Record<string, string[]> } }).recentReleases;
       expect(history?.byTeam[mine]).toContain(star.id);

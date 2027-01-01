@@ -335,7 +335,7 @@ export function rookieDevelopment(dial: number, p: { overall: number; potential?
 
 /** A decision the plan had a hand in, as the engine records it for the tests. */
 export type DecisionRecord =
-  | { kind: "fourth"; act: "GO" | "PUNT" | "FG"; ydstogo: number; yardline100: number; qtr: number; gsr: number; diff: number }
+  | { kind: "fourth"; team?: 0 | 1; act: "GO" | "PUNT" | "FG"; ydstogo: number; yardline100: number; qtr: number; gsr: number; diff: number }
   | { kind: "two"; go: boolean; diff: number; qtr: number; gsr: number }
   | { kind: "fair_catch"; qtr: number; gsr: number; diff: number };
 

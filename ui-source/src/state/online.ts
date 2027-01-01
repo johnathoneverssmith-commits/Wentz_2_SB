@@ -17,6 +17,7 @@
  * promise and the screens already show the reason they come back with.
  */
 import type { GameBroadcast, LeagueState } from "@/domain";
+import { setPlaying } from "./playing";
 import { OnlineError, OnlineLeagueClient, type StreamChange } from "@/sim/OnlineLeagueClient";
 
 interface OnlineSession {
@@ -27,6 +28,8 @@ interface OnlineSession {
   teamCode: string;
   gmId: string;
   isCommissioner: boolean;
+  /** The season checkpoint at the last load, named by a ready press so a repeat is refused (`checkpointToken`). */
+  checkpoint: string | null;
   inviteCode: string | null;
   /** The league's name, for the rail: a GM in two leagues couldn't tell which was open. */
   leagueName: string;
@@ -130,6 +133,7 @@ export function takeRemoval(): Removal | null {
 export function goLocal(opts: { keepLeague?: boolean } = {}): void {
   session?.stopWatching?.();
   session = null;
+  setPlaying(null);
   news.length = 0;
   if (!opts.keepLeague) forgetLeague();
   announce();
@@ -215,39 +219,58 @@ export async function resumeLeague(): Promise<LeagueState | ResumeFailure | null
 /** Events that change only the acting GM's own view of the league. */
 const PRIVATE_KINDS = new Set(["reveal", "step"]);
 
+/** First wait before a failed pull is tried again; it doubles to a minute. */
+const PULL_RETRY_MS = 2_000;
+
 function watch(): void {
   streamUp = true; // a new stream starts out trusted; its first error says otherwise
   if (!session) return;
   const s = session;
   let pulling = false;
   let pullAgain = false;
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  let wait = PULL_RETRY_MS;
   // One pull at a time. A burst of changes (a CPU sweep, several GMs at
   // once) used to start a full download per frame, and on a slow link they
   // overlapped — each one the whole league.
   const refresh = (): void => {
+    if (retry) clearTimeout(retry);
+    retry = null;
+    if (session !== s) return;
     if (pulling) {
       pullAgain = true;
       return;
     }
     pulling = true;
-    const run = (): void => {
-      pullAgain = false;
-      void pull()
-        .then((state) => {
-          if (!state) return;
-          for (const fn of stateListeners) fn(state);
-        })
-        // a server blip mid-pull: the next frame (or the checkpoint's poll)
-        // tries again, and an unhandled rejection helps nobody
-        .catch(() => undefined)
-        .finally(() => {
-          if (session === s && pullAgain) run();
-          else pulling = false;
-        });
-    };
-    run();
+    let failed = false;
+    pullAgain = false;
+    void pull()
+      .then((state) => {
+        wait = PULL_RETRY_MS;
+        if (!state) return;
+        for (const fn of stateListeners) fn(state);
+      })
+      .catch(() => {
+        failed = true;
+      })
+      .finally(() => {
+        pulling = false;
+        if (session !== s) return;
+        if (pullAgain) refresh();
+        // The change was announced and could not be fetched (a connection
+        // that dropped and came back, a server restarting). Left to "the next
+        // frame", a GM sat on the old week until somebody moved again, which
+        // can be hours. (An answer that ends the session is not retried.)
+        else if (failed) {
+          retry = setTimeout(refresh, wait);
+          wait = Math.min(wait * 2, 60_000);
+        }
+      });
   };
   s.stopWatching = s.client.watch(s.leagueId, {
+    playing: (now) => {
+      if (session === s) setPlaying(now);
+    },
     change: (change) => {
       if (session !== s) return;
       news.push(...change.events);
@@ -275,6 +298,8 @@ function watch(): void {
     // sleeps or the server restarts, the changes made meanwhile were never
     // sent — this is the only way to hear about them.
     open: (version) => {
+      // the server says so straight after this if games are being played; what an earlier connection said is out of date
+      if (session === s) setPlaying(null);
       if (session === s && !streamUp) {
         streamUp = true;
         announce();
@@ -327,6 +352,7 @@ export async function joinLeague(
     teamCode: view.you.teamCode,
     gmId: view.you.gmId,
     isCommissioner: view.isCommissioner,
+    checkpoint: view.checkpoint ?? null,
     inviteCode: view.inviteCode,
     leagueName: view.league.name,
     msLeft: view.msLeft,
@@ -422,6 +448,7 @@ async function pullOnce(opts: { ifChanged?: boolean }): Promise<LeagueState | nu
   s.waitingOn = view.waitingOn;
   s.canClaimCommissioner = !!view.canClaimCommissioner;
   s.isCommissioner = view.isCommissioner;
+  s.checkpoint = view.checkpoint ?? null;
   s.inviteCode = view.inviteCode;
   s.leagueName = view.league.name;
   announce();

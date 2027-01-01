@@ -100,40 +100,87 @@ export async function login(name: string, password: string): Promise<User | null
   return { id: row.id, name: row.name };
 }
 
-/** `<userId>.<expiryMs>.<hmac>` — everything the server needs, nothing it stores. */
-export function signSession(userId: string): string {
+/**
+ * `<userId>.<expiryMs>.<jti>.<hmac>` — everything the server needs to check a
+ * signature; the random `jti` names this one sign-in so logout can revoke it
+ * alone (`revoked_sessions`). Tokens minted before jti existed are
+ * `<userId>.<expiryMs>.<hmac>`: they still verify until they expire (a deploy
+ * does not sign everyone out) but cannot be revoked one at a time — logout
+ * clears the cookie, and only a password change ends them early.
+ * A renewal passes the same `jti` on, so revoking it ends the renewed cookie too.
+ */
+export function signSession(userId: string, jti: string = randomBytes(12).toString("hex")): string {
   const expires = Date.now() + SESSION_DAYS * 86_400_000;
-  const body = `${userId}.${expires}`;
+  const body = `${userId}.${expires}.${jti}`;
   const mac = createHmac("sha256", SECRET).update(body).digest("hex");
   return `${body}.${mac}`;
 }
 
-export function readSession(token: string | undefined): { userId: string; issuedAt: number } | null {
+export function readSession(
+  token: string | undefined,
+): { userId: string; issuedAt: number; jti?: string } | null {
   if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  const [userId, expires, mac] = parts as [string, string, string];
-  const expected = createHmac("sha256", SECRET).update(`${userId}.${expires}`).digest("hex");
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const mac = parts[parts.length - 1]!;
+  const body = parts.slice(0, -1).join(".");
+  const [userId, expires, jti] = parts as [string, string, string | undefined];
+  const expected = createHmac("sha256", SECRET).update(body).digest("hex");
   if (!sameSecret(mac, expected)) return null;
   if (Number(expires) < Date.now()) return null;
-  return { userId, issuedAt: Number(expires) - SESSION_DAYS * 86_400_000 };
+  const out: { userId: string; issuedAt: number; jti?: string } = {
+    userId,
+    issuedAt: Number(expires) - SESSION_DAYS * 86_400_000,
+  };
+  if (parts.length === 4 && jti) out.jti = jti;
+  return out;
 }
 
 /**
  * The account, or null. Given a session's `issuedAt`, also null when the
- * password changed after that session was issued.
+ * password changed after that session was issued; given its `jti`, also null
+ * when that session was logged out.
  */
-export async function userById(id: string, issuedAt?: number): Promise<User | null> {
-  const rows = await pool.query<{ id: string; name: string; changed_at: Date | null }>(
-    `SELECT u.id, u.name, c.changed_at
+export async function userById(id: string, issuedAt?: number, jti?: string): Promise<User | null> {
+  const rows = await pool.query<{ id: string; name: string; changed_at: Date | null; revoked: boolean }>(
+    `SELECT u.id, u.name, c.changed_at,
+            ($2::text IS NOT NULL AND EXISTS (SELECT 1 FROM revoked_sessions r WHERE r.jti = $2 AND r.user_id = u.id)) AS revoked
        FROM users u LEFT JOIN password_changes c ON c.user_id = u.id
       WHERE u.id = $1`,
-    [id],
+    [id, jti ?? null],
   );
   const row = rows.rows[0];
   if (!row) return null;
+  if (row.revoked) return null;
   if (issuedAt != null && row.changed_at && issuedAt < row.changed_at.getTime()) return null;
   return { id: row.id, name: row.name };
+}
+
+/** Record a logged-out session so no process accepts its cookie again; entries are pruned once the token would have expired anyway. */
+export async function revokeSession(userId: string, jti: string, issuedAt: number): Promise<void> {
+  await pool.query(`DELETE FROM revoked_sessions WHERE expires_at < now()`);
+  await pool.query(
+    `INSERT INTO revoked_sessions (jti, user_id, expires_at)
+     VALUES ($1, $2, to_timestamp($3 / 1000.0)) ON CONFLICT (jti) DO NOTHING`,
+    [jti, userId, issuedAt + SESSION_DAYS * 86_400_000],
+  );
+}
+
+/**
+ * Known devices. After a correct sign-in the browser is given a long-lived
+ * signed cookie for THAT account name; a later attempt carrying it is not
+ * throttled by the per-name guess budget (throttle.ts). It proves only that
+ * this browser signed in before — never that the password is right — so it
+ * buys no access, just freedom from being slowed by other people's guesses.
+ */
+export function deviceCookieFor(name: string): { cookie: string; value: string } {
+  const folded = name.replace(/\s+/g, " ").trim().toLowerCase();
+  const h = (label: string) => createHmac("sha256", SECRET).update(`${label}|${folded}`).digest("hex");
+  return { cookie: `dv_${h("device-name").slice(0, 16)}`, value: h("device-value") };
+}
+
+export function isKnownDevice(cookieValue: string | undefined, name: string): boolean {
+  return cookieValue !== undefined && sameSecret(cookieValue, deviceCookieFor(name).value);
 }
 
 /** A new password, and every session issued before now signed out. */
@@ -146,12 +193,14 @@ async function setPassword(userId: string, password: string): Promise<void> {
     await hash(password, salt),
     salt,
   ]);
-  // a second back, so the fresh cookie the caller gets next isn't itself
-  // older than the change
+  // Stamped with this process's clock, the same clock that stamps a session's
+  // `issuedAt`, so a session signed in a moment before the change is refused
+  // (a database-side "a second back" let those through) and the fresh cookie
+  // the caller gets next, issued after this line, is not.
   await pool.query(
-    `INSERT INTO password_changes (user_id, changed_at) VALUES ($1, now() - interval '1 second')
+    `INSERT INTO password_changes (user_id, changed_at) VALUES ($1, $2)
      ON CONFLICT (user_id) DO UPDATE SET changed_at = EXCLUDED.changed_at`,
-    [userId],
+    [userId, new Date()],
   );
   await pool.query(`DELETE FROM password_resets WHERE user_id = $1`, [userId]);
 }

@@ -10,7 +10,7 @@ import { createLeague, DEFAULT_CONFIG } from "@/state/seed.ts";
  * Seeded League DNA on the server path: two servers (or one server before and after a restart) must build the same
  * players and the same draft classes from the same stored league, and what a client is sent must hold no hidden rating.
  */
-const make = () => createLeague(4242, { ...DEFAULT_CONFIG, humanGmCount: 2, draftHumanRounds: 3, faHumanRounds: 3 });
+const make = () => createLeague(4242, { ...DEFAULT_CONFIG, humanGmCount: 2, playerPool: "fictional" as const, draftHumanRounds: 3, faHumanRounds: 3 });
 const sim = new MockSimulationService();
 
 describe("League DNA on the server", () => {

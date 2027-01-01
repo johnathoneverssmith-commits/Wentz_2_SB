@@ -11,10 +11,13 @@ import { GdPage } from "@/design/GdPage";
 import "@/design/gameday.css";
 import "@/design/gameday-blocks.css";
 import "./bracket-gameday.css";
+import "@/design/next-step.css";
+import { MatchupHeader } from "@/components/MatchupHeader";
 import { ReadinessGate } from "@/components/ReadinessGate";
 import { onColorFor, TEAMS_BY_CODE } from "@/data/teams";
 import type { BracketMatchup, PlayoffRound } from "@/domain";
 import { bracketRounds, record, roundLabelFor, winPct } from "@/domain";
+import { playingText, usePlaying } from "@/state/playing";
 import { isHumansOnly, playoffFieldSize } from "@/state/leagueFormat";
 import { GamePlanStrip } from "@/components/GamePlanStrip";
 import { onlineSession } from "@/state/online";
@@ -152,11 +155,40 @@ export function PostseasonBracket() {
       (m) => m.winner && m.winner !== code && (m.highSeed?.code === code || m.lowSeed?.code === code),
     );
 
+  const seedLine = (c: string): string => {
+    const seed = b.format === "single" ? (b.field ?? []).indexOf(c) + 1 : [b.seeds.AFC, b.seeds.NFC].map((x) => x.indexOf(c) + 1).find((n) => n > 0);
+    const t = s.teams[c];
+    return [seed ? `${ordinal(seed)} seed` : "", t ? record(t) : ""].filter(Boolean).join(", ");
+  };
+
   const isPlayoffStage = s.stage === "playoffs";
+  /** The viewer's own game to come. The header is then the matchup, which says all the tiles would. */
+  const ownGame = code && myNext && myNextOpp && isPlayoffStage && !s.pendingGameDay ? { code, next: myNext, opponent: myNextOpp } : null;
   const online = onlineSession() !== null;
 
   return (
     <GdPage code={code} className="gd-tabbed gd-bracket">
+      {/* with a game to play, the page opens on it. Not while a round is waiting on Game Day: who comes next would say how it went */}
+      {ownGame ? (
+        <MatchupHeader
+          code={ownGame.code}
+          opponent={ownGame.opponent}
+          kicker={`${s.season} playoffs: postseason`}
+          when={`${roundLabelFor(b, ownGame.next.round)}, ${ownGame.next.round === "SB" ? "neutral site" : ownGame.next.highSeed?.code === code ? "at home" : "away"}`}
+          ours={seedLine(ownGame.code)}
+          theirs={seedLine(ownGame.opponent)}
+          note={
+            ownGame.next.round === "SB"
+              ? "The winner takes the title."
+              : `The winner goes on to the ${roundLabelFor(b, bracketRounds(b)[bracketRounds(b).indexOf(ownGame.next.round) + 1] ?? "SB")}.`
+          }
+          odds={
+            <>
+              <strong>{ownGame.next.highSeed?.code === code ? ownGame.next.favoredWinProb : 100 - ownGame.next.favoredWinProb}%</strong> to win, on the standard plan
+            </>
+          }
+        />
+      ) : (
       <GameDayMasthead
         code={code ?? ""}
         compact
@@ -164,6 +196,8 @@ export function PostseasonBracket() {
         heading="Postseason"
         sub={b.champion ? `${TEAMS_BY_CODE[b.champion]!.label} won the ${roundLabelFor(b, "SB")}.` : `Now: ${roundLabelFor(b, b.currentRound)}.`}
       />
+      )}
+      {!ownGame && (
       <Ticker
         stats={[
           {
@@ -203,6 +237,7 @@ export function PostseasonBracket() {
           { label: "Champion", value: b.champion ? TEAMS_BY_CODE[b.champion]!.label : "—", className: "sm" },
         ]}
       />
+      )}
       {b.format === "single" ? (
         <>
           <div className="gd-hub">
@@ -283,6 +318,7 @@ export function PostseasonBracket() {
         // a round has been played but not "continued" from Game Day yet (this
         // is also how the Super Bowl result is left after it sims) — offer
         // the way forward instead of the gate, which would sim again
+        <div className="gd-next" role="region" aria-label="Next step">
         <div className="readiness">
           <div className="readiness-top">
             <p>{b.champion ? `The ${roundLabelFor(b, "SB")} has been played` : `${roundLabelFor(b, s.pendingGameDay.phase as PlayoffRound)} results are in`}</p>
@@ -292,16 +328,19 @@ export function PostseasonBracket() {
             {b.champion ? "See the final result" : "View round results"}
           </button>
         </div>
+        </div>
       )}
       {isPlayoffStage && online && <RoundReveal />}
       {isPlayoffStage && !online && !s.pendingGameDay && !b.champion && <GamePlanStrip />}
       {isPlayoffStage && !online && !s.pendingGameDay && !b.champion && (
-        <ReadinessGate
-          title={`${roundLabelFor(b, b.currentRound)} readiness`}
-          label={`Simulate the ${roundLabelFor(b, b.currentRound)}`}
-          action={simulateGameDay}
-          onAdvance={(r) => nav(r)}
-        />
+        <div className="gd-next" role="region" aria-label="Next step">
+          <ReadinessGate
+            title={`${roundLabelFor(b, b.currentRound)} readiness`}
+            label={`Simulate the ${roundLabelFor(b, b.currentRound)}`}
+            action={simulateGameDay}
+            onAdvance={(r) => nav(r)}
+          />
+        </div>
       )}
     </GdPage>
   );
@@ -478,6 +517,7 @@ function RoundReveal() {
   const s = useStore();
   const nav = useNavigate();
   const actions = useLeagueActions();
+  const nowPlaying = usePlaying();
   const [busy, setBusy] = useState(false);
   // a refused or dropped press used to look like a button that did nothing
   const [error, setError] = useState<string | null>(null);
@@ -494,8 +534,7 @@ function RoundReveal() {
   const played = s.bracket?.roundsPlayed ?? rounds.length;
   const nextPlayed = !!next && rounds.indexOf(next) < played;
   const myTeam = s.gms.find((g) => g.id === s.viewerGmId)?.teamCode;
-  const imReady = !!s.readiness[s.viewerGmId];
-  const waitingOn = s.gms.filter((g) => g.isHuman && g.teamCode && !s.readiness[g.id] && g.id !== s.viewerGmId).map((g) => g.name);
+  const commissionerOnly = onlineSession() !== null && !onlineSession()!.isCommissioner;
   // still alive: in the round after everything played so far, with no loss on the board
   const alive =
     !!myTeam &&
@@ -506,11 +545,15 @@ function RoundReveal() {
 
   if (!next) {
     return (
+      <div className="gd-next" role="region" aria-label="Next step">
       <div className="readiness">
         <div className="readiness-top">
           <p>The postseason is over</p>
           <span>You&rsquo;ve watched every round</span>
         </div>
+        {commissionerOnly ? (
+          <p className="readiness-held" data-testid="commissioner-advances">The commissioner moves the league to the offseason.</p>
+        ) : (
         <button
           className="btn-primary"
           style={{ width: "100%" }}
@@ -530,7 +573,9 @@ function RoundReveal() {
         >
           Advance to the Offseason
         </button>
+        )}
         {errorLine}
+      </div>
       </div>
     );
   }
@@ -538,50 +583,57 @@ function RoundReveal() {
   if (!nextPlayed) {
     // the next round is a checkpoint: plans for it, then everybody checks in
     return (
+      <>
+      {alive && <GamePlanStrip />}
+      <div className="gd-next" role="region" aria-label="Next step">
       <div className="readiness">
         <div className="readiness-top">
           <p>{roundLabelFor(s.bracket, next)}</p>
-          <span aria-live="polite">
-            {imReady ? (waitingOn.length ? `Waiting on ${waitingOn.join(", ")}` : "Playing the round…") : "Not played yet"}
-          </span>
+          <span aria-live="polite">{busy ? "Playing the round…" : "Not played yet"}</span>
         </div>
         {alive ? (
-          <>
             <p className="readiness-held">
-              Your next game is in the {roundLabelFor(s.bracket, next)}. Set your game plan for this opponent, then check in: the
-              round is played once every GM still alive has.
+              Your next game is in the {roundLabelFor(s.bracket, next)}. Set your game plan for this opponent before the round is
+              played.
             </p>
-            <GamePlanStrip />
-            <button
-              className="btn-primary"
-              style={{ width: "100%" }}
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                setError(null);
-                void actions
-                  .readyUp(!imReady)
-                  .then((res) => {
-                    if (!res.ok) setError(res.reason ?? "Couldn't reach the league. Try again.");
-                  })
-                  .finally(() => setBusy(false));
-              }}
-            >
-              {busy ? "…" : imReady ? "Change my plan (un-check in)" : `Ready for the ${roundLabelFor(s.bracket, next)}`}
-            </button>
-          </>
         ) : (
           <p className="readiness-held">
-            Your season is over. The {roundLabelFor(s.bracket, next)} is played once the GMs still alive have set their plans;
-            you can watch it then.
+            Your season is over. You can watch the {roundLabelFor(s.bracket, next)} once it has been played.
           </p>
+        )}
+        {/* The commissioner plays every round, whether or not their own team is still in it: a button only the GMs still
+            alive could see left the league with no way on once the commissioner's team was out. */}
+        {commissionerOnly ? (
+          <p className="readiness-held" data-testid="commissioner-advances">The commissioner plays the round.{alive ? " Set your plan, then tell him you are ready." : ""}</p>
+        ) : (
+          <button
+            className="btn-primary"
+            style={{ width: "100%" }}
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              void actions
+                .readyUp(true)
+                .then((res) => {
+                  if (!res.ok) setError(res.reason ?? "Couldn't reach the league. Try again.");
+                })
+                .finally(() => setBusy(false));
+            }}
+          >
+            {busy ? (nowPlaying ? playingText(nowPlaying) : "Simulating…") : `Play the ${roundLabelFor(s.bracket, next)}`}
+          </button>
         )}
         {errorLine}
       </div>
+      </div>
+      </>
     );
   }
 
   return (
+    <div className="gd-next" role="region" aria-label="Next step">
     <div className="readiness">
       <div className="readiness-top">
         <p>{roundLabelFor(s.bracket, next)}</p>
@@ -611,6 +663,7 @@ function RoundReveal() {
         {busy ? "…" : `Watch the ${roundLabelFor(s.bracket, next)}`}
       </button>
       {errorLine}
+    </div>
     </div>
   );
 }

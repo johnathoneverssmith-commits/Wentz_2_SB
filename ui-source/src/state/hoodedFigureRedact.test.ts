@@ -115,7 +115,8 @@ describe("the sidelined list, as one GM sees it", () => {
   it("keeps a whole-roster absence for the payer only, by the team it hit", () => {
     const s = league();
     const target = "DEN";
-    const out = Object.values(s.players).filter((p) => p.nfl_team === target).slice(0, 5);
+    // a whole-roster absence never takes the kicker or punter, so the sample must not include one
+    const out = Object.values(s.players).filter((p) => p.nfl_team === target && p.position !== "K" && p.position !== "P").slice(0, 5);
     s.hoodedFigure!.unavailable = out.map((p) => ({ playerId: p.id, untilWeek: null }));
     s.hoodedFigure!.encountersBySeason[s.season]!.GB!.outcome = {
       eventId: "the_team_plane", publicText: "", targetTeam: target, wholeRosterOut: true, absenceWeeks: null,

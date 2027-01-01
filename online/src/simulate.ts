@@ -12,7 +12,8 @@
  * only who calls it and where the answer goes.
  */
 import { talentScaleOf } from "@/state/talentImpact.ts";
-import { planPairOf, staffPairOf } from "./staffs.js";
+import { eventRatingsField, gameSeed } from "./blocks.js";
+import { planPairOf, staffPairOf, staffRecordOf } from "./staffs.js";
 import { boxScoreOf, trimStoredBoxScores } from "./boxscore.js";
 import { simulateGame } from "../../src/engine/sim.js";
 import { describeWeather, weatherFor } from "../../src/engine/weather.js";
@@ -21,7 +22,7 @@ import { Roster } from "../../src/engine/roster.js";
 import type { Player as EnginePlayer } from "../../src/schema/player.js";
 
 import { type GameResult, type LeagueState } from "@/domain";
-import { availableRoster } from "@/state/injuries.ts";
+import { squadForGame } from "@/state/randomEvents.ts";
 import { humanGate, isInSeason } from "@/state/rules.ts";
 
 import { ActionError, withLeague, type Applied } from "./db.js";
@@ -30,22 +31,6 @@ import { deadlineFor, finishPlayedWeek, stageName } from "./phases.js";
 /** The engine spells the Rams "LA"; this UI spells them "LAR". */
 const toEngine = (code: string): string => (code === "LAR" ? "LA" : code);
 
-/**
- * Deterministic per league, season, week and matchup.
- *
- * Two GMs hitting "simulate" a second apart must not produce two different
- * weeks, and a week replayed after a crash must come out identical — both
- * fall out of the seed being a function of the fixture rather than the clock.
- */
-function gameSeed(state: LeagueState, week: number, phase: string, home: string, away: string): number {
-  const key = `${state.season}|${week}|${phase}|${home}|${away}`;
-  let h = 0x811c9dc5;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
-}
 
 /**
  * Runs the current week for a league, if every human GM has readied up.
@@ -72,6 +57,8 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
       return {
         result: { played: false, reason: "It isn't a game week.", week: state.week, results: 0 },
         state,
+        // nothing was played or moved: no version bump, no commit notification, no 409 for a GM holding the old view
+        unchanged: true,
       } satisfies { result: WeekOutcome } & Applied;
     }
     if (!humanGate(state)) {
@@ -84,15 +71,22 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
           results: 0,
         },
         state,
+        // nothing was played or moved: no version bump, no commit notification, no 409 for a GM holding the old view
+        unchanged: true,
       } satisfies { result: WeekOutcome } & Applied;
     }
 
-    const squads = new Map<string, ReturnType<typeof availableRoster>>();
+    const squads = new Map<string, ReturnType<typeof squadForGame>["squad"]>();
+    // what each squad played with, written on the result so a replay is the same game (blocks.ts does the same)
+    const sidelinedOf = new Map<string, string[]>();
+    const deltasOf = new Map<string, Record<string, number>>();
     const rosterFor = (code: string): Roster => {
-      const squad = availableRoster(
-        Object.values(state.players).filter((p) => p.nfl_team === code && !p.retired && !p.free_agent),
-      );
+      const everyone = Object.values(state.players).filter((p) => p.nfl_team === code && !p.retired && !p.free_agent);
+      const { squad, deltas } = squadForGame(state, everyone, phase === "PRE" ? "PRE" : "REG", state.week);
       squads.set(code, squad);
+      const dressed = new Set(squad.map((p) => p.id));
+      sidelinedOf.set(code, everyone.filter((p) => !dressed.has(p.id)).map((p) => p.id));
+      deltasOf.set(code, deltas);
       return new Roster(
         toEngine(code),
         squad as unknown as EnginePlayer[],
@@ -116,6 +110,8 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
           results: 0,
         },
         state,
+        // nothing was played or moved: no version bump, no commit notification, no 409 for a GM holding the old view
+        unchanged: true,
       } satisfies { result: WeekOutcome } & Applied;
     }
 
@@ -160,7 +156,7 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
 
     const results: GameResult[] = [];
     for (const g of todo) {
-      const seed = gameSeed(state, state.week, phase, g.homeTeam, g.awayTeam);
+      const { seed, keyed } = gameSeed(state, state.week, phase, g.homeTeam, g.awayTeam);
       const homeRoster = rosterFor(g.homeTeam);
       const awayRoster = rosterFor(g.awayTeam);
       const sim = simulateGame(seed, toEngine(g.homeTeam), toEngine(g.awayTeam), {
@@ -179,6 +175,7 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
       const watched = humanTeams.has(g.homeTeam) || humanTeams.has(g.awayTeam);
       results.push({
         plans: planPairOf(state, g.homeTeam, g.awayTeam).record,
+        staffs: staffRecordOf(state, g.homeTeam, g.awayTeam),
         id: `${state.season}-${phase}-${state.week}-${g.homeTeam}-${g.awayTeam}`,
         week: state.week,
         phase,
@@ -192,7 +189,10 @@ export async function simulateWeekForLeague(leagueId: string): Promise<WeekOutco
           away: squads.get(g.awayTeam) ?? [],
         }),
         injuries: (sim.injuryLog ?? []) as NonNullable<GameResult["injuries"]>,
+        sidelined: { home: sidelinedOf.get(g.homeTeam) ?? [], away: sidelinedOf.get(g.awayTeam) ?? [] },
+        ...eventRatingsField(deltasOf.get(g.homeTeam) ?? {}, deltasOf.get(g.awayTeam) ?? {}),
         weather: describeWeather(sim.weather),
+        ...(keyed ? { seedKeyed: true as const } : {}),
         // same seed and the same rosters, so the drives it walks through are
         // the drives that produced the score above
         ...(watched

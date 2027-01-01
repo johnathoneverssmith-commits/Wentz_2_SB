@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { readSaveText, writeSaveText } from "../support/idb.ts";
 import {
   contractProblems,
   contractRuleQuotes,
@@ -20,8 +21,9 @@ import {
   rosterOf,
   stable,
 } from "../support/offseason.ts";
+import { passThroughCoachingMarket } from "../support/market.ts";
 import { expectSeasonConsistent, readSeason, scheduledIn, teamIdentity } from "../support/season.ts";
-import { expect, test } from "../support/test.ts";
+import { SAVE_KEY, expect, test } from "../support/test.ts";
 
 /**
  * A finished season through the offseason and into the next, with the real controls.
@@ -87,6 +89,31 @@ async function expectChampionOnHistoryScreen(page: Page, l: League, season: numb
   await expect(page.locator("main"), `League History: ${season}'s champion`).toContainText(new RegExp(`Champions\\s*${season}\\s*${name}\\s*over\\s*${champ.runnerUp}`));
 }
 
+/** On the narrowest phone the rookie board's rows are compact, and neither the star nor the buttons sit on the scouting text. */
+async function expectCompactProspects(page: Page): Promise<void> {
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 844 });
+  const rows = await page.locator(".draft-avail tbody tr").evaluateAll((trs) => trs.map((tr) => {
+    const star = tr.querySelector("td.name > button[aria-pressed]")!.getBoundingClientRect();
+    const text = document.createTreeWalker(tr.querySelector("td.name")!, NodeFilter.SHOW_TEXT);
+    let covered = false;
+    for (let n = text.nextNode(); n; n = text.nextNode()) {
+      if (n.parentElement!.closest("button")) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      covered ||= Array.from(range.getClientRects()).some((r) => r.width > 0 && r.right > star.left && r.left < star.right && r.bottom > star.top && r.top < star.bottom);
+    }
+    return { covered, star: Math.min(star.width, star.height), height: tr.getBoundingClientRect().height };
+  }));
+  expect(rows.length).toBeGreaterThan(20);
+  expect(rows.filter((r) => r.covered), "the star covers no text").toEqual([]);
+  expect(Math.min(...rows.map((r) => r.star))).toBeGreaterThanOrEqual(44);
+  expect(Math.max(...rows.map((r) => r.height))).toBeLessThan(200);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/rookie-320.png` });
+  await page.setViewportSize(desktop);
+}
+
 test.describe("the offseason", () => {
   test.use({ fixtureName: "end-of-season" });
 
@@ -94,6 +121,16 @@ test.describe("the offseason", () => {
     test.setTimeout(480_000);
     const dialogs = acceptDialogs(page);
     await page.goto("/");
+    await expect(page).toHaveURL(/#\/end-of-season$/);
+
+    // The order oracle below reads the order the slots were earned in, so put this draft's traded picks back with their
+    // original teams. That a traded pick is used by its new owner is pinned in `tradedPicks.test.ts`.
+    const doc = JSON.parse((await readSaveText(page, SAVE_KEY))!) as { state: { season: number; draftPicks: Record<string, { year: number; ownedBy: string; originalTeam: string }> } };
+    const traded = Object.values(doc.state.draftPicks).filter((p) => p.year === doc.state.season && p.ownedBy !== p.originalTeam);
+    console.log("traded picks for this draft in the fixture:", traded.length);
+    for (const p of traded) p.ownedBy = p.originalTeam;
+    await writeSaveText(page, SAVE_KEY, JSON.stringify(doc));
+    await page.reload();
     await expect(page).toHaveURL(/#\/end-of-season$/);
 
     // ---- the season is over and scored, before the offseason begins
@@ -114,7 +151,8 @@ test.describe("the offseason", () => {
     // ---- the end-of-season screens and the hot seat
     await lastRole(page, CONTINUE).first().click();
     await stageIs(page, "endOfSeasonConsolation", "endOfSeasonWin");
-    await lastRole(page, CONTINUE).first().click();
+    await expect(page, "the season report comes next, and is not skipped").toHaveURL(/#\/season-complete$/);
+    await lastRole(page, "Ready to advance to the offseason").click();
     await stageIs(page, "offseasonHotSeat");
     await expect(page).toHaveURL(/#\/hot-seat$/);
     const hotSeat = await reloadChangesNothing(page, /#\/hot-seat$/, "on the hot seat");
@@ -136,7 +174,14 @@ test.describe("the offseason", () => {
     await reloadChangesNothing(page, /#\/retirement$/, "on the retirement review");
 
     // ---- leaving it retires them, once
-    await lastRole(page, "Advance to the Draft").click();
+    await lastRole(page, "Advance to Contracts").click();
+
+    // ---- the contract window and re-signing: the staff takes both (re-signing closes at once with nobody expiring)
+    await stageIs(page, "offseasonContracts");
+    await expect(page).toHaveURL(/#\/contract-window$/);
+    await page.getByRole("button", { name: "Delegate the rest to my staff" }).click();
+    const after = await stageIs(page, "offseasonResign", "offseasonDraft");
+    if (after.stage === "offseasonResign") await page.getByRole("button", { name: "Delegate the rest to my staff" }).click();
     const drafting = await stageIs(page, "offseasonDraft");
     const newlyRetired = retiredIds(drafting).filter((id) => !retiredIds(base).includes(id));
     expect(newlyRetired.length, "players retired as the review closed").toBeGreaterThan(0);
@@ -156,6 +201,7 @@ test.describe("the offseason", () => {
       if (now.stage !== "offseasonDraft") break;
       const overlay = page.getByRole("dialog").filter({ hasText: "on the clock" });
       if (await overlay.isVisible()) await overlay.click();
+      if (i === 0) await expectCompactProspects(page);
       const button = page.getByRole("button", { name: /^Draft / }).first();
       const name = (await button.evaluate((el) => el.getAttribute("aria-label") ?? el.textContent ?? "")).trim().replace(/^Draft /, "");
       const before = now.draft!.results.length;
@@ -221,6 +267,8 @@ test.describe("the offseason", () => {
     const over = rosterOf(afterMarket, me);
     expect(over.length, "the human roster is over the limit before the fix").toBeGreaterThan(53);
     await lastRole(page, "Let my staff fix the roster").click();
+    // the plan names what the releases cost before anything goes: this year's dead money (and any guarantee still owed later)
+    await expect(page.getByText(/Release .*of dead money/)).toBeVisible();
     await page.getByRole("button", { name: "Fix the roster", exact: true }).click();
     await expect.poll(async () => rosterOf(await readLeague(page), me).length).toBe(53);
     const fixed = await readLeague(page);
@@ -231,6 +279,9 @@ test.describe("the offseason", () => {
     expectRetirements(fixed, drafting);
     await reloadChangesNothing(page, /#\/free-agency-summary$/, "after the roster fix (nobody released twice)");
     await lastRole(page, "Advance to Training Camp").click();
+    // the offseason coaching market sits in between; this spec is about the rest, so it only passes its own turns
+    const marketRun = await passThroughCoachingMarket(page);
+    expect(marketRun.turnsPassed, "the coaching market was entered and completed before training camp").toBeGreaterThan(0);
 
     // ---- training camp: players develop; the league year has not turned
     const camp = await stageIs(page, "trainingCamp");
@@ -368,7 +419,44 @@ test.describe("the offseason", () => {
       if (week < 3) await stageIs(page, "preseason");
     }
     const opener = await stageIs(page, "regularSeason");
-    await account(opener);
+    await account(opener, { repair: true });
+    await test.step("the repair window accepts only a recorded, priced repair signing, and nothing else", async () => {
+      const repaired = Object.values(opener.players).find((p) => !p.fa && next.players[p.id]?.fa && opener.repairs.some((r) => r.team === p.team && r.signed.some((x) => x.id === p.id)));
+      expect(repaired, "the journey exercises at least one staff repair signing").toBeTruthy();
+      const rec = opener.repairs.find((r) => r.team === repaired!.team && r.signed.some((x) => x.id === repaired!.id))!;
+      const unexplained = new RegExp(repaired!.id + ": unexplained ownership change");
+      // outside the boundary the same signing is refused
+      expect(() => expectContractContinuity(next, opener), "no repair window").toThrow(unexplained);
+      // a signing with no record
+      const unrecorded = structuredClone(opener);
+      unrecorded.repairs = unrecorded.repairs.map((r) => ({ ...r, signed: r.signed.filter((x) => x.id !== repaired!.id) }));
+      expect(() => expectContractContinuity(next, unrecorded, { repair: true }), "no record").toThrow(unexplained);
+      // a record that names him at a club with no hole: the incumbent is healthy and still there
+      const noHole = structuredClone(opener);
+      for (const q of Object.values(next.players)) if (q.team === repaired!.team && q.position === repaired!.position && !q.fa && noHole.players[q.id]) Object.assign(noHole.players[q.id]!, { out: 0, team: q.team });
+      expect(() => expectContractContinuity(next, noHole, { repair: true }), "no hole").toThrow(unexplained);
+      // an unrelated replacement: the record belongs to another club
+      const elsewhere = structuredClone(opener);
+      const other = elsewhere.teamCodes.find((c) => c !== repaired!.team && !elsewhere.humanTeams.includes(c))!;
+      Object.assign(elsewhere.players[repaired!.id]!, { team: other, contract: { ...repaired!.contract!, team_id: other } });
+      expect(() => expectContractContinuity(next, elsewhere, { repair: true }), "another club").toThrow(unexplained);
+      // a deal that is not the one the record priced (dearer, longer, or guaranteed)
+      for (const change of ["salary", "years", "guarantee"] as const) {
+        const bad = structuredClone(opener);
+        const c = bad.players[repaired!.id]!.contract!;
+        if (change === "salary") { c.cap_hit_by_year[0]! += 1; c.total_value += 1; }
+        if (change === "years") { c.years_remaining = 2; c.cap_hit_by_year.push(c.cap_hit_by_year[0]!); c.total_value *= 2; }
+        if (change === "guarantee") c.guaranteed = 1;
+        expect(() => expectContractContinuity(next, bad, { repair: true }), change).toThrow(/exactly the recorded one-year deal/);
+      }
+      // the priced deal is one year at no less than the league minimum
+      expect(rec.signed.find((x) => x.id === repaired!.id)!.salary).toBeGreaterThanOrEqual(minDealOf(opener));
+      // and a release is never part of it: an unrelated veteran cut in the same weeks
+      const victim = Object.values(next.players).find((p) => !p.fa && !p.retired && !p.team.startsWith("PS:") && opener.players[p.id]?.team === p.team)!;
+      const cut = structuredClone(opener);
+      Object.assign(cut.players[victim.id]!, { team: "FA", fa: true, contract: null, years: -1, hit: 0, hits: 0 });
+      expect(() => expectContractContinuity(next, cut, { repair: true }), "a release").toThrow(victim.id + ": release requires a reconciliation boundary");
+    });
     expect(opener).toMatchObject({ season: S + 1, week: 1 });
     expect(opener.gameCounts.REG, "preseason games do not count").toBe(0);
     for (const code of opener.teamCodes) expect(opener.teams[code], `${code} is 0-0`).toMatchObject({ w: 0, l: 0, t: 0 });

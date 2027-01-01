@@ -1,5 +1,4 @@
-import type { LeagueState, Player } from "@/domain";
-import { startHoldouts } from "./contracts";
+import type { LeagueState } from "@/domain";
 import { COACH_POSITION_GROUPS } from "@/domain";
 import { Rng } from "@/sim/rng";
 import { agingDelta } from "@/sim/MockSimulationService";
@@ -148,12 +147,9 @@ export function focusStreak(s: LeagueState, team: string, side: "offense" | "def
  * and online's `onStageEntered`) — the local one used to skip the CPU camps
  * entirely, so in a solo dynasty only the viewer's players ever developed.
  */
-export function openTrainingCamp(s: LeagueState, humanTeams: Set<string>): Player[] {
-  const fresh = s.trainingCamp?.season !== s.season;
+export function openTrainingCamp(s: LeagueState, humanTeams: Set<string>): void {
   beginTrainingCamp(s); // carries last season's choices over before it replaces the camp
   runCpuTrainingCamps(s, humanTeams);
-  // the underpaid stars decide whether to report (`startHoldouts`), once a season
-  return fresh ? startHoldouts(s, humanTeams) : [];
 }
 
 export function planFor(s: LeagueState, teamCode: string): TrainingCampPlan {

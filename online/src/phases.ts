@@ -18,6 +18,17 @@
  * idempotent and takes the same row lock the action endpoints do, so running
  * it twice, or while somebody is mid-action, is safe.
  */
+import {
+  beginContractEvent,
+  contractEventKindOf,
+  contractOnTheClock,
+  contractTurnToken,
+  finishContractEvent,
+  runContractCpuTurns,
+  staffContractMove,
+} from "@/state/contractEvents.ts";
+import { pruneReplayBook } from "./replayBook.js";
+import { coachingMarketOnTheClock, coachingTurnToken, beginCoachingHiring, closeCoachingMarket, coachingMarketOpen, runCoachingCpuTurns } from "@/state/coachingMarket.ts";
 import { checkTrade,
   signUnresolvedHumanPicks,
 } from "@/state/rules.ts";
@@ -29,9 +40,12 @@ import { formHumansOnlyLeague, humansOnlySchedule, isHumansOnly, seasonShape } f
 import { resolveTransition, STAGE_LABEL } from "@/state/stageMachine.ts";
 import { beginTradeDeadline, runCpuTurns as runDeadlineTurns } from "@/state/tradeDeadline.ts";
 import { currentBlock } from "@/state/revealBlocks.ts";
+import { checkpointToken, inSegmentAdvance, segmentEndsFor } from "@/state/seasonSegments.ts";
+import { NO_DRAFT_DUE, draftHold, openDueDraft } from "./betting/gate.js";
 import { emptyReveal } from "@/state/reveal.ts";
 
 import { readyEliminated, runOrDefer } from "./blockJobs.js";
+import type { Press } from "./stepRunner.js";
 import { wipePreseason } from "@/state/preseasonWipe.ts";
 import {
   advanceBiddingDayOn,
@@ -59,10 +73,12 @@ import { onTheClock as faOnTheClock } from "@/state/freeAgencyEvent.ts";
 import { pendingFor } from "@/state/tradeDeadline.ts";
 import {
   decideCoachingPick,
+  decideCoachingMarketTurn,
   decideDeadlineTurn,
   decideDraftPick,
   decideFreeAgencyTurn,
   runPendingCpuTurns,
+  decideContractTurn,
 } from "./decide.js";
 import { beginFreeAgencyEvent, runCpuTurns } from "@/state/freeAgencyEvent.ts";
 import { reconciliationIssues } from "@/state/reconciliation.ts";
@@ -70,6 +86,8 @@ import { applyRosterRepair, authorizeRosterRepair, type RepairCheckpoint } from 
 import { describeRepair, runRepairCheckpoint } from "@/state/rosterRepair.ts";
 import { openTrainingCamp, runCpuTrainingCamps } from "@/state/trainingCamp.ts";
 import { clearInjuries, healOneWeek } from "@/state/injuries.ts";
+import { rolloverRandomEvents } from "@/state/randomEvents.ts";
+import { rollEventsWithFortune } from "@/state/fortune.ts";
 import { ensureHoodedFigureEncounters, hoodedFigureEncounterFor } from "@/state/hoodedFigure.ts";
 import { ensureDraftPicks, forgetSpentPicks } from "@/state/draftPicks.ts";
 import { applySeasonAging, forgetOldRetirees, pruneFreeAgentMarket } from "@/state/seed.ts";
@@ -85,7 +103,7 @@ import { ActionError, pool, withLeague, type Applied, type LoadedLeague } from "
 import { noteEvent } from "./notes.js";
 import { assertSeatHeld, type Seat } from "./seat.js";
 import { endHoldouts } from "@/state/contracts.ts";
-import { ensureHotSeat, placeUnemployed } from "@/state/hotSeat.ts";
+import { ensureHotSeat, placeUnemployed, reopenedSeats } from "@/state/hotSeat.ts";
 import { syncAiGms } from "@/state/aiGms.ts";
 
 /**
@@ -109,8 +127,11 @@ export function isTurnStage(stage: string): boolean {
     stage === "fantasyDraft" ||
     stage === "offseasonDraft" ||
     stage === "coachingDraft" ||
+    stage === "coachingHiring" ||
     stage === "freeAgency" ||
     stage === "midseasonFreeAgency" ||
+    stage === "offseasonContracts" ||
+    stage === "offseasonResign" ||
     stage === "tradeDeadline"
   );
 }
@@ -129,6 +150,8 @@ export function turnKey(state: LeagueState): string {
     d ? d.currentPickIndex : "",
     state.coachingDraft ? state.coachingDraft.currentPickIndex : "",
     fa ? `${fa.round}.${fa.turnIndex}` : "",
+    contractEventKindOf(state.stage) ? contractTurnToken(state) : "",
+    state.stage === "coachingHiring" ? `m${coachingTurnToken(state)}${state.coachingMarket?.hiring?.complete ? "!" : ""}` : "",
     td ? `${td.round}.${td.index}.${td.active?.id ?? ""}.${td.active?.awaiting ?? ""}` : "",
   ].join("|");
 }
@@ -158,6 +181,9 @@ export interface AdvanceOutcome {
   autopiloted: string[];
 }
 
+/** Stages whose advance is the commissioner's alone, online: they are the season's blocks. */
+export const COMMISSIONER_ADVANCE_STAGES: ReadonlySet<string> = new Set(["preseason", "regularSeason", "playoffs"]);
+
 /**
  * Marks one GM ready and, if that was the last one, advances the stage.
  *
@@ -172,7 +198,10 @@ export async function readyUp(
   seenStage?: string,
   /** Who is asking, when it is a request rather than the server's own doing: re-checked under the lock. */
   seat?: Seat,
+  /** The checkpoint the GM saw (`checkpointToken`): a repeat of a press that already moved the league is refused. */
+  seenCheckpoint?: string,
 ): Promise<AdvanceOutcome> {
+  const due = ready ? await openDueDraft(leagueId, playsSeasonBlock) : NO_DRAFT_DUE;
   const { result } = await withLeague(leagueId, async ({ state, league }, client) => {
     if (seat) await assertSeatHeld(client, seat, state);
     // A ready is for the stage on the GM's screen. When the league has
@@ -188,6 +217,19 @@ export async function readyUp(
         409,
       );
     }
+    // A block or round inside the season leaves the stage unchanged, so the stage check above cannot tell a first
+    // press from its repeat (a response lost on the way back, a double click). A person's check-in there must name
+    // the checkpoint it saw, and it is compared here, under the row lock that also commits the advance: a missing,
+    // malformed or earlier token is refused before anything is marked or played. (The server's own sweep and the
+    // commissioner's force-advance pass no seat and are not a press.)
+    if (ready && seat && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
+      if (!seenCheckpoint) {
+        throw new ActionError("This page is out of date \u2014 reload it, then advance.", 409);
+      }
+      if (checkpointToken(state) !== seenCheckpoint) {
+        throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
+      }
+    }
     // The free-agency summaries are where a GM's roster has to be legal to
     // check in. Only the button enforced it: the server took the check-in
     // regardless, so a stale tab or a scripted request left a team a guard
@@ -199,12 +241,26 @@ export async function readyUp(
         throw new ActionError(`Your roster isn't legal yet: ${issues.map((i) => i.message).join(" ")}`);
       }
     }
+    // The season's own checkpoints (preseason, regular season, playoffs) belong to the commissioner: the GMs agree
+    // out loud, and their one press moves the league without waiting on anyone else's check-in.
+    const commissionerAdvance = COMMISSIONER_ADVANCE_STAGES.has(state.stage) && !!seat;
+    if (commissionerAdvance && ready) {
+      if (seat!.userId !== league.commissioner) {
+        throw new ActionError("Only the commissioner advances the league during the season. Tell him you're ready.", 403);
+      }
+      for (const g of state.gms) if (g.isHuman && g.teamCode) state.readiness[g.id] = true;
+    }
     const already = (state.readiness[gmId] ?? false) === ready;
     state.readiness[gmId] = ready;
     // `rosterGate` is what stops one GM starting a league by themselves while
     // the other seats are still empty — see its note in `rules.ts`.
     const gateOpen = ready && humanGate(state) && rosterGate(state);
-    const outcome: { moved: boolean; autopiloted: string[]; playedRound?: boolean } = gateOpen
+    if (gateOpen && playsSeasonBlock(state)) {
+      // the betting draft for the block this press would simulate: ordinary advancement waits for it (betting/gate.ts)
+      const hold = await draftHold(client, leagueId, state, due);
+      if (hold) throw new ActionError(`${hold} Nothing was advanced; the commissioner can skip betting for this block and advance.`, 409);
+    }
+    const outcome: { moved: boolean; autopiloted: string[]; playedRound?: boolean; playedSegment?: boolean } = gateOpen
       ? advanceOrTurnDay(state)
       : { moved: false, autopiloted: [] as string[] };
     // Online, each GM already sees their camp results as a step inside
@@ -219,15 +275,22 @@ export async function readyUp(
       state,
       // a repeated press that opened nothing
       unchanged: already && !gateOpen,
-      phaseEndsAt: outcome.moved || outcome.playedRound ? deadlineFor(state, league) : undefined,
+      phaseEndsAt: outcome.moved || outcome.playedRound || outcome.playedSegment ? deadlineFor(state, league) : undefined,
       events: outcome.moved
         ? [{ kind: "phase.advanced", summary: `The league moved on to ${stageName(state.stage)}.` }]
         : outcome.playedRound
           ? [{ kind: "phase.round", summary: "Everyone was set: the next playoff round has been played." }]
           : [],
     } satisfies { result: AdvanceOutcome } & Applied;
-  });
+  }, ready && seat ? { press: { kind: "ready", gmId, stage: seenStage ?? "", checkpoint: seenCheckpoint, seat } } : {});
   return result;
+}
+
+/** Finishes a press whose server stopped while its games were being played, through the checks a new press gets (`stepRunner.ts`). */
+export async function pressAgain(leagueId: string, press: Press): Promise<AdvanceOutcome> {
+  return press.kind === "ready"
+    ? readyUp(leagueId, press.gmId, true, press.stage || undefined, press.seat, press.checkpoint)
+    : forceAdvance(leagueId, press.userId, press.stage, press.checkpoint, true, press.closeBetting);
 }
 
 /**
@@ -264,6 +327,17 @@ function inSeasonTransition(state: LeagueState) {
 }
 
 /**
+ * Whether advancing this league now plays a block of regular-season games: the checkpoints after weeks 4 and 13, and every stage that
+ * leads INTO the regular season (the preseason, the developments screen after it, the depth chart after the trade deadline). Entering the
+ * trade deadline or the playoffs plays none. It is what the betting draft holds up (`betting/gate.ts`).
+ */
+export function playsSeasonBlock(state: LeagueState): boolean {
+  if (inSegmentAdvance(state, seasonShape(state))) return true;
+  if (state.stage === "regularSeason") return false;
+  return ["preseason", "leagueDevelopments", "midseasonDepthChart"].includes(state.stage) && inSeasonTransition(state)?.stage === "regularSeason";
+}
+
+/**
  * Inside a sealed-bid window, "everyone is ready" means the day resolves —
  * not that the stage is over.
  *
@@ -274,7 +348,7 @@ function inSeasonTransition(state: LeagueState) {
  * they are done with it, or when the phase deadline runs out — the same two
  * things that move everything else in an asynchronous league.
  */
-function advanceOrTurnDay(state: LeagueState): { moved: boolean; autopiloted: string[]; playedRound?: boolean } {
+function advanceOrTurnDay(state: LeagueState): { moved: boolean; autopiloted: string[]; playedRound?: boolean; playedSegment?: boolean } {
   const subject =
     state.stage === "coachingHiring"
       ? ("coaches" as const)
@@ -309,7 +383,7 @@ export function advanceIfReadyLocal(state: LeagueState): { stageMoved: boolean; 
   const before = state.stage;
   const out = advanceOrTurnDay(state);
   const stageMoved = state.stage !== before;
-  return { stageMoved, progressed: stageMoved || out.playedRound === true };
+  return { stageMoved, progressed: stageMoved || out.playedRound === true || out.playedSegment === true };
 }
 
 /**
@@ -326,6 +400,21 @@ export function playNextPlayoffRound(state: LeagueState): boolean {
 }
 
 /**
+ * A regular-season checkpoint that is not a stage change (after week 4 and after week 13): play the next block and
+ * stay in the regular season. False when this block ends at the deadline or the season, which leave by stage.
+ */
+export function playNextSegment(state: LeagueState): boolean {
+  if (!inSegmentAdvance(state, seasonShape(state))) return false;
+  const seg = state.seasonSegments!;
+  const from = seg.ends[seg.index]! + 1;
+  const to = seg.ends[seg.index + 1]!;
+  state.seasonSegments = { ends: seg.ends, index: seg.index + 1 };
+  clearReadinessOnline(state);
+  runOrDefer(state, { kind: "block", phase: "REG", from, to });
+  return true;
+}
+
+/**
  * Applies the stage transition to a state in hand.
  *
  * Deliberately thin: the one thing it must not do is re-implement the
@@ -333,14 +422,17 @@ export function playNextPlayoffRound(state: LeagueState): boolean {
  * there. In-season stages are excluded because a week advances by being
  * *simulated*, not by a gate opening — see `simulateWeek`.
  */
-export function advanceStage(state: LeagueState): { moved: boolean; autopiloted: string[]; playedRound?: boolean } {
+export function advanceStage(state: LeagueState): { moved: boolean; autopiloted: string[]; playedRound?: boolean; playedSegment?: boolean } {
   if (playNextPlayoffRound(state)) return { moved: false, autopiloted: [], playedRound: true };
+  if (playNextSegment(state)) return { moved: false, autopiloted: [], playedSegment: true };
   const from = state.stage;
   const t = inSeasonTransition(state);
   if (!t) return { moved: false, autopiloted: [] };
   // a draft leaves with its board full — a threshold met on an autopick, or
   // a commissioner pushing the league on, drafts the rest first
   finishDraftBoard(state);
+  // and a contract window with every turn played: a forced advance forfeits nobody's re-signings
+  finishContractEvent(state);
   if (t.seasonRollover) rollOverSeason(state);
   if (t.resetStats) resetSeasonStats(state);
   state.stage = t.stage;
@@ -348,6 +440,21 @@ export function advanceStage(state: LeagueState): { moved: boolean; autopiloted:
   onStageEntered(state, from);
   clearReadinessOnline(state);
   return { moved: true, autopiloted: [] };
+}
+
+/**
+ * What the commissioner's press does to a document at a season checkpoint, applied to a COPY, for block precomputation
+ * (`prepare.ts`). The same `advanceOrTurnDay` / `advanceStage` the press runs, with every human GM checked in, so the
+ * block jobs it queues (`takeBlockJobs`) are the ones the real press will queue. False when the gates would refuse a press.
+ * Nothing here is written anywhere: the caller owns the copy and discards it.
+ */
+export function advanceAsIfEveryoneReady(state: LeagueState): boolean {
+  for (const g of state.gms) if (g.isHuman && g.teamCode) state.readiness[g.id] = true;
+  if (!humanGate(state) || !rosterGate(state)) return false;
+  const outcome = advanceOrTurnDay(state);
+  // `readyUp` carries on past the league-wide camp results the same way
+  if (outcome.moved && state.stage === "trainingCampResults") advanceStage(state);
+  return true;
 }
 
 /**
@@ -386,7 +493,7 @@ function finalizeSeasonNoting(state: LeagueState): void {
     noteEvent(state, {
       teamCode: team,
       kind: "contracts.expired",
-      summary: `${TEAMS_BY_CODE[team]?.label ?? team}'s ${sorted.length === 1 ? "contract" : "contracts"} ran out: ${andList(names)} ${sorted.length === 1 ? "is a free agent" : "are free agents"} now.`,
+      summary: `${TEAMS_BY_CODE[team]?.label ?? team}'s ${sorted.length === 1 ? "contract" : "contracts"} ran out: ${andList(names)}. You get the first chance to re-sign ${sorted.length === 1 ? "him" : "them"} in the off-season, before free agency.`,
     });
   }
 }
@@ -395,11 +502,14 @@ function rollOverSeason(state: LeagueState): void {
   finalizeSeasonNoting(state);
   archiveSeasonGames(state, { gated: true }); // tagged with the season they were played in
   state.season += 1;
+  rolloverRandomEvents(state); // last year's modifiers go, reputation fades a quarter
   state.bracket = null;
   // the deadline only opens when there isn't one — keep last year's and no
   // season after the first ever has a deadline or a midseason market
   state.tradeDeadline = null;
+  state.seasonSegments = null;
   state.games = [];
+  pruneReplayBook(state); // the season's replay inputs go with its games (past seasons are not replayed)
   state.draft = null;
   state.draftTargets = {};
   state.freeAgency = null;
@@ -487,6 +597,11 @@ function humanTeamsOf(state: LeagueState): Set<string> {
 export function onStageEntered(state: LeagueState, from?: string): void {
   // whoever the people took, the CPU teams each have a GM (and an older league gets its GMs)
   syncAiGms(state);
+  // Random events (`state/randomEvents.ts`): a checkpoint is rolled once, as its stage opens and
+  // before the block it affects is simulated (`runOrDefer` below, and the worker it hands to, see
+  // the state this leaves). Stored, so a retry, a duplicate request or a restart that replays this
+  // entry reads the same events back. Rosters are final here: camp cuts ran when the preseason opened.
+  if (from) rollEventsWithFortune(state, from, state.stage); // the checkpoint's random events, tilted by the fortune shop where there is one
   // leaving setup in a humans-only league: the league becomes the claimed
   // teams plus the fewest CPU teams that make it even (and at least four),
   // before the draft builds anyone's roster — the same step the local store
@@ -499,9 +614,9 @@ export function onStageEntered(state: LeagueState, from?: string): void {
 
   // job security after the season (`hotSeat.ts`): made as the stage opens;
   // a fired GM who never chose takes the worst job on offer as it closes
-  if (state.stage === "offseasonHotSeat") ensureHotSeat(state);
+  if (state.stage === "offseasonHotSeat") ensureHotSeat(state, reopenedSeats(state));
   if (from === "offseasonHotSeat") {
-    for (const m of placeUnemployed(state)) {
+    for (const m of placeUnemployed(state, reopenedSeats(state))) {
       noteEvent(state, {
         teamCode: m.to,
         kind: "hotseat.placed",
@@ -510,6 +625,21 @@ export function onStageEntered(state: LeagueState, from?: string): void {
       });
     }
     recomputeTeamRatings(state);
+  }
+
+  // the offseason coaching market: candidates arrive as the window opens, and
+  // it closes (humans' fallbacks, CPU hires) however the league leaves it
+  if (state.stage === "coachingHiring" && from !== "coachingHiring") {
+    beginCoachingHiring(state);
+    runCoachingCpuTurns(state, humanTeamsOf(state));
+    // a board with nobody to wait for (no coach to hire, every GM seat empty) is over on the spot
+    runPendingCpuTurns(state);
+  }
+  if (from === "coachingHiring" || state.stage === "trainingCamp" || state.stage === "preseason") {
+    if (coachingMarketOpen(state)) {
+      closeCoachingMarket(state);
+      recomputeTeamRatings(state);
+    }
   }
 
   if (state.stage === "fantasyDraft" && state.draft?.mode !== "fantasy") {
@@ -556,6 +686,22 @@ export function onStageEntered(state: LeagueState, from?: string): void {
     runPendingCpuTurns(state);
   }
 
+  // the off-season contract window, then re-signing: worst team first, CPU turns up to the first human's
+  const contractKind = contractEventKindOf(state.stage);
+  if (contractKind && from !== state.stage) {
+    for (const p of beginContractEvent(state, contractKind)) {
+      noteEvent(state, {
+        teamCode: p.nfl_team,
+        kind: "contract.holdout",
+        summary: `${p.name} (${p.position}, ${TEAMS_BY_CODE[p.nfl_team]?.label ?? p.nfl_team}) is holding out for a new contract.`,
+        detail: { playerId: p.id },
+      });
+    }
+    runContractCpuTurns(state, humanTeamsOf(state));
+    // a window nobody owes a turn in is over on the spot
+    runPendingCpuTurns(state);
+  }
+
   // Change 9: the same market again, halfway through the season. The old
   // event is cleared first rather than resumed — it is a different five
   // rounds with a different order and a different pool, and reusing the
@@ -576,14 +722,7 @@ export function onStageEntered(state: LeagueState, from?: string): void {
   if (state.stage === "trainingCamp") {
     // a fresh camp each season — it used to open once ever, so from year two
     // every team read as having already trained
-    for (const p of openTrainingCamp(state, humanTeamsOf(state))) {
-      noteEvent(state, {
-        teamCode: p.nfl_team,
-        kind: "contract.holdout",
-        summary: `${p.name} (${p.position}, ${TEAMS_BY_CODE[p.nfl_team]?.label ?? p.nfl_team}) is holding out for a new contract.`,
-        detail: { playerId: p.id },
-      });
-    }
+    openTrainingCamp(state, humanTeamsOf(state));
   }
   // Leaving camp with a GM who never ran theirs — the commissioner moved the
   // league on, or the GM was away — their players simply got no camp that
@@ -736,7 +875,12 @@ export function onStageEntered(state: LeagueState, from?: string): void {
     archiveSeasonGames(state, { gated: true, only: "PRE" }); // the wipe is deliberate; the games stay reachable, to those who watched them
     wipePreseason(state);
     const alreadyPlayed = state.games.some((g) => g.phase === "REG" && g.played);
-    if (!alreadyPlayed) runOrDefer(state, { kind: "block", phase: "REG", from: 1, to: seasonShape(state).deadlineWeek });
+    // an NFL-shaped season is played as four blocks (weeks 1-4, 5-9, 10-13, 14-18; `seasonSegments.ts`)
+    const ends = segmentEndsFor(seasonShape(state));
+    if (!alreadyPlayed) {
+      if (ends) state.seasonSegments = { ends, index: 0 };
+      runOrDefer(state, { kind: "block", phase: "REG", from: 1, to: ends ? ends[0]! : seasonShape(state).deadlineWeek });
+    }
   }
 
   // Change 8: the deadline builds its order from the week 1-9 standings and
@@ -765,12 +909,20 @@ export function onStageEntered(state: LeagueState, from?: string): void {
       (g) => g.phase === "REG" && g.played && g.week > seasonShape(state).deadlineWeek,
     );
     if (!alreadyPlayed) {
-      runOrDefer(state, {
-        kind: "block",
-        phase: "REG",
-        from: seasonShape(state).deadlineWeek + 1,
-        to: seasonShape(state).regularSeasonWeeks,
-      });
+      const seg = state.seasonSegments;
+      // segmented: the block after the deadline (weeks 10-13), then 14-18 at the next checkpoint
+      const at = seg ? seg.ends.indexOf(seasonShape(state).deadlineWeek) + 1 : -1;
+      if (seg && at > 0 && seg.ends[at] !== undefined) {
+        state.seasonSegments = { ends: seg.ends, index: at };
+        runOrDefer(state, { kind: "block", phase: "REG", from: seasonShape(state).deadlineWeek + 1, to: seg.ends[at]! });
+      } else {
+        runOrDefer(state, {
+          kind: "block",
+          phase: "REG",
+          from: seasonShape(state).deadlineWeek + 1,
+          to: seasonShape(state).regularSeasonWeeks,
+        });
+      }
     }
   }
 
@@ -972,6 +1124,7 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
   // a market or deadline that already finished and never left its stage (a
   // save from before `runPendingCpuTurns` moved finished events on): move it now
   if (
+    (contractEventKindOf(state.stage) && state.contractEvent?.complete) ||
     ((state.stage === "freeAgency" || state.stage === "midseasonFreeAgency") && state.freeAgencyEvent?.complete) ||
     (state.stage === "tradeDeadline" && state.tradeDeadline?.done)
   ) {
@@ -982,11 +1135,27 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
   const onClock =
     state.stage === "coachingDraft"
       ? coachingOnTheClock(state)
-      : state.stage === "freeAgency" || state.stage === "midseasonFreeAgency"
+      : state.stage === "coachingHiring"
+        ? coachingMarketOnTheClock(state)
+        : state.stage === "freeAgency" || state.stage === "midseasonFreeAgency"
         ? faOnTheClock(state)
-        : null;
+        : contractEventKindOf(state.stage)
+          ? (contractOnTheClock(state) ?? null)
+          : null;
   if (onClock && !actorFor(onClock)) {
     runPendingCpuTurns(state);
+    return played;
+  }
+  // the offseason coaching market: a timed-out GM's staff takes the turn the
+  // way the coaching draft's does — the best-value coach for an open job —
+  // and passes when nothing is open (free agency's convention)
+  if (state.stage === "coachingHiring" && state.coachingMarket?.hiring && !state.coachingMarket.hiring.complete) {
+    const on = coachingMarketOnTheClock(state);
+    const actor = on ? actorFor(on) : null;
+    if (actor && tryTurn(() => decideCoachingMarketTurn(state, actor, { staff: true }))) {
+      played.push(actor.teamCode);
+      tookTurn(actor.teamCode, "took their turn in the coaching market");
+    }
     return played;
   }
   if (state.stage === "coachingDraft") {
@@ -1005,6 +1174,20 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
     if (actor && tryTurn(() => decideFreeAgencyTurn(state, actor, { pass: true }))) {
       played.push(actor.teamCode);
       tookTurn(actor.teamCode, "passed on their free-agency turn");
+    }
+    return played;
+  }
+  // an absent GM's staff makes their one move (or passes): a re-signing window passed in silence would cost players
+  if (contractEventKindOf(state.stage) && state.contractEvent && !state.contractEvent.complete) {
+    const on = contractOnTheClock(state);
+    const actor = on ? actorFor(on) : null;
+    if (actor) {
+      const move = staffContractMove(state, actor.teamCode) ?? ({ kind: "pass" } as const);
+      if (tryTurn(() => decideContractTurn(state, actor, move))) {
+        played.push(actor.teamCode);
+        const name = move.kind === "pass" ? "" : (state.players[move.playerId]?.name ?? "a player");
+        tookTurn(actor.teamCode, move.kind === "pass" ? "passed on their contract turn" : `made a contract move (${move.kind}: ${name})`);
+      }
     }
     return played;
   }
@@ -1030,7 +1213,8 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
 export async function expiredLeagues(): Promise<string[]> {
   const rows = await pool.query<{ league_id: string }>(
     `SELECT league_id FROM league_state
-      WHERE phase_ends_at IS NOT NULL AND phase_ends_at <= now()`,
+      WHERE phase_ends_at IS NOT NULL AND phase_ends_at <= now()
+        AND league_id NOT IN (SELECT id FROM leagues WHERE archived_at IS NOT NULL)`,
   );
   return rows.rows.map((r) => r.league_id);
 }
@@ -1047,6 +1231,7 @@ export async function sweep(): Promise<{ leagueId: string; autopiloted: string[]
   const out: { leagueId: string; autopiloted: string[] }[] = [];
   for (const leagueId of await expiredLeagues()) {
     try {
+      const dueDraft = await openDueDraft(leagueId, playsSeasonBlock);
       const { result } = await withLeague(leagueId, async ({ state, league }, client) => {
         // `expiredLeagues` read the deadline BEFORE this lock. By the time we
         // hold it, another sweep (a second instance during a rolling deploy,
@@ -1066,6 +1251,18 @@ export async function sweep(): Promise<{ leagueId: string; autopiloted: string[]
             state,
             unchanged: true,
           } satisfies { result: { autopiloted: string[]; moved: boolean; inSeason: boolean } } & Applied;
+        }
+        // Betting holds the season's checkpoint here too (betting/gate.ts): a phase timeout does not skip it. The clock restarts,
+        // nothing moves, and only the commissioner's explicit skip gets past it.
+        if (playsSeasonBlock(state)) {
+          if (await draftHold(client, leagueId, state, dueDraft)) {
+            return {
+              result: { autopiloted: [] as string[], moved: false, inSeason: false },
+              state,
+              phaseEndsAt: deadlineFor(state, league),
+              events: [],
+            } satisfies { result: { autopiloted: string[]; moved: boolean; inSeason: boolean } } & Applied;
+          }
         }
         const autopiloted = autopilotAbsent(state);
         // a deadline may not start a league that nobody has finished joining
@@ -1135,17 +1332,43 @@ export function requireStage(value: unknown): string {
  * behind) finds the league already moved and is refused instead of moving it
  * again past a stage nobody saw.
  */
-export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string): Promise<AdvanceOutcome> {
-  const { result } = await withLeague(leagueId, async ({ state, league }) => {
+export async function forceAdvance(leagueId: string, actorUserId?: string, expectedStage?: string, seenCheckpoint?: string, commissionerOnly = false, closeBetting = false): Promise<AdvanceOutcome> {
+  // (opened even when the commissioner is about to close it, so the window's allowance is credited either way; but closing is the way past
+  // a betting fault too, so there a draft that cannot be opened is logged and never refuses the advance)
+  const due = await openDueDraft(leagueId, playsSeasonBlock).catch((err: unknown) => {
+    if (!closeBetting) throw err;
+    // eslint-disable-next-line no-console
+    console.error(`league ${leagueId}: the betting draft could not be opened before it was closed`, err instanceof Error ? err.message : err);
+    return { on: true, window: null, exempt: true };
+  });
+  const { result } = await withLeague(leagueId, async ({ state, league }, client) => {
     if (expectedStage !== undefined && expectedStage !== state.stage) {
       throw new ActionError(
         `The league has already moved on to ${stageName(state.stage)}, so that advance was not applied. Reload to see where things stand.`,
         409,
       );
     }
+    // Inside the season a block or round leaves the stage unchanged, so a repeat of this press (its reply lost on the
+    // way back) passes the stage check above and would play the next block. The commissioner's screen names the
+    // checkpoint it saw, compared here under the row lock, exactly as `readyUp` does.
+    if (actorUserId && COMMISSIONER_ADVANCE_STAGES.has(state.stage)) {
+      if (!seenCheckpoint) throw new ActionError("This page is out of date \u2014 reload it, then advance.", 409);
+      if (checkpointToken(state) !== seenCheckpoint) {
+        throw new ActionError("The league has already advanced past that checkpoint \u2014 reload to see where it is now.", 409);
+      }
+    }
+    // Betting holds ordinary advancement, the commissioner's plain force-advance included (the rule: betting/gate.ts). The ONE way
+    // past it is this explicit skip (`closeBetting`): selections already made stand and nothing more is offered for the block.
+    let closedBetting: string | null = null;
+    if (playsSeasonBlock(state)) {
+      const closing = closeBetting && !!actorUserId;
+      const hold = await draftHold(client, leagueId, state, due, closing);
+      if (hold && !closing) throw new ActionError(`${hold} Wait, or skip betting for this block and advance.`, 409);
+      closedBetting = hold;
+    }
     const autopiloted = autopilotAbsent(state);
     const outcome = advanceStage(state);
-    if (!outcome.moved && !outcome.playedRound && !autopiloted.length) {
+    if (!outcome.moved && !outcome.playedRound && !outcome.playedSegment && !autopiloted.length) {
       throw new ActionError("There's nothing to advance past right now.");
     }
     return {
@@ -1155,12 +1378,35 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
       events: [
         {
           kind: "phase.forced",
-          summary: `The commissioner moved the league on to ${stageName(state.stage)}.`,
+          summary: `The commissioner moved the league on to ${stageName(state.stage)}${closedBetting ? `, ${closedBetting}` : ""}.`,
         },
       ],
     } satisfies { result: AdvanceOutcome } & Applied;
-  }, actorUserId ? { actorUserId } : {});
+  }, actorUserId
+    ? {
+        actorUserId,
+        commissionerOnly: commissionerOnly ? actorUserId : undefined,
+        ...(commissionerOnly ? { press: { kind: "force", userId: actorUserId, stage: expectedStage, checkpoint: seenCheckpoint, closeBetting } } : {}),
+      }
+    : {});
   return result;
+}
+
+/**
+ * The commissioner's staff turn, for the team the commissioner SAW on the clock (`expectedTeam`).
+ *
+ * Without that, a repeat of the press (a double click, a retry after a lost reply) lands after the first one has already
+ * moved the clock to the next GM, and takes THAT GM's turn, who was never overdue and may be mid-decision. When the
+ * team named is not the one that would be played, nothing is played: this throws, and the caller's transaction rolls
+ * back whatever the attempt did to the state.
+ */
+export function takeTurnChecked(state: LeagueState, expectedTeam?: string): string[] {
+  const played = autopilotAbsent(state, "commissioner");
+  if (played.length === 0) throw new ActionError("No GM's turn is holding the league up right now.");
+  if (expectedTeam !== undefined && played[0] !== expectedTeam) {
+    throw new ActionError("The turn you were looking at has already been played \u2014 reload to see who is on the clock now.", 409);
+  }
+  return played;
 }
 
 /**
@@ -1171,11 +1417,10 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
  * the length of a turn's clock, every turn; the only lever was forcing the
  * whole stage past, which skipped every other GM's turns as well.
  */
-export async function takeTurnForAbsent(leagueId: string, actorUserId?: string): Promise<{ played: string[] }> {
+export async function takeTurnForAbsent(leagueId: string, actorUserId?: string, expectedTeam?: string, commissionerOnly = false): Promise<{ played: string[] }> {
   const { result } = await withLeague(leagueId, async ({ state, league }) => {
     if (!isTurnStage(state.stage)) throw new ActionError("Nobody is on a turn clock right now.");
-    const played = autopilotAbsent(state, "commissioner");
-    if (played.length === 0) throw new ActionError("No GM's turn is holding the league up right now.");
+    const played = takeTurnChecked(state, expectedTeam);
     return {
       result: { played },
       state,
@@ -1183,7 +1428,7 @@ export async function takeTurnForAbsent(leagueId: string, actorUserId?: string):
       phaseEndsAt: deadlineFor(state, league),
       events: [],
     } satisfies { result: { played: string[] } } & Applied;
-  }, actorUserId ? { actorUserId } : {});
+  }, actorUserId ? { actorUserId, commissionerOnly: commissionerOnly ? actorUserId : undefined } : {});
   return result;
 }
 

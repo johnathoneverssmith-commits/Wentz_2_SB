@@ -17,7 +17,9 @@ import "@/design/gameday-blocks.css";
 import "./season-end-gameday.css";
 import { aiMovesOf, aiSecurity } from "@/state/aiGms";
 import { AI_STRATEGY_IDENTITY } from "@/state/aiStrategy";
-import { FIRE_BELOW, type HotSeatEntry, type SecurityLevel } from "@/state/hotSeat";
+import { FIRE_BELOW, type SecurityLevel } from "@/state/hotSeat";
+import { jobReview, type JobReviewSeason } from "@/state/jobReview";
+import { isOnline } from "@/state/online";
 import { useStore } from "@/state/store";
 import { useLeagueActions } from "@/state/useLeagueActions";
 
@@ -41,7 +43,7 @@ function CpuGmMoves() {
   const hired = moves.filter((m) => m.kind === "hired");
   const warm = (s.aiGms ?? [])
     .filter((g) => g.teamCode)
-    .map((g) => ({ g, sec: aiSecurity(g) }))
+    .map((g) => ({ g, sec: aiSecurity(g, s) }))
     .filter((x) => x.sec && x.sec.level === "hot")
     .sort((a, b) => a.sec!.score - b.sec!.score);
   return (
@@ -94,19 +96,24 @@ function Meter({ score, color }: { score: number; color: string }) {
   );
 }
 
-function Seasons({ e }: { e: HotSeatEntry }) {
+const finish = (x: JobReviewSeason): string => {
+  const won = x.roundsWon > 0 ? `, won ${x.roundsWon} round${x.roundsWon === 1 ? "" : "s"}` : "";
+  if (x.champion) return "Champions";
+  if (x.inProgress && !x.playoffsKnown) return "In progress";
+  return x.playoffs ? `Playoffs${won}` : "Missed the playoffs";
+};
+
+function Seasons({ rows }: { rows: JobReviewSeason[] }) {
   return (
     <div className="se-seasons">
-      {e.seasons.map((x) => (
+      {rows.map((x) => (
         <div key={x.season} className="se-season">
           <strong>{x.season}</strong>
           <span className="se-season__rec">
             {x.wins}-{x.losses}
             {x.ties ? `-${x.ties}` : ""}
           </span>
-          <span>
-            {x.champion ? "Champions" : x.playoffs ? (x.roundsWon > 0 ? `Playoffs, won ${x.roundsWon} round${x.roundsWon === 1 ? "" : "s"}` : "Playoffs") : "Missed the playoffs"}
-          </span>
+          <span>{finish(x)}</span>
           <span className="se-season__delta" style={{ color: x.delta >= 0 ? "var(--good)" : "var(--bad)" }}>
             {x.delta >= 0 ? "+" : ""}
             {x.delta.toFixed(0)}
@@ -114,6 +121,41 @@ function Seasons({ e }: { e: HotSeatEntry }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** "Your job" while the season is being played. */
+function LiveJob() {
+  const s = useStore();
+  const me = s.gms.find((g) => g.id === s.viewerGmId);
+  const review = jobReview(s, s.viewerGmId, isOnline());
+  const current = review?.seasons.find((x) => x.inProgress) ?? review?.seasons.at(-1);
+  return (
+    <GdPage code={me?.teamCode} className="se">
+      <GameDayMasthead
+        code={me?.teamCode ?? ""}
+        compact
+        title={`${s.season} season`}
+        heading="Your job"
+        sub="Where you stand with the owners, from what you have watched. Their verdict comes after the season."
+      />
+      {!review || !current ? (
+        <div className="emptystate">You don&rsquo;t have a job to review.</div>
+      ) : (
+        <>
+          <Ticker
+            stats={[
+              { label: "Job security now", value: `${review.score}`, className: review.level === "secure" ? "good" : "bad" },
+              { label: "Status", value: LEVEL[review.level].label, className: "sm" },
+              { label: `${current.season} record`, value: `${current.wins}-${current.losses}${current.ties ? `-${current.ties}` : ""}` },
+              { label: "Playoffs", value: finish(current), className: "sm" },
+            ]}
+          />
+          <Meter score={review.score} color={LEVEL[review.level].color} />
+          <Seasons rows={review.seasons} />
+        </>
+      )}
+    </GdPage>
   );
 }
 
@@ -147,6 +189,13 @@ export function HotSeat() {
     }
     hadJob.current = now;
   }, [mine?.chosen]);
+
+  // Between reviews the page follows the season: this year's record as this GM has been shown it. A review is only
+  // trusted when this league's own history has the season it judged.
+  const reviewed = !!hot && s.history.some((h) => h.season === s.season);
+  if (!reviewed && s.stage !== "offseasonHotSeat") {
+    return <LiveJob />;
+  }
 
   if (!hot) {
     return (
@@ -217,7 +266,7 @@ export function HotSeat() {
                 : `${LEVEL[mine.level].blurb} ${mine.tenure < 3 ? "You have less than three seasons with this team, so you can't be fired yet." : ""}`}
             </p>
             <Meter score={mine.score} color={LEVEL[mine.level].color} />
-            <Seasons e={mine} />
+            <Seasons rows={mine.seasons} />
             {mine.droughtPenalty > 0 && (
               <p className="se-note bad se-gap">
                 {mine.drought} seasons without winning a playoff game: −{mine.droughtPenalty}. It gets worse every

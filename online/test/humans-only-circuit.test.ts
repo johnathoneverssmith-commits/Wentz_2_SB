@@ -1,3 +1,4 @@
+import { currentBlock } from "@/state/revealBlocks.ts";
 import { describe, expect, it } from "vitest";
 
 import type { LeagueState, Stage } from "@/domain";
@@ -11,7 +12,7 @@ import { createLeague, DEFAULT_CONFIG } from "@/state/seed.ts";
 import { pendingFor } from "@/state/tradeDeadline.ts";
 import { bracketRounds } from "@/domain";
 import {
-  decideCoachingPick,
+  decideCoachingPick, decideContractTurn,
   decideDeadlineTurn,
   decideDraftPick,
   decideFreeAgencyTurn,
@@ -69,6 +70,14 @@ const actorForTeam = (s: LeagueState, team: string | null | undefined) => {
 function act(s: LeagueState): void {
   const stage = s.stage;
   switch (stage) {
+    case "offseasonContracts":
+    case "offseasonResign":
+      for (const g of humans(s)) {
+        if (s.stage === stage && s.contractEvent && !s.contractEvent.complete && !s.contractEvent.delegated.includes(g.teamCode!)) {
+          decideContractTurn(s, actor(s, g.id), { kind: "delegate" });
+        }
+      }
+      break;
     case "fantasyDraft":
     case "offseasonDraft":
       for (let i = 0; i < 400 && s.stage === stage; i++) {
@@ -113,15 +122,8 @@ function act(s: LeagueState): void {
       break;
     case "preseason":
     case "regularSeason": {
-      // each GM watches the block on their own; the second one ends at the
-      // season's last week, the first at the deadline
-      const shape = seasonShape(s);
-      const last =
-        stage === "preseason"
-          ? shape.preseasonWeeks
-          : s.games.some((x) => x.phase === "REG" && x.played && x.week > shape.deadlineWeek)
-            ? shape.regularSeasonWeeks
-            : shape.deadlineWeek;
+      // each GM watches the block the league is in, on their own
+      const last = currentBlock(s)!.lastWeek;
       for (const g of humans(s)) decideReveal(s, actor(s, g.id), last);
       break;
     }

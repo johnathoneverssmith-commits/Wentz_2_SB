@@ -1,4 +1,5 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
+import { useListMemory } from "@/state/listMemory";
 import { posLabel } from "@/util/format";
 
 /**
@@ -47,6 +48,15 @@ export function positionMatches(filter: string, position: string | null | undefi
   return position === filter;
 }
 
+/** The filter value for a roster group ("OL" is three positions), or null when the list holds nobody in it. */
+export function needFilter(members: readonly string[], positions: readonly string[]): string | null {
+  const here = members.filter((p) => positions.includes(p));
+  if (here.length === 0) return null;
+  if (here.length === 1) return here[0]!;
+  const group = POSITION_GROUPS.find((g) => g.positions.length === members.length && members.every((p) => g.positions.includes(p)));
+  return group ? GROUP_PREFIX + group.id : here[0]!;
+}
+
 /** What to call a filter value in a sentence. */
 export function positionFilterLabel(filter: string): string {
   if (filter === "ALL") return "players";
@@ -61,6 +71,8 @@ export function useListFilter<T extends Filterable>(
   limit = 120,
   /** Names the list for screen readers when a screen shows two (a trade's sides). */
   context?: string,
+  /** A `listScope(...)` key: the search and position are remembered under it. Omit to remember nothing. */
+  memoryScope?: string,
 ): {
   /** What to render. */
   shown: T[];
@@ -70,9 +82,19 @@ export function useListFilter<T extends Filterable>(
   controls: ReactNode;
   query: string;
   position: string;
+  /** Choose a position or group (see `needFilter`). */
+  setPosition: (value: string) => void;
+  /** The single positions the list holds. */
+  positions: readonly string[];
+  /** Whether a search or position is hiding part of the list. */
+  filtering: boolean;
+  /** Back to the whole list. */
+  clear: () => void;
 } {
-  const [query, setQuery] = useState("");
-  const [position, setPosition] = useState("ALL");
+  const [saved, remember, forget] = useListMemory(memoryScope ?? "", { query: "", position: "ALL" });
+  const query = saved.query;
+  const setQuery = (v: string) => remember({ query: v });
+  const setPosition = (v: string) => remember({ position: v });
 
   const positions = useMemo(() => {
     const seen = new Set<string>();
@@ -85,6 +107,19 @@ export function useListFilter<T extends Filterable>(
     () => POSITION_GROUPS.filter((g) => g.positions.filter((p) => positions.includes(p)).length >= 2),
     [positions],
   );
+
+  // a remembered position the list no longer offers (a shorter list, another
+  // stage) falls back to everyone rather than filtering to an option that is gone
+  const position =
+    saved.position === "ALL" || all.length === 0
+      ? saved.position
+      : saved.position.startsWith(GROUP_PREFIX)
+        ? groups.some((g) => `${GROUP_PREFIX}${g.id}` === saved.position)
+          ? saved.position
+          : "ALL"
+        : positions.includes(saved.position)
+          ? saved.position
+          : "ALL";
 
   const matched = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -140,6 +175,10 @@ export function useListFilter<T extends Filterable>(
     controls,
     query,
     position,
+    setPosition,
+    positions,
+    filtering: query.trim() !== "" || position !== "ALL",
+    clear: forget,
   };
 }
 

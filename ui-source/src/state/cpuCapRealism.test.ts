@@ -170,7 +170,7 @@ describe("the reconciliation trim", () => {
     return { s, code };
   }
 
-  it("charges a CPU team's cuts to its cap as dead money, and a person's team is left as it was", () => {
+  it("charges a CPU team's cuts to its cap as dead money, and a person's team pays for its cuts the same way", () => {
     const cpu = overTheCap(46, 8);
     const code = cpu.code;
     resetCpuCapShortfalls();
@@ -182,11 +182,17 @@ describe("the reconciliation trim", () => {
     expect(cpu.s.teams[code]!.cap.dead).toBeCloseTo(cut.reduce((n, id) => n + penalties.get(id)!, 0), 0);
     expect(cpu.s.teams[code]!.cap.dead).toBeGreaterThan(0);
 
+    // a person's automatic trim keeps what the cut players were still owed (it used to cut for free)
     const gm = overTheCap(46, 8);
     gm.s.teams[gm.code]!.controlledBy = { kind: "human", gmId: "g" } as never;
     gm.s.gms.push({ id: "g", teamCode: gm.code, isHuman: true } as never);
+    // under the 80 a person is asked about before any release
+    for (const p of rosterOf(gm.s, gm.code)) p.overall = Math.min(p.overall, 79);
+    const owed = new Map(rosterOf(gm.s, gm.code).map((p) => [p.id, releasePenalty(p)]));
     trimRosters(gm.s);
-    expect(gm.s.teams[gm.code]!.cap.dead).toBe(0);
+    const gmCut = [...owed.keys()].filter((id) => gm.s.players[id]!.free_agent);
+    expect(gmCut.length).toBeGreaterThan(0);
+    expect(gm.s.teams[gm.code]!.cap.dead).toBeCloseTo(gmCut.reduce((n, id) => n + owed.get(id)!, 0), 0);
   });
 
   it("counts the dead money a CPU team already carries: the same roster that fits under the cap alone has to shed once the books hold it", () => {
@@ -479,10 +485,13 @@ describe("a CPU team's offers in the free-agency market", () => {
     expect(offerRoomFor(s, code), "4 committed, one of the held-back spots now filled by that offer").toBeCloseTo(none - 4 + 1, 5);
   });
 
-  it("leaves a person's staff and their cap rules alone: the market suspends the cap for a GM", () => {
+  it("holds a person's staff to $5M over the cap, without the CPU's cushion", () => {
     const { s, code } = market(47);
     s.gms.push({ id: "g", teamCode: code, isHuman: true } as never);
     s.teams[code]!.cap.total = capUsedOf(s, code);
+    const move = chooseFaMove(s, code);
+    if (move.kind === "offer") expect(move.salary).toBeLessThanOrEqual(5);
+    s.teams[code]!.cap.total = capUsedOf(s, code) + 60;
     expect(chooseFaMove(s, code).kind).toBe("offer");
   });
 

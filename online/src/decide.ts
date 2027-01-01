@@ -16,6 +16,16 @@
  * `actions.ts` wraps each of these in `withLeague`, which supplies the row
  * lock, the version check and the event log.
  */
+import {
+  checkOutOfWindowMove,
+  contractEventKindOf,
+  contractOnTheClock,
+  contractTurnToken,
+  leaveContractEvent,
+  runContractCpuTurns,
+  takeContractTurn,
+  type ContractTurnMove,
+} from "@/state/contractEvents.ts";
 import { budgetFor, scoutBatch, suggestTargets, type ScoutBatchResult } from "@/state/scouting.ts";
 import { onlineScoutingAllowed, scoutContext, ScoutingUnavailable } from "./scouting.js";
 import { chooseGmStrategy } from "@/state/aiGms.ts";
@@ -38,18 +48,36 @@ import {
   runAiPicks,
   type Subject,
 } from "@/state/rules.ts";
-import { minSalaryM } from "@/state/capEconomy.ts";
+import { marketScale, minSalaryM } from "@/state/capEconomy.ts";
+import { termsProblem } from "@/state/contractTerms.ts";
+import { isStructure } from "@/state/contractStructure.ts";
+import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 import { exerciseFifthYearOption, extendContract, franchiseTag, restructureContract } from "@/state/contracts.ts";
 import { cleanPlan, type GamePlan } from "@/state/gamePlan.ts";
-import { takeNewJob } from "@/state/hotSeat.ts";
-import { practiceSquadTeam, promoteFromPracticeSquad, toPracticeSquad } from "@/state/practiceSquad.ts";
+import { reopenedSeats, takeNewJob } from "@/state/hotSeat.ts";
+import { practiceSquadTeam, promoteFromPracticeSquad } from "@/state/practiceSquad.ts";
 import {
   applyOffer,
   applyPass,
   checkOffer,
   onTheClock,
   runCpuTurns,
+  freeAgencyTurnToken,
 } from "@/state/freeAgencyEvent.ts";
+import {
+  beginCoachingHiring,
+  applyCoachingMarketHire,
+  applyCoachingMarketPass,
+  checkCoachingMarketHire,
+  coachingMarketOnTheClock,
+  checkMarketDelegation,
+  delegateMarketTurns,
+  resumeMarketTurns,
+  isMarketDelegated,
+  coachingTurnToken,
+  runCoachingCpuTurns,
+  takeStaffTurn,
+} from "@/state/coachingMarket.ts";
 import {
   applyCoachingPick,
   checkCoachingPick,
@@ -79,6 +107,7 @@ import {
   revealedRounds,
   revealedWeek,
 } from "@/state/reveal.ts";
+import { seasonShape } from "@/state/leagueFormat.ts";
 import { currentBlock } from "@/state/revealBlocks.ts";
 import { resolveTransition } from "@/state/stageMachine.ts";
 import {
@@ -86,11 +115,12 @@ import {
   respondAtDeadline,
   runCpuTurns as runDeadlineTurns,
   skipTurn,
+  deadlineTurnToken,
 } from "@/state/tradeDeadline.ts";
 
 import { clearReadinessOnline, onStageEntered } from "./phases.js";
 import { applyRosterRepair, authorizeRosterRepair, type RepairCheckpoint } from "./rosterRepair.js";
-import { applyRelease, checkRelease, positionalMinimums, reconciliationIssues, recordDeparture, rosterOf } from "@/state/reconciliation.ts";
+import { applyRelease, checkRelease, demotePlayer, positionalMinimums, reconciliationIssues, recordDeparture, rosterOf } from "@/state/reconciliation.ts";
 import { onInjuredReserve } from "@/state/injuries.ts";
 import { recomputeTeamRatings, releaseToMarket } from "@/state/seed.ts";
 
@@ -149,6 +179,14 @@ export function decidePlaceBid(
   // The old open-bid window is gone (nothing opens it); offers are made on the
   // GM's own turn in the rounds. Refuse by name rather than by accident.
   if (subject === "players") throw new ActionError(FREE_AGENCY_WINDOW_MESSAGE, 409);
+  // the offer is whatever the client sent: every figure is checked before it is stored or added up
+  const o = (offer ?? {}) as Record<string, unknown>;
+  const problem = termsProblem(
+    { salary: o.baseSalary, years: o.years, guaranteed: o.guaranteed, bonus: o.signingBonus },
+    Math.round(MAX_CONTRACT_M * marketScale(state) * 10) / 10,
+  );
+  if (problem) throw new ActionError(problem);
+  if (o.structure !== undefined && !isStructure(o.structure)) throw new ActionError("Unknown contract structure.");
   const full: ContractOffer = { ...offer, teamCode: actor.teamCode };
   const check = checkBid(state, subject, targetId, full);
   if (!check.ok) throw new ActionError(check.reason ?? "That bid isn't allowed.");
@@ -175,6 +213,9 @@ export function decidePlaceBid(
 }
 
 function assetsFrom(state: LeagueState, ids: string[]): TradeAsset[] {
+  // a package is a list of distinct ids; the client is not trusted to send one
+  if (!Array.isArray(ids) || ids.some((x) => typeof x !== "string")) throw new ActionError("That offer is malformed.");
+  if (new Set(ids).size !== ids.length) throw new ActionError("An offer can't list the same asset twice.");
   return ids.map((x) => {
     if (!x.startsWith("pick:")) return { kind: "player" as const, playerId: x };
     const pick = state.draftPicks[x.slice(5)];
@@ -369,11 +410,16 @@ export function decideFreeAgencyTurn(
     /** how the money is spread over the years; absent = flat (state/contractStructure.ts) */
     structure?: "even" | "backloaded" | "frontloaded" | undefined;
     pass?: boolean | undefined;
+    /** the turn this move was made for (`freeAgencyTurnToken`); absent from older clients, which are not guarded */
+    turn?: string | undefined;
   },
 ): Decision {
   const e = state.freeAgencyEvent;
   if (!e || e.complete) throw new ActionError("Free agency isn't running.");
   if (onTheClock(state) !== actor.teamCode) throw new ActionError("It isn't your turn.", 409);
+  if (move.turn !== undefined && move.turn !== freeAgencyTurnToken(state)) {
+    throw new ActionError("That was for an earlier turn — free agency has moved on.", 409);
+  }
 
   const roundBefore = e.round;
   let summary: string;
@@ -382,8 +428,9 @@ export function decideFreeAgencyTurn(
     applyPass(state, actor.teamCode);
     summary = `${city(actor.teamCode)} passed.`;
   } else {
-    const salary = Number(move.salary);
-    const years = Number(move.years);
+    // checked as sent: a string, `true` or an array is not a number just because `Number()` can read it
+    const salary = move.salary as number;
+    const years = move.years as number;
     const check = checkOffer(state, actor.teamCode, move.playerId, salary, years);
     if (!check.ok) throw new ActionError(check.reason ?? "That offer isn't valid.");
     const name = state.players[move.playerId]?.name ?? "a free agent";
@@ -427,6 +474,46 @@ export function decideFreeAgencyTurn(
         : []),
     ],
   };
+}
+
+/** Running one team's training camp. */
+export function decideContractTurn(
+  state: LeagueState,
+  actor: Actor,
+  move: (ContractTurnMove | { kind: "finish" | "delegate"; letWalk?: boolean }) & { turn?: string | undefined },
+): Decision {
+  const e = state.contractEvent;
+  if (!e || e.complete || contractEventKindOf(state.stage) !== e.kind) throw new ActionError("This window isn't open.");
+  if (!move || typeof move.kind !== "string") throw new ActionError("That isn't a move.");
+  if (move.turn !== undefined && move.turn !== contractTurnToken(state)) {
+    throw new ActionError("That was for an earlier turn — the window has moved on.", 409);
+  }
+  const what = e.kind === "adjust" ? "contract window" : "re-signing window";
+  let summary: string;
+  if (move.kind === "finish" || move.kind === "delegate") {
+    const out = leaveContractEvent(state, actor.teamCode, move.kind, "letWalk" in move && move.letWalk === true);
+    if (!out.ok) throw new ActionError(out.reason ?? "You can't do that now.");
+    summary =
+      move.kind === "finish"
+        ? `${city(actor.teamCode)} is done with the ${what}.`
+        : `${city(actor.teamCode)} handed the ${what} to the staff.`;
+  } else {
+    const turnMove = move as ContractTurnMove;
+    if (contractOnTheClock(state) !== actor.teamCode) throw new ActionError("It isn't your turn.", 409);
+    if (!["pass", "restructure", "extend", "release", "resign"].includes(turnMove.kind)) throw new ActionError("That isn't a move.");
+    if (turnMove.kind !== "pass" && typeof turnMove.playerId !== "string") throw new ActionError("No such player.", 404);
+    const name = turnMove.kind === "pass" ? "" : (state.players[turnMove.playerId]?.name ?? "a player");
+    const out = takeContractTurn(state, actor.teamCode, turnMove);
+    if (!out.ok) throw new ActionError(out.reason ?? "That move isn't allowed.");
+    const did = { pass: "passed", restructure: `restructured ${name}'s deal`, extend: `extended ${name}`, release: `released ${name}`, resign: `re-signed ${name}` };
+    summary = `${city(actor.teamCode)} ${did[turnMove.kind]}.`;
+  }
+
+  const humans = new Set(state.gms.filter((g) => g.isHuman && g.teamCode).map((g) => g.teamCode));
+  runContractCpuTurns(state, humans);
+  recomputeTeamRatings(state);
+  if (state.contractEvent?.complete) runPendingCpuTurns(state);
+  return { events: [{ teamCode: actor.teamCode, kind: "contract.turn", summary }] };
 }
 
 /** Running one team's training camp. */
@@ -628,6 +715,121 @@ export function decideReveal(
   };
 }
 
+/**
+ * One turn in the offseason coaching market: a hire, or a pass.
+ *
+ * Everything is checked here, under the league lock `withLeague` holds for the
+ * whole request (a `SELECT ... FOR UPDATE` on the league's state row, after an
+ * in-process queue): the stage, that the actor's team is on the clock, that the
+ * request was meant for *this* turn (`turn`, so a repeated or delayed click from
+ * an earlier turn of the same team cannot spend its next one), and — in
+ * `checkCoachingMarketHire` — that the coach is available and the job eligible.
+ * The turn ends either way and the CPU teams behind it play on to the next
+ * person, like free agency. `staff: true` is the server taking a timed-out GM's
+ * turn, never reachable from a request.
+ */
+export function decideCoachingMarketTurn(
+  state: LeagueState,
+  actor: Actor,
+  move: { coachId?: string | undefined; pass?: boolean | undefined; turn?: string | undefined; staff?: boolean | undefined },
+): Decision {
+  const m = state.coachingMarket;
+  const h = m?.hiring;
+  if (state.stage !== "coachingHiring" || !m || m.status !== "open" || !h || h.complete) {
+    throw new ActionError("The coaching market isn't running.", 409);
+  }
+  if (coachingMarketOnTheClock(state) !== actor.teamCode) throw new ActionError("It isn't your turn.", 409);
+  // A person's request must name the turn it meant (market season + round + turn);
+  // only the server's own staff turn is exempt.
+  if (!move.staff && move.turn !== coachingTurnToken(state)) {
+    throw new ActionError("That was for an earlier turn — the market has moved on.", 409);
+  }
+  const roundBefore = h.round;
+  let summary: string;
+  if (move.staff) {
+    takeStaffTurn(state, actor.teamCode);
+    const last = h.moves[h.moves.length - 1]!;
+    summary = last.kind === "hire" ? `${city(actor.teamCode)}'s staff hired ${state.coaches[last.coachId!]?.name}.` : `${city(actor.teamCode)}'s staff passed.`;
+  } else if (move.pass) {
+    applyCoachingMarketPass(state, actor.teamCode);
+    summary = `${city(actor.teamCode)} passed.`;
+  } else {
+    // a hire names its coach; a request that names neither a coach nor a pass is malformed and must
+    // not quietly spend the turn as a pass
+    if (!move.coachId) throw new ActionError("Say which coach to hire, or pass.", 400);
+    const check = checkCoachingMarketHire(state, actor.teamCode, move.coachId);
+    if (!check.ok) throw new ActionError(check.reason ?? "You can't hire him.", 409);
+    const coach = state.coaches[move.coachId]!;
+    applyCoachingMarketHire(state, actor.teamCode, move.coachId);
+    const replaced = h.moves[h.moves.length - 1]?.replaced;
+    summary = `${city(actor.teamCode)} hired ${coach.name} as ${COACH_ROLE_LABEL[coach.role] ?? coach.role}${replaced ? `, replacing ${replaced}` : ""}.`;
+  }
+  playMarketForward(state);
+  return {
+    events: [
+      { teamCode: actor.teamCode, kind: "coach.market.turn", summary },
+      ...(h.round !== roundBefore ? [{ kind: "coach.market.round", summary: `Coaching market round ${roundBefore} is over.` }] : []),
+    ],
+  };
+}
+
+/**
+ * Play every turn that needs no one's click — CPU teams and GMs whose staff
+ * holds their market — and leave the stage if the board ended. Same transaction
+ * as whatever action called it, so a delegated turn is taken exactly once.
+ */
+function playMarketForward(state: LeagueState): void {
+  const humans = new Set(state.gms.filter((g) => g.isHuman && g.teamCode).map((g) => g.teamCode));
+  runCoachingCpuTurns(state, humans);
+  if (state.coachingMarket!.hiring!.complete) {
+    const t = resolveTransition(state, {});
+    state.stage = t.stage;
+    state.week = t.week;
+    onStageEntered(state, "coachingHiring");
+    clearReadinessOnline(state);
+  }
+}
+
+/**
+ * "Let staff handle the market": this GM's staff takes every remaining turn of
+ * the market the way a timed-out turn is taken (fills the most important open
+ * job with the suggested coach that is legal for this team, else passes) — the
+ * same `takeStaffTurn` — so the GM's roster needs, bars and the turn board's
+ * rules apply unchanged. Only this team's turns; reversible with
+ * `decideResumeMarket` while the market is open. If it is the GM's turn now,
+ * the staff plays it now, in this same locked transaction.
+ */
+export function decideDelegateMarket(state: LeagueState, actor: Actor): Decision {
+  if (isMarketDelegated(state, actor.teamCode)) return { events: [], unchanged: true }; // a repeated click
+  const check = checkMarketDelegation(state, actor.teamCode);
+  if (!check.ok) throw new ActionError(check.reason ?? "You can't delegate right now.", 409);
+  delegateMarketTurns(state, actor.teamCode);
+  const before = state.coachingMarket!.hiring!.moves.length;
+  playMarketForward(state);
+  const mine = state.coachingMarket!.hiring!.moves.slice(before).filter((m) => m.team === actor.teamCode).length;
+  return {
+    events: [
+      {
+        teamCode: actor.teamCode,
+        kind: "coach.market.delegated",
+        summary: `${city(actor.teamCode)} handed its coaching-market turns to the staff${mine > 0 ? ` (${mine} taken already)` : ""}.`,
+      },
+    ],
+  };
+}
+
+/** Take the market turns back from the staff. The next turn is the GM's own. */
+export function decideResumeMarket(state: LeagueState, actor: Actor): Decision {
+  const check = checkMarketDelegation(state, actor.teamCode);
+  if (!check.ok) throw new ActionError(check.reason ?? "You can't take the market back right now.", 409);
+  if (!resumeMarketTurns(state, actor.teamCode)) return { events: [], unchanged: true };
+  return {
+    events: [
+      { teamCode: actor.teamCode, kind: "coach.market.resumed", summary: `${city(actor.teamCode)} took its coaching-market turns back from the staff.` },
+    ],
+  };
+}
+
 /** Hiring a coach, online: same ruling, applied by the server. */
 export function decideCoachHire(state: LeagueState, actor: Actor, coachId: string): Decision {
   // the staff shapes games that are already played this block
@@ -717,7 +919,7 @@ export function decideDraftPick(state: LeagueState, actor: Actor, selectedId: st
             {
               kind: "draft.completed",
               summary: autoCompleted
-                ? `Every GM has made their picks — the remaining ${autoCompleted} selection${autoCompleted === 1 ? " was" : "s were"} made automatically.`
+                ? `Every GM has made his picks — the remaining ${autoCompleted} selection${autoCompleted === 1 ? " was" : "s were"} made automatically.`
                 : "The draft is complete.",
             },
           ]
@@ -737,10 +939,19 @@ export function decideDraftPick(state: LeagueState, actor: Actor, selectedId: st
  * change a lineup that games already played against, and every result from
  * that week onward would stop matching the roster it was produced from.
  */
+/** When the lock below ends: at the trade deadline, then at the playoffs (the screens' own words: `rosterLock.ts`). */
+function lockEnds(state: LeagueState): string {
+  const { deadlineWeek } = seasonShape(state);
+  const block = currentBlock(state);
+  // (a preseason can be followed by one earlier opening: say nothing of it, but promise no later date either)
+  if (block?.phase !== "REG") return `the trade deadline, after Week ${deadlineWeek}, at the latest`;
+  return block.firstWeek > deadlineWeek ? "the playoffs" : `the trade deadline, after Week ${deadlineWeek}`;
+}
+
 function refuseDuringBlock(state: LeagueState, what: string): void {
   if (state.stage === "preseason" || state.stage === "regularSeason") {
     throw new ActionError(
-      `${what} is locked — these weeks are already played. You'll get it back at the next break.`,
+      `${what} is locked — these weeks are already played. It opens again at ${lockEnds(state)}.`,
     );
   }
 }
@@ -811,6 +1022,8 @@ export function decideRelease(state: LeagueState, actor: Actor, playerId: string
   // nothing
   const check = checkRelease(state, actor.teamCode, playerId);
   if (!check.ok) throw new ActionError(check.reason ?? "You can't release him.");
+  const gate = checkOutOfWindowMove(state, actor.teamCode, p, "release");
+  if (!gate.ok) throw new ActionError(gate.reason ?? "You can't release him now.");
   // (a release that would open a positional hole is refused inside `checkRelease`, shared with single-player)
   // and whoever a GM does release is not one the staff will sign back for them this season
   recordDeparture(state, actor.teamCode, playerId);
@@ -844,7 +1057,7 @@ export function decideGamePlan(state: LeagueState, actor: Actor, plan: unknown):
 
 /** A fired GM takes a new team (`hotSeat.ts`). */
 export function decideChooseJob(state: LeagueState, actor: Actor, teamCode: string): Decision {
-  const out = takeNewJob(state, actor.gmId, teamCode);
+  const out = takeNewJob(state, actor.gmId, teamCode, reopenedSeats(state));
   if (!out.ok) throw new ActionError(out.reason ?? "You can't take that job.");
   recomputeTeamRatings(state);
   const name = state.gms.find((g) => g.id === actor.gmId)?.name ?? "A GM";
@@ -878,6 +1091,12 @@ export function decideContractMove(
   const p = state.players[playerId];
   if (!p) throw new ActionError("No such player.", 404);
   if (p.nfl_team !== actor.teamCode && practiceSquadTeam(p) !== actor.teamCode) throw new ActionError("He isn't yours.", 403);
+  if (move.kind === "restructure" || move.kind === "extend") {
+    const gate = checkOutOfWindowMove(state, actor.teamCode, p, move.kind);
+    if (!gate.ok) throw new ActionError(gate.reason ?? "That move isn't allowed now.");
+  }
+  // these two change who is on the roster, so they wait for the break like a release does (money moves do not)
+  if (move.kind === "practiceSquad" || move.kind === "promote") refuseDuringBlock(state, "The practice squad");
   const out =
     move.kind === "restructure"
       ? restructureContract(p, state.season, minSalaryM(state))
@@ -886,10 +1105,12 @@ export function decideContractMove(
         : move.kind === "option"
           ? exerciseFifthYearOption(state, p)
           : move.kind === "practiceSquad"
-            ? toPracticeSquad(state, p)
+            ? demotePlayer(state, actor.teamCode, p)
             : move.kind === "promote"
               ? promoteFromPracticeSquad(state, p)
-              : extendContract(state, p, move);
+              : move.kind === "extend"
+                ? extendContract(state, p, move)
+                : { ok: false as const, reason: "That isn't a contract move." };
   if (!out.ok) throw new ActionError(out.reason ?? "That contract move isn't allowed.");
   recomputeTeamRatings(state);
   return {
@@ -927,24 +1148,29 @@ export function decideDeadlineTurn(
   state: LeagueState,
   actor: Actor,
   move:
-    | { kind: "propose"; toTeam: string; give: string[]; get: string[] }
-    | { kind: "skip" }
-    | { kind: "accept" }
-    | { kind: "deny" }
+    | { kind: "propose"; toTeam: string; give: string[]; get: string[]; turn?: string }
+    | { kind: "skip"; turn?: string }
+    | { kind: "accept"; turn?: string }
+    | { kind: "deny"; turn?: string }
     /**
      * A counter replaces the whole package, and always in the original
      * orientation: `proposerGives` is what the team that opened the
      * negotiation sends, whichever side is doing the countering. Stating it
      * that way is the only version that survives the offer changing hands.
      */
-    | { kind: "modify"; proposerGives: string[]; proposerGets: string[] },
+    | { kind: "modify"; proposerGives: string[]; proposerGets: string[]; turn?: string },
 ): Decision {
   if (state.stage !== "tradeDeadline") throw new ActionError("The deadline isn't open.");
+  // a move that names its turn is applied only at that turn: a retry after a lost reply lands on a later one
+  if (move.turn !== undefined && move.turn !== deadlineTurnToken(state)) {
+    throw new ActionError("That was for an earlier turn — the deadline has moved on.", 409);
+  }
 
   let result: { ok: boolean; reason?: string };
   let summary: string;
   switch (move.kind) {
     case "propose":
+      if (typeof move.toTeam !== "string" || !state.teams[move.toTeam]) throw new ActionError("No such team.");
       result = proposeAtDeadline(
         state,
         actor.teamCode,
@@ -1029,6 +1255,15 @@ export function runPendingCpuTurns(state: LeagueState): boolean {
     }
     return false;
   }
+  if (stage === "coachingHiring" && state.coachingMarket?.status === "open") {
+    beginCoachingHiring(state); // a market saved without its board gets one (idempotent)
+    if (!state.coachingMarket.hiring!.complete) runCoachingCpuTurns(state, humans);
+    if (state.coachingMarket.hiring!.complete) {
+      finish(stage);
+      return true;
+    }
+    return false;
+  }
   // A market that is already over still has to leave its stage. Every human
   // skipping it ends it on the way in (`onStageEntered` passes their turns
   // before this runs), and this used to ask only about markets still open —
@@ -1037,6 +1272,14 @@ export function runPendingCpuTurns(state: LeagueState): boolean {
   if ((stage === "freeAgency" || stage === "midseasonFreeAgency") && state.freeAgencyEvent) {
     if (!state.freeAgencyEvent.complete) runCpuTurns(state, humans);
     if (state.freeAgencyEvent.complete) {
+      finish(stage);
+      return true;
+    }
+    return false;
+  }
+  if (contractEventKindOf(stage) && state.contractEvent) {
+    if (!state.contractEvent.complete) runContractCpuTurns(state, humans);
+    if (state.contractEvent.complete) {
       finish(stage);
       return true;
     }

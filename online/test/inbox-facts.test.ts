@@ -116,4 +116,16 @@ describe("inbox facts", () => {
     expect((await inboxFacts(leagueId, other, gmId))!.turn).toBeNull();
     await pool.query(`UPDATE league_state SET state = $2 WHERE league_id = $1`, [leagueId, state]);
   });
+
+  maybe()("agree when the commissioner has paused the league", async () => {
+    const paused = structuredClone(state);
+    paused.pause = { at: new Date().toISOString(), by: "someone", remainingMs: null };
+    await pool.query(`UPDATE league_state SET state = $2 WHERE league_id = $1`, [leagueId, paused]);
+    const gmId = state.gms[0]!.id;
+    const fromDb = await inboxFacts(leagueId, "KC", gmId);
+    expect(fromDb).toEqual(factsFromState(paused, "KC", gmId));
+    expect(fromDb!.paused).toBe(true);
+    await pool.query(`UPDATE league_state SET state = $2 WHERE league_id = $1`, [leagueId, state]);
+    expect((await inboxFacts(leagueId, "KC", gmId))!.paused).toBe(false);
+  });
 });

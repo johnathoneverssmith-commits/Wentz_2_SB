@@ -109,7 +109,7 @@ export function vacantRoles(s: LeagueState, teamCode: string): CoachRole[] {
 
 /** Coaches nobody has taken. */
 export function availableCoaches(s: LeagueState, role?: CoachRole): Coach[] {
-  return Object.values(s.coaches).filter((c) => c.team === null && (!role || c.role === role));
+  return Object.values(s.coaches).filter((c) => c.team === null && c.status !== "retired" && (!role || c.role === role));
 }
 
 export interface CoachPickCheck {
@@ -222,8 +222,10 @@ export function suggestedCoachingPick(s: LeagueState, teamCode: string): Coach |
   return best;
 }
 
-export function bestCoachingPick(s: LeagueState, teamCode: string): string | null {
-  const vacancies = new Set(vacantRoles(s, teamCode));
+export function bestCoachingPick(s: LeagueState, teamCode: string, onlyRole?: CoachRole, filledToo = false): string | null {
+  const vacancies = new Set((filledToo ? [...COACH_ROLES] : vacantRoles(s, teamCode)).filter((r) => !onlyRole || r === onlyRole));
+  // a coach this team just let go does not come straight back (`coachingMarket`)
+  const barred = s.coachingMarket?.barred ?? {};
   // AI GM season strategy (§6): a bounded role preference on top of the same
   // rating-based evaluator — a strategy can break a close tie between two
   // similarly-rated candidates for different roles, never hand a team a
@@ -233,7 +235,7 @@ export function bestCoachingPick(s: LeagueState, teamCode: string): string | nul
   // evaluated) plus deterministic score noise on top of the same base
   // rating — role vacancies/availability stay identical at every level.
   const difficulty = difficultyFor(s, teamCode);
-  const eligible = availableCoaches(s).filter((c) => vacancies.has(c.role));
+  const eligible = availableCoaches(s).filter((c) => vacancies.has(c.role) && barred[c.id] !== teamCode);
   const shortlist = shortlistByBaseScore(eligible, ratingOf, difficulty.candidateDepth);
   const score = (c: Coach): number => {
     const noise =

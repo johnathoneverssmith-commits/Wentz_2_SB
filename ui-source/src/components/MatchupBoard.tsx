@@ -46,6 +46,7 @@ export function MatchupBoard({
   me,
   them,
   winProb,
+  basis,
   metrics,
   note,
   names,
@@ -57,7 +58,10 @@ export function MatchupBoard({
   when: string;
   me: Side;
   them: Side;
-  winProb: number;
+  /** null while the engine is still measuring it */
+  winProb: number | null;
+  /** which plan the figure assumes, when it is not the standard one */
+  basis?: string | undefined;
   metrics: Metric[];
 }) {
   const mine = TEAMS_BY_CODE[me.code]!;
@@ -93,19 +97,27 @@ export function MatchupBoard({
         ))}
       </div>
 
-      <div className="mbar" role="img" aria-label={`${mine.abbr} ${winProb}%, ${theirs.abbr} ${100 - winProb}%`}>
-        <span style={{ width: `${winProb}%`, background: mine.color }} />
-        <span style={{ width: `${100 - winProb}%`, background: theirs.color, opacity: 0.85 }} />
-      </div>
-      <div className="mbarlabels">
-        <span>
-          <span className="oswald">{winProb}%</span> {mine.abbr}
-        </span>
-        <span>win probability · with default game strategy</span>
-        <span>
-          {theirs.abbr} <span className="oswald">{100 - winProb}%</span>
-        </span>
-      </div>
+      {winProb === null ? (
+        <p className="mbarlabels" role="status">
+          Measuring the matchup…
+        </p>
+      ) : (
+        <>
+          <div className="mbar" role="img" aria-label={`${mine.abbr} ${winProb}%, ${theirs.abbr} ${100 - winProb}%`}>
+            <span style={{ width: `${winProb}%`, background: mine.color }} />
+            <span style={{ width: `${100 - winProb}%`, background: theirs.color, opacity: 0.85 }} />
+          </div>
+          <div className="mbarlabels">
+            <span>
+              <span className="oswald">{winProb}%</span> {mine.abbr}
+            </span>
+            <span>win probability · {basis ?? "with default game strategy"}</span>
+            <span>
+              {theirs.abbr} <span className="oswald">{100 - winProb}%</span>
+            </span>
+          </div>
+        </>
+      )}
 
       <div className="msection" style={{ marginTop: 14 }}>
         How they compare

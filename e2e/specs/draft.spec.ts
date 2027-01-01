@@ -37,10 +37,9 @@ test.describe("fantasy draft", () => {
     await expect(onTheClock).toBeVisible();
     await dismissOnTheClock(page);
 
-    // a League DNA league opens its fantasy draft with a broad, number-free scouting read of the league
-    const brief = page.getByTestId("scouting-brief");
-    await expect(brief).toContainText("League Profile:");
-    await expect(brief).not.toContainText(/\d{2,}\s*(OVR|overall)|optimal|best strateg/i);
+    // the fixture is a default league, which is real NFL players: it carries no League DNA, so there is no league profile
+    // to show (the number-free profile brief belongs to fictional leagues only)
+    await expect(page.getByTestId("scouting-brief")).toHaveCount(0);
 
     // the draft the browser built is the draft the Node build derived: same order, from the same seed and salt
     const opening = (await readSave(page))!;
@@ -104,5 +103,43 @@ test.describe("fantasy draft", () => {
     const taken = new Set(once.draft!.results.map((r) => r.name));
     const remaining = await buttons.evaluateAll((els) => els.map((e) => (e.getAttribute("aria-label") ?? "").replace(/^Draft /, "")));
     expect(remaining.filter((n) => taken.has(n))).toEqual([]);
+  });
+
+  // The suggestion is computed once per league state, not per keystroke (perf); it must neither change
+  // when the search box does, nor go stale when the board does.
+  test("the suggested pick is stable while searching, and follows the board after a pick", async ({ page }) => {
+    await page.goto("/");
+    const callout = page.getByRole("status").filter({ hasText: "You're on the clock" });
+    await expect(callout).toBeVisible();
+    await dismissOnTheClock(page);
+    const suggestion = async (): Promise<string> => (await callout.locator("strong").first().textContent()) ?? "";
+    const first = await suggestion();
+    expect(first).not.toBe("");
+
+    const search = page.getByRole("searchbox", { name: "Search by name" });
+    await search.fill("zzzz-no-such-player");
+    await expect(page.getByText("No matches")).toBeVisible();
+    expect(await suggestion()).toBe(first);
+    await search.fill("");
+    expect(await suggestion()).toBe(first);
+
+    // draft the suggestion itself: the next suggestion (my next turn, or none yet) must not name him
+    await page.getByRole("button", { name: `Draft ${first}`, exact: true }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Confirm pick", exact: true }).click();
+    await expect.poll(async () => (await readSave(page))!.draft!.results.some((r) => r.name === first)).toBe(true);
+    await expect(page.getByRole("table").getByRole("button", { name: `Draft ${first}`, exact: true })).toHaveCount(0);
+
+    // the CPU turns are swept to my next pick, so I am on the clock again with a replacement suggestion
+    await expect(callout).toBeVisible();
+    const second = await suggestion();
+    expect(second).not.toBe("");
+    expect(second).not.toBe(first);
+    await expect(page.getByRole("table").getByRole("button", { name: `Draft ${second}`, exact: true })).toHaveCount(1);
+    // ...and it is what a fresh mount computes from the same league (no memo history): the same player
+    await page.reload();
+    await expect(callout).toBeVisible();
+    const overlay = page.getByRole("dialog").filter({ hasText: "on the clock" });
+    if (await overlay.count()) await overlay.click();
+    expect(await suggestion()).toBe(second);
   });
 });

@@ -22,6 +22,8 @@ import { franchiseOf, isCommissioner } from "./auth.js";
 import { ActionError, withLeague, type Applied } from "./db.js";
 import type { ScoutBatchResult } from "@/state/scouting.ts";
 import { assertSeatHeld } from "./seat.js";
+import { assertNoDependentOpenBets, recordEventPurchaseExclusion } from "./betting/service.js";
+import { hoodedFigureEncounterFor } from "@/state/hoodedFigure.ts";
 import { deadlineFor, turnKey } from "./phases.js";
 import {
   decideChooseJob,
@@ -29,8 +31,11 @@ import {
   decideSetStrategy,
   decideContractMove,
   decideCoachHire,
+  decideCoachingMarketTurn,
   decideCoachingPick,
   decideDelegateCoaching,
+  decideDelegateMarket,
+  decideResumeMarket,
   decideFreeAgencyTurn,
   decideHoodedFigurePayment,
   decideTrainingCamp,
@@ -46,6 +51,7 @@ import {
   decidePlaceBid,
   decideProposeTrade,
   decideRelease,
+  decideContractTurn,
   decideStaffFix,
   decideRespondToTrade,
   decideWithdrawTrade,
@@ -83,6 +89,8 @@ async function run(
   actor: Actor,
   expectedVersion: string | undefined,
   decide: (state: LeagueState) => Decision,
+  /** inside the same transaction, after the decision: may refuse it (and so roll it back) */
+  after?: (state: LeagueState, client: import("pg").PoolClient) => Promise<void>,
 ): Promise<{ ok: true; version: string }> {
   const { version } = await withLeague(
     actor.leagueId,
@@ -92,6 +100,7 @@ async function run(
       await assertSeatHeld(client, actor, state);
       const before = turnKey(state);
       const decision = decide(state);
+      if (after) await after(state, client);
       // a new turn (or a new stage the move finished into) starts its own
       // clock — it used to inherit whatever the last GM's turn left of it
       const moved = turnKey(state) !== before;
@@ -176,7 +185,18 @@ export const submitHoodedFigurePayment = (
   actor: Actor,
   payment: number,
   expectedVersion?: string,
-) => run(actor, undefined, (s) => decideHoodedFigurePayment(s, actor, payment));
+) =>
+  run(actor, undefined, (s) => decideHoodedFigurePayment(s, actor, payment), async (s, client) => {
+    // A purchased event is the exclusion rule's trigger (online/src/betting): the team it is for and the team it is against
+    // can no longer be bet on by this GM this season, and a wager that depends on either blocks the purchase outright.
+    // Declining (a payment of zero) buys nothing, so it neither blocks nor excludes.
+    if (!(payment > 0)) return;
+    const outcome = hoodedFigureEncounterFor(s, actor.teamCode)?.outcome as { targetTeam?: string } | null | undefined;
+    const target = outcome?.targetTeam;
+    const teams = [{ team: actor.teamCode, relation: "for" as const }, ...(target && target !== actor.teamCode ? [{ team: target, relation: "against" as const }] : [])];
+    await assertNoDependentOpenBets(client, actor.leagueId, actor.userId, teams.map((t) => t.team), s.season);
+    await recordEventPurchaseExclusion(client, { leagueId: actor.leagueId, season: s.season, userId: actor.userId, teams, sourceRef: `hooded-figure:${s.season}` });
+  });
 
 export const freeAgencyTurn = (
   actor: Actor,
@@ -186,9 +206,13 @@ export const freeAgencyTurn = (
     years?: number | undefined;
     structure?: "even" | "backloaded" | "frontloaded" | undefined;
     pass?: boolean | undefined;
+    turn?: string | undefined;
   },
   expectedVersion?: string,
 ) => run(actor, undefined, (s) => decideFreeAgencyTurn(s, actor, move));
+
+export const contractTurn = (actor: Actor, move: Parameters<typeof decideContractTurn>[2]) =>
+  run(actor, undefined, (s) => decideContractTurn(s, actor, move));
 
 export const setSkipPreference = (
   actor: Actor,
@@ -202,6 +226,13 @@ export const draftCoach = (actor: Actor, coachId: string, expectedVersion?: stri
 
 export const delegateCoaching = (actor: Actor) =>
   run(actor, undefined, (s) => decideDelegateCoaching(s, actor));
+
+export const delegateMarket = (actor: Actor) => run(actor, undefined, (s) => decideDelegateMarket(s, actor));
+export const resumeMarket = (actor: Actor) => run(actor, undefined, (s) => decideResumeMarket(s, actor));
+export const coachingMarketTurn = (
+  actor: Actor,
+  move: { coachId?: string | undefined; pass?: boolean | undefined; turn?: string | undefined },
+) => run(actor, undefined, (s) => decideCoachingMarketTurn(s, actor, { ...move, staff: false }));
 
 export const hireCoach = (actor: Actor, coachId: string, expectedVersion?: string) =>
   run(actor, undefined, (s) => decideCoachHire(s, actor, coachId));
@@ -246,6 +277,8 @@ export const staffFix = (actor: Actor) => run(actor, undefined, (s) => decideSta
 
 export const releasePlayers = (actor: Actor, playerIds: string[]) =>
   run(actor, undefined, (s) => ({
+    // every cut is judged on the roster the ones before it left, so a batch stops being allowed once the team is legal;
+    // one refusal refuses the whole batch (nothing is saved)
     events: batchOf(playerIds).flatMap((id) => decideRelease(s, actor, id).events),
   }));
 

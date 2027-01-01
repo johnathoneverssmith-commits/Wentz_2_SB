@@ -51,13 +51,15 @@ function weeksPlayed(s: LeagueState): number {
 
 function capSpace(s: LeagueState, code: string): number {
   const c = s.teams[code]?.cap;
-  return c ? c.total - c.used - (c.dead ?? 0) : 0;
+  // `cap.used` already carries this year's dead money (`recomputeTeamRatings`); subtracting it again counted it twice
+  return c ? c.total - c.used : 0;
 }
 
 function rankByOverall(s: LeagueState, code: string): { rank: number; of: number } {
   const all = Object.entries(s.teams)
-    .map(([c, t]) => ({ c, v: t.ratings.overall }))
-    .sort((a, b) => b.v - a.v || a.c.localeCompare(b.c));
+    .map(([c, t]) => ({ c, v: t.ratings.overall, exact: t.ratings.overallRank }))
+    // `overall` is rounded, so many teams tie on it; the rank every other screen shows was taken before rounding
+    .sort((a, b) => b.v - a.v || a.exact - b.exact || a.c.localeCompare(b.c));
   return { rank: all.findIndex((x) => x.c === code) + 1, of: all.length };
 }
 

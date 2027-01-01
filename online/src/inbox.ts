@@ -7,6 +7,8 @@
  * that, and nothing here is a summary of what the league is doing without
  * them — that's the event feed's job.
  */
+import { contractEventKindOf, contractOnTheClock } from "@/state/contractEvents.ts";
+import { coachingMarketOnTheClock } from "@/state/coachingMarket.ts";
 import type { LeagueState } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { andList } from "@/util/format";
@@ -61,12 +63,14 @@ export interface InboxFacts {
   openSeats: number;
   capUsed: number;
   capTotal: number;
-  /** Dead money: on the books, but it can't make a roster illegal. */
+  /** This year's dead money, already inside `capUsed` (it counts toward legality: `capBooked`). */
   capDead: number;
   rosterCount: number;
   stage: string;
   /** Your turn in a turn-based event, if it is one — the inbox only knew the player draft. */
-  turn: "freeAgency" | "coachingDraft" | "tradeDeadline" | null;
+  turn: "freeAgency" | "contracts" | "resign" | "coachingDraft" | "coachingHiring" | "tradeDeadline" | null;
+  /** The commissioner has paused the league: every move is refused until they resume. */
+  paused: boolean;
 }
 
 const WATCH_STAGES = new Set(["preseason", "regularSeason", "playoffs"]);
@@ -86,13 +90,16 @@ const STAGE_TODO: Record<string, string> = {
   playoffs: "Watch the playoff rounds, then check in.",
   endOfSeasonWin: "Look back on the season, then check in for the offseason.",
   endOfSeasonConsolation: "Look back on the season, then check in for the offseason.",
+  offseasonHotSeat: "Read your job review — if you were fired, pick your next team — then check in.",
+  hoodedFigureEncounter: "Decide what to do about the visitor, then check in.",
+  leagueDevelopments: "See what changed around the league, then check in.",
   offseasonRetirement: "Review the retirements and the draft class, then check in.",
   offseasonDraftSummary: "Sign or release your draft class, then check in.",
   trainingCamp: "Set your camp focuses, then check in.",
   offseasonDepthChart: "Set your depth chart, then check in.",
   midseasonDepthChart: "Set your depth chart, then check in.",
 };
-const TURN_STAGES = new Set(["freeAgency", "midseasonFreeAgency", "coachingDraft", "tradeDeadline", "fantasyDraft", "offseasonDraft"]);
+const TURN_STAGES = new Set(["offseasonContracts", "offseasonResign", "freeAgency", "midseasonFreeAgency", "coachingDraft", "coachingHiring", "tradeDeadline", "fantasyDraft", "offseasonDraft"]);
 
 /** The same facts, taken from a state already in hand. Keeps the rules honest. */
 export function factsFromState(
@@ -112,9 +119,15 @@ export function factsFromState(
     !fa.complete &&
     fa.order[fa.turnIndex] === teamCode
       ? ("freeAgency" as const)
+      : contractEventKindOf(state.stage) && contractOnTheClock(state) === teamCode
+      ? state.stage === "offseasonContracts"
+        ? ("contracts" as const)
+        : ("resign" as const)
       : state.stage === "coachingDraft" && cd && cd.pickOrder[cd.currentPickIndex] === teamCode
         ? ("coachingDraft" as const)
-        : state.stage === "tradeDeadline" &&
+        : state.stage === "coachingHiring" && coachingMarketOnTheClock(state) === teamCode
+          ? ("coachingHiring" as const)
+          : state.stage === "tradeDeadline" &&
             td &&
             !td.done &&
             (td.active
@@ -143,6 +156,7 @@ export function factsFromState(
     ).length,
     stage: state.stage,
     turn,
+    paused: !!state.pause,
   };
 }
 
@@ -172,6 +186,7 @@ export async function inboxFacts(
     roster_count: string;
     stage: string;
     turn: string | null;
+    paused: boolean;
   }>(
     `SELECT
        COALESCE(s.state->'draft'->'pickOrder'->>((s.state->'draft'->>'currentPickIndex')::int), '')
@@ -201,6 +216,7 @@ export async function inboxFacts(
        s.state->'teams'->$2->'cap'->>'total'                            AS cap_total,
        s.state->'teams'->$2->'cap'->>'dead'                             AS cap_dead,
        s.state->>'stage'                                                AS stage,
+       (s.state->'pause' IS NOT NULL AND s.state->'pause' <> 'null'::jsonb) AS paused,
        CASE
          WHEN s.state->>'stage' IN ('freeAgency', 'midseasonFreeAgency')
               AND s.state->'freeAgencyEvent' IS NOT NULL
@@ -208,11 +224,26 @@ export async function inboxFacts(
               AND NOT COALESCE((s.state->'freeAgencyEvent'->>'complete')::boolean, false)
               AND s.state->'freeAgencyEvent'->'order'->>((s.state->'freeAgencyEvent'->>'turnIndex')::int) = $2
            THEN 'freeAgency'
+         WHEN s.state->>'stage' IN ('offseasonContracts', 'offseasonResign')
+              AND s.state->'contractEvent' IS NOT NULL
+              AND s.state->'contractEvent' <> 'null'::jsonb
+              AND NOT COALESCE((s.state->'contractEvent'->>'complete')::boolean, false)
+              AND s.state->'contractEvent'->'order'->>((s.state->'contractEvent'->>'turnIndex')::int) = $2
+           THEN CASE WHEN s.state->>'stage' = 'offseasonContracts' THEN 'contracts' ELSE 'resign' END
          WHEN s.state->>'stage' = 'coachingDraft'
               AND s.state->'coachingDraft' IS NOT NULL
               AND s.state->'coachingDraft' <> 'null'::jsonb
               AND s.state->'coachingDraft'->'pickOrder'->>((s.state->'coachingDraft'->>'currentPickIndex')::int) = $2
            THEN 'coachingDraft'
+         WHEN s.state->>'stage' = 'coachingHiring'
+              AND s.state->'coachingMarket'->>'status' = 'open'
+              AND s.state->'coachingMarket'->'hiring' IS NOT NULL
+              AND NOT COALESCE((s.state->'coachingMarket'->'hiring'->>'complete')::boolean, false)
+              AND CASE WHEN (s.state->'coachingMarket'->'hiring'->>'round')::int % 2 = 1
+                       THEN s.state->'coachingMarket'->'hiring'->'order'->>((s.state->'coachingMarket'->'hiring'->>'turnIndex')::int)
+                       ELSE s.state->'coachingMarket'->'hiring'->'order'->>(jsonb_array_length(s.state->'coachingMarket'->'hiring'->'order') - 1 - (s.state->'coachingMarket'->'hiring'->>'turnIndex')::int)
+                  END = $2
+           THEN 'coachingHiring'
          WHEN s.state->>'stage' = 'tradeDeadline'
               AND s.state->'tradeDeadline' IS NOT NULL
               AND s.state->'tradeDeadline' <> 'null'::jsonb
@@ -251,11 +282,25 @@ export async function inboxFacts(
     rosterCount: Number(r.roster_count),
     stage: r.stage,
     turn: (r.turn as InboxFacts["turn"]) ?? null,
+    paused: !!r.paused,
   };
 }
 
-function itemsFor(facts: InboxFacts): InboxItem[] {
+export function itemsFor(facts: InboxFacts): InboxItem[] {
   const items: InboxItem[] = [];
+
+  // a paused league refuses every move (db.ts): a turn or a check-in listed here would only bounce
+  if (facts.paused) {
+    return [
+      {
+        kind: "ready",
+        title: "The league is paused.",
+        detail: "The commissioner paused it. Nothing moves and the clocks are stopped until he resumes.",
+        href: "/",
+        urgency: "whenever",
+      },
+    ];
+  }
 
   // on the clock — the only thing that genuinely stops the league
   if (facts.onTheClock) {
@@ -270,7 +315,7 @@ function itemsFor(facts: InboxFacts): InboxItem[] {
 
   // the other turn-based events: miss your turn and your staff takes it
   if (facts.turn) {
-    const where = { freeAgency: "free agency", coachingDraft: "the coaching draft", tradeDeadline: "the trade deadline" }[facts.turn];
+    const where = { freeAgency: "free agency", contracts: "the contract window", resign: "re-signing", coachingDraft: "the coaching draft", coachingHiring: "the coaching market", tradeDeadline: "the trade deadline" }[facts.turn];
     items.push({
       kind: "draft",
       title: `It's your turn in ${where}.`,
@@ -340,16 +385,15 @@ function itemsFor(facts: InboxFacts): InboxItem[] {
 
   // an illegal roster gets fixed for you at the gate, which is worse than
   // fixing it yourself — so say so while there's still time
-  // legality is the contracts; dead money shrinks room but can't make a roster illegal
-  const contracts = facts.capUsed - facts.capDead;
+  // the same sum the check-in gate uses (`capBooked`): contracts plus this year's dead money
   // the two free-agency summaries are where the roster has to be legal before
   // you can check in — "before the preseason" / "once the season starts" was
   // wrong there, and the item sat at the bottom as a whenever
   const reconciling = facts.stage === "freeAgencySummary" || facts.stage === "midseasonFreeAgencySummary";
-  if (facts.capTotal > 0 && contracts > facts.capTotal) {
+  if (facts.capTotal > 0 && facts.capUsed > facts.capTotal + 1e-6) {
     items.push({
       kind: "roster",
-      title: `You're $${(contracts - facts.capTotal).toFixed(1)}M over the cap.`,
+      title: `You're $${(facts.capUsed - facts.capTotal).toFixed(1)}M over the cap.`,
       detail: reconciling
         ? "Get under it — or let your staff do it — before you can check in."
         : "Release, restructure or trade before the preseason, or your staff will.",

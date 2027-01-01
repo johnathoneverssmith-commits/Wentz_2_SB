@@ -11,10 +11,11 @@ import { fetchBroadcast, onlineSession } from "@/state/online";
 import { useStore } from "@/state/store";
 import { viewerTeamCode } from "@/state/selectors";
 
-import { findGame, archivedSeasonOf, describeTrace } from "@/state/gameHistory";
+import { findGame, archivedSeasonOf, archivedGameView, describeTrace } from "@/state/gameHistory";
 import { Gamecast } from "./gamecast/Gamecast";
 import { PlayByPlayLog, ScoringSummary } from "./gamecast/PlayByPlayLog";
 import "./gamecast/gamecast-gameday.css";
+import "@/design/game-dark.css";
 
 /**
  * Watch a game that has already been played.
@@ -51,7 +52,7 @@ export function WatchGame() {
   const online = onlineSession() !== null;
 
   useEffect(() => {
-    if (!gameId || saved || !online || archivedSeason !== null) return;
+    if (!gameId || saved || !online) return;
     let live = true;
     setLoading(true);
     setError(null);
@@ -68,7 +69,7 @@ export function WatchGame() {
     return () => {
       live = false;
     };
-  }, [gameId, saved, online, archivedSeason]);
+  }, [gameId, saved, online]);
 
   const broadcast = saved ?? fetched;
 
@@ -95,7 +96,7 @@ export function WatchGame() {
 
   if (!game || !game.played) {
     return (
-      <GdPage code={viewerCode} className="wg">
+      <GdPage code={viewerCode} className="wg gd-dark">
         <GameDayMasthead code={viewerCode ?? ""} compact title="Play-by-Play" sub="Nothing to watch" />
         <section className="wg-panel">
           <div className="emptystate">
@@ -120,7 +121,7 @@ export function WatchGame() {
         : roundLabelFor(bracket, game.phase as PlayoffRound);
 
   return (
-    <GdPage code={game.homeTeam} className="wg">
+    <GdPage code={game.homeTeam} className="wg gd-dark">
       <GameDayMasthead
         code={game.homeTeam}
         compact
@@ -139,6 +140,16 @@ export function WatchGame() {
           </div>
         )}
         {archivedSeason !== null && <p className="wg-season">{archivedSeason} season</p>}
+        {archivedSeason !== null && (
+          <p className="notice" role="note" data-testid="replay-note">
+            {archivedGameView(game, { online }).note}
+          </p>
+        )}
+        {archivedSeason !== null && !broadcast && game.totals && (
+          <button type="button" className="btnlink" onClick={() => nav(`/box/${game.id}${back ? `?back=${encodeURIComponent(back)}` : ""}`)}>
+            Full box score
+          </button>
+        )}
         {broadcast && (
           <>
             <Gamecast game={{ ...game, broadcast }} />

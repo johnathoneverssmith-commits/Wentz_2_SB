@@ -11,19 +11,25 @@ import { StageLoading } from "@/components/StageLoading";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { careerArc } from "@/state/careerArc";
 import { useNavigate } from "react-router-dom";
+import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
+import { ListEmpty } from "@/components/ListEmpty";
+import { DisabledReason } from "@/components/DisabledReason";
 
 import { OvrPill, TeamBadge } from "@/components/bits";
 import { Card, CardHeader, Footer, Panel, Tabs, Ticker, useTabs } from "@/components/primitives";
 import { FitTag } from "@/components/FitTag";
 import { RosterNeeds } from "@/components/RosterNeeds";
+import { YourInjuries, injuriesLabel } from "@/components/YourInjuries";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { POSITIONS, type Player } from "@/domain";
 import {
-  chooseFaMove,
+  STAFF_MAX_OVER_M,
+  staffFaOptions,
   FREE_AGENCY_ROUNDS,
   leadingOffer,
   onTheClock,
   unsignedPool,
+  freeAgencyTurnToken,
 } from "@/state/freeAgencyEvent";
 import {
   expectedSalary,
@@ -66,12 +72,29 @@ export function FreeAgencyBoardTurns() {
   const acting = useRef(false);
   // ~400 players and only the first 80 on screen: a GM hunting a kicker
   // couldn't reach one
-  const [search, setSearch] = useState("");
-  const [displaySort,setDisplaySort] = useState<DecisionSort>("board");
+  // Remembered per league, team and market (this stage of this season), so a
+  // trip to a profile or another screen and back finds the list as it was left
+  // while the next market starts clean.
+  const memoryScope = listScope({ seed: s.seed, team: code, generation: `${s.season}:${s.stage}`, list: "fa-unsigned" });
+  const [view, remember] = useListMemory(
+    memoryScope,
+    { search: "", sort: "board", limit: 80, pos: "all", sortBy: "value" },
+    {
+      sort: (v) => ["board", "name", "rating", "age"].includes(v),
+      sortBy: (v) => v === "value" || v === "fit",
+      limit: (v) => v >= 80 && v <= 4000,
+    },
+  );
+  const { search } = view;
+  const displaySort = view.sort as DecisionSort;
+  const limit = view.limit;
+  const setSearch = (v: string) => remember({ search: v });
+  const setDisplaySort = (v: DecisionSort) => remember({ sort: v });
+  const setLimit = (fn: (n: number) => number) => remember({ limit: fn(view.limit) });
   const [compared,setCompared] = useState<string[]>([]);
-  const [inspecting,setInspecting] = useState<string|null>(null);
-  const [limit,setLimit] = useState(80);
-  const [posFilter, setPosFilter] = useState<string>("all");
+  const profile = useProfileRoute(profileLeague(s.seed));
+  const inspecting = profile.id;
+  const setInspecting = (id: string | null) => (id ? profile.open(id) : profile.close());
 
   // The fifth round resolving ends the market and moves the stage on from
   // inside `freeAgencyTurn` itself — there is no gate to press, so nothing
@@ -95,7 +118,8 @@ export function FreeAgencyBoardTurns() {
     [s.players, code],
   );
 
-  const [sortBy, setSortBy] = useState<"value" | "fit">("value");
+  const sortBy = view.sortBy as "value" | "fit";
+  const setSortBy = (v: "value" | "fit") => remember({ sortBy: v });
   const fit = useMemo(() => (code ? fitFor({ players: s.players }, code) : null), [s.players, code]);
 
   const pool = useMemo(
@@ -121,6 +145,16 @@ export function FreeAgencyBoardTurns() {
     [s.players, s.freeAgencyEvent, sortBy, fit], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  // a remembered position nobody left in the market plays is "all", not an empty board
+  const posFilter = view.pos === "all" || pool.some((p) => p.position === view.pos) ? view.pos : "all";
+  const setPosFilter = (v: string) => remember({ pos: v });
+  const clearFilters = () => remember({ search: "", pos: "all" });
+  useScrollMemory(memoryScope, !!e && !!code && pool.length > 0);
+  // a profile id that no longer names a player (another league's, a reload): drop it
+  useEffect(() => {
+    if (inspecting && !s.players[inspecting]) profile.close();
+  }, [inspecting, s.players]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => { if (!yourTurn || !pool.some(p=>p.id===offering?.id)) setOffering(null); }, [yourTurn,pool,offering?.id]);
   useEffect(() => setOffering(null), [e?.round,e?.turnIndex]);
   useEffect(()=>setCompared(ids=>pruneComparison(ids,pool)),[pool]);
@@ -136,12 +170,13 @@ export function FreeAgencyBoardTurns() {
   }
 
   const act = (move: { playerId?: string; salary?: number; years?: number; pass?: boolean }) => {
+    const turn = freeAgencyTurnToken(s);
     if (acting.current) return;
     acting.current = true;
     setBusy(true);
     setError(null);
     void actions
-      .freeAgencyTurn(move)
+      .freeAgencyTurn({ ...move, turn })
       .then((res) => {
         if (!res.ok) setError(res.reason ?? "That didn't go through.");
         else setOffering(null);
@@ -245,8 +280,7 @@ export function FreeAgencyBoardTurns() {
           <div style={{ marginTop: 8 }}>
             <button type="button" className="btnlink" disabled={busy} onClick={() => act({ pass: true })}>
               Pass this round
-            </button>
-            {" · "}
+            </button>{" "}
             {/* the staff plays the turn the way it would for a CPU team, led by your GM identity: shown first, done only on a yes */}
             <button
               type="button"
@@ -254,23 +288,36 @@ export function FreeAgencyBoardTurns() {
               disabled={busy}
               onClick={() => {
                 const st = useStore.getState();
-                const move = chooseFaMove(st, code);
-                if (move.kind === "pass") {
+                const options = staffFaOptions(st, code);
+                if (options.length === 0) {
                   void staff
-                    .ask({ title: "Your staff would pass this round.", lines: ["Nobody on the board is worth a bid."], yes: "Pass" })
+                    .ask({
+                      title: "Your staff would pass this round.",
+                      lines: [`Nobody worth a bid fits within $${STAFF_MAX_OVER_M}M of your cap limit.`],
+                      yes: "Pass",
+                    })
                     .then((ok) => ok && act({ pass: true }));
                   return;
                 }
-                const p = st.players[move.playerId];
-                const what = p ? `${p.name} (${posLabel(p.position)} ${p.overall}, age ${p.age})` : "a free agent";
                 void staff
-                  .ask({
-                    title: "Your staff would make this offer:",
-                    lines: [`${what}: ${millions(move.salary)} a year for ${move.years} year${move.years === 1 ? "" : "s"}`],
+                  .choose({
+                    title: "Your staff's options (pick one):",
+                    lines: [],
+                    options: options.map((o) => {
+                      const p = st.players[o.playerId]!;
+                      return {
+                        label: `${p.name} (${posLabel(p.position)} ${p.overall}): ${millions(o.salary)} × ${o.years}`,
+                        detail: o.cap.startsWith("Leaves") ? `${o.why} ${o.cap}` : o.why,
+                        warning: o.cap.startsWith("Exceeds") ? o.cap : undefined,
+                      };
+                    }),
                     note: "Offers are binding and stay live until the player signs.",
-                    yes: "Make the offer",
+                    no: "None of these",
                   })
-                  .then((ok) => ok && act({ playerId: move.playerId, salary: move.salary, years: move.years }));
+                  .then((i) => {
+                    const o = i === null ? undefined : options[i];
+                    if (o) act({ playerId: o.playerId, salary: o.salary, years: o.years });
+                  });
               }}
             >
               Let my staff take this turn
@@ -296,6 +343,7 @@ export function FreeAgencyBoardTurns() {
         tabs={[
           { id: "unsigned", label: `Unsigned (${pool.length})` },
           { id: "needs", label: "Roster Needs" },
+          { id: "injuries", label: injuriesLabel(s, code) },
           { id: "signed", label: `Signed (${e.signed.length})` },
         ]}
         active={active}
@@ -324,8 +372,24 @@ export function FreeAgencyBoardTurns() {
             {shown.length > limit ? `Showing ${limit} of ${shown.length}` : `${shown.length} shown`}
           </span>
         </div>
+        <DisabledReason>
+          {busy
+            ? "Sending your last move. Offers reopen when it lands."
+            : !yourTurn
+              ? `Offers are locked until your turn: ${clock ? `${TEAMS_BY_CODE[clock]?.abbr ?? clock} is on the clock` : "the next turn has not opened"}. You can still search, sort and compare players.`
+              : null}
+        </DisabledReason>
         {shown.length === 0 ? (
-          <div className="emptystate">{pool.length === 0 ? "Everybody has signed." : "Nobody left at that position."}</div>
+          pool.length === 0 ? (
+            <ListEmpty kind="none">Everybody has signed. There is nobody left in this market.</ListEmpty>
+          ) : (
+            <ListEmpty kind="filtered" onClear={clearFilters}>
+              {posFilter !== "all" && search.trim() === ""
+                ? `Nobody is left at ${posLabel(posFilter)}.`
+                : `No unsigned player matches${search.trim() ? ` “${search.trim()}”` : ""}${posFilter !== "all" ? ` at ${posLabel(posFilter)}` : ""}.`}
+              {" "}{pool.length} {pool.length === 1 ? "player is" : "players are"} hidden by your filters.
+            </ListEmpty>
+          )
         ) : (
           shown.slice(0, limit).map((p) => {
             const lead = leadingOffer(s, p.id);
@@ -377,6 +441,10 @@ export function FreeAgencyBoardTurns() {
 
       <Panel id="needs" open={active === "needs"}>
         <RosterNeeds roster={myRoster} />
+      </Panel>
+
+      <Panel id="injuries" open={active === "injuries"}>
+        {code ? <YourInjuries team={code} /> : <div className="emptystate">Pick a team first.</div>}
       </Panel>
 
       <Panel id="signed" open={active === "signed"}>

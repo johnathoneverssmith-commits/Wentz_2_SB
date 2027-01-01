@@ -25,6 +25,7 @@ function progressRank(o: SeasonOutcome): number {
 }
 
 function roundsSurvived(o: SeasonOutcome): number {
+  if (o.playoffWins != null) return o.playoffWins; // a single bracket has fewer rounds than the NFL's
   if (o.wonSuperBowl) return 4; // WC, DIV, CONF, SB all survived
   if (!o.madePlayoffs) return 0;
   // furthestRound is the round they were eliminated in; a #1-seed bye already

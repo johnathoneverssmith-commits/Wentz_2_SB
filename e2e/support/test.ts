@@ -11,6 +11,8 @@ import { guardContext, unexpected, type Blocked } from "./guard.ts";
 import { readFixture, type FixtureDoc } from "./fixtures-build.ts";
 
 export const SAVE_KEY = "nfl-sim-ui.league";
+/** the app's own key for choosing its engine ("0" the local adapter, "1" the browser engine) */
+export const BROWSER_ENGINE_KEY = "nfl-sim.browser-engine";
 
 const blockedByContext = new WeakMap<BrowserContext, Blocked[]>();
 
@@ -27,6 +29,38 @@ interface Fixtures {
   consoleErrors: string[];
   /** Fails the test if the page tried to reach anything that is not on the list of known attempts. */
   noSurprises: void;
+}
+
+/**
+ * Make sure the seeded league is really in localStorage before the app first loads.
+ *
+ * Playwright seeds `storageState` from a page it then closes, and Chromium can lose a value this large (megabytes) when
+ * that page goes away: the small key arrives and the league does not (1 to 15 in 100 contexts here, more under load).
+ * The app then starts a new league and the test fails with "no saved league", or worse, runs on the wrong one.
+ * So look from a blank page on the same origin, write it again if it is missing, and only accept what a second page sees.
+ */
+async function confirmSeed(context: BrowserContext, origin: string, save: string): Promise<void> {
+  const url = `${origin}/__e2e-seed`;
+  await context.route(url, (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  try {
+    const writer = await context.newPage();
+    await writer.goto(url);
+    const held = await writer.evaluate((k) => localStorage.getItem(k)?.length ?? -1, SAVE_KEY);
+    if (held !== save.length) await writer.evaluate(([k, v]) => localStorage.setItem(k, v), [SAVE_KEY, save] as [string, string]);
+    // the writer stays open until another page can see the value: closing it early is what loses it
+    await expect(async () => {
+      const reader = await context.newPage();
+      try {
+        await reader.goto(url);
+        expect(await reader.evaluate((k) => localStorage.getItem(k)?.length ?? -1, SAVE_KEY), "the seeded league reached the browser's storage").toBe(save.length);
+      } finally {
+        await reader.close();
+      }
+    }).toPass({ timeout: 15_000 });
+    await writer.close();
+  } finally {
+    await context.unroute(url);
+  }
 }
 
 export const test = base.extend<Options & Fixtures>({
@@ -58,9 +92,21 @@ export const test = base.extend<Options & Fixtures>({
       // the app's own "motion off" setting (it follows the OS preference): no animation timing to wait on
       reducedMotion: "reduce",
       viewport: { width: 1280, height: 900 },
-      storageState: fixture ? { cookies: [], origins: [{ origin, localStorage: [{ name: SAVE_KEY, value: fixture.save }] }] } : { cookies: [], origins: [] },
+      // The app now plays on the browser engine unless told otherwise; these specs were written against the Mock and the
+      // fixture leagues, and the UI build they run on has no engine files. They opt out here, and the specs that are about
+      // the browser engine (browser-engine-*.spec.ts) opt back in.
+      storageState: {
+        cookies: [],
+        origins: [
+          {
+            origin,
+            localStorage: [{ name: BROWSER_ENGINE_KEY, value: "0" }, ...(fixture ? [{ name: SAVE_KEY, value: fixture.save }] : [])],
+          },
+        ],
+      },
     });
     blockedByContext.set(context, await guardContext(context, origin));
+    if (fixture) await confirmSeed(context, origin, fixture.save);
     await use(context);
     await context.close();
   },

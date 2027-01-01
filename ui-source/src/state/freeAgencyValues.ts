@@ -4,6 +4,8 @@ import { staffAt } from "./coachEffects";
 import { coachRoleForPosition } from "@/domain";
 import { MAX_CONTRACT_M, POSITION_VALUE } from "@/sim/MockSimulationService";
 import { marketScale } from "./capEconomy.ts";
+import { eventAppealFor } from "./randomEvents.ts";
+import { marketOfStage } from "./faValue.ts";
 
 /**
  * What a free agent is actually weighing.
@@ -273,7 +275,8 @@ export function scoreOffer(s: LeagueState, p: Player, offer: Offer, index?: Rost
   const fit = fitFor(s, p, offer.teamCode, index);
   // Free Agency + Contracts optimization pass (free_agency.offer_score):
   // money weighs more relative to fit than before.
-  return money * 0.75 + fit * 0.25;
+  // a random event's flat team appeal (state/randomEvents.ts), for the market that is open
+  return money * 0.75 + fit * 0.25 + eventAppealFor(s, offer.teamCode, marketOfStage(s.stage));
 }
 
 /** Whether an offer is even eligible — below what he expects, nothing else matters. */

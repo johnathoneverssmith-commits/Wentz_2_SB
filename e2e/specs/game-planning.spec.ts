@@ -27,6 +27,9 @@ for (const width of [1440, 390])
             const panel = page.getByRole('region', { name: 'Command center game plan' });
             await expect(panel).toBeVisible();
             await expect(panel.getByText('50%', { exact: true }).first()).toBeVisible();
+            // the banner and the matchup bar quote the lab's own measurement
+            await expect(page.locator('main')).toContainText('50% to win, on the standard plan');
+            await expect(page.getByRole('img', { name: /^\w+ 50%, \w+ 50%$/ })).toBeAttached();
             await panel.getByRole('slider', { name: 'Offensive pass bias' }).fill('12');
             await panel.getByRole('slider', { name: 'Offensive pass bias' }).focus();
             await page.keyboard.press('ArrowLeft');
@@ -184,5 +187,32 @@ test.describe('command-center online evidence', () => {
         await expect(panel).toContainText('Online blocks already simulated cannot be changed.');
         await expect(panel.getByText(/The league changed/)).toBeVisible();
         await expect(panel.getByTestId('draft-win-probability')).toHaveCount(0);
+    });
+});
+test.describe('the full playbook keeps unsaved edits while the online league refreshes', () => {
+    test.use({ fixtureName: 'preseason' });
+    test('a refused save and a new league snapshot leave the dials where the GM put them', async ({ page, origin }) => {
+        await page.goto('/');
+        const state = await saved(page);
+        const gm = state.gms.find((g: any) => g.id === state.viewerGmId);
+        // a GM who already has a plan: each snapshot then carries a new object with the same dials in it
+        state.gamePlans = { ...state.gamePlans, [gm.teamCode]: { qbRun: 37 } };
+        const transport = await controlledLeague(page, origin, state, { teamCode: gm.teamCode, gmId: gm.id }, async () => ({ status: 403, body: { error: 'The league is busy.' } }));
+        await page.goto('/#/game-plan');
+        await page.reload();
+        const dial = page.getByRole('slider', { name: 'Pass rate', exact: true });
+        await expect(page.getByRole('slider', { name: 'Quarterback runs', exact: true })).toHaveValue('37');
+        await dial.fill('9');
+        await page.getByRole('slider', { name: 'Blitz rate', exact: true }).fill('40');
+        const loads = transport.loads;
+        await page.getByRole('button', { name: 'Save plan', exact: true }).click();
+        await expect(page.getByText('The league is busy.')).toBeVisible();
+        // the refusal pulls the league again: every object in the store is new, the saved plan is not
+        await expect.poll(() => transport.loads).toBeGreaterThan(loads);
+        await expect(dial).toHaveValue('9');
+        await expect(page.getByRole('slider', { name: 'Blitz rate', exact: true })).toHaveValue('40');
+        await expect(page.getByRole('button', { name: 'Save plan', exact: true })).toBeEnabled();
+        expect(transport.requests).toHaveLength(1);
+        expect(transport.requests[0]!.payload.plan).toMatchObject({ passRate: 9, blitz: 40, qbRun: 37 });
     });
 });

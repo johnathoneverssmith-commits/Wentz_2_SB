@@ -478,6 +478,9 @@
   }
 }
 @media (max-width: 480px) {
+  .wg .gc-scrub {
+    flex-basis: 100%;
+  }
   .wg .gc-code {
     font-size: 24px;
   }

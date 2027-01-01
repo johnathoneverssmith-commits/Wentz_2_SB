@@ -8,3 +8,4 @@ export * from "./bracket.ts";
 export * from "./league.ts";
 export * from "./history.ts";
 export * from "./hoodedFigure.ts";
+export * from "./randomEvents.ts";

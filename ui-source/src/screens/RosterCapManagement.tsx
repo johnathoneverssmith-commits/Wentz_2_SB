@@ -2,13 +2,15 @@ import { viewerWeek } from "@/state/reveal";
 import { getMotionLevel } from "@/motion/level";
 import { StaggerList } from "@/motion/Stagger";
 import { onlineSession } from "@/state/online";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
 import { careerArc } from "@/state/careerArc";
 import { displaySeason, STAGE_LABEL } from "@/state/stageMachine";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { PlayerStatsModal } from "@/components/PlayerStatsModal";
 import { ContractFacts, RosterFinance, StaffCost } from "@/components/roster/RosterFinance";
+import { lockedUntil } from "@/components/rosterLock";
 import { CapField } from "@/components/roster/CapField";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
@@ -41,14 +43,9 @@ import {
 import { depthAt } from "@/state/seed";
 import { depthInversionAt } from "@/state/depthInversion";
 import { onInjuredReserve } from "@/state/injuries";
-import {
-  checkPromote,
-  checkToPracticeSquad,
-  PRACTICE_SQUAD_SIZE,
-  practiceSquad,
-  practiceSquadEligible,
-} from "@/state/practiceSquad";
+import { schemeFitOn } from "@/state/schemeTags";
 import { marketScale, minSalaryM } from "@/state/capEconomy";
+import { checkOutOfWindowMove } from "@/state/contractEvents";
 import { capUsed as contractsUsed, checkRelease, positionalMinimums, releasePenalty } from "@/state/reconciliation";
 import { leagueStarterOverall } from "@/state/leagueStarters";
 import { unitReport, type UnitRow } from "@/state/unitReport";
@@ -90,6 +87,7 @@ const ovrTier = (overall: number): string => (overall >= 85 ? "elite" : overall 
 
 export function RosterCapManagement() {
   const nav = useNavigate();
+  const loc = useLocation();
   const s = useStore();
   const actions = useLeagueActions();
   const [params, setParams] = useSearchParams();
@@ -102,8 +100,32 @@ export function RosterCapManagement() {
   };
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const dossierRef = useRef<HTMLElement>(null);
-  const [inspecting, setInspecting] = useState<string | null>(null);
-  const [group, setGroup] = useState<PositionGroup>("QB");
+  const profile = useProfileRoute(profileLeague(s.seed));
+  const inspecting = profile.id;
+  const setInspecting = (id: string | null) => (id ? profile.open(id) : profile.close());
+  const code = viewerTeamCode(s);
+  // which position group is open (and the scroll) is remembered per league and team
+  const memoryScope = listScope({ seed: s.seed, team: code, generation: s.season, list: "roster" });
+  const [rosterView, rememberRoster] = useListMemory(memoryScope, { group: "QB" }, {
+    group: (v) => (POSITION_GROUPS as readonly string[]).includes(v),
+  });
+  const group = rosterView.group as PositionGroup;
+  const setGroup = (g: PositionGroup) => rememberRoster({ group: g });
+  useScrollMemory(memoryScope, !!code);
+  useEffect(() => {
+    if (inspecting && !s.players[inspecting]) profile.close();
+  }, [inspecting, s.players]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the player whose card a phone was scrolled down to (see `choosePlayer`), kept in the history entry
+  const cardOpen = (loc.state as { rosterCard?: string } | null)?.rosterCard ?? null;
+  const lastCard = useRef(cardOpen);
+  useEffect(() => {
+    const was = lastCard.current;
+    lastCard.current = cardOpen;
+    // back from the card: focus returns to his row, where the GM left the list
+    if (was && !cardOpen) {
+      document.querySelector<HTMLElement>(`button[data-player-id="${CSS.escape(was)}"]`)?.focus({ preventScroll: true });
+    }
+  }, [cardOpen]);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [restructuring, setRestructuring] = useState<string | null>(null);
   const [extending, setExtending] = useState<Player | null>(null);
@@ -112,7 +134,6 @@ export function RosterCapManagement() {
   // the guard itself: state lags a render, so two quick clicks both passed it
   const nudgingRef = useRef(false);
   const [reordering, setReordering] = useState(false);
-  const code = viewerTeamCode(s);
   // the server locks the chart while a block of weeks is being revealed
   // (`refuseDuringBlock`); every move button used to find that out by being
   // refused one click at a time
@@ -236,7 +257,11 @@ export function RosterCapManagement() {
   const choosePlayer = (p: Player): void => {
     setSelectedId(p.id);
     setConfirming(null);
-    if (window.matchMedia("(max-width: 1050px)").matches) requestAnimationFrame(() => {
+    if (!window.matchMedia("(max-width: 1050px)").matches) return;
+    // stacked, the card is a long way below the list, so opening it is a step Back can undo (the browser puts the
+    // scroll back itself); picking another player from here swaps the step rather than adding one
+    nav(loc, { replace: cardOpen !== null, state: { ...(loc.state as object | null), rosterCard: p.id } });
+    requestAnimationFrame(() => {
       dossierRef.current?.focus({ preventScroll: true });
       dossierRef.current?.scrollIntoView({ behavior: getMotionLevel() === "off" ? "auto" : "smooth", block: "start" });
     });
@@ -263,9 +288,45 @@ export function RosterCapManagement() {
     </div>
   );
 
+  // Every grey button's reason, from the same checks that grey it (and the
+  // server's own lock), worded with what to do next. One line per button that
+  // is off, so a phone — which has no hover title — can read why.
+  const greyReasons = (p: Player): string[] => {
+    const out: string[] = [];
+    const lock = `the depth chart is locked until ${lockedUntil(s)}`;
+    const extend = checkOutOfWindowMove(s, code, p, "extend");
+    if (!extend.ok) out.push(`Extend: ${extend.reason}`);
+    const window_ = checkOutOfWindowMove(s, code, p, "restructure");
+    const r = window_.ok ? previewRestructure(p, s.season, minSalaryM(s)) : window_;
+    if (!r.ok) out.push(`Restructure: ${r.reason}`);
+    if (p.contract?.years_remaining === 1) {
+      const tag = previewFranchiseTag(s, p);
+      if (!tag.ok) out.push(`Franchise tag: ${tag.reason}`);
+    }
+    if (fifthYearEligible(p)) {
+      const opt = previewFifthYearOption(s, p);
+      if (!opt.ok) out.push(`5th-year option: ${opt.reason}`);
+    }
+    if (depthLocked) out.push(`Release and lineup moves: ${lock}.`);
+    else {
+      const outside = checkOutOfWindowMove(s, code, p, "release");
+      const rel = outside.ok ? checkRelease(s, code, p.id) : outside;
+      if (!rel.ok) out.push(`Release: ${rel.reason}`);
+    }
+    return out;
+  };
+
   const playerActions = (p: Player) => (
     <div className="gd-actions">
-      <button type="button" className="gd-btn gd-go" onClick={() => setExtending(p)}>Extend contract</button>
+      <button
+        type="button"
+        className="gd-btn gd-go"
+        onClick={() => setExtending(p)}
+        disabled={!checkOutOfWindowMove(s, code, p, "extend").ok}
+        title={checkOutOfWindowMove(s, code, p, "extend").reason}
+      >
+        Extend contract
+      </button>
       <p className="gd-actions-label">Lineup</p>
       <div className="gd-two">
         <button
@@ -311,8 +372,8 @@ export function RosterCapManagement() {
               });
             });
           }}
-          disabled={restructuring === p.id || !previewRestructure(p, s.season, minSalaryM(s)).ok}
-          title={previewRestructure(p, s.season, minSalaryM(s)).reason ?? "Convert salary to bonus: cheaper now, dearer later"}
+          disabled={restructuring === p.id || !checkOutOfWindowMove(s, code, p, "restructure").ok || !previewRestructure(p, s.season, minSalaryM(s)).ok}
+          title={checkOutOfWindowMove(s, code, p, "restructure").reason ?? previewRestructure(p, s.season, minSalaryM(s)).reason ?? "Convert salary to bonus: cheaper now, dearer later"}
         >
           Restructure
         </button>
@@ -339,24 +400,6 @@ export function RosterCapManagement() {
             }
           >
             Franchise tag ({millions(previewFranchiseTag(s, p).price ?? 0)})
-          </button>
-        )}
-        {practiceSquadEligible(p, marketScale(s)) && (
-          <button
-            type="button"
-            className="gd-btn"
-            onClick={() => {
-              void actions.tender(p.id, "practiceSquad").then((r) => {
-                if (!r.ok) setMoveNote({ id: p.id, ok: false, text: r.reason ?? "Couldn't move him." });
-              });
-            }}
-            disabled={depthLocked || !checkToPracticeSquad(s, p).ok}
-            title={
-              checkToPracticeSquad(s, p).reason ??
-              "Keep him and develop him without a roster spot: off the 53, out of games, on a $0.2M deal"
-            }
-          >
-            To practice squad
           </button>
         )}
         {fifthYearEligible(p) && (
@@ -403,8 +446,8 @@ export function RosterCapManagement() {
           className="gd-btn gd-cut btn-danger"
           onClick={() => setConfirming(p.id)}
           // the server won't release anyone mid-block either (`refuseDuringBlock`)
-          disabled={depthLocked || !checkRelease(s, code, p.id).ok}
-          title={depthLocked ? "Releases open again at the next break." : checkRelease(s, code, p.id).reason}
+          disabled={depthLocked || !checkRelease(s, code, p.id).ok || !checkOutOfWindowMove(s, code, p, "release").ok}
+          title={depthLocked ? `Releases are locked until ${lockedUntil(s)}.` : (checkOutOfWindowMove(s, code, p, "release").reason ?? checkRelease(s, code, p.id).reason)}
         >
           Release
         </button>
@@ -416,12 +459,7 @@ export function RosterCapManagement() {
             ? `Releasing ${p.name} takes his ${millions(p.contract?.cap_hit_by_year[0] ?? 0)} off the books and leaves ${millions(releasePenalty(p))} of dead money this year. He goes to the free agent market. This can't be undone.`
             : // why a button is grey, where a phone can read it — the
               // reasons lived only in hover titles
-              ([
-                previewRestructure(p, s.season, minSalaryM(s)).ok ? null : `Restructure: ${previewRestructure(p, s.season, minSalaryM(s)).reason}`,
-                depthLocked || checkRelease(s, code, p.id).ok ? null : `Release: ${checkRelease(s, code, p.id).reason}`,
-              ]
-                .filter(Boolean)
-                .join(" ") ||
+              (greyReasons(p).join(" ") ||
               "A restructure moves money into later years; it doesn't make it go away. Releasing a player costs dead money this year: part of what's left on his deal.")}
       </p>
     </div>
@@ -432,6 +470,11 @@ export function RosterCapManagement() {
     const starting = slot > 0 && slot <= (starters[p.position] ?? 0);
     return (
       <aside ref={dossierRef} tabIndex={-1} data-player-id={p.id} data-compact={compact} className="player-dossier gd-card" aria-label="Selected player">
+        {cardOpen === p.id && (
+          <button type="button" className="gd-btn gd-small gd-card-back" onClick={() => nav(-1)}>
+            Back to the list
+          </button>
+        )}
         <div className="gd-card-head">
           <div>
             <h3>{p.name}</h3>
@@ -466,7 +509,7 @@ export function RosterCapManagement() {
                 window changes every fit on the roster, and the
                 engine's pool carries no `scheme_fit` at all, so the
                 stored field read "—%" for every real player. */}
-            <div><dt>Scheme fit</dt><dd>{sim.computeSchemeFit(p, oc, dc)}%</dd></div>
+            {schemeFitOn(s.config) && <div><dt>Scheme fit</dt><dd>{sim.computeSchemeFit(p, oc, dc)}%</dd></div>}
           </dl>
           <div className="roster-player-rating"><span>Overall {p.overall}</span><MotionMeter value={p.overall} label={`${p.name} overall`} tone="purple" /></div>
         </details>
@@ -493,7 +536,7 @@ export function RosterCapManagement() {
       {p.holdout === p.nfl_team && (
         <span
           className="gd-marker notice"
-          title="Holding out for a new contract: he sits until he's extended or traded, or reports at the trade deadline"
+          title="Holding out for a new contract: he sits until he's paid in the off-season, traded, or reports at the trade deadline"
         >
           Holdout
         </span>
@@ -621,8 +664,9 @@ export function RosterCapManagement() {
         </div>
         {depthLocked && (
           <div className="notice gd-notice" role="status">
-            The depth chart and releases are locked while this stretch of games plays out — they
-            were played with today&rsquo;s roster. Both open again at the next break.
+            <strong>Lineup moves and releases are locked until {lockedUntil(s)}.</strong> The league has
+            already played this stretch of games with the roster you have now; you are only watching
+            the results. Contract moves are made in the off-season contract window.
           </div>
         )}
         {inversions.map((inv) => (
@@ -678,48 +722,6 @@ export function RosterCapManagement() {
             );
           })}
         </StaggerList>
-        {(() => {
-          const squad = practiceSquad(s, code);
-          return (
-            <div className="gd-ps">
-              <h3>Practice squad: {squad.length} of {PRACTICE_SQUAD_SIZE}</h3>
-              {squad.length === 0 ? (
-                <p>
-                  Nobody here yet. A player with two seasons or fewer on a minimum-level deal can be moved
-                  here from his row above: he stays yours and keeps developing, without a roster spot, and
-                  doesn&rsquo;t play.
-                </p>
-              ) : (
-                <ul>
-                  {squad.map((p) => (
-                    <li key={p.id}>
-                      <span className="gd-ps-name">
-                        <b>{p.name}</b> {posLabel(p.position)}, age {p.age}
-                      </span>
-                      <span className={`gd-ps-ovr ${ovrTier(p.overall)}`} aria-label={`Overall ${p.overall}`}>{p.overall}</span>
-                      <button
-                        type="button"
-                        className="gd-btn gd-small"
-                        onClick={() => {
-                          void actions.tender(p.id, "promote").then((r) => {
-                            if (!r.ok) setMoveNote({ id: p.id, ok: false, text: r.reason ?? "Couldn't promote him." });
-                          });
-                        }}
-                        disabled={depthLocked || !checkPromote(s, p).ok}
-                        title={checkPromote(s, p).reason ?? "Promote to the 53 on a one-year minimum deal"}
-                      >
-                        Promote
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {moveNote && squad.some((p) => p.id === moveNote.id) && (
-                <p className="form-error">{moveNote.text}</p>
-              )}
-            </div>
-          );
-        })()}
         </section>
         {selected && playerDossier(selected)}
         </div>

@@ -1,8 +1,9 @@
 import type { BracketState } from "./bracket.ts";
 import type { Coach } from "./coach.ts";
 import type { DraftProspect, DraftState, DraftPickAsset } from "./draft.ts";
-import type { ArchivedGame, GameResult, ScheduledGame } from "./game.ts";
+import type { ArchivedGame, GameResult, ReplayBook, ScheduledGame } from "./game.ts";
 import type { HoodedFigureLeagueState } from "./hoodedFigure.ts";
+import type { EventFrequency, RandomEventsState } from "./randomEvents.ts";
 import type { Player } from "./player.ts";
 import type { PlayerStatLine, Position } from "./player.ts";
 import type { TeamState } from "./team.ts";
@@ -45,6 +46,8 @@ export type Stage =
   | "offseasonDraft"
   | "offseasonDraftSummary" // Change 13: how round one went, before signings
   | "offseasonSignings"
+  | "offseasonContracts" // turn-based restructures, extensions and releases (`state/contractEvents.ts`)
+  | "offseasonResign" // turn-based re-signing of expired players
   | "offseasonFreeAgency" // 5-day, starts on Day 1
   | "offseasonDepthChart"; // re-order depth chart, then next preseason
 
@@ -86,6 +89,9 @@ export interface LeagueConfig {
    * all of them.
    */
   faHumanRounds?: number | null;
+  /** contract-window and re-signing rounds a GM takes by hand before their staff does; `null` or absent: all */
+  contractHumanRounds?: number | null;
+  resignHumanRounds?: number | null;
   gameDayDeadlineHours: DeadlineChoice;
   offseasonStageDeadlineHours: DeadlineChoice;
   /** how well the AI GMs optimise their roster / game decisions. */
@@ -104,6 +110,11 @@ export interface LeagueConfig {
    */
   talentImpact?: "realistic" | "amplified" | "extreme";
   /**
+   * How many random events teams get at each checkpoint
+   * (`state/randomEvents.ts`). Absent plays as `off`.
+   */
+  eventFrequency?: EventFrequency;
+  /**
    * Scheme fit (`state/schemeTags.ts`, engine `Staff.schemeFit`). Absent or
    * "legacy": a player with no `scheme_tags` counts as fitting nothing, so a
    * specialised coordinator is charged for it (the pre-fix behaviour, kept so
@@ -113,11 +124,20 @@ export interface LeagueConfig {
    */
   schemeFit?: "legacy" | "derived";
   /**
-   * Where the opening players come from. Absent or "fictional": Seeded League
-   * DNA (`sim/leagueDna`), original players unique to the league's seed.
-   * "legacy": the shipped real-player pool, kept for tests and tools that
-   * need it. A league's choice is fixed at creation; loading a save never
-   * changes its players.
+   * Whether scheme fit counts: in the engine's games, in what CPU teams value and on screen. Absent or false: off (the
+   * default); coaching itself is unaffected. When on, `schemeFit` above says how it is read.
+   */
+  useSchemeFit?: boolean;
+  /**
+   * Where the opening players come from. Absent or "legacy": the shipped real
+   * NFL player pool (authored ratings, real teams) topped up with generated
+   * depth where a real roster is short; "legacy" is the stored name for it.
+   * "fictional": Seeded League DNA (`sim/leagueDna`), original players unique
+   * to the league's seed. New leagues default to "legacy". Leagues saved
+   * before the field was set have no value: read those through
+   * `playerPoolOf` (`state/universe.ts`), which falls back to whether the
+   * league carries a DNA record. A league's choice is fixed at creation;
+   * loading a save never changes its players.
    */
   playerPool?: "fictional" | "legacy";
   /**
@@ -278,6 +298,12 @@ export interface SeasonOutcome {
   eliminationMargin: number | null;
   pointDifferential: number;
   rivalsEliminated: string[];
+  /**
+   * Playoff games won, title included. Only a single bracket's season has it:
+   * its rounds are fewer than the NFL's, so `furthestRound` alone would credit
+   * a two-team final with three rounds nobody played.
+   */
+  playoffWins?: number;
 }
 
 /** A just-simulated week/round, held so the Game Day screen can show it. */
@@ -291,6 +317,7 @@ export interface PendingGameDay {
 
 import type { CoachingDraftState } from "@/state/coachingDraft";
 import type { FreeAgencyEventState } from "@/state/freeAgencyEvent";
+import type { ContractEventState } from "@/state/contractEvents";
 import type { TrainingCampState } from "@/state/trainingCamp";
 import type { TradeDeadlineState } from "@/state/tradeDeadline";
 import type { RevealState } from "@/state/reveal";
@@ -332,6 +359,13 @@ export interface LeagueState {
   recentReleases?: { season: number; byTeam: Record<string, string[]>; at?: Record<string, number> | undefined } | undefined;
   /** Which simulator this dynasty is played on, fixed when it is created; see `sim/engineMode.ts`. Absent on older saves (inferred). */
   simEngine?: "engine" | "mock" | undefined;
+  /**
+   * The browser engine's version this dynasty has been played on (the manifest's `engineVersion`). Recorded when a
+   * dynasty is created on the browser engine, and replaced only when the player confirms an upgrade. Absent on a
+   * Mock dynasty, on one built against the local adapter (which cannot name its engine), and on saves from before it
+   * existed; the first move such an engine dynasty makes on the browser engine records it.
+   */
+  simEngineVersion?: string | undefined;
   pause?: { at: string; by: string; remainingMs: number | null } | null | undefined;
   /**
    * The seed the league was created with, kept so that what's generated
@@ -382,10 +416,19 @@ export interface LeagueState {
   coachingDraft: CoachingDraftState | null;
   /** The five-round turn-based free-agency market. */
   freeAgencyEvent: FreeAgencyEventState | null;
+  /** The off-season contract window or re-signing window; absent in older saves. */
+  contractEvent?: ContractEventState | null;
   /** Per-team camp plans and their saved results. */
   trainingCamp: TrainingCampState | null;
   /** The three-round turn-based deadline. Null until the stage opens. */
   tradeDeadline: TradeDeadlineState | null;
+  /**
+   * Online only: the regular season played as several blocks (`state/seasonSegments.ts`). `ends` are each block's
+   * last week; `index` is the block now being watched. Absent in single-player and in a league saved before it
+   * existed, which keep the two blocks either side of the trade deadline. Set when the regular season opens,
+   * cleared at the rollover.
+   */
+  seasonSegments?: { ends: number[]; index: number } | null;
   /** How far each GM has watched. Precomputed blocks are revealed, not played. */
   reveal: RevealState | null;
   /** rookie prospect id → whether the viewer's team signed or released them. */
@@ -437,6 +480,8 @@ export interface LeagueState {
    * (`rewindSeasonStats`).
    */
   statLedger?: Record<number, Record<string, PlayerStatLine>>;
+  /** Server-only: the inputs this season's games were simulated from, for exact replay (`online/src/replayBook.ts`). Never sent to a client. */
+  replayBook?: ReplayBook | undefined;
   /** Server-only: the injury report at the start of the current block (`rewindInjuries`). */
   injuryLedger?: import("@/state/injuries").InjuryLedger;
   /** Accumulated offset of each position from its baseline (`agingBalance`). */
@@ -465,7 +510,7 @@ export interface LeagueState {
    */
   draftTargets?: Record<string, string[]>;
   /** Rookie-draft scouting reports bought this year, by team (`state/scouting.ts`). Absent = nobody has scouted. */
-  scouting?: { year: number; reports: Record<string, Record<string, { estimate: number; lo: number; hi: number }>> } | undefined;
+  scouting?: { year: number; reports: Record<string, Record<string, { estimate: number; lo: number; hi: number; confidence?: number }>> } | undefined;
   /** This league's scoring correction for the engine (`scoringCommittee`). */
   offenseAdjust?: number;
   /** The last season whose accrued years were credited (`accrueCareers`). */
@@ -486,6 +531,14 @@ export interface LeagueState {
   awards?: import("@/state/seasonAwards").SeasonAward[];
   /** CPU coaching changes, the last three offseasons (`coachingCarousel.ts`). */
   coachingChanges?: import("@/state/coachingCarousel").CoachingChange[];
+  /** Random events: rolls, expiring modifiers and reputation (`state/randomEvents.ts`). */
+  randomEvents?: RandomEventsState;
+  /** This offseason's coaching market (`state/coachingMarket.ts`). Absent in an older save = no market this year. */
+  coachingMarket?: import("@/state/coachingMarket").CoachingMarketState | null;
+  /** player ids already turned into a coach (`cp_<id>`); outlives the coach record, so pruning cannot let one come back */
+  coachSourcePlayerIds?: string[];
+  /** Career evidence of elite retirees, kept after their player record is compacted (`state/retireeCoaches.ts`). Separate from the permanent `coachSourcePlayerIds`. Absent in an older save = nothing recorded yet. */
+  retireeEvidence?: import("@/state/retireeCoaches").RetireeEvidence[];
   /** Hooded Figure catch-up mechanic state. Null until first needed. */
   hoodedFigure: HoodedFigureLeagueState | null;
   /** Job security for each human GM after the season just played (`state/hotSeat.ts`). */

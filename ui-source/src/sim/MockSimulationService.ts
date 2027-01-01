@@ -4,6 +4,7 @@
  * Everything is deterministic in the seed so a session replays identically and
  * a later swap to the real engine is comparable.
  */
+import { hiddenRng } from "@/state/hiddenDraws";
 import { isHumansOnly } from "@/state/leagueFormat";
 import { talentScaleOf } from "@/state/talentImpact";
 import { coachToUi } from "@/state/coachScale";
@@ -88,7 +89,7 @@ import { expectedRookieOverall, rookieOverallSpread, SPECIALIST_ROOKIE_OFFSET } 
 import { winChance, winProbability, type Venue } from "./win-probability.ts";
 import { futureDiscount, pickSlotFactor } from "@/state/draftPicks.ts";
 import { contractSurplusM } from "@/state/contractValue.ts";
-import { releasePenalty } from "@/state/releaseCost.ts";
+import { releaseObligation } from "@/state/releaseCost.ts";
 import { judgeTrade } from "@/state/tradeModel.ts";
 import { marketScale } from "@/state/capEconomy.ts";
 import { authoritativeStandings } from "@/state/standings.ts";
@@ -430,6 +431,11 @@ export class MockSimulationService implements SimulationService {
    * Coaches were already real; the players are the half that wasn't.
    */
   generateInitialPool(seed: number, mode: "fantasyPool" | "realRosters"): Player[] {
+    // The depth players' ids come from a counter that starts above the real pool's highest id. Restart it for every
+    // pool, so one seed numbers its depth the same way whatever else this process has built (a second league in one
+    // session used to continue from the first's last id). Nothing else draws from it: rookies and camp bodies have
+    // their own id schemes, so a league loaded later cannot collide with these.
+    PID = highestRealPid();
     const real = realPool();
     if (real.length === 0) return this.inventPool(seed, mode);
 
@@ -543,7 +549,8 @@ export class MockSimulationService implements SimulationService {
         team_id: team,
         years_remaining: years,
         total_value: round1(capHit * years),
-        guaranteed: round1(capHit * years * rng.float(0.3, 0.8)),
+        // the guarantee still unpaid on a deal already part-played, which is what a release owes (`releaseCost.ts`)
+        guaranteed: round1(capHit * years * rng.float(0.3, 0.8) * 0.5),
         cap_hit_by_year: [...Array(years)].map((_, i) => round1(capHit * (1 + i * 0.08))),
         signing_bonus: round1(capHit * rng.float(0.2, 0.6)),
       },
@@ -821,11 +828,17 @@ export class MockSimulationService implements SimulationService {
       // League DNA classes: the class's own quality and this position's strength, and now and then an
       // exceptional prospect, more often in a class that is deep at the position
       const cd = dna?.cls.positions[pos];
-      const exceptional = dna && cd ? (rng.random() < 0.012 * cd.tail * dna.cls.tail ? rng.int(4, 9) : 0) : 0;
+      let exceptional = dna && cd ? (rng.random() < 0.012 * cd.tail * dna.cls.tail ? rng.int(4, 9) : 0) : 0;
+      // the hidden half of a prospect (his rating off the curve, and whether he is exceptional) is drawn from the
+      // league's secret where it keeps one, never from the seed a client holds (`state/hiddenDraws.ts`); the stream
+      // above is still consumed as before, so every visible field is what it was
+      const secret = hiddenRng(`prospect|${year}|${i}`);
+      if (secret && dna && cd) exceptional = secret.random() < 0.012 * cd.tail * dna.cls.tail ? secret.int(4, 9) : 0;
       const dnaShift = dna && cd ? Math.round(dna.cls.quality + cd.quality) + exceptional : 0;
+      const drawn = rng.normal(0, rookieOverallSpread(boardSlot));
       const trueOverall = clamp(
         Math.round(
-          expectedRookieOverall(boardSlot) + rng.normal(0, rookieOverallSpread(boardSlot)),
+          expectedRookieOverall(boardSlot) + (secret ? secret.normal(0, rookieOverallSpread(boardSlot)) : drawn),
         ) +
           specialist +
           (tilt?.[pos]?.quality ?? 0) +
@@ -1154,11 +1167,11 @@ export class MockSimulationService implements SimulationService {
       }
       const hi = this.teamOverall(state, m.highSeed.code);
       const lo = this.teamOverall(state, m.lowSeed.code);
-      // the same measured curve the UI quotes, so the odds shown before a
-      // playoff game are the odds the fallback actually plays it at — and the
-      // higher seed hosts every round but the last
-      const pHigh = winChance(hi, lo, m.round === "SB" ? "neutral" : "home");
-      m.favoredWinProb = Math.round(pHigh * 100);
+      // the higher seed hosts every round but the last; the odds shown are the
+      // engine's fit, the draw is this simulator's own curve
+      const site = m.round === "SB" ? "neutral" : "home";
+      const pHigh = winChance(hi, lo, site);
+      m.favoredWinProb = winProbability(hi, lo, site);
       const highWins = rng.bool(pHigh);
       const winScore = rng.int(20, 34);
       const loseScore = rng.int(10, winScore - 1);
@@ -1374,8 +1387,8 @@ const STRENGTH_BASE: Record<Position, number> = {
  * implied before — which is the actual, well-documented shape of how NFL
  * teams value draft capital, not just this codebase's old guess.
  */
-export const pickTradeValue = (round: number): number =>
-  PICK_VALUE_BY_ROUND[round] ?? PICK_VALUE_BY_ROUND[7]!;
+export const pickTradeValue = (round: number, scouting = false): number =>
+  round === 1 && scouting ? SCOUTED_FIRST_ROUND : (PICK_VALUE_BY_ROUND[round] ?? PICK_VALUE_BY_ROUND[7]!);
 
 /**
  * A franchise quarterback: his team's starter, good enough to be the reason
@@ -1428,7 +1441,7 @@ export function tradeAssetValue(state: LeagueState, a: TradeAsset): number {
     return playerPerformanceValue(state, p) + playerContractValue(state, p);
   }
   const round = a.pick?.round ?? 4;
-  const raw = PICK_VALUE_BY_ROUND[round] ?? PICK_VALUE_BY_ROUND[7]!;
+  const raw = pickTradeValue(round, !!state.config.scouting);
   // and a pick two drafts away is worth less than the same pick this year
   // discounted by distance, and scaled by where the pick projects to land
   return a.pick ? raw * futureDiscount(a.pick, state.season) * pickSlotFactor(state, a.pick) : raw;
@@ -1441,7 +1454,7 @@ const IN_SEASON_STAGES = new Set(["regularSeason", "tradeDeadline", "tradeDeadli
 export function playerPerformanceValue(state: LeagueState, p: Player): number {
   return (
     playerTradeBase(p.overall) *
-    (TRADE_POSITION_VALUE[p.position] ?? 1) *
+    tradePositionWeight(p.position, p.overall) *
     franchiseQbPremium(state, p) *
     tradeAgeFactor(p.age, p.position) *
     tradeAvailabilityFactor(p, IN_SEASON_STAGES.has(state.stage))
@@ -1453,7 +1466,7 @@ export function playerPerformanceValue(state: LeagueState, p: Player): number {
  * not), a rookie star paid a fraction of his worth tens of $M, and a veteran paid for years he will not play at his level a negative
  * one; at this weight those are a few points, a quarter of a player's worth, and a real liability.
  */
-export const TRADE_CONTRACT_WEIGHT = 0.8;
+export const TRADE_CONTRACT_WEIGHT = 0.55;
 
 /**
  * What the rest of his contract adds to (or takes from) a player's trade value.
@@ -1473,7 +1486,7 @@ export function playerContractValue(state: LeagueState, p: Player): number {
     agedFirst: !inSeason,
     firstYearShare: inSeason ? clamp(1 - state.week / 18, 0.1, 1) : 1,
   });
-  const floor = -releasePenalty(p);
+  const floor = -releaseObligation(p);
   const ceiling = 2.5 * contractValueFor(p.overall, p.position, scale);
   return TRADE_CONTRACT_WEIGHT * clamp(surplus, floor, ceiling);
 }
@@ -1489,14 +1502,21 @@ export function tradeAvailabilityFactor(p: Player, inSeason: boolean): number {
 
 /**
  * What a player's rating is worth on the trade market, before position, age
- * and contract. Convex, because the market is: a 92 is not "a bit more" than
- * a 78, he is the reason teams call. Pinned to the pick table — a 90 is about
- * a first-round pick (82.7), an 80 about half of one, a 70 about a second —
- * and steeper at the top than the old curve (exponent 1.72), which priced a
- * 92 only 1.7x a 78.
+ * and contract. Steep at the top: a 94 is worth well over twice an 80, and a
+ * 72 under a tenth of him, so stars cost a premium and no pile of ordinary
+ * players adds up to one.
  */
 export function playerTradeBase(overall: number): number {
-  return Math.pow(clamp(overall, 40, 99) - 40, 2.2) / 68;
+  return Math.max(0.3, Math.pow(Math.max(0, clamp(overall, 40, 99) - 55) / 35, 3) * 90);
+}
+
+/**
+ * A quarterback's position weight comes with being a starter worth having: a
+ * 71 is priced like any other backup, an 82 or better like a quarterback.
+ */
+export function tradePositionWeight(position: Position, overall: number): number {
+  const full = TRADE_POSITION_VALUE[position] ?? 1;
+  return position === "QB" ? 1 + (full - 1) * clamp((overall - 70) / 12, 0, 1) : full;
 }
 
 /**
@@ -1545,6 +1565,8 @@ export function tradeAgeFactor(age: number, position: Position): number {
   return 0.45;
 }
 
+const PACKAGE_DEPTH_DISCOUNT = 0.45;
+
 /**
  * What a set of assets is worth together.
  *
@@ -1553,8 +1575,8 @@ export function tradeAgeFactor(age: number, position: Position): number {
  * sitting behind somebody. Summing them let a CPU offer five depth players
  * for Joe Burrow and call it fair, and would have let a GM do the same to
  * a CPU team. So the best player in a package counts in full and each one
- * after it for 70% of the one before (1, 0.7, 0.49, …) — two good players
- * for one star still trades, a pile of spares never does. Picks stay
+ * after it for 45% of the one before (1, 0.45, 0.2, …): extra bodies barely
+ * move a deal, and a pile of spares never buys a star. Picks stay
  * additive: two firsts for a star is a real trade.
  */
 export function packageValue(
@@ -1574,18 +1596,29 @@ export function packageValue(
     else flat += a.kind === "player" ? v * liabilityWeight : v;
   }
   players.sort((x, y) => y - x);
-  return flat + players.reduce((sum, v, k) => sum + v * Math.pow(0.7, k), 0);
+  return flat + players.reduce((sum, v, k) => sum + v * Math.pow(PACKAGE_DEPTH_DISCOUNT, k), 0);
 }
 
+/**
+ * A pick is worth the player it is likely to land, on his cheap rookie deal,
+ * with the development ahead of him. Measured over twelve drafts per setting
+ * (mean overall / potential by slot): with scouting, picks 1-5 land 81/90 and
+ * 21-32 land 74/83; without, 78/88 and 74/83; round two 70/78. Each is priced
+ * at halfway to its potential on `playerTradeBase`, plus the contract saving.
+ * These are the middle of a round; `pickSlotFactor` moves them by slot.
+ */
 const PICK_VALUE_BY_ROUND: Record<number, number> = {
-  1: 82.7,
-  2: 29.7,
-  3: 13.4,
-  4: 5.1,
+  1: 50,
+  2: 21,
+  3: 11,
+  4: 5,
   5: 2.4,
   6: 1.4,
   7: 0.5,
 };
+/** Scouting finds better players at the top of the draft. */
+const SCOUTED_FIRST_ROUND = 55;
+
 
 // What a point of rating is worth at each position — in trade value and in
 // free-agent asking prices (`contractValueFor`, `expectedSalary`).

@@ -442,7 +442,7 @@ function candidates(f: Facts): Cand[] {
       player: star,
       variants: [
         { tone: "excited", text: (x, p) => `${surname(p!.name)}: ${starLine(p!)}. ${x.won ? "Take a bow." : "Wasted on a loss, honestly."}` },
-        { tone: "wholesome", text: (_x, p) => `Shoutout to ${p!.name} — ${starLine(p!)}. Played their heart out.` },
+        { tone: "wholesome", text: (_x, p) => `Shoutout to ${p!.name} — ${starLine(p!)}. Played his heart out.` },
         { tone: "analytical", text: (_x, p) => `${p!.name} with ${starLine(p!)}. That's the kind of production you build around.` },
       ],
     });

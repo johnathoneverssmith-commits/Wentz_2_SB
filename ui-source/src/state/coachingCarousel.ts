@@ -27,7 +27,7 @@ export interface CoachingChange {
   role: CoachRole;
   departed: string | null;
   hired: string | null;
-  reason: "fired" | "contract";
+  reason: "fired" | "contract" | "retired";
 }
 
 const CAROUSEL_ROLES: CoachRole[] = ["HC", "OC", "DC"];
@@ -38,10 +38,19 @@ export function coachRating(c: Coach): number {
   return c.overall ?? 70;
 }
 
-export function runCoachingCarousel(s: LeagueState): CoachingChange[] {
+export function runCoachingCarousel(
+  s: LeagueState,
+  /**
+   * `fill: false` stops after the departures: the vacancies are returned
+   * (hired: null) and the coaches who left are recorded in `barred`, so the
+   * offseason market can fill them later, humans first. Default is the
+   * original one-shot behaviour.
+   */
+  opts: { fill?: boolean; barred?: Map<string, string> } = {},
+): CoachingChange[] {
   const changes: CoachingChange[] = [];
   const teams = Object.keys(s.teams).filter((c) => s.teams[c]!.controlledBy.kind === "ai");
-  const barred = new Map<string, string>(); // coach id -> team that let him go
+  const barred = opts.barred ?? new Map<string, string>(); // coach id -> team that let him go
   const vacancies: { team: string; role: CoachRole; departed: string | null; reason: CoachingChange["reason"] }[] = [];
   // the bottom eighth — tuned so an offseason turns over ~20 of 96 jobs, not 40
   const bottom = Math.max(1, Math.round(Object.keys(s.teams).length * 0.125));
@@ -77,6 +86,11 @@ export function runCoachingCarousel(s: LeagueState): CoachingChange[] {
     }
   }
 
+  if (opts.fill === false) {
+    const out = vacancies.map((v) => ({ season: s.season, team: v.team, role: v.role, departed: v.departed, hired: null, reason: v.reason }));
+    s.coachingChanges = [...(s.coachingChanges ?? []).filter((c) => c.season > s.season - 3)];
+    return out;
+  }
   // best vacancies choose first: the better team, then the head coach
   vacancies.sort(
     (a, b) =>
@@ -86,7 +100,7 @@ export function runCoachingCarousel(s: LeagueState): CoachingChange[] {
   );
   for (const v of vacancies) {
     const pool = Object.values(s.coaches)
-      .filter((c) => c.team === null && c.role === v.role && barred.get(c.id) !== v.team)
+      .filter((c) => c.team === null && c.status !== "retired" && c.role === v.role && barred.get(c.id) !== v.team)
       .sort((a, b) => coachRating(b) - coachRating(a) || a.id.localeCompare(b.id));
     const pick = pool[0];
     if (pick) {

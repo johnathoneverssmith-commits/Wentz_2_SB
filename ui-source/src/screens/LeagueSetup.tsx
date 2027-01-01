@@ -1,3 +1,4 @@
+import { CONTRACT_ROUND_CHOICES, RESIGN_ROUND_CHOICES } from "@/components/OffseasonRounds";
 import { useSetupCreating } from "@/components/journey/SetupCreationNotice";
 import { ScoutingBrief } from "@/components/ScoutingBrief";
 import { UniversePicker } from "@/components/journey/UniversePicker";
@@ -9,6 +10,7 @@ import "@/design/gameday.css";
 import "@/design/gameday-blocks.css";
 import "./stages-gameday.css";
 import { RankChip } from "@/visual/RankChip";
+import { SideGamesPanel } from "@/components/SideGamesPanel";
 import { ManualPicksInput } from "@/components/ManualPicksInput";
 import { GmIdentityPicker } from "@/components/GmIdentity";
 import { CopyButton, inviteLink } from "@/components/CopyButton";
@@ -20,7 +22,7 @@ import { ReadinessGate } from "@/components/ReadinessGate";
 import { isOnline, lastLeagueId, onlineSession } from "@/state/online";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { DIVISIONS, TEAMS_BY_CODE, teamFullName } from "@/data/teams";
-import type { Difficulty, LeagueConfig } from "@/domain";
+import type { Difficulty, EventFrequency, LeagueConfig } from "@/domain";
 import {
   formatOf,
   humansOnlyLeagueSize,
@@ -29,6 +31,8 @@ import {
 } from "@/state/leagueFormat";
 import { currentScreen, STAGE_LABEL } from "@/state/stageMachine";
 import { stepOf } from "@/state/reveal";
+import { SimulatorStatus } from "@/components/SimulatorStatus";
+import { eventsUnavailableNotice, EVENT_FREQUENCIES, EVENT_FREQUENCY_HINT, EVENT_FREQUENCY_LABEL } from "@/state/randomEvents";
 import { TALENT_IMPACT_HINT, TALENT_IMPACT_LABEL, type TalentImpact } from "@/state/talentImpact";
 import { useStore } from "@/state/store";
 
@@ -41,6 +45,7 @@ export function LeagueSetup() {
   const stage = useStore((s) => s.stage);
   const step = useStore((s) => stepOf(s, s.viewerGmId));
   const config = useStore((s) => s.config);
+  const eventsNotice = useStore((s) => eventsUnavailableNotice(s));
   const seed = useStore((s) => s.seed);
   const profile = useStore((s) => s.dna?.profile);
   const seedBusy = useSetupCreating();
@@ -123,7 +128,7 @@ export function LeagueSetup() {
             value: `${lobby.filter((g) => g.teamCode).length} / ${config.humanGmCount}`,
           },
           { label: "Your team", value: myMeta ? myMeta.name : "Not selected", className: myMeta ? "accent sm" : "sm" },
-          { label: "Fantasy draft", value: config.fantasyDraft ? "On" : "Off", className: "sm" },
+          { label: "NFL roster draft", value: config.fantasyDraft ? "On" : "Off", className: "sm" },
           { label: "Draft type", value: config.fantasyDraft ? cap(config.draftType) : "N/A", className: "sm" },
           { label: "Difficulty", value: cap(config.difficulty), className: "sm" },
         ]}
@@ -175,6 +180,7 @@ export function LeagueSetup() {
             )}
           </div>
         )}
+        {online && <SideGamesPanel />}
         <ScoutingBrief profile={profile} kind="league"/>
         {viewer && (
           <GmIdentityPicker
@@ -331,7 +337,7 @@ export function LeagueSetup() {
           hint={
             humansOnly
               ? "Always on in a humans-only league — there are no NFL rosters to inherit, so every team is drafted from the full player pool."
-              : profile ? "When off, every team keeps its generated starting roster instead of drafting the full player pool. The league profile describes this seed’s player pool." : "When off, every team keeps its starting roster instead of drafting the full player pool."
+              : profile ? "When off, every team keeps its generated starting roster instead of drafting the full player pool. The league profile describes this seed’s player pool." : "When off, every team keeps its starting roster instead of drafting the full player pool. This fills the NFL rosters; it is not fantasy football."
           }
         >
           <select
@@ -392,7 +398,7 @@ export function LeagueSetup() {
             ))}
           </select>
         </SettingRow>
-        <SettingRow label="Free agency rounds by hand" hint="How many of free agency's five rounds a human GM takes their own turn in. After them their staff takes the turn. You can change both at the start of each offseason.">
+        <SettingRow label="Free agency rounds by hand" hint="How many of free agency's five rounds a human GM takes his own turn in. After them his staff takes the turn. You can change both at the start of each offseason.">
           <select
             value={config.faHumanRounds == null ? "all" : String(config.faHumanRounds)}
             disabled={settingsLocked}
@@ -405,10 +411,36 @@ export function LeagueSetup() {
             ))}
           </select>
         </SettingRow>
+        <SettingRow label="Contract rounds by hand" hint="How many rounds of each off-season's contract window (up to 10 moves a team) a human GM takes his own turn in. After them his staff does.">
+          <select
+            value={config.contractHumanRounds == null ? "all" : String(config.contractHumanRounds)}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ contractHumanRounds: e.target.value === "all" ? null : Number(e.target.value) })}
+          >
+            {CONTRACT_ROUND_CHOICES.map((v) => (
+              <option key={v} value={v}>
+                {v === "all" ? "All 10" : v}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+        <SettingRow label="Re-signing rounds by hand" hint="How many of re-signing's rounds (one expiring player each, up to 32) a human GM takes his own turn in. After them his staff does.">
+          <select
+            value={config.resignHumanRounds == null ? "all" : String(config.resignHumanRounds)}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ resignHumanRounds: e.target.value === "all" ? null : Number(e.target.value) })}
+          >
+            {RESIGN_ROUND_CHOICES.map((v) => (
+              <option key={v} value={v}>
+                {v === "all" ? "All 32" : v}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
         {!online && (
           <SettingRow
-            label="Rookie scouting (pilot)"
-            hint="Off: the draft is exactly as it was. On: every GM can buy basic scouting reports on rookie prospects before the draft (you get 24, each CPU GM 12). A report is a better guess at a rookie's rating, never exact. (Online leagues choose this when they are created.)"
+            label="Rookie scouting"
+            hint="Off: the draft is exactly as it was. On: every GM can buy basic scouting reports on rookie prospects before the draft (you and each CPU GM get 5). A report gives a best guess, a range and a 60 to 90% confidence that the range is right; the rest of the time it is wrong. (Online leagues choose this when they are created.)"
           >
             <select
               value={config.scouting ? "on" : "off"}
@@ -420,6 +452,27 @@ export function LeagueSetup() {
             </select>
           </SettingRow>
         )}
+        {!online && (
+          <SettingRow
+            label="Simulator"
+            hint="Chosen when the league is created and fixed for its whole life. New solo leagues are played on the full game engine, which runs in your browser and downloads its files the first time. A league begun on the simplified simulator stays on it."
+          >
+            <SimulatorStatus />
+          </SettingRow>
+        )}
+        <SettingRow
+          label="Scheme fit"
+          hint="Off (the default): only the coaches themselves count. On: starters who suit a coordinator's scheme play a little better and others a little worse, and CPU teams weigh it."
+        >
+          <select
+            value={config.useSchemeFit ? "on" : "off"}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ useSchemeFit: e.target.value === "on" })}
+          >
+            <option value="off">Off</option>
+            <option value="on">On</option>
+          </select>
+        </SettingRow>
         <SettingRow
           label="Talent impact"
           hint={TALENT_IMPACT_HINT[config.talentImpact ?? "realistic"]}
@@ -432,6 +485,26 @@ export function LeagueSetup() {
             {(["realistic", "amplified", "extreme"] as const).map((v) => (
               <option key={v} value={v}>
                 {TALENT_IMPACT_LABEL[v]}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+        <SettingRow
+          label="Random events"
+          hint={
+            eventsNotice
+              ? `${EVENT_FREQUENCY_HINT[config.eventFrequency ?? "off"]} ${eventsNotice}`
+              : EVENT_FREQUENCY_HINT[config.eventFrequency ?? "off"]
+          }
+        >
+          <select
+            value={config.eventFrequency ?? "off"}
+            disabled={settingsLocked}
+            onChange={(e) => setConfig({ eventFrequency: e.target.value as EventFrequency })}
+          >
+            {EVENT_FREQUENCIES.map((v) => (
+              <option key={v} value={v}>
+                {EVENT_FREQUENCY_LABEL[v]}
               </option>
             ))}
           </select>
@@ -483,7 +556,7 @@ export function LeagueSetup() {
           <Footer>
             <span className="stage-foot-note">
               {config.fantasyDraft
-                ? "The fantasy draft begins once every GM is ready."
+                ? "The fantasy draft that fills the NFL rosters begins once every GM is ready."
                 : "Teams keep their starting roster. The coaching draft begins once every GM is ready."}
             </span>
           </Footer>

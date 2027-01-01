@@ -17,7 +17,8 @@ const KINDS: UniverseKind[] = ["legacy", "fictional", "era"];
  */
 export function UniversePicker({ seed, config, canRestart }: { seed: number | null | undefined; config: LeagueConfig; canRestart: boolean }) {
   const id = useId();
-  const current = universeOf(config);
+  const dna = useStore((s) => s.dna);
+  const current = universeOf(config, !!dna);
   const [kind, setKind] = useState<UniverseKind>(current.kind);
   const [eraId, setEraId] = useState<string>(current.eraId ?? DEFAULT_ERA_ID);
   const [seedText, setSeedText] = useState(String(seed ?? ""));
@@ -25,14 +26,13 @@ export function UniversePicker({ seed, config, canRestart }: { seed: number | nu
   const busy = useSetupCreating();
   const acting = useRef(false);
   const create = useStore((s) => s.newLeague);
-  const dna = useStore((s) => s.dna);
   const parsed = parseSetupSeed(seedText);
   const era = ERAS.find((e) => e.id === eraId);
   const changed = kind !== current.kind || (kind === "era" && eraId !== current.eraId) || parsed !== seed;
 
   return (
     <section className="universe-picker" aria-labelledby={`${id}-h`}>
-      <h3 id={`${id}-h`} style={{ margin: 0 }}>League universe</h3>
+      <h3 id={`${id}-h`} style={{ margin: 0 }}>Players</h3>
       <p style={{ margin: 0 }}>
         Current: <strong>{describeUniverse({ config, dna })}</strong>, seed <output>{seed ?? "generated"}</output>.
         {dna?.profile && <> {dna.profile.title}: {dna.profile.blurb}</>}

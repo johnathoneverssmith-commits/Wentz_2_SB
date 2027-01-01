@@ -1,8 +1,11 @@
+import { BettingWait } from "@/components/BettingWait";
 import { DashboardOverview } from "@/components/dashboard/DashboardOverview";
+import { MatchupHeader, RaceLine } from "@/components/MatchupHeader";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
 import "@/design/gameday.css";
 import "@/design/gameday-blocks.css";
+import "@/design/next-step.css";
 import "@/components/dashboard/dashboard-gameday.css";
 import { RosterRepairNotice } from "@/components/RosterRepairNotice";
 import { LeagueWire } from "@/components/LeagueWire";
@@ -16,9 +19,9 @@ import { ExpiringContracts } from "@/components/ExpiringContracts";
 import { FanReactions } from "@/components/fans/FanReactions";
 import { CommandCenterGamePlan } from "@/components/gamePlanning/CommandCenterGamePlan";
 import { MatchupBoard, type SubMetric } from "@/components/MatchupBoard";
-import { WaitingStakes } from "@/components/WaitingStakes";
+import { WaitingStakes, WaitingTip } from "@/components/WaitingStakes";
 import { productionRanks } from "@/state/productionRanks";
-import { BETTER, type StatKey, teamProduction } from "@/state/teamProduction";
+import { BETTER, MODELED, type StatKey, teamProduction } from "@/state/teamProduction";
 import { LeagueRoster } from "@/components/LeagueRoster";
 import { ReadinessGate } from "@/components/ReadinessGate";
 import { TEAMS_BY_CODE, teamFullName } from "@/data/teams";
@@ -30,6 +33,9 @@ import { rankBy, staffCards } from "@/state/staffRatings";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { onlineSession } from "@/state/online";
 import { isHumansOnly, playoffFieldSize } from "@/state/leagueFormat";
+import { lastFive } from "@/state/race";
+import { useFinalReached } from "@/state/finalReached";
+import { cleanPlan } from "@/state/gamePlan";
 import { useStore } from "@/state/store";
 import { sideRatings } from "@/state/unitReport";
 import { talentScaleOf } from "@/state/talentImpact";
@@ -48,6 +54,7 @@ import {
   weekGame,
 } from "@/state/selectors";
 import { winProbability } from "@/sim/win-probability";
+import type { LabReading } from "@/components/gamePlanning/PlanProjection";
 import { count, millions, ordinal, posLabel } from "@/util/format";
 
 // Was `0.5 + 0.02 * gap + a 4% home edge`, which was a guess in both terms.
@@ -75,6 +82,17 @@ export function WeeklyTeamHub() {
     () => sideRatings({ players: s.players, teams: s.teams, depthChart: s.depthChart }),
     [s.players, s.teams, s.depthChart],
   );
+  const { waiting, reachFinal } = useFinalReached(s);
+  // the matchup lab's own measurement, handed up so the hub quotes the same number
+  const [measured, setMeasured] = useState<LabReading>({ pending: true });
+  // "Show the results now" goes away when pressed: focus moves to the next action, not back to the top of the page
+  const asked = useRef(false);
+  const viewResults = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (waiting || !asked.current) return;
+    asked.current = false;
+    viewResults.current?.focus({ preventScroll: true });
+  }, [waiting]);
   if (!code) {
     // Online this is not a setup problem and League Setup cannot fix it —
     // teams are claimed in the lobby, and being here without one means the
@@ -99,6 +117,43 @@ export function WeeklyTeamHub() {
           )}
         </div>
       </Card>
+    );
+  }
+
+  // Your game has been played and you haven't watched it: the record, the timeline, the standings, the injuries and
+  // the fans all know how it ended. Almost everything here would give it away, so the page waits rather than showing
+  // a week that has quietly moved on.
+  if (waiting) {
+    return (
+      <GdPage code={code} className="hub-gd">
+        <GameDayMasthead
+          code={code}
+          title={`Franchise command center, ${displaySeasonFor(s.season, s.stage)} season`}
+          sub="Your game has been played. No spoilers here."
+        />
+        <div className="hub-command" aria-label="Next gameplay action" data-testid="hub-waiting">
+          <div className="readiness">
+            <div className="readiness-top">
+              <p>Your game is waiting</p>
+              <span>This week's results stay hidden here until you reach your final.</span>
+            </div>
+            <div className="hub-waiting-actions">
+              <button type="button" className="btn-primary" onClick={() => nav("/game-day")}>
+                Go to Game Day
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  asked.current = true;
+                  reachFinal();
+                }}
+              >
+                Show the results now
+              </button>
+            </div>
+          </div>
+        </div>
+      </GdPage>
     );
   }
 
@@ -188,11 +243,52 @@ export function WeeklyTeamHub() {
   const seenGames = online ? visibleGames(s, s.viewerGmId) : s.games;
   const produced = productionRanks(s, seenGames);
   const prod = teamProduction(seenGames, Object.keys(s.teams));
-  const winProb = opp ? favWinProb(team.ratings, opp.ratings, iHost, talentScaleOf(s.config)) : 50;
+  // Preseason: the engine's figure from the matchup lab below. Otherwise, and
+  // if it can't measure one, the estimate from team overall.
+  const estimate = opp ? favWinProb(team.ratings, opp.ratings, iHost, talentScaleOf(s.config)) : 50;
+  const reading = measured.answer?.opponent === oppCode ? measured.answer?.withPlan : undefined;
+  const winProb = !isPreseason ? estimate : (reading ?? (measured.pending || measured.answer ? null : estimate));
+
+  const played = oppCode
+    ? seenGames.find((x) => x.played && x.phase === phase && x.week === headerWeek && (x.homeTeam === code || x.awayTeam === code))
+    : undefined;
+  /** Under a team's name in the matchup header: its record and place, or its lineup before there is either. */
+  const standing = (c: string): string => {
+    const t = s.teams[c]!;
+    const m = TEAMS_BY_CODE[c]!;
+    if (isPreseason) return `Starting lineup ${t.ratings.overall} OVR`;
+    const none = t.wins + t.losses + t.ties === 0; // the place is only the tiebreak order until a game is played
+    if (single) return none ? record(t) : `${record(t)}, ${ordinal(t.leagueRank)} of ${leagueSize}`;
+    return none ? `${record(t)}, ${m.conference} ${m.division}` : `${record(t)}, ${ordinal(t.divisionRank)} in the ${m.conference} ${m.division}`;
+  };
+  const out = injuredOn(s, code).length;
+  const ownPlan = JSON.stringify(cleanPlan(s.gamePlans?.[code])) !== JSON.stringify(cleanPlan(undefined));
+  const readyNote = `${ownPlan ? "Your own game plan" : "The standard game plan"}. ${out === 0 ? "Nobody is out injured" : `${count(out, "player")} out injured`}.`;
 
   return (
     <GdPage code={code} className="hub-gd">
       <RosterRepairNotice state={s} team={code} />
+      {oppCode && opp && phase ? (
+        <MatchupHeader
+          code={code}
+          opponent={oppCode}
+          kicker={`Franchise command center, ${displaySeasonFor(s.season, s.stage)} season`}
+          when={`${isPreseason ? "Preseason week" : "Week"} ${headerWeek}, ${iHost ? "at home" : "away"}`}
+          ours={standing(code)}
+          theirs={standing(oppCode)}
+          note={isPreseason ? "Preseason: nothing here counts in the standings." : <RaceLine code={code} seen={seenGames} />}
+          odds={
+            played ? (
+              // the week is over, and this GM has seen how it ended: no odds on a finished game
+              `Final: ${meta.label} ${iHost ? played.homeScore : played.awayScore}, ${TEAMS_BY_CODE[oppCode]!.label} ${iHost ? played.awayScore : played.homeScore}`
+            ) : (
+              <>
+                {winProb === null ? "Measuring the matchup…" : <><strong>{winProb}%</strong> to win{ownPlan ? ", on your saved plan" : ", on the standard plan"}</>}
+              </>
+            )
+          }
+        />
+      ) : (
       <GameDayMasthead
         code={code}
         title={`Franchise command center, ${displaySeasonFor(s.season, s.stage)} season`}
@@ -235,19 +331,20 @@ export function WeeklyTeamHub() {
           </>
         }
       />
+      )}
+
+      {/* Why this week matters, above the thing to do next; it used to be under the matchup numbers and in the overview.
+          Not once the week is played: there is nothing left at stake, and its line would give away a result still
+          waiting to be watched on Game Day. */}
+      {weekly && !s.pendingGameDay && <WaitingStakes />}
 
       <Ticker
         stats={[
-          // Out of season there is no opponent and this tile read "—" for
-          // months. Cap space is the number a GM is actually working against
-          // in an offseason, so the tile says something either way.
-          oppCode
-            ? { label: "Win probability (default strategy)", value: `${winProb}%` }
-            : {
-                label: "Cap space",
-                value: millions(Math.round((team.cap.total - team.cap.used) * 10) / 10),
-                className: team.cap.used <= team.cap.total ? "good" : "bad",
-              },
+          {
+            label: "Cap space",
+            value: millions(Math.round((team.cap.total - team.cap.used) * 10) / 10),
+            className: team.cap.used <= team.cap.total ? "good" : "bad",
+          },
           {
             label: "Team overall",
             value: (
@@ -266,26 +363,23 @@ export function WeeklyTeamHub() {
           // record read like a place in the table
           // "4th" in a four-team league is last; say so
           { label: "Roster rank", value: single ? `${ordinal(team.ratings.overallRank)} of ${leagueSize}` : ordinal(team.ratings.overallRank) },
-          {
-            label: isPreseason ? "Preseason" : "Record",
-            // preseason games never count in the standings, so the team's
-            // record read 0-0 all preseason; this is what the GM has watched
-            value: isPreseason ? preseasonRecord : record(team),
-            className: "sm",
-          },
+          // the season record is in the header above. Preseason games never count in it, so they are totalled here,
+          // from what the GM has watched
+          isPreseason
+            ? { label: "Preseason", value: preseasonRecord, className: "sm" }
+            : { label: "Last five", value: lastFive(code, seenGames) || "—", className: "sm" },
         ]}
       />
 
-      <div className="hub-command" aria-label="Next gameplay action">
-      <span id="hub-next" />
+      <div className="hub-command gd-next" role="region" aria-label="Next gameplay action">
       {phase && s.pendingGameDay && (
         // results for this week already exist — never offer to sim it again
         <div className="readiness">
           <div className="readiness-top">
             <p>This week's results are in</p>
-            <span>Continue from Game Day to move to the next week</span>
+            <span className="gd-next-note">Continue from Game Day to move to the next week</span>
           </div>
-          <button type="button" className="btn-primary" style={{ width: "100%" }} onClick={() => nav("/game-day")}>
+          <button ref={viewResults} type="button" className="btn-primary" style={{ width: "100%" }} onClick={() => nav("/game-day")}>
             View Game Day results
           </button>
         </div>
@@ -302,7 +396,8 @@ export function WeeklyTeamHub() {
       )}
       {phase && !s.pendingGameDay && !online && (
         <ReadinessGate
-          title="Game day readiness"
+          title={isPreseason ? `Preseason week ${headerWeek} is ready` : `Week ${headerWeek} is ready`}
+          note={readyNote}
           label="Ready for Game Day"
           action={simulateGameDay}
           onAdvance={(route) => nav(route)}
@@ -310,6 +405,8 @@ export function WeeklyTeamHub() {
         />
       )}
       </div>
+
+      {phase && !s.pendingGameDay && !blockDone && <ShortcutNote online={online} />}
 
       {/* The stored schedule/results keep s.season until the preseason rollover. */}
       <DashboardOverview code={code} scheduleSeason={s.season} week={headerWeek}
@@ -321,7 +418,7 @@ export function WeeklyTeamHub() {
           { label: "Coaching", value: staffOvr, rank: staffRank },
         ]}
         offers={s.trades.filter(t => t.status === "offered" && t.toTeam === code).length} />
-      <CommandCenterGamePlan />
+      <CommandCenterGamePlan onReading={setMeasured} />
       <FanReactions />
       <div className="gd-hub">
       <Tabs
@@ -350,7 +447,7 @@ export function WeeklyTeamHub() {
           <LeagueWire />
         </div>
         {weekly ? (
-          <WaitingStakes />
+          <WaitingTip />
         ) : (
           <>
             <p className="subhead" style={{ marginTop: 0 }}>
@@ -396,6 +493,7 @@ export function WeeklyTeamHub() {
             me={{ code, record: record(team), site: iHost ? "home" : "away" }}
             them={{ code: oppCode, record: record(opp), site: iHost ? "away" : "home" }}
             winProb={winProb}
+            basis={isPreseason && ownPlan && reading !== undefined ? "with your saved game plan" : undefined}
             metrics={[
               { label: "Team overall", a: team.ratings.overall, b: opp.ratings.overall },
               // the same engine-weighted ranks as Unit ranks on the overview —
@@ -409,8 +507,8 @@ export function WeeklyTeamHub() {
                   ["rushYds", "Rushing yards per game", f1, "average per game"],
                   ["passYds", "Passing yards per game", f1, "average per game"],
                   ["compPct", "Completion %", pct, "completions per attempt"],
-                  ["separation", "Avg. separation", yd, "Yards of separation on targets. A modelled estimate of the receivers' route running and hands against the coverage; the game doesn't measure it."],
-                  ["pressure", "Pressure % allowed", pct, "Sacks plus quarterback hits per dropback: the offensive line's grade. Lower is better."],
+                  ["separation", "Avg. separation (est.)", yd, MODELED.separation!.note],
+                  ["pressure", "Pressure % allowed (rough)", pct, MODELED.pressure!.note],
                   ["possession", "Avg. time of possession", clock, "average per game"],
                 ]),
                 rank: true,
@@ -448,12 +546,7 @@ export function WeeklyTeamHub() {
         ) : (
           <div className="emptystate">{phase ? "Bye week — no matchup." : "No game this week — the league is in the offseason."}</div>
         )}
-        {/* the week's stakes sit below the numbers and above the advance button */}
-        {weekly && (
-          <div style={{ marginTop: 24 }}>
-            <WaitingStakes />
-          </div>
-        )}
+        {weekly && <WaitingTip />}
       </Panel>
 
       <Panel id="division" open={tab === "division"}>
@@ -610,6 +703,33 @@ export function WeeklyTeamHub() {
   );
 }
 
+/** What the shortcut beside the week's button does: in the page, so the bar itself stays one line. */
+function ShortcutNote({ online }: { online: boolean }) {
+  const pre = useStore((st) => st.stage === "preseason");
+  // the checkpoint week is the league's own (a humans-only season is shorter), and there is one only until it is played
+  const deadlineWeek = useStore((st) => (st.tradeDeadline || st.week > seasonShape(st).deadlineWeek ? null : seasonShape(st).deadlineWeek));
+  if (online) {
+    return (
+      <p className="hub-note">
+        Online, this stretch of games is already played on the league server. These buttons only reveal results to
+        you, at your own pace; they never check you in or move anyone else. Simulating stops at the end of this
+        stretch{!pre ? " (the trade-deadline checkpoint, then the playoffs)" : ""}, and the league moves on only when
+        the commissioner presses the stage button.
+      </p>
+    );
+  }
+  return (
+    <p className="hub-note">
+      <strong>{pre ? "Simulate Preseason" : "Simulate Regular Season"}</strong>{" "}
+      {pre
+          ? "plays every remaining preseason game with the normal engine, then stops at the next decision."
+          : deadlineWeek !== null
+            ? `plays the regular season with the normal engine. It stops at the Week ${deadlineWeek} trade-deadline checkpoint and at any decision that needs you.`
+            : "plays the rest of the regular season with the normal engine. It stops at any decision that needs you, then at the playoffs."}
+    </p>
+  );
+}
+
 /**
  * "Simulate Preseason" / "Simulate Regular Season" (single-player).
  *
@@ -653,11 +773,6 @@ function SimulateShortcut() {
       <button type="button" className="btnlink" style={{ width: "100%", minHeight: 46 }} disabled={busy} onClick={go}>
         {busy ? "Simulating…" : label}
       </button>
-      <p className="readiness-held" style={{ margin: "6px 0 0" }}>
-        {pre
-          ? "Plays every remaining preseason game with the normal engine, then stops at the next decision."
-          : "Plays the regular season with the normal engine. It stops at the Week 9 trade-deadline checkpoint and at any decision that needs you."}
-      </p>
       {error && (
         <p className="form-error" role="status" style={{ margin: "8px 0 0" }}>
           {error}
@@ -729,8 +844,14 @@ function RevealControls() {
       <div className="readiness">
         <div className="readiness-top">
           <p>{phase === "PRE" ? "Preseason complete" : `Watched through Week ${lastWeek}`}</p>
-          <span>{othersWaiting ? "Everyone else has checked in — the league is waiting on you" : "Ready whenever you are"}</span>
+          <span>{onlineSession() ? (onlineSession()!.isCommissioner ? "Advance once everyone has told you he is ready" : "Waiting for the commissioner") : othersWaiting ? "Everyone else has checked in — the league is waiting on you" : "Ready whenever you are"}</span>
         </div>
+        {/* online, the commissioner alone advances the season, once the GMs have said they are ready */}
+        {onlineSession() && !onlineSession()!.isCommissioner ? (
+          <p className="readiness-held" data-testid="commissioner-advances" style={{ margin: 0 }}>
+            The commissioner advances the league when everyone has said he is ready. You don&rsquo;t need to press anything.
+          </p>
+        ) : (
         <button
           className="btn-primary"
           style={{ width: "100%" }}
@@ -756,6 +877,8 @@ function RevealControls() {
         >
           {busy ? "Simulating…" : block.advanceLabel}
         </button>
+        )}
+        <BettingWait />
         {slow && (
           <p role="status" style={{ margin: "8px 0 0", fontSize: 11.5, color: "var(--ink-faint)" }}>
             Still working — simulating a block of games can take a minute or two on the league server.
@@ -778,16 +901,10 @@ function RevealControls() {
           {seen > 0 ? `Watched through Week ${seen} of ${lastWeek}` : `Nothing watched yet · ${count(lastWeek, "week")} in this block`}
         </span>
       </div>
-      <p className="readiness-held">
-        Online, this stretch of games is already played on the league server. These buttons only reveal results to
-        you, at your own pace; they never check you in or move anyone else. Simulating stops at the end of this
-        stretch{block.phase === "REG" ? " (the trade-deadline checkpoint, then the playoffs)" : ""}, and the league moves on only when
-        every GM has pressed the stage button.
-      </p>
-      <div style={{ display: "flex", gap: 8 }}>
+      <BettingWait />
+      <div className="readiness-actions">
         <button
           className="btn-primary"
-          style={{ flex: 1 }}
           disabled={busy}
           onClick={() => reveal(seen + 1)}
         >
@@ -797,7 +914,6 @@ function RevealControls() {
         {seen + 1 < lastWeek && (
           <button
             className="btnlink"
-            style={{ flex: 1 }}
             disabled={busy}
             onClick={() => reveal(lastWeek)}
           >

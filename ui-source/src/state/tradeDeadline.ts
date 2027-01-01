@@ -51,11 +51,11 @@ export const TRADE_DEADLINE_ROUNDS = 3;
  * whichever side is countering.
  */
 export type DeadlineMove =
-  | { kind: "propose"; toTeam: string; give: string[]; get: string[] }
-  | { kind: "skip" }
-  | { kind: "accept" }
-  | { kind: "deny" }
-  | { kind: "modify"; proposerGives: string[]; proposerGets: string[] };
+  | { kind: "propose"; toTeam: string; give: string[]; get: string[]; turn?: string }
+  | { kind: "skip"; turn?: string }
+  | { kind: "accept"; turn?: string }
+  | { kind: "deny"; turn?: string }
+  | { kind: "modify"; proposerGives: string[]; proposerGets: string[]; turn?: string };
 
 export interface DeadlineOffer {
   id: string;
@@ -147,6 +147,17 @@ export function onTheClock(s: LeagueState): string | null {
   const d = s.tradeDeadline;
   if (!d || d.done) return null;
   return d.order[d.index] ?? null;
+}
+
+/**
+ * Names the point a deadline move was made at: the round, the seat on the clock, and the open negotiation with whose
+ * answer it awaits. A repeat of an answered move names a point that has passed and is refused instead of replayed.
+ */
+export function deadlineTurnToken(s: LeagueState): string {
+  const d = s.tradeDeadline;
+  if (!d) return "";
+  const a = d.active;
+  return `td${s.season}.${d.round}.${d.index}.${a ? `${a.id}.${a.awaiting}.${a.modified ? 1 : 0}` : "-"}`;
 }
 
 /** Whether a human has something to do right now, and what. */

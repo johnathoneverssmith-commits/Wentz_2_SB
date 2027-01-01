@@ -1392,6 +1392,122 @@ Rookies +100 cost -0.49 now (what you pay for development). Fourth and short
 engine, as it is in the league. Two-point tries, fourth and long, returns and
 the kickoff overalls are inside the noise.
 
+### Game plan audit (2026-12)
+
+**Wiring.** All 16 dials reach `simulateGame` from single-player (adapter `week`/`game`/`playoffs`) and
+online (`blocks`, `simulate`); `test/engine-gameplan-wiring.test.ts` fails if a dial goes inert, and checks
+that a replay with the stored plans is the played game. Plans are read at the checkpoint that simulates a
+block and stored on each result, so a later edit cannot change a played game. The offline mock fallback
+ignores plans (the How It Works text already says so).
+
+**Fixed.** (1) A pull carried `GameResult.plans` for every revealed game, handing a person's private plan to
+every other GM; `stripOthersGamePlans` removes them. (2) The preseason lab used another person's saved plan
+for the opposing side; it now assumes the standard plan for a person and the real one for a CPU
+(`opponentPlan`). (3) Text said plans lapse in the last two minutes of *each half*; the engine exempts only
+the last two minutes of the game.
+
+**Evidence** (`analysis/44_game_plan_audit.ts`; talent 1.5; 500 paired games a cell, same seed, rosters and
+venue, opponent on the standard plan; margin is points a game, bracket is 95% half-width). Baseline win rate
+is near 94% / 9% in the strong / weak cells, so read margin, not win%.
+- Blitz +100: +2.6 (1.2) on the best front-seven rosters, -1.5 (1.0) on the worst, +1.9 / -1.9 strong / weak. Blitz -100 mirrors it (+2.4 on the worst). A real fit trade-off.
+- Pass rate +15: +0.9 (1.4) on the best pass rosters, -2.5 (1.5) on the worst, -3.6 (1.5) for a weak team (turnovers +0.3 a game). Pass rate -15 is -1.4 to -2.4 nearly everywhere and about break-even (-0.1) even on the best run rosters.
+- Fourth down (redzone, opponent territory, own, +/-100): all within +/-0.8, mostly inside noise (+/-0.4-0.6). Small, no free lunch.
+- Personnel (heavy 40/40/20): -0.3 to -0.8 everywhere, inside noise. Spread (85/12/3): about 0 on average, +1.6 (1.3) on the worst run rosters.
+- Committee 0 / 50: within +/-0.6. Pass-heavy and run-heavy AI plans are inside noise at this n.
+Nothing is a universal best; the largest effects are fit-dependent. No balance constant was changed.
+
+**Targeted follow-up** (same harness; strength-matched cells so the baseline sits near 50%; paired seeds; all
+intervals are 95% normal-approximation confidence intervals on the mean paired difference, 1.96 x SE).
+Sample sizes came from the observed paired spread: sd of a game's margin difference is 13-15 points for
+lean/personnel plans and 6-7 for fourth-down plans (most games are unaffected), sd of a win difference 0.6 and
+0.4. The smallest effect worth detecting was about 1 point of margin (~3 points of expected win credit); n=1000
+gives +-0.9 points / +-3.7 pp for lean and personnel, n=400-800 gives +-0.5-0.7 points for fourth-down.
+*Exploratory* (seed 910000, talent 1.5 unless stated), then *confirmatory* on fresh seeds (5100000) for the two
+plans that looked like they mattered.
+
+| plan, cell | expected win credit (pp) | margin (pts) | mechanism |
+|---|---|---|---|
+| heavy 40/40/20, even / run-built soft / stout (exploratory) | +1.9 / +0.9 / -0.5 (+-3.7) | -0.4 / -0.3 / +0.1 (+-0.9) | carries +1.8, yds/carry +0.1-0.24, dropbacks -1.4-1.8, yds/dropback -0.07-0.27, comp% -1-2 pp: wired, and the gains and costs cancel |
+| pass rate -15, run-built vs soft front (confirmatory, n=1500) | **+4.0 (+-3.3)** | +0.74 (+-0.75) | pass share 58->46%, carries +5.4, yds/carry 4.98->5.35, plays -4.2 (shorter game) |
+| pass rate -15, run-built vs stout front (confirmatory) | +2.6 (+-3.4) | +0.91 (+-0.81) | yds/carry 4.50->4.95 |
+| pass rate -15, pass-built (control, confirmatory) | **-3.5 (+-3.3)** | **-1.39 (+-0.73)** | yds/carry flat (4.70->4.81), nothing to buy the lost passes |
+| pass rate -15, even teams (confirmatory) | **-4.6 (+-3.1)** | -0.98 (+-0.80) | yds/carry flat |
+| pass rate -15, run-built, realistic talent 1.0 (confirmatory) | +2.8 (+-3.3) | +0.51 (+-0.77) | same shape as 1.5, smaller |
+| pass rate +15, even / pass-built soft / stout (exploratory) | -1.4 / +1.3 / +1.5 (+-3.9) | -1.08 / +0.95 / +0.80 (+-1.0) | comp% -2 to -4, yds/dropback -0.3 |
+| aggressive fourth down (redzone+opp+short +100), pass-built (confirmatory, n=800) | **+4.8 (+-2.6)** | **+1.38 (+-0.58)** | go-for-its 1.2 -> 1.8 a game |
+| same, even teams (confirmatory) | +1.3 (+-2.6) | +0.14 (+-0.59) | 1.5 -> 2.1 a game |
+| same, weak passing rosters / strong (confirmatory, n=800) | +3.4 (+-2.2) / +2.3 (+-2.5) | +0.62 / +0.89 (+-0.66) | 2.0 -> 2.5 / 1.2 -> 1.8 |
+| committee 0 / 50, even and run-built (exploratory, n=800) | -0.9 to +1.3 (+-2.1-3.3) | -0.44 to +0.14 (+-0.5-0.7) | ypc moves by at most 0.13 |
+| AI run-heavy plan (-8, 46/38/16, committee 20), three cells | +2.9 / +1.1 / +2.9 (+-4) | -0.5 / +0.2 / +0.9 (+-1) | a style that breaks even |
+
+**What the follow-up settled.** (1) A run lean is *not* ineffective: it pays on run-built rosters (a back and a
+line that turn extra carries into yards a carry) and costs on pass-built and average ones, which is the
+intended trade; the earlier "never pays" read came from picking run-built teams by rating averages against
+random opponents. (2) Heavy personnel is wired and does what it says, but its extra carry yardage is paid for
+by the passing yards it gives up, so it is a style, not an edge (|effect| under about 1 point on these cells).
+(3) Fourth-down dials are *opportunity-limited*, not weak: per team-game there are about 1.2 red-zone, 2.0
+opponent-territory, 3.6 own-territory fourth downs and 1.9 of 1-3 yards; each dial lifts the go rate in its bin
+by 4-18 pp, which is 0.1-0.35 extra tries a game. Fourth-and-long is the smallest (0.08 a game: a 6% base rate
+and the sanity guards). (4) Committee is wired (it moves the yards a carry by at most ~0.1) but is worth under
+half a point either way at any roster we tried. None of these was changed.
+
+**How to read the intervals.** Each game is simulated twice with the same seed, rosters, venue and (no) staff,
+once on the standard plan and once on the plan. The outcome metric is *expected win credit* (a win counts 1, a tie 0.5, a loss 0; regular-season overtime can end
+tied, and the tie rate was not recorded, so outright win probability is not reported separately), and the number reported is the mean of (plan credit minus standard credit) over games, with a
+95% normal-approximation interval of 1.96 x the standard error of those per-game differences. The two runs
+share their random stream only until the first decision the plan changes, so the pairing helps modestly for lean
+and personnel plans (paired sd of the margin difference 13-15 points against about 18.7 for two independent games)
+and a lot for fourth-down plans (6-7), where most games are untouched. Every cell of a sweep reuses the same seed numbers (`SEED0 + i*7919 +
+teamIndex*31`) and cells share focal rosters (runSoft / runStout use the same eight run-built teams; the
+fourth-down "even" cells at talent 1.5 and 1.0 are the same pairs), so cells are correlated, not independent
+replications. The confirmatory seeds (5100000) differ from the exploratory ones (910000) but the rosters and
+pairings are the same, so confirmation is a fresh-seed repeat on the same teams, not a new sample of teams.
+About thirty intervals were examined, so one or two excluding zero would be expected by chance alone.
+
+**Which intervals exclude zero** (expected win credit in pp; margin in points):
+- Excludes zero, expected win credit: run lean on run-built vs soft fronts +4.0 (0.7 to 7.3); run lean on pass-built -3.5 (-6.8 to -0.2) and on even teams -4.6 (-7.7 to -1.5); aggressive fourth down on pass-built +4.8 (2.2 to 7.4) and on weak-passing rosters +3.4 (1.2 to 5.6).
+- Excludes zero, margin: run lean on pass-built -1.39 (-2.12 to -0.66), even -0.98 (-1.78 to -0.18), run-built vs stout +0.91 (0.10 to 1.72); aggressive fourth down on pass-built +1.38 (0.80 to 1.96) and strong-passing +0.89 (0.23 to 1.55).
+- Inconclusive (interval includes zero): run lean on run-built vs soft fronts in margin (+0.74, -0.01 to 1.49), run-built vs stout in expected win credit, the talent 1.0 run-built cell in both, aggressive fourth down on even teams in both talents (and strong-passing rosters in expected win credit, weak-passing in margin), heavy personnel everywhere, committee everywhere, pass lean +15 in expected win credit everywhere (its margin on even teams, -1.08 +-1.04, only just excludes zero; exploratory).
+
+**Claims, narrowed.** Within the configurations tested (run lean -15, pass lean +15, heavy 40/40/20, committee 0 and
+50, the AI run-heavy bundle, and the aggressive fourth-down bundle, on the cells named above) no plan produced a
+detectable gain on every roster and opponent; the run lean and the pass lean both cost on some roster types and
+help on others. That does not extend to other plan settings, to opponents on non-standard plans, or to the
+fourth-down bundle, which was non-negative everywhere it was measured and is assessed below. The pass-built cells
+ran at 64-70% baseline win rate and the fit cells at 19% and 73%; only the even and run-built cells are near 50%.
+
+**Aggressive fourth down: assessment (2026-12).** No defect was identified in the inspected decision and turnover paths;
+conversion calibration by distance remains unverified.
+What was inspected: M01's go-for-it base rate is fitted to 2023-25 league decisions (n=11,644), so the standard plan
+carries the league's actual choices. A go is played by the same scrimmage models as any other down, with no separate
+conversion chance. A failed try gives the ball to the opponent at the dead-ball spot (`turnover`, spot = where the
+play ended). The dial moves only the go logit, so a try replaces kicks in proportion. `fourthSane` and the 62-yard
+field-goal limit only remove pushes into long or deep-own-end tries.
+What one 400-game run showed (descriptive; one run, same seeds both ways, no interval, so not a causal estimate):
+the standard plan converted 54.0% of its tries and the aggressive bundle 54.5% (1.26 -> 1.76 tries a game); field
+goals fell 1.78 -> 1.45 a game, of which 1.53 -> 1.25 made, and punts 3.73 -> 3.43. The "about 0.8 points of forgone
+kicks" earlier quoted is the 0.28 fewer made field goals times 3: a gross, one-sided figure that leaves out what the
+extra tries earned (drives kept alive, touchdowns instead of field goals) and what the drives that no longer kick
+went on to do, so it is not a net cost. The net difference in that same run was +0.98 points for and +0.47 against,
+about +0.5 of margin, with no interval. Field position after a failed try: `startYl` is yards to the end zone the
+possessing team attacks, so it is larger the farther the ball is from scoring. The opponent's drive after a failed
+try began at an average of 62.5 (its own 37.5) under the standard plan and 65.2 (its own 34.8) under the aggressive
+one, i.e. 2.7 yards *farther* from scoring, not closer. That comparison mixes different tries (the extra ones are in
+the opponent's half and short, so they fail where the opponent is deeper in its own end), so it describes the mix of
+failures, not the cost of a failure.
+What the benefit is, and is not: the confirmatory cells above (a positive margin on pass-built and strong-passing
+rosters, inconclusive on even teams) are consistent with a league that kicks and punts more than the engine's own
+conversion odds favour; that is a reading, not a demonstrated cause, and no outside conversion data was compared.
+Not verified: fourth-down attempt and conversion rates by distance and situation (the committed validation table,
+`simulation_validation.json`, has no such metric; the 54% overall was not checked against the training data here);
+a defence does not change its look on fourth and short.
+CPU access: CPU plans use a narrower range of fourth-down settings (the AI strategies set +5 to +30 on the zone dials
+and +15 to +30 on fourth and short, one sets -15 on its own territory; head-coach aggression is about +-0.4 logit)
+than a person can choose (-100 to +100). Whether that is an advantage against CPU teams was not tested (every
+opponent in these runs played the standard plan), and no exploit is claimed.
+Recommendation: no engine or CPU change from this audit. Follow-ups, in the PR description: validate fourth-down
+conversion by distance and situation; evaluate CPU game-plan competitiveness.
+
 ## GM identity, CPU GMs and the staff (2026-10)
 
 **A strategy belongs to a GM.** It used to be a hash of team and season, so a
@@ -2056,6 +2172,20 @@ The engine adapter's `/playoffs/round` is a stateless stepper that replayed ever
 
 **Saved leagues keep their schedule.** A schedule is stored in the save (`LeagueState.schedule`, and `SeasonProgress.schedule` in the engine's own serde) and is generated only at league creation (`store.ts` new league, and the placeholder in `createLeague`) and at the season rollover, for the *next* season only (`store.ts`, and `online/src/phases.ts` for a league server); `generateSchedule` has no other caller. Loading never regenerates: the local save's `migrateLeagueSave`, the `upgradeLeagueState` the league server runs on every read, and the engine's `deserializeSeason` do not touch `schedule` (it is returned as stored). Verified with a committed old-layout schedule (`test/fixtures/legacy-schedule-2026.json`, the 2026 layout generated by the previous solver, which the current one cannot produce): it survives migration from every save version through the JSON the save is stored as (`saveMigration.test.ts`), the league server's upgrade (idempotently), `deserializeSeason` (`engine-serde.test.ts`), and a real load, reload and schedule-screen visit in Chromium (`save-reload.spec.ts`). Effect on existing leagues: none for the season in progress; the next season's schedule, generated at that rollover, uses the new layout (as any change to schedule generation would), and so does any new league. Nothing is generated ahead of time, so no future season's layout is stored in a save. No compatibility shim is needed.
 
+## Browser engine behind an opt-in switch (issue #74, Phase 5a, 2026-11)
+
+**What this is.** The app can now play on the Web Worker engine from Phase 4b instead of the adapter, **only when asked**: `?engine=browser` in the URL, or `localStorage["nfl-sim.browser-engine"] = "1"`. **Default is off**, so nothing changes for anyone who does not opt in; the flip to default-on is Phase 5b and waits for owner approval.
+
+**Transport.** `HttpSimulationService` now takes a `Transport = (path, body, signal?) => Promise<unknown>` (leaf type in `sim/transportType.ts`). The default is `adapterTransport` (the old `fetch` to the adapter, unchanged). `workerTransport()` (`sim/engineWorker/transport.ts`) sends the same path and body to the shared `EngineWorkerClient`; `sharedEngineClient()` is a singleton because four places build a `HybridSimulationService` (store, roster/cap screen, coaching hub, plan preview) and must not each download the engine. The routes, bodies and answers are identical on both transports (same `src/sim-service` routes table), so everything above the transport, including engine-locking per dynasty (`simEngine`), `EngineUnavailableError`, and the 30 s Mock cooldown for a brand-new dynasty, is unchanged.
+
+**Failure message.** An engine load failure reaches the player as the worker client's own actionable text ("couldn't be downloaded…") plus "Your dynasty is saved as it was.", not the adapter's "Start the engine (npm run server)", which would mislead in the browser.
+
+**Retry resumes the move.** Before, a failed move left everyone checked in; Retry cleared the notice but nothing re-ran the move, so the Game Day gate read "Everyone's in — moving on…" and did nothing (a button toggle, not a retry). `ReadinessGate` now watches the engine notice; its auto-advance runs only while `advanceWanted` (`state/advanceWanted.ts`: offline, everyone in, no notice) and so starts once when the last GM checks in and once more when a successful Retry clears the notice. A Retry that fails changes nothing (the store sends no new notice), so the gate stays stopped. Online is untouched: the server owns the transition. Covered by `engineLock.store.test.ts` (store-level: failed Retries add no notice, a successful one clears it once, counted as gate starts) and the real-app Chromium test (fails, Retry fails again, stays stopped with nothing played, then Retry succeeds and the week is played once, all 16 games).
+
+**Not in this change.** No save-schema change (no engine/pool version recorded in saves), no change to which dynasties use which simulator, no copy changes, no `howItWorks.ts` change. Those are the Phase 5b proposal.
+
+**A new dynasty starts without the old one's engine notice** (Codex review on #131). The notice is module-level, so after a failed move the player starting over (while the engine is still down, which falls back to a playable Mock dynasty) would have had the old notice hold the new setup gate. `newLeague` now clears it first, and so do both restore paths in `saveBackup.ts` (second Codex finding); the new or restored dynasty tries the engine afresh.
+
 ## Online scouting (2026-11)
 
 **Problem.** The solo scouting pilot (#124) seeded report noise from `state.seed`, which every online pull carries (and which online is only `Date.now() % 100_000`), so a client could subtract the noise and read a scouted prospect's hidden rating; the ledger of every team would have shipped in every pull; and there was no online action.
@@ -2063,7 +2193,7 @@ The engine adapter's `/playoffs/round` is a stateless stepper that replayed ever
 **Design.**
 - **Server-held randomness.** `league_secrets(league_id, scout_salt BYTEA CHECK (octet_length = 32))`, outside the league document. Noise is `HMAC-SHA256(salt, "year|prospect|basic")` turned into a standard normal (`online/src/scouting.ts`), a pure function of (salt, year, prospect): a retry, a restart, or a second team reading the same prospect gets the same report. Reports stay the same number for every team (as measured in the pilot); privacy comes from ledger isolation. The shared rules take the draw through a provider seam (`setScoutingProvider` in `ui-source/src/state/scouting.ts`); with no provider (solo, and any test outside a league transaction) the draw is the seed-derived one, so solo reports and the flag-off goldens are unchanged.
 - **Where the secret lives in a request.** `withLeagueLocked` reads (and, once, creates) the salt under the league's row lock, only for leagues that opted in, and keeps it in an `AsyncLocalStorage` scope for the whole action, so the CPU teams buying their reports as a draft opens use it too. If it cannot be produced the move is refused with a 503 "Online scouting is unavailable" and nothing is changed; a connection failure keeps its existing "not saved" handling.
-- **Switches, all server-side.** `ONLINE_SCOUTING=1` (default off) and `config.scouting`, which can only be set when the league is created (`createOnlineLeague`; `cleanConfigPatch` has no such key, so an existing league cannot gain it). With either missing there is no ledger, CPU teams buy nothing, the action refuses, the view carries none. The lobby offers the setting only where `GET /features` says the server has it.
+- **Switches, all server-side.** `ONLINE_SCOUTING` (allowed unless set to `0`) and `config.scouting` (the league's own opt-in, off unless chosen), which can only be set when the league is created (`createOnlineLeague`; `cleanConfigPatch` has no such key, so an existing league cannot gain it). With either missing there is no ledger, CPU teams buy nothing, the action refuses, the view carries none. The lobby offers the setting only where `GET /features` says the server has it.
 - **Action.** `POST /leagues/:id/actions/scout` `{prospectIds}` or `{needs: true}`. The team is the seat's, never the request's. Ids are deduplicated and taken in request order; the answer lists `purchased`, `owned` and `refused` (with a reason) and `left`. Partial batches are fine. A request that buys nothing is `unchanged` (rolled back, version untouched, no event); a purchase bumps the version. Budget is counted from the ledger inside the row lock, so parallel requests cannot overspend.
 - **Views.** `GET /leagues/:id` is the only response that carries the league document; action responses are `{ok, version, ...}`. `applyScoutingView` keeps the viewer's own team's reports only, only in `offseasonDraft` with a rookie draft open; a commissioner without a team or an unclaimed seat gets none. The mask on a prospect's true rating moved into `privacyView.ts`.
 - **Client merge.** The store merges a pulled league over its own, so a missing `scouting` key kept the old ledger. `asViewer` now always writes the key (undefined when the server sent none).
@@ -2071,3 +2201,130 @@ The engine adapter's `/playoffs/round` is a stateless stepper that replayed ever
 - **Existing saves.** Additive table; no row for a league that never opted in; no migration of any document. Solo saves keep their stored reports.
 
 **Not changed.** Engine, ratings, report accuracy and prices, the solo store action, CPU budgets, the draft's results with the flag off.
+
+## The browser engine is the default for new solo dynasties (issue #74, Phase 5b, 2026-11)
+
+**Owner decisions (2026-11-20), implemented here.** (1) Engine-backed saves record the engine build; a save is never advanced on a different build without explaining the upgrade and getting confirmation; an unavailable older bundle is said so plainly. (2) The first alpha targets Chrome and Edge; Firefox and Safari are stated to be unverified; missing worker capabilities give an actionable error; a real-phone check belongs in alpha readiness (the alpha-readiness session owns that doc). (3) `/schedule` uses the corrected generator (#129) and stays in the real-browser parity tests; saves keep their stored schedules, new leagues and future rollovers use the corrected generator. (4) Existing Mock dynasties stay on their saved simulator; the browser engine is the default for *newly created* solo dynasties; any conversion of an existing dynasty is a separate explicit action after the alpha. (5) Copy says solo games run in the browser and download the engine on first use, shows progress and Retry guidance, drops the adapter instructions, and keeps the selected simulator visible in League Settings.
+
+**Which engine answers.** `browserEngineEnabled()` (`sim/engineWorker/transport.ts`) is now true wherever there is a page (a `window` and a `document`). `?engine=adapter` or `localStorage["nfl-sim.browser-engine"]="0"` choose the local adapter (how the engine is developed against); `?engine=browser` / `"1"` choose the browser engine explicitly. With no page (unit tests, headless tools) the adapter path stands, so no test or tool changed. `engineTransport()` sends each request to the Web Worker; **only on localhost/127.0.0.1** it falls back to the local adapter when the browser engine cannot start (a dev server has no `sim-engine/` files), and then the browser engine's own error is what is shown if both fail. A deployed page never probes the adapter, which also avoids the browser's local-network permission prompt. The dev loop is unchanged in effect: `npm run dev` + `npm run server` works with no flag.
+
+**What is recorded.** `LeagueState.simEngineVersion` (optional): the manifest's `engineVersion` (a hash of the worker and artifact bundles and the pool), set when a dynasty is created on the browser engine and replaced only when the player confirms an upgrade. It is additive and optional, so `CURRENT_SAVE_VERSION` is unchanged and old saves load as they did. Not set on Mock dynasties, nor on a dynasty built against the local adapter (which cannot name its engine).
+
+**Upgrade rule (`engineVersionAllows`, in `engineStep`, so every move that calls the engine passes it: a week, a playoff round, the season rollover, bracket seeding, fast-forward).**
+- Mock dynasty: never asks which engine is loaded.
+- Recorded build equals the loading one: straight through.
+- Recorded build differs: nothing is played or changed; `AppShell` shows `engine-upgrade` (from/to, "the older engine isn't available any more", games already played keep their results, the schedule is unchanged, play-by-play of earlier games may no longer match) with "Upgrade the engine". Confirming records the new build. The Game Day readiness gate then makes the held move again by itself (`ReadinessGate` watches the hold exactly as it watches an engine notice); a held fast-forward or "finish the week" is not retained, so the notice says to press that button again, the same convention as Retry after an engine outage (Codex review on #138; retaining and resuming those two is a possible follow-up). Older bundles are not kept, so there is no "stay on the old one"; the dialog says so rather than offering a choice that isn't there.
+- **No recorded build on an engine dynasty** (every engine dynasty made before this change): the current build is recorded and the move goes ahead without a question. This is a judgement call, flagged for the owner: such a save's earlier games were played on the adapter at a build nobody recorded, so there is nothing to compare against, and asking every existing engine dynasty to "confirm an upgrade" from an unknown build would explain nothing. Say so if you would rather it asked once.
+- A save that **names a build** is never carried on by an engine that cannot be named: on localhost, if the browser engine cannot start and only the local adapter answers, the move is held with the browser engine's error (Codex review on #138). The same holds for the request itself: the adapter fallback applies only to a failure to *start* the engine, before it has ever answered in the page (a worker that was already running when the request was made, or that crashes later, is an error to show, never replayed on the adapter) (second Codex finding on #138). A save with no recorded build still goes through the adapter fallback at start-up, and `?engine=adapter` (the developer choosing the adapter outright) is not held.
+- The engine cannot start (offline on first use, unsupported browser): the usual `engine-unavailable` notice with the browser engine's own advice and Retry; the save is untouched.
+- Starting a new dynasty or restoring a backup drops any hold, like the engine notice.
+
+**Why every engine build change asks.** `engineVersion` hashes the bundles, so a rebuild with identical output (a refactor) asks too. A `compat` number that changes only when outputs change would avoid that. It is deliberately left for later: it would need a way to prove a build is output-identical on every saved seed, and asking too often is the safe side of that mistake. A page-only deploy does not change the engine files and so does not ask.
+
+**Browser support.** `sim/engineWorker/support.ts`: Chrome and Edge (V8) are the checked browsers; Firefox, Safari, anything on iOS are named unverified (League Settings shows a note; How It Works says so) but not blocked. A browser lacking Web Workers, worker scripts from memory, Cache Storage or `crypto.subtle` (the last two need an https page) gets an `unsupported` error naming what is missing and pointing to Chrome or Edge, through the same Retry notice. Not verified: any non-V8 browser, any real phone (alpha readiness).
+
+**Copy.** How It Works (the simulator section rewritten), the Mock banner (no adapter instructions; says a dynasty never changes simulator), the game-day "no play-by-play" line (now says why, by simulator), the game-plan preview error, a "Simulator" row in League Settings (solo only: the simulator, the build, the unverified-browser note), and download progress (`EngineProgressLine`: in the "Creating solo league" dialog and as a status line wherever the engine is first started).
+
+**e2e.** The e2e contexts choose the adapter (`localStorage["nfl-sim.browser-engine"]="0"`, `support/test.ts`) because those specs were written against the Mock and the UI build they run on has no engine files; they behave as before. `browser-engine-default.spec.ts` removes that choice and covers the default: a new dynasty built on the engine with its build recorded, the upgrade hold and confirmation, an unrecorded build, a Mock dynasty, and an unsupported browser.
+
+**A replacement league does not inherit the dynasty's engine fields** (Codex finding on #138, extended at the owner's request). A whole league handed to `useStore.setState` (a restored backup, a kept-dynasty swap, an online league) merges over the one in the store, so a key it does not name used to be silently kept from that dynasty. `withLeagueEngineFields`, beside `withLeagueCapFields`, now names both engine fields as unset when the incoming league lacks them: no `simEngineVersion` means none, and no `simEngine` means the established legacy default, `engineOf`'s inference from the save's own games (weather on a played game: the engine; played games without weather: the Mock; nothing played: undecided, which asks before it plays), exactly as when such a save is loaded. A save that names them keeps them. Tests restore an unversioned legacy save over a browser-engine dynasty (both inferences) and a versioned engine save over a Mock dynasty, and compare the schedule and results with the backup's. (This also fixes a restored save without `simEngine` inheriting the previous dynasty's simulator, which predates this change.)
+
+**Accepted by the owner (2026-11-21):** an engine dynasty with no recorded build is stamped with the current build on its first move without a question; and a held fast-forward or "finish the week" needs another press of that button after the upgrade is confirmed, with the explanatory notice as it is.
+
+## Real NFL players are the default roster source (2026-12)
+
+New leagues, solo and online, start from the shipped real-player pool; **Fictional players** (League DNA, optionally
+era-leaned) is an explicit choice at creation. The stored value for the real pool stays `playerPool: "legacy"` so existing
+saves and online leagues read unchanged; the UI calls it "Real NFL players". `DEFAULT_CONFIG.playerPool = "legacy"`.
+
+- **Existing leagues.** A config with no `playerPool` predates the field. It is read, never rewritten: a DNA record means
+  fictional, none means real (`playerPoolOf`, `universeOf(config, hasDna)`). `createLeague` reads the field only at
+  creation, so no load, restore or setup change regenerates players.
+- **Era-only requests.** `{ leagueEra }` with no roster source was a valid fictional league before this change, so
+  creating still reads it as fictional. An explicit `legacy` with an era is refused. Neither field means real players.
+- **Pool freshness.** `pool-2026.json` has no season field. It is a hand-reviewed pass over the generated 2025 pool
+  (2026-09-08 entry above): 2025 rookies at zero years, no 2026 draftees, Parsons on GB. It is a 2025-season snapshot, not a
+  current roster; a current-player refresh is an outstanding requirement (authored ratings must be edited through
+  `pool:export-csv` / `pool:import-csv`, never regenerated). Pinned by `poolProvenance.test.ts`.
+
+## Music styles (ui-source/src/audio)
+
+Seven selectable arrangements (gym, major, chant, grunge, country, epic, emo) of the existing synthesized score, all speaking the
+same chant lines (`chants.ts`, one `LINES` table plus an `ANYTIME` pool, drawn from a no-repeat shuffled bag; a style changes only pitch,
+rate and volume of delivery). `gym` is the original workout-rock scheduler,
+unchanged; `major`, `chant` (a four-part organ hymn through a hall reverb), `grunge`, `country` (bluegrass; id kept so saved prefs still match) live in
+`arrangements.ts`. **Default: `epic`, by owner decision** (a five-minute build on a run clock that survives mood changes; the old default was
+`gym`'s music). Stored as `style` in the existing per-device `nfl-sim-ui.audio`
+localStorage key, never in a league save; unknown values fall back to the
+default. No audio files, services, credentials or costs. Per-style `trim`
+loudness-matches styles; switching reuses the director's crossfade.
+
+### Epic build: reset, cues, ceiling, mute (music styles follow-up)
+
+- **Cycle.** The epic build is 300 s (`EPIC_BUILD_SECONDS`) followed by a 20 s
+  release (`EPIC_RELEASE_SECONDS`), 320 s in all: brass leaves first, the choir
+  last, and the level eases to exactly the opening level, so the restart is on
+  a sound already playing instead of a cut. Layers ease in and out per note
+  rather than switching. The build clock (`MusicDirector.runTime`) counts only
+  music actually scheduled, survives mood changes, mute/unmute and a freeze, and
+  resets only when the style changes (documented: epic -> other -> epic
+  restarts the build).
+- **Register.** Pedal, chords and timpani had been written below the range of
+  most speakers (the pedal near 18 Hz, the timpani near 9 Hz): inaudible and
+  wasting headroom. They now sit at D1/D2 with a second timpani partial.
+- **Cues.** A cue ducks the music (a fraction of the *player's* music volume,
+  per cue, released by timer) only when effects are audible; chants use the same
+  mechanism. Nothing changes the effects level or the system volume.
+- **Ceiling.** After the glue compressor the output goes through a soft ceiling
+  (`softCeiling`, a 4x-oversampled waveshaper: identity below -6 dBFS, ceiling
+  about -1.6 dBFS). A second compressor was tried and rejected: Web Audio
+  compressors add makeup gain, which made the mix louder and no safer.
+- **Mute.** Muting fades the master down and suspends the context 0.8 s later
+  (no mid-wave cut); an unmute inside that window cancels the suspend. A context
+  the browser suspends re-arms resume on the next gesture. A late bar is skipped
+  (never played as a burst of past-dated notes) and a hidden tab schedules 3 s
+  ahead.
+
+## Contract moves may not erase an obligation (December 2026 core audit)
+
+"Nothing is cut for free" held for releases, trims and demotions but not for four neighbouring moves. Tests: `extensionObligations.test.ts`,
+`online/test/practice-squad-lock.test.ts`.
+
+- **Extension.** `applyExtension` overwrote `guaranteed` with the new offer's, so a one-year extension turned $70M owed on release into $13.2M.
+  An unpaid guarantee now carries (a new deal can add to it, not lower it) and `extendContract` refuses a deal too small to hold it.
+  CPU re-signings are in the last contract year, where the season's pay-down leaves the same guarantee as before.
+- **Restructured deal without a split, then extended.** The old proration was copied onto each new year whatever their number, so a one-year
+  extension erased two thirds of the deferred money and a five-year one invented more. The total still owed is spread over the new years, and
+  the deal gets a persisted split.
+- **Extension cap check.** Counts the tender of another player already tagged, as the tag and option checks do.
+- **Practice squad.** A GM cannot demote below a positional minimum (the rule a release has; the staff then filled the hole with the best free
+  agent at the minimum). Demotion and promotion are refused by the league server while a block is being revealed, as the screen already
+  showed. A man extended while on the squad keeps that deal when promoted, and its later years count as commitments.
+- **Inbox.** The "over the cap" line uses contracts plus dead money, the figure the check-in gate uses.
+
+Unchanged, for the owner to decide: the rollover pays the finished season's hit out of a new extension's guarantee; restructuring salary that was
+already guaranteed raises the guarantee; retirement voids what is left of a deal.
+
+## Blocks are played week by week, ahead of the transaction that commits them (December 2026)
+
+A block of games used to be one job inside the advance transaction. On a host with a tenth of a CPU (Render's free size, which is what
+the league has to run on) a block did not fit the 120 s limit: nothing was saved, and the next press did the same again. Measured there,
+the football is about ten seconds a week, so the unit of work is now a week. (`online/src/stepCore.ts`, `stepRunner.ts`; tests
+`step-core`, `step-db`, `step-http`.)
+
+- **Same games.** `simulateBlock` carries nothing between weeks but the document. A block in pieces, through the saved form after each,
+  is byte for byte the block played whole.
+- **Still one commit.** The transaction that needs a block nobody has played rolls back and lets go of the league. The weeks are played
+  and kept in `block_runs`; then the same action runs again under the lock and commits the whole block if the fingerprint of its inputs
+  is the one that was played. Two misses and the block is simulated in the transaction, as before.
+- **The league is sealed meanwhile.** A change to a simulation input is refused (423) until the games are done. Before, it waited behind
+  the lock. Watching results, pausing and reading go on. Bets and fantasy moves are not simulation inputs and are not refused; nothing
+  they could use is visible.
+- **A stopped server costs a week.** Background preparation saves to the same row. A press under way is kept with it and finished by the
+  next server, through the same checks as a new one: at start-up after a polite stop, within about two and a half minutes after a kill
+  (a 90 s seal, then the minute sweep).
+- **A press is answered within 15 s**, with progress if the games are still being played. Everyone sees which week it is, never a result.
+- **Postseason rounds are played this way after the press.** They are still not prepared in advance.
+
+Not chosen: longer time limits (the work was still lost whenever the host restarted or slept), and committing weeks as they finish (a
+half-played block would be visible, and its inputs could change in the middle).

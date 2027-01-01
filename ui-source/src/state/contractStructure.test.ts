@@ -4,7 +4,7 @@ import type { LeagueState, Player } from "@/domain";
 import { CONTRACT_STRUCTURES, STRUCTURE_TILT, buildSchedule, scheduleOf, structureWeights } from "./contractStructure.ts";
 import { chooseStructure } from "./cpuContracts.ts";
 import { extendContract, previewRestructure, restructureContract } from "./contracts.ts";
-import { releasePenalty } from "./releaseCost.ts";
+import { releaseObligation, releasePenalty } from "./releaseCost.ts";
 import { beginFreeAgencyEvent, applyOffer, onTheClock, runCpuTurns } from "./freeAgencyEvent.ts";
 import { createLeague, DEFAULT_CONFIG, expireContracts, fillRosterGaps } from "./seed.ts";
 import { upgradeLeagueState } from "./saveMigration.ts";
@@ -112,13 +112,21 @@ describe("release (dead money)", () => {
     s.teams["KC"]!.cap.total = 10_000;
     const p = roster(s, "KC")[0]!;
     p.contract = { ...offerToContract({ teamCode: "KC", baseSalary: 20, years: 5, signingBonus: 0, guaranteed: 0, structure: "backloaded" }) };
-    expect(extendContract(s, p, { baseSalary: 20, years: 1, guaranteed: 500, structure: "even" }).ok).toBe(true);
+    expect(extendContract(s, p, { baseSalary: 50, years: 1, guaranteed: 50, structure: "even" }).ok).toBe(true);
     const bonusLeft = p.contract!.guaranteed_by_year!.reduce((a, b) => a + b, 0);
     const owed = p.contract!.cap_hit_by_year.reduce((a, b) => a + b, 0);
     const mean = owed / p.contract!.years_remaining;
+    // the price before any guarantee (an unguaranteed twin) is the persisted bonus or the capped usual rule, never proration x years
+    const twin = structuredClone(p.contract!);
+    twin.guaranteed = 0;
+    const real = p.contract!;
+    p.contract = twin;
     const penalty = releasePenalty(p);
+    p.contract = real;
     expect(penalty).toBeLessThanOrEqual(Math.max(bonusLeft, Math.min(mean * 0.22 * p.contract!.years_remaining, mean * 0.75)) + 0.11);
     expect(penalty).toBeLessThanOrEqual(owed + 0.11);
+    // and with the guarantee, he never owes more than he had left to be paid
+    expect(releaseObligation(p)).toBeLessThanOrEqual(owed + 0.11);
   });
 
   it("the unamortized bonus accelerates: cutting after a bonus-heavy signing costs the remaining proration", () => {
@@ -162,7 +170,7 @@ describe("restructure and extension keep the books straight", () => {
     p.contract = { ...offerToContract({ teamCode: team, baseSalary: 8, years: 3, signingBonus: 12, guaranteed: 12, structure: "even" }) };
     const before = p.contract.guaranteed_by_year!.reduce((a, b) => a + b, 0);
     const ask = 30; // far above his ask, so he accepts
-    const r = extendContract(s, p, { baseSalary: ask, years: 2, guaranteed: 200, structure: "frontloaded" });
+    const r = extendContract(s, p, { baseSalary: ask, years: 2, guaranteed: ask * 2, structure: "frontloaded" });
     expect(r.ok, r.reason).toBe(true);
     expect(scheduleOf(p.contract)).not.toBeNull();
     expect(p.contract!.years_remaining).toBe(3);
@@ -181,7 +189,7 @@ describe("restructure and extension keep the books straight", () => {
     p.contract = { ...offerToContract({ teamCode: team, baseSalary: 20, years: 4, signingBonus: 0, guaranteed: 0, structure: "even" }) };
     expect(restructureContract(p, s.season, 1).ok).toBe(true);
     const owedBonus = p.contract.guaranteed_by_year!.slice(1).reduce((a, b) => a + b, 0);
-    const r = extendContract(s, p, { baseSalary: 20, years: 3, guaranteed: 500, structure: "even" });
+    const r = extendContract(s, p, { baseSalary: 20, years: 3, guaranteed: 60, structure: "even" });
     expect(r.ok, r.reason).toBe(true);
     const ext = p.contract!.cap_hit_by_year.slice(1);
     // each new year is the 20 salary plus the old bonus spread over the three new years, and nothing more
@@ -216,7 +224,7 @@ describe("restructure and extension keep the books straight", () => {
     const perYear = p.contract!.prorated_per_year!;
     expect(perYear).toBeGreaterThan(2);
     expect(scheduleOf(p.contract)).toBeNull(); // legacy: no split yet
-    const r = extendContract(s, p, { baseSalary: 20, years: 3, guaranteed: 500, structure: "even" });
+    const r = extendContract(s, p, { baseSalary: 20, years: 3, guaranteed: 60, structure: "even" });
     expect(r.ok, r.reason).toBe(true);
     expect(scheduleOf(p.contract)).not.toBeNull();
     expect(p.contract!.guaranteed_by_year![0]!).toBeCloseTo(perYear, 1);
@@ -228,7 +236,7 @@ describe("restructure and extension keep the books straight", () => {
     const p = roster(s, team).sort((a, b) => b.overall - a.overall)[0]!;
     s.teams[team]!.cap.total = 1; // nothing fits anywhere
     p.contract!.years_remaining = 1;
-    const r = extendContract(s, p, { baseSalary: 30, years: 3, guaranteed: 200, structure: "backloaded" });
+    const r = extendContract(s, p, { baseSalary: 30, years: 3, guaranteed: 90, structure: "backloaded" });
     expect(r.ok).toBe(false);
   });
 });

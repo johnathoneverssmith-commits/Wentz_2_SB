@@ -46,6 +46,23 @@ export interface StatLine {
 
 export type TeamProduction = Record<StatKey, StatLine>;
 
+/**
+ * Figures the engine models rather than counts. The matchup screen tags them
+ * "est." and shows this text on hover; howItWorks.ts says the same thing.
+ */
+export const MODELED: Partial<Record<StatKey, { tag: string; note: string }>> = {
+  separation: {
+    tag: "est.",
+    note:
+      "Estimated, not measured: the game has no player movement. For each pass a figure is modelled from the throw's depth and the receivers' route running and hands against the coverage (the same ratings that decide the catch), then averaged over targets. It never affects a play.",
+  },
+  pressure: {
+    tag: "rough",
+    note:
+      "Sacks plus quarterback hits per dropback. Sacks come from the pass rush against the protection, but each throw's hit is rolled at a depth-based rate that does not depend on the line, so this is a rough read of the offensive line, not a direct grade. Lower is better.",
+  },
+};
+
 /** Which way is better, per stat. */
 export const BETTER: Record<StatKey, "high" | "low"> = {
   points: "high",

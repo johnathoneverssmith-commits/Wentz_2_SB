@@ -55,8 +55,20 @@ describe("the roster fill at a free-agency summary, on a GM's team", () => {
     expect(size).toBeLessThan(53);
   });
 
-  it("the preseason fill still brings the roster to 53", () => {
+  it("the preseason fill releases nobody either, and leaves a capped-out roster short rather than cutting to reach 53", () => {
+    const { s, kept, cap } = capped();
+    fillRosterGaps(s);
+    for (const id of kept) expect(s.players[id]!.nfl_team).toBe("GB");
+    const size = Object.values(s.players).filter((p) => p.nfl_team === "GB" && !p.retired && !p.free_agent).length;
+    expect(size).toBeGreaterThan(25);
+    expect(size).toBeLessThanOrEqual(53);
+    // position starters are signed whatever the room, at the minimum
+    expect(used(s)).toBeLessThanOrEqual(cap + 10);
+  });
+
+  it("the preseason fill brings a roster with cap room to 53", () => {
     const { s } = capped();
+    s.teams.GB!.cap.total += 100;
     fillRosterGaps(s);
     const size = Object.values(s.players).filter((p) => p.nfl_team === "GB" && !p.retired && !p.free_agent).length;
     expect(size).toBe(53);

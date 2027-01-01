@@ -15,11 +15,13 @@
  * nothing to configure; `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (base64url,
  * raw) override it if set.
  */
+import { contractOnTheClock } from "@/state/contractEvents.ts";
 import { createECDH, createHmac, createCipheriv, createPrivateKey, randomBytes, sign } from "node:crypto";
 import type pg from "pg";
 
 import type { LeagueState } from "@/domain";
 import { coachingOnTheClock } from "@/state/coachingDraft.ts";
+import { coachingMarketOnTheClock } from "@/state/coachingMarket.ts";
 import { onTheClock as faOnTheClock } from "@/state/freeAgencyEvent.ts";
 import { STAGE_LABEL } from "@/state/stageMachine.ts";
 import { pendingFor } from "@/state/tradeDeadline.ts";
@@ -193,8 +195,15 @@ export function attentionOf(s: LeagueState): Attention {
   } else if (s.stage === "freeAgency" || s.stage === "midseasonFreeAgency") {
     const t = faOnTheClock(s);
     if (t) turn.add(t);
+  } else if (s.stage === "offseasonContracts" || s.stage === "offseasonResign") {
+    const t = contractOnTheClock(s);
+    if (t) turn.add(t);
   } else if (s.stage === "coachingDraft") {
     const t = coachingOnTheClock(s);
+    if (t) turn.add(t);
+  } else if (s.stage === "coachingHiring") {
+    // the inbox lists this turn (`inbox.ts`), so the phone must ring for it too
+    const t = coachingMarketOnTheClock(s);
     if (t) turn.add(t);
   } else if (s.stage === "tradeDeadline") {
     for (const t of humans) if (pendingFor(s, t) != null) turn.add(t);

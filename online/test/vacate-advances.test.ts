@@ -4,7 +4,7 @@ import type { LeagueState } from "@/domain";
 
 import { pool } from "../src/db.js";
 import { prepareDatabase, requireDatabaseInCi } from "./requireDatabase.js";
-import { claimTeam, createOnlineLeague, vacateSeat } from "../src/leagues.js";
+import { claimTeam, createOnlineLeague, readmitMember, vacateSeat } from "../src/leagues.js";
 import { readyUp } from "../src/phases.js";
 
 /**
@@ -76,6 +76,7 @@ describe("opening the seat of the one GM holding up a check-in", () => {
 
   maybe("does not move it when the others haven't checked in", async () => {
     const before = await stageOf();
+    await readmitMember(leagueId, users[0], users[2]); // removed by the previous test: needs the commissioner's say-so
     await claimTeam(leagueId, users[2], "PIT");
     await vacateSeat(leagueId, users[0], "PIT");
     expect(await stageOf()).toBe(before);

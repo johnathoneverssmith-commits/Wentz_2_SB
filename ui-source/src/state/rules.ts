@@ -13,11 +13,15 @@ import { ERAS } from "@/sim/leagueDna";
  * same `LeagueState` it returns the same answer, on a server or in a tab,
  * which is what lets one set of rules govern both.
  */
+import { deadBySeason, deadNextYearFor } from "./releaseCost.ts";
+import { eventAppealFor, eventCapPendingFor, turnEventCapYear } from "./randomEvents.ts";
+import { marketOfStage } from "./faValue.ts";
 import { onInjuredReserve } from "./injuries";
 import { buildSchedule } from "./contractStructure.ts";
 import { expectedSalary } from "./freeAgencyValues";
 import { fittedAttributes } from "@/sim/attributeFit";
 import { applyArchetype, archetypeById } from "@/sim/leagueDna/archetypes";
+import { hiddenRng, hiddenSeed } from "./hiddenDraws.ts";
 import { Rng } from "@/sim/rng";
 import { replacementLevels, unitGainer } from "./unitValue.ts";
 import {
@@ -47,7 +51,7 @@ import {
   franchiseTag,
   franchiseTagPrice,
 } from "./contracts";
-import { runCoachingCarousel } from "./coachingCarousel";
+import { openCoachingMarket } from "./coachingMarket";
 import { accrueCareers, awardSeason, inductHallOfFame, recordSeason, scoringCommittee } from "./seasonAwards";
 import { OFFSEASON_ROSTER_SIZE, ROSTER_SIZE } from "@/sim/roster-template.ts";
 import { coachPriorities, playerPriorities } from "@/sim/priorities";
@@ -79,7 +83,7 @@ import { POSITION_VALUE, effectiveByPosition, expectedRatings, freeAgentAlternat
 import { difficultyFor, recordAiOutcomes, strategyOf } from "./aiGms.ts";
 import { commitmentsOf } from "./contractValue.ts";
 import { outlookFor } from "./faValue.ts";
-import { effectiveSchemeTags } from "./schemeTags";
+import { effectiveSchemeTags, schemeFitOn } from "./schemeTags";
 import { chooseStructure, cpuExtension, cpuOfferYears } from "./cpuContracts.ts";
 import { readTeamTimeline } from "./teamTimeline.ts";
 import { updateHoodedFigureStreaks } from "./hoodedFigure.ts";
@@ -122,6 +126,9 @@ export function turnEventOpen(state: LeagueState): boolean {
     case "freeAgency":
     case "midseasonFreeAgency":
       return !!state.freeAgencyEvent && !state.freeAgencyEvent.complete;
+    case "offseasonContracts":
+    case "offseasonResign":
+      return !!state.contractEvent && !state.contractEvent.complete;
     case "tradeDeadline":
       return !!state.tradeDeadline && !state.tradeDeadline.done;
     default:
@@ -926,6 +933,18 @@ export function humanFaRounds(config: Pick<LeagueState["config"], "faHumanRounds
   return config.faHumanRounds ?? null;
 }
 
+/** The contract window's most moves per team, and the re-signing window's most rounds. */
+export const CONTRACT_MOVE_LIMIT = 10;
+export const RESIGN_ROUNDS = 32;
+
+/** The rounds of the contract or re-signing window a human GM takes by hand: a number, or `null` for all of them. */
+export function humanContractRounds(
+  config: Pick<LeagueState["config"], "contractHumanRounds" | "resignHumanRounds">,
+  kind: "adjust" | "resign",
+): number | null {
+  return (kind === "adjust" ? config.contractHumanRounds : config.resignHumanRounds) ?? null;
+}
+
 export function draftThresholdMet(s: LeagueState): boolean {
   // The rookie draft is hand-picked for the league's setting of rounds
   // (`draftHumanRounds`), and automatic after them, for every team: each
@@ -1230,7 +1249,7 @@ export function offerScore(o: ContractOffer, subject: Subject, subjectId: string
       const ranked = playerPriorities(p).ranked;
       if (ranked.includes("winning now")) bonus += (team.ratings.overall - 75) / 60;
       if (ranked.includes("a starting role")) bonus += (positionalNeed(s, o.teamCode, p.position) - 10) / 120;
-      if (ranked.includes("scheme fit")) {
+      if (ranked.includes("scheme fit") && schemeFitOn(s.config)) {
         const oc = Object.values(s.coaches).find((c) => c.team === o.teamCode && c.role === "OC") ?? null;
         const dc = Object.values(s.coaches).find((c) => c.team === o.teamCode && c.role === "DC") ?? null;
         bonus += (sim.computeSchemeFit(p, oc, dc) - 62) / 180;
@@ -1243,7 +1262,10 @@ export function offerScore(o: ContractOffer, subject: Subject, subjectId: string
       if (ranked.includes("roster talent")) bonus += (team.ratings.rosterOverall - 75) / 60;
     }
   }
-  return dollar * (1 + clamp(bonus, -0.22, 0.22));
+  // a random event's team appeal (`state/randomEvents.ts`), in the same dollars-equivalent the modern market
+  // scores it in (0.375 of a score point per unit of premium); it sits outside the +-0.22 context swing
+  const appeal = subject === "players" ? eventAppealFor(s, o.teamCode, marketOfStage(s.stage)) / 0.375 : 0;
+  return dollar * (1 + clamp(bonus, -0.22, 0.22) + appeal);
 }
 
 export function bestOfferFor(fa: FreeAgencyState, subject: Subject, id: string, s: LeagueState): ContractOffer | null {
@@ -1520,7 +1542,7 @@ const DEF_SCHEME_TAGS: Record<string, readonly string[]> = {
 
 /** Fraction of `teamCode`'s active roster whose scheme_tags overlap `scheme`'s tags. */
 export function rosterSchemeFit(s: LeagueState, teamCode: string, role: "OC" | "DC", scheme: string | undefined): number {
-  if (!scheme) return 0;
+  if (!scheme || !schemeFitOn(s.config)) return 0;
   const table = role === "OC" ? OFF_SCHEME_TAGS : DEF_SCHEME_TAGS;
   const want = new Set(table[scheme] ?? []);
   if (want.size === 0) return 0;
@@ -1688,6 +1710,18 @@ export function rookieCapHits(slot: number): number[] {
   return [slot, slot * 1.05, slot * 1.1, slot * 1.15].map((x) => Math.round(x * 100) / 100);
 }
 
+
+/**
+ * A rookie's hidden ceiling draw. The stream is seeded by the prospect id, which every client holds, so a draw from it
+ * can be redone by anyone: the league's secret supplies the value where there is one (`hiddenDraws.ts`), and the
+ * stream is consumed either way so the rest of the rookie (his decline age) is unchanged.
+ */
+function ceilingDraw(rng: Rng, prospectId: string, mean: number, sd: number): number {
+  const drawn = rng.normal(mean, sd);
+  const secret = hiddenRng(`ceiling|${prospectId}`);
+  return secret ? secret.normal(mean, sd) : drawn;
+}
+
 export function upsertRookiePlayer(
   s: LeagueState,
   prospectId: string,
@@ -1730,7 +1764,7 @@ export function upsertRookiePlayer(
     potential: Math.min(
       99,
       pr.trueOverall +
-        Math.max(2, Math.round(rng.normal(9 + Math.max(0, 3 - round) - Math.max(0, pr.age - 21) * 1.5, round <= 2 ? 6 : 4.5))),
+        Math.max(2, Math.round(ceilingDraw(rng, prospectId, 9 + Math.max(0, 3 - round) - Math.max(0, pr.age - 21) * 1.5, round <= 2 ? 6 : 4.5))),
     ),
     position: pr.position,
     ...(arch ? { archetype: arch.id } : {}),
@@ -1756,7 +1790,8 @@ export function upsertRookiePlayer(
           ...(round === 1 ? { rookie_deal: true } : {}),
           // the total is what the four cap hits actually add up to
           total_value: rookieCapHits(slot).reduce((a, b) => a + b, 0),
-          guaranteed: rookieCapHits(slot).reduce((a, b) => a + b, 0),
+          // a rookie deal is guaranteed through its first year (the slot): releasing him owes that, not the whole scale
+          guaranteed: slot,
           cap_hit_by_year: rookieCapHits(slot),
           signing_bonus: slot,
         },
@@ -1785,7 +1820,10 @@ export function upsertRookiePlayer(
  * nothing is generated at load. The review screen and the commit both read this.
  */
 export function retirementSeed(s: Pick<LeagueState, "season" | "seed">): number {
-  return s.season + leagueSalt(s);
+  // Who retires is hidden until the stage that announces it, and `retirementOutcomes` is a pure function of public
+  // players and this number, so an online league draws it from its secret rather than the seed a pull carries
+  // (`hiddenDraws.ts`). The online review shows the committed retirements, never a recomputation.
+  return hiddenSeed(`retire|${s.season}`) ?? s.season + leagueSalt(s);
 }
 
 export function commitRetirements(s: LeagueState): void {
@@ -1871,9 +1909,20 @@ export function checkCoachHire(
 ): { ok: boolean; reason?: string } {
   const coach = s.coaches[coachId];
   if (!coach) return { ok: false, reason: "No such coach." };
+  // while the offseason market is open every hire is a turn on its board
+  if (s.coachingMarket?.status === "open") {
+    return { ok: false, reason: "The offseason coaching market is open — hire on your turn there." };
+  }
   if (coach.team === teamCode) return { ok: false, reason: "He already works for you." };
+  if (coach.status === "retired") return { ok: false, reason: `${coach.name} has retired.` };
   if (coach.team) return { ok: false, reason: `${coach.name} is under contract at ${coach.team}.` };
   if (!s.teams[teamCode]) return { ok: false, reason: "Unknown team." };
+  // the market's bar on taking back a coach you let go outlasts the market:
+  // the CPU's carousel honours it, and a GM could otherwise undo it the moment
+  // the window closed
+  if (s.coachingMarket?.barred?.[coachId] === teamCode) {
+    return { ok: false, reason: `You let ${coach.name} go this offseason; he won't come back.` };
+  }
   return { ok: true };
 }
 
@@ -1889,6 +1938,7 @@ export function applyCoachHire(s: LeagueState, coachId: string, teamCode: string
     }
   }
   coach.team = teamCode;
+  coach.idleSeasons = 0;
   coach.contract ??= { yearsRemaining: 3, annualValue: 5 };
 }
 
@@ -2163,11 +2213,14 @@ export function finalizeSeason(s: LeagueState): void {
   // last offseason's free-agent losses earn next draft's compensatory picks,
   // before this year's expiries are marked
   awardCompensatoryPicks(s);
-  // and turn over the staffs that failed
-  runCoachingCarousel(s);
+  // and turn over the staffs: retirements, firings, expiring deals — the
+  // vacancies are filled in the offseason coaching market, humans first
+  openCoachingMarket(s);
   // the year has been played, so every contract is a year shorter — and the
   // ones that just ran out hit the market in time for this offseason's window
   expireContracts(s);
+  // random events' cap news: this year's relief ends, next year's begins, held-back costs are charged (once)
+  turnEventCapYear(s);
   // the cap rises for the new league year; the contracts and dead money already on the books stay the dollars they were
   growCap(s);
   recomputeTeamRatings(s);
@@ -2210,7 +2263,7 @@ export function planCoreResign(
   // what next season already costs: every deal that runs past this one
   let committed = roster.reduce(
     (n, p) => n + ((p.contract!.years_remaining ?? 0) >= 2 ? (p.contract!.cap_hit_by_year[1] ?? 0) : 0),
-    0,
+    eventCapPendingFor(s, code) + deadNextYearFor(s, code),
   );
   const rankAt = (p: Player): number => roster.filter((x) => x.position === p.position && x.overall > p.overall).length;
   const expiring = roster
@@ -2224,7 +2277,11 @@ export function planCoreResign(
     .sort((a, b) => draftValue(b.overall, b.position) - draftValue(a.overall, a.position));
   const out: { player: Player; ask: ReturnType<typeof extensionAsk> }[] = [];
   // What the club will owe in each later season, for the contract evaluator: the deals that run past this one, and each extension as it is planned
+  // plus the dead money a release already booked for the later years
   const owed = [...(commitmentsOf(roster).get(code) ?? [])];
+  deadBySeason(s, code).forEach((d, t) => {
+    if (t > 0 && d > 0) owed[t] = (owed[t] ?? 0) + d;
+  });
   const difficulty = difficultyFor(s, code);
   const outlook = outlookFor(timeline.get(code), difficulty.longTermWeight);
   for (const p of expiring) {
@@ -2266,7 +2323,7 @@ export function resignAiCore(s: LeagueState): number {
     // next year's commitments after the extensions, for the options and the tag below
     let committed = roster.reduce(
       (n, p) => n + ((p.contract!.years_remaining ?? 0) >= 2 ? (p.contract!.cap_hit_by_year[1] ?? 0) : 0),
-      0,
+      eventCapPendingFor(s, code) + deadNextYearFor(s, code),
     );
     // the first-round rookie deals worth a fifth year, then the one star the
     // money ran out for: tagged rather than lost for nothing
@@ -2439,9 +2496,9 @@ export function cleanConfigPatch(
   const roundsOk = (v: unknown, max: number): v is number | null =>
     v === null || (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= max);
   for (const [k, v] of Object.entries(patch)) {
-    if (k === "draftHumanRounds" || k === "faHumanRounds") {
+    if (k === "draftHumanRounds" || k === "faHumanRounds" || k === "contractHumanRounds" || k === "resignHumanRounds") {
       if (s.stage !== "setup" && !offseason.has(s.stage)) return { ok: false, reason: "That can be changed at setup and at the start of each offseason." };
-      if (!roundsOk(v, k === "draftHumanRounds" ? DRAFT_ROUNDS : FA_ROUNDS_MAX)) return { ok: false, reason: `"${k}" can't be set to that.` };
+      if (!roundsOk(v, k === "draftHumanRounds" ? DRAFT_ROUNDS : k === "contractHumanRounds" ? CONTRACT_MOVE_LIMIT : k === "resignHumanRounds" ? RESIGN_ROUNDS : FA_ROUNDS_MAX)) return { ok: false, reason: `"${k}" can't be set to that.` };
       out[k] = v;
       continue;
     }
@@ -2460,13 +2517,19 @@ export function cleanConfigPatch(
     else if (k === "draftType" && oneOf(v, ["snake", "linear"] as const)) out.draftType = v;
     else if (k === "draftSimulateAfterPicks" && typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= ROSTER_SIZE)
       out.draftSimulateAfterPicks = v;
+    else if (k === "eventFrequency" && oneOf(v, ["off", "low", "medium", "high"] as const)) out.eventFrequency = v;
+    else if (k === "useSchemeFit" && typeof v === "boolean") out.useSchemeFit = v;
     else if (k === "talentImpact" && oneOf(v, ["realistic", "amplified", "extreme"] as const)) out.talentImpact = v;
     else if (k === "difficulty" && oneOf(v, ["casual", "standard", "competitive", "expert", "master"] as const)) out.difficulty = v;
     else if (k === "leagueFormat" && oneOf(v, ["nfl", "humansOnly"] as const)) out.leagueFormat = v;
     else return { ok: false, reason: `"${k}" can't be set to that.` };
   }
+  // Before real players became the default, a request naming only an era was a valid fictional league (the field it
+  // leaves out meant fictional). Keep that payload working when creating: an era supplied without any roster source is
+  // read as fictional. An explicit "legacy" with an era is still a contradiction, and no era and no source is real.
+  if (opts.creating && out.leagueEra && !("playerPool" in patch)) out.playerPool = "fictional";
   // an era only shapes a fictional league
-  if (out.leagueEra && (out.playerPool ?? "fictional") === "legacy") return { ok: false, reason: "A historical era applies to fictional leagues only." };
+  if (out.leagueEra && (out.playerPool ?? s.config.playerPool ?? "legacy") !== "fictional") return { ok: false, reason: "A historical era applies to fictional leagues only. Choose Fictional players to use one." };
   // a humans-only league always drafts: it has no NFL rosters to inherit
   if ((out.leagueFormat ?? s.config.leagueFormat) === "humansOnly") out.fantasyDraft = true;
   return { ok: true, patch: out };

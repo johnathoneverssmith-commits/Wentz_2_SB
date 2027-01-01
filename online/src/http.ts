@@ -16,8 +16,9 @@ import { gzip } from "node:zlib";
 
 const gzipAsync = promisify(gzip);
 
-import { readSession, signSession, userById, type User } from "./auth.js";
+import { deviceCookieFor, isKnownDevice, readSession, signSession, userById, type User } from "./auth.js";
 import { ActionError } from "./db.js";
+import { coalesces, once } from "./coalesce.js";
 
 export interface Ctx {
   req: IncomingMessage;
@@ -27,6 +28,8 @@ export interface Ctx {
   body: unknown;
   /** Null when nobody is signed in; `requireUser` is how handlers insist. */
   user: User | null;
+  /** The verified session cookie behind `user`, when there was one. */
+  session?: { issuedAt: number; jti?: string } | undefined;
 }
 
 export type Handler = (ctx: Ctx) => Promise<unknown>;
@@ -47,6 +50,49 @@ export function route(method: string, path: string, handler: Handler): void {
 export const get = (p: string, h: Handler) => route("GET", p, h);
 export const post = (p: string, h: Handler) => route("POST", p, h);
 
+/** Null when a segment is not valid percent-encoding. */
+function matchSafe(method: string, path: string): ReturnType<typeof match> | null | "bad" {
+  try {
+    return match(method, path);
+  } catch {
+    return "bad";
+  }
+}
+
+/**
+ * The browser-sent cross-site check for state-changing requests.
+ *
+ * The session cookie is `SameSite=None` in production, so a third-party page
+ * can make a browser send it. A request that names an `Origin` must name
+ * ours (the configured client, or this server's own host); a body the way an
+ * HTML form sends it (text/plain, urlencoded, multipart) is refused outright,
+ * because the body is JSON and no real client sends it that way. Requests
+ * with no `Origin` (scripts, tests, same-origin GET) are not browser
+ * cross-site posts and pass.
+ */
+export function crossSiteRefusal(req: IncomingMessage): string | null {
+  const method = req.method ?? "GET";
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return null;
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && origin !== "null") {
+    const allowed = new Set<string>();
+    if (process.env.CLIENT_ORIGIN) allowed.add(process.env.CLIENT_ORIGIN.replace(/\/$/, ""));
+    const host = req.headers.host;
+    if (host) {
+      allowed.add(`http://${host}`);
+      allowed.add(`https://${host}`);
+    }
+    if (!allowed.has(origin)) return "Cross-site request refused.";
+  } else if (origin === "null") {
+    return "Cross-site request refused.";
+  }
+  const type = String(req.headers["content-type"] ?? "").toLowerCase();
+  if (/^(text\/plain|multipart\/form-data|application\/x-www-form-urlencoded)/.test(type)) {
+    return "Cross-site request refused.";
+  }
+  return null;
+}
+
 function match(method: string, path: string): { route: Route; params: Record<string, string> } | null {
   const segs = path.split("/").filter(Boolean);
   for (const r of routes) {
@@ -66,11 +112,19 @@ function match(method: string, path: string): { route: Route; params: Record<str
   return null;
 }
 
-function cookies(req: IncomingMessage): Record<string, string> {
+export function cookies(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const i = part.indexOf("=");
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) {
+      const raw = part.slice(i + 1).trim();
+      // a malformed escape in a cookie is a cookie nobody sent, not a crash
+      try {
+        out[part.slice(0, i).trim()] = decodeURIComponent(raw);
+      } catch {
+        out[part.slice(0, i).trim()] = raw;
+      }
+    }
   }
   return out;
 }
@@ -92,16 +146,30 @@ function cookies(req: IncomingMessage): Record<string, string> {
 const cookieAttrs = (): string =>
   process.env.NODE_ENV === "production" ? "SameSite=None; Secure" : "SameSite=Lax";
 
+/** Add a Set-Cookie without discarding one already queued on this response. */
+function addCookie(res: ServerResponse, line: string): void {
+  const prior = res.getHeader("Set-Cookie");
+  const list = prior === undefined ? [] : Array.isArray(prior) ? prior.map(String) : [String(prior)];
+  res.setHeader("Set-Cookie", [...list.filter((c) => c.split("=")[0] !== line.split("=")[0]), line]);
+}
+
 export function setSessionCookie(res: ServerResponse, token: string): void {
   // HttpOnly so a script can't read it either way.
-  res.setHeader(
-    "Set-Cookie",
-    `sid=${token}; Path=/; HttpOnly; ${cookieAttrs()}; Max-Age=${30 * 86_400}`,
-  );
+  addCookie(res, `sid=${token}; Path=/; HttpOnly; ${cookieAttrs()}; Max-Age=${30 * 86_400}`);
 }
 
 export function clearSessionCookie(res: ServerResponse): void {
-  res.setHeader("Set-Cookie", `sid=; Path=/; HttpOnly; ${cookieAttrs()}; Max-Age=0`);
+  addCookie(res, `sid=; Path=/; HttpOnly; ${cookieAttrs()}; Max-Age=0`);
+}
+
+/** Mark this browser as one that has signed in as `name` (see auth.ts, deviceCookieFor). */
+export function setDeviceCookie(res: ServerResponse, name: string): void {
+  const d = deviceCookieFor(name);
+  addCookie(res, `${d.cookie}=${d.value}; Path=/; HttpOnly; ${cookieAttrs()}; Max-Age=${180 * 86_400}`);
+}
+
+export function isKnownDeviceFor(req: IncomingMessage, name: string): boolean {
+  return isKnownDevice(cookies(req)[deviceCookieFor(name).cookie], name);
 }
 
 export function requireUser(ctx: Ctx): User {
@@ -199,6 +267,20 @@ async function sendSimEngine(req: IncomingMessage, res: ServerResponse, uiFile: 
 }
 
 export async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  try {
+    await handleInner(req, res);
+  } catch (err) {
+    // last line of defence: nothing a request does may take the process down
+    // eslint-disable-next-line no-console
+    console.error(`${req.method} ${req.url}`, err);
+    if (!res.headersSent) {
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "Something went wrong on our side." }));
+    } else res.end();
+  }
+}
+
+async function handleInner(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const origin = process.env.CLIENT_ORIGIN;
   if (origin) {
     // credentials mean we can't use `*`; the client origin is configured
@@ -235,7 +317,18 @@ export async function handle(req: IncomingMessage, res: ServerResponse): Promise
     }
     return;
   }
-  const found = match(req.method ?? "GET", url.pathname);
+  const refusal = crossSiteRefusal(req);
+  if (refusal) {
+    res.writeHead(403, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: refusal }));
+    return;
+  }
+  const found = matchSafe(req.method ?? "GET", url.pathname);
+  if (found === "bad") {
+    res.writeHead(400, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "Malformed URL." }));
+    return;
+  }
   if (!found) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: `No route for ${req.method} ${url.pathname}` }));
@@ -250,16 +343,18 @@ export async function handle(req: IncomingMessage, res: ServerResponse): Promise
       url,
       params: found.params,
       body: await readBody(req),
-      user: session ? await userById(session.userId, session.issuedAt) : null,
+      user: session ? await userById(session.userId, session.issuedAt, session.jti) : null,
+      session: session ? { issuedAt: session.issuedAt, ...(session.jti ? { jti: session.jti } : {}) } : undefined,
     };
     // A session lasted thirty days from sign-in however much it was used, so
     // a GM who played every day was signed out mid-league once a month. Any
     // request on a session more than a day old renews it: thirty days from
     // the last visit, not the first.
     if (session && ctx.user && Date.now() - session.issuedAt > 86_400_000) {
-      setSessionCookie(res, signSession(ctx.user.id));
+      setSessionCookie(res, signSession(ctx.user.id, session.jti));
     }
-    const out = await found.route.handler(ctx);
+    const handler = async () => found.route.handler(ctx);
+    const out = await (ctx.user && coalesces(req.method, url.pathname) ? once(ctx.user.id, url.pathname, ctx.body, handler) : handler());
     if (res.headersSent) return;
     await sendJson(req, res, JSON.stringify(out ?? { ok: true }));
   } catch (err) {

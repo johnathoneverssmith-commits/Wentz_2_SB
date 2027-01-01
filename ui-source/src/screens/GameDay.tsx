@@ -3,12 +3,18 @@ import { useNavigate } from "react-router-dom";
 import { AnimatedNumber } from "@/motion/AnimatedNumber";
 import { pressable, TeamBadge } from "@/components/bits";
 import { Footer } from "@/components/primitives";
+import { injuryLine } from "@/state/race";
+import { NextStep } from "@/components/NextStep";
+import { WhatItChanged } from "@/components/WhatItChanged";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
 import { GdPage } from "@/design/GdPage";
 import { roundLabelFor, type PlayoffRound } from "@/domain";
 import { isOnline } from "@/state/online";
+import { visibleGames } from "@/state/reveal";
+import { useFinalReached } from "@/state/finalReached";
 import { useStore } from "@/state/store";
+import { engineOf } from "@/sim/engineMode";
 import { hasBoxScore, viewerTeamCode } from "@/state/selectors";
 import { teamInfoFor } from "@/state/teamInfo";
 
@@ -17,6 +23,8 @@ import { posLabel, weeksOut } from "@/util/format";
 
 import "@/design/gameday.css";
 import "@/design/gameday-blocks.css";
+import "./gamecast/gamecast-gameday.css";
+import "@/design/game-dark.css";
 import "./game-days-gameday.css";
 
 /**
@@ -30,12 +38,17 @@ export function GameDay() {
   const s = useStore();
   const finishGameDay = useStore((st) => st.finishGameDay);
   const online = isOnline();
+  const mockDynasty = useStore((s) => engineOf(s) === "mock");
   const pgd = s.pendingGameDay;
   const code = viewerTeamCode(s);
 
+  // While your own game is still being replayed, your injury report and the other scores wait for its end. Nothing waits
+  // when there is no replay on this screen (a bye, an older save, online), and Continue never does.
+  const { waiting, reachFinal } = useFinalReached(s);
+
   if (!pgd) {
     return (
-      <GdPage code={code} className="gdy">
+      <GdPage code={code} className="gdy wg gd-dark">
         <GameDayMasthead code={code ?? ""} compact title="Game day" heading="Game day" sub="Nothing to show." />
         <div className="emptystate">No simulated results are pending. Head back to the hub.</div>
         <Footer>
@@ -75,22 +88,27 @@ export function GameDay() {
   }
   const playedThisRound = roundResults.some(isMine);
 
+  // the box score holds the final: opening it is reaching it
+  const openMyBoxScore = () => {
+    reachFinal();
+    nav(`/box/${viewerGame!.id}`);
+  };
+
   const hadBye =
     isPlayoff &&
     !!code &&
     (s.bracket?.matchups ?? []).some((m) => m.round === pgd.phase && !m.lowSeed && m.highSeed?.code === code);
 
   return (
-    <GdPage code={code} className="gdy">
+    <GdPage code={code} className={"gdy wg gd-dark" + (viewerGame?.broadcast ? " gdy--cast" : "")}>
       <GameDayMasthead code={code ?? ""} compact title={`${label} · results are in`} heading="Game day" sub="Final scores, and what it cost you." />
 
       <div className="gdy-board">
         {viewerGame?.broadcast && (
           <div className="gdy-cast">
-            <Gamecast game={viewerGame} {...(hasBoxScore(viewerGame) ? { onBoxScore: () => nav(`/box/${viewerGame.id}`) } : {})} />
+            <Gamecast game={viewerGame} onFinal={reachFinal} {...(hasBoxScore(viewerGame) ? { onBoxScore: openMyBoxScore } : {})} />
           </div>
         )}
-
         {viewerGame && !viewerGame.broadcast && (
           <div
             // your own score opens the box score, as every other game's does
@@ -104,10 +122,23 @@ export function GameDay() {
           </div>
         )}
 
+        {!waiting && code && pgd.phase === "REG" && (
+          <WhatItChanged code={code} seen={online ? visibleGames(s, s.viewerGmId) : s.games} week={pgd.week} />
+        )}
+        {!waiting && code && viewerGame && pgd.phase === "PRE" && (
+          <section className="gdy-section gdy-changed" aria-labelledby="what-it-changed">
+            <h2 id="what-it-changed">What it changed</h2>
+            <ul>
+              <li>Nothing in the standings: preseason games do not count.</li>
+              <li>{injuryLine(viewerGame, code)}</li>
+            </ul>
+          </section>
+        )}
+
         {/* The one thing a GM needs off a game day besides the score: who they
             lost. It's in the box score too, but nobody opens a box score to
             find out their left tackle is gone for six weeks. */}
-        {myInjuries.length > 0 && (
+        {!waiting && myInjuries.length > 0 && (
           <section className="gdy-section">
             <p className="subhead">Your injury report</p>
             {myInjuries.map((e, i) => (
@@ -123,7 +154,7 @@ export function GameDay() {
           </section>
         )}
 
-        {roundResults.length > 0 && (
+        {!waiting && roundResults.length > 0 && (
           <section className="gdy-section">
             <p className="subhead">This round</p>
             <div className="scroll-list short">
@@ -157,7 +188,7 @@ export function GameDay() {
           </section>
         )}
 
-        {!isPlayoff && (
+        {!waiting && !isPlayoff && (
           <section className="gdy-section">
             <p className="subhead">Around the league</p>
             <div className="scroll-list short">
@@ -203,7 +234,9 @@ export function GameDay() {
               ? online
                 ? // online the broadcast isn't stored; it is rebuilt when asked for
                   "The play-by-play is a click away — Watch play-by-play below."
-                : "There's no play-by-play for this game — just the final score."
+                : mockDynasty
+                  ? "This dynasty is on the simplified simulator, which keeps no play-by-play — just the final score."
+                  : "The play-by-play isn't kept for this game any more — just the final score."
               : isPlayoff
                 ? hadBye
                   ? "Your team had the bye this round and advances automatically."
@@ -218,7 +251,7 @@ export function GameDay() {
 
       <Footer>
         {hasBoxScore(viewerGame) && (
-          <button type="button" className="btnlink" onClick={() => nav(`/box/${viewerGame!.id}`)}>
+          <button type="button" className="btnlink" onClick={openMyBoxScore}>
             Full box score
           </button>
         )}
@@ -230,8 +263,31 @@ export function GameDay() {
         <button type="button" className="btnlink" onClick={() => nav("/hub")}>
           Team hub
         </button>
+      </Footer>
+
+      {/* always there and always live: watching is never required */}
+      <NextStep
+        title={
+          waiting ? (
+            // said in full on a phone too: it is why the page looks empty
+            <>
+              Your game is on <small data-testid="gdy-waiting">Your injury report and the other scores stay hidden until your final.</small>
+            </>
+          ) : viewerGame && !isPlayoff ? (
+            // on a phone it is more than a screen below the field, with nothing on this one to say so
+            <>
+              {label} is final <small>What it changed is below the game.</small>
+            </>
+          ) : (
+            `${label} is final`
+          )
+        }
+        {...(waiting || (viewerGame && !isPlayoff) ? {} : { note: "Continue when you are ready." })}
+      >
         <button
-          className="btn-primary"
+          type="button"
+          // quiet while the game is on, so Play is the loud one; the next step once it is over
+          className={waiting ? "btnlink" : "btn-primary"}
           onClick={async () => {
             // Online the week is already over — the server played it and moved
             // the clock before this screen ever appeared. Calling
@@ -249,7 +305,7 @@ export function GameDay() {
         >
           Continue
         </button>
-      </Footer>
+      </NextStep>
     </GdPage>
   );
 }

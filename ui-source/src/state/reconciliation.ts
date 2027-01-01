@@ -1,7 +1,9 @@
 import { minSalaryM } from "./capEconomy.ts";
 import type { LeagueState, Player } from "@/domain";
 import { onInjuredReserve } from "./injuries";
-import { releasePenalty, releaseToMarket } from "./seed";
+import { capUsedOf, releasePenalty, releaseToMarket } from "./seed";
+import { chargeRelease, releaseCharge } from "./releaseCost.ts";
+import { checkToPracticeSquad, toPracticeSquad } from "./practiceSquad.ts";
 import { recordDeparture } from "./departures.ts";
 export { recordDeparture, recentReleasesOf } from "./departures.ts";
 import { POSITIONS } from "@/domain";
@@ -34,19 +36,22 @@ export function rosterOf(s: LeagueState, teamCode: string): Player[] {
 }
 
 /**
- * The roster's contracts this year — what reconciliation holds to the cap.
- *
- * Dead money (`cap.dead`) is left out on purpose. It is on the books and it
- * shrinks the room to add anyone (`cap.used` carries it), but it can't make a
- * roster illegal: counting it here meant each cut freed only part of its hit,
- * and a CPU team $46M over after a fantasy draft cut itself to 42 players.
+ * What the books hold against the cap: THE authoritative cap figure for legality, signing room and every plan that
+ * decides how much to cut. Every roster and practice-squad contract plus this year's dead money, less any event relief.
+ * It is `capUsedOf` (the same sum `cap.used` keeps), so a staff plan, a CPU trim, the reconciliation gate and the
+ * screens agree on one number; a team whose contracts fit but whose contracts and dead money do not is over the cap.
+ * Next year's equivalent is `nextYearCommitments` (it adds `deadLater[0]`); later years add `deadBySeason`.
+ */
+export function capBooked(s: LeagueState, teamCode: string): number {
+  return capUsedOf(s, teamCode);
+}
+
+/**
+ * The contracts alone this year (roster and practice squad), without dead money: what the screens show as "used" before
+ * adding the dead line. Legality is `capBooked`, not this.
  */
 export function capUsed(s: LeagueState, teamCode: string): number {
-  return (
-    Math.round(
-      rosterOf(s, teamCode).reduce((n, p) => n + (p.contract?.cap_hit_by_year[0] ?? 0), 0) * 10,
-    ) / 10
-  );
+  return Math.round((capBooked(s, teamCode) - (s.teams[teamCode]?.cap.dead ?? 0)) * 10) / 10;
 }
 
 /** The minimum this game needs at each position to field a legal lineup. */
@@ -69,11 +74,12 @@ export function reconciliationIssues(s: LeagueState, teamCode: string): Reconcil
   const team = s.teams[teamCode];
 
   if (team) {
-    const used = Math.round(everyone.reduce((n, p) => n + (p.contract?.cap_hit_by_year[0] ?? 0), 0) * 10) / 10;
-    if (used > team.cap.total) {
+    const used = capBooked(s, teamCode);
+    if (used > team.cap.total + 1e-6) {
+      const dead = team.cap.dead ?? 0;
       issues.push({
         kind: "cap",
-        message: `$${(used - team.cap.total).toFixed(1)}M over the salary cap.`,
+        message: `$${(used - team.cap.total).toFixed(1)}M over the salary cap${dead > 0 ? ` (counting $${dead.toFixed(1)}M of dead money)` : ""}.`,
       });
     }
   }
@@ -130,15 +136,12 @@ export function checkRelease(s: LeagueState, teamCode: string, playerId: string)
   // A GM must not dig that hole on purpose, in single-player or online, at any stage: releasing a star and letting the
   // staff re-sign someone rewrites a contract outside the bidding rounds and the cap rules. A hole that opens by
   // itself (a contract running out, a retirement, a trade) is the staff's to fill; a cut that would open one is not.
-  const need = positionalMinimums()[p.position] ?? 0;
-  if (need > 0 && !onInjuredReserve(p, s.stage)) {
-    const have = rosterOf(s, teamCode).filter((x) => x.position === p.position && !onInjuredReserve(x, s.stage)).length;
-    if (have - 1 < need) {
-      return {
-        ok: false,
-        reason: `Releasing him would leave you below the ${need}-player minimum at ${p.position}, and your staff only fills a gap that opens by itself.`,
-      };
-    }
+  const need = opensHole(s, teamCode, p);
+  if (need !== null) {
+    return {
+      ok: false,
+      reason: `Releasing him would leave you below the ${need}-player minimum at ${p.position}, and your staff only fills a gap that opens by itself.`,
+    };
   }
   const justSigned = (s.freeAgencyEvent?.signed ?? []).some((x) => x.playerId === playerId);
   if (justSigned) {
@@ -149,17 +152,50 @@ export function checkRelease(s: LeagueState, teamCode: string, playerId: string)
   return { ok: true };
 }
 
+/** The positional minimum that losing this active player would break, or null. */
+function opensHole(s: LeagueState, teamCode: string, p: Player): number | null {
+  const need = positionalMinimums()[p.position] ?? 0;
+  if (need === 0 || onInjuredReserve(p, s.stage)) return null;
+  const have = rosterOf(s, teamCode).filter((x) => x.position === p.position && !onInjuredReserve(x, s.stage)).length;
+  return have - 1 < need ? need : null;
+}
+
+/**
+ * Whether a GM may send this player to the practice squad: the squad's own rules, plus the one a release has. A squad
+ * player fills no position, so demoting the last men at one opened a hole the staff then filled from the street, a star
+ * at the minimum. (The CPU's own cut-down calls `toPracticeSquad` directly: it refills by the ordinary rules.)
+ */
+export function checkDemotion(s: LeagueState, teamCode: string, p: Player): ReleaseCheck {
+  const squad = checkToPracticeSquad(s, p);
+  if (!squad.ok) return squad.reason === undefined ? { ok: false } : { ok: false, reason: squad.reason };
+  const need = opensHole(s, teamCode, p);
+  if (need !== null) {
+    return {
+      ok: false,
+      reason: `Sending him down would leave you below the ${need}-player minimum at ${p.position}, and your staff only fills a gap that opens by itself.`,
+    };
+  }
+  return { ok: true };
+}
+
+/** A GM's demotion, checked by `checkDemotion`: the one entry both the solo store and the league server use. */
+export function demotePlayer(s: LeagueState, teamCode: string, p: Player): ReleaseCheck {
+  const check = checkDemotion(s, teamCode, p);
+  return check.ok ? toPracticeSquad(s, p) : check;
+}
+
 /** Release a player: he goes to the pool and his penalty lands on the cap. */
 export function applyRelease(s: LeagueState, teamCode: string, playerId: string): void {
   const p = s.players[playerId];
   const team = s.teams[teamCode];
   if (!p || !team) return;
-  const penalty = releasePenalty(p);
+  const charge = releaseCharge(p);
+  const penalty = charge.now;
   recordDeparture(s, teamCode, playerId);
   // onto the open market (a cut used to vanish from it)
   releaseToMarket(s, p);
   // dead money: the cost of the release stays on this year's books
-  team.cap.dead = Math.round(((team.cap.dead ?? 0) + penalty) * 10) / 10;
+  chargeRelease(team, charge);
   team.cap.used = Math.round((team.cap.used + penalty) * 10) / 10;
 }
 
@@ -172,7 +208,7 @@ export function applyRelease(s: LeagueState, teamCode: string, playerId: string)
  * that fills its secondary this way will be visibly terrible at it.
  */
 export function makeEmergencyPlayer(
-  s: LeagueState,
+  s: Pick<LeagueState, "season">,
   teamCode: string,
   position: string,
   index: number,
@@ -244,7 +280,7 @@ export function fillPositionalGaps(s: LeagueState, teamCode: string): number {
     let have = counts.get(pos) ?? 0;
     while (have < need) {
       const MIN_SALARY_M = minSalaryM(s);
-      const room = team ? team.cap.total - capUsed(s, teamCode) : 0;
+      const room = team ? team.cap.total - capBooked(s, teamCode) : 0;
       const street =
         room >= MIN_SALARY_M
           ? Object.values(s.players)
@@ -289,14 +325,15 @@ export function fillPositionalGaps(s: LeagueState, teamCode: string): number {
  * download the whole league, and look again, a minute of waiting on a slow
  * host; this plans the lot so they can go out in one go.
  */
-export function planStaffTrim(s: LeagueState, teamCode: string): Player[] {
+export function planStaffTrim(s: LeagueState, teamCode: string, includeStars = false): Player[] {
   const team = s.teams[teamCode];
   if (!team) return [];
   // copy-on-write: only what a release touches is cloned
   const sim: LeagueState = {
     ...s,
     players: { ...s.players },
-    teams: { ...s.teams, [teamCode]: { ...team, cap: { ...team.cap } } },
+    // (deadLater is an array a release appends to in place: copy it too, or the plan would charge the real league)
+    teams: { ...s.teams, [teamCode]: { ...team, cap: { ...team.cap, ...(team.cap.deadLater ? { deadLater: [...team.cap.deadLater] } : {}) } } },
     standingFreeAgents: [...(s.standingFreeAgents ?? [])],
   };
   const cuts: Player[] = [];
@@ -305,13 +342,21 @@ export function planStaffTrim(s: LeagueState, teamCode: string): Player[] {
     const overCap = issues.some((x) => x.kind === "cap");
     const overSize = issues.some((x) => x.kind === "roster");
     if (!overCap && !overSize) break;
-    const cut = nextReconcileCut(sim, teamCode, overCap, overSize);
+    const cut = nextReconcileCut(sim, teamCode, overCap, overSize, includeStars);
     if (!cut) break;
     cuts.push(s.players[cut.id]!);
     sim.players[cut.id] = { ...cut };
     applyRelease(sim, teamCode, cut.id);
   }
   return cuts;
+}
+
+/** Rating from which a person's player is never released without being asked. */
+export const STAR_OVERALL = 80;
+/** Whether releasing him takes his GM's say-so: no staff, fill or repair does it for them. CPU clubs decide for themselves. */
+export function needsConsent(s: LeagueState, teamCode: string, p: Player): boolean {
+  const team = s.teams[teamCode];
+  return !!team && team.controlledBy.kind !== "ai" && p.overall >= STAR_OVERALL;
 }
 
 /**
@@ -324,6 +369,8 @@ export function nextReconcileCut(
   teamCode: string,
   overCap: boolean,
   overSize: boolean,
+  /** only for a plan put to the GM: nothing carries out a star's release without his say-so */
+  includeStars = false,
 ): Player | null {
   // never the last man a positional minimum depends on: the cheapest
   // player on a roster is usually the kicker or the punter, and cutting
@@ -333,6 +380,7 @@ export function nextReconcileCut(
   const countAt = (pos: string) => roster.filter((x) => x.position === pos).length;
   const cuttable = roster
     .filter((p) => checkRelease(s, teamCode, p.id).ok && p.overall > 0)
+    .filter((p) => includeStars || !needsConsent(s, teamCode, p))
     .filter((p) => countAt(p.position) > (mins[p.position] ?? 0));
   const capHit = (p: Player) => p.contract?.cap_hit_by_year[0] ?? 0;
   // what he's worth keeping: his rating, plus half of any room a young
@@ -364,9 +412,22 @@ export function nextReconcileCut(
   // linebacker), then the lowest rating. Broke: the dearest player who
   // isn't starting — it used to be the dearest player, full stop, which
   // is how a CPU team over the cap cut its quarterback.
+  // Broke, only a cut that opens real room is a cut worth making, the rule the roster fill's own cap pass has
+  // (`trimToLegalRoster`): a guaranteed deal can cost as much to end as to keep, and going for the dearest hit
+  // regardless released 32 men for $0.3M of room. Small change (minimum deals) counts only when it can add up to the
+  // shortfall. A starter goes only when the bench cannot cover it. When nothing left can help, the staff stop.
+  const opens = (p: Player) => capHit(p) - releasePenalty(p);
+  const worthwhile = cuttable.filter((p) => opens(p) > minSalaryM(s));
+  const scraps = cuttable.filter((p) => opens(p) > 0.05);
+  const short = capBooked(s, teamCode) - (s.teams[teamCode]?.cap.total ?? 0);
+  const addsUp = (pool: Player[]) => pool.reduce((n, p) => n + opens(p), 0) >= short;
+  const bench = scraps.filter((p) => !starter(p));
+  const mostRoom = (pool: Player[]) => [...pool].sort((a, b) => opens(b) - opens(a))[0];
   const victim = overCap && !overSize
-    ? ([...cuttable].filter((p) => !starter(p)).sort((a, b) => capHit(b) - capHit(a))[0] ??
-      [...cuttable].sort((a, b) => capHit(b) - capHit(a))[0])
+    ? (mostRoom(worthwhile.filter((p) => !starter(p))) ??
+      (addsUp(bench) ? mostRoom(bench) : undefined) ??
+      mostRoom(worthwhile) ??
+      (addsUp(scraps) ? mostRoom(scraps) : undefined))
     : [...cuttable].sort(
         (a, b) =>
           Number(surplus(b)) - Number(surplus(a)) || keepValue(a) - keepValue(b) || capHit(a) - capHit(b),
