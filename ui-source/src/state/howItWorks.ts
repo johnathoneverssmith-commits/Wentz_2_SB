@@ -76,7 +76,8 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "How the draft is graded",
         body: [
-          "The grade and the rank on the draft summary are your projected strength: each unit's starters averaged and pulled toward the weakest, weighted by what the unit is worth on the field, exactly as Unit grades read it. A starting spot you have not filled counts as a replacement-level player, so a missing quarterback costs you what it would cost in a game. Depth behind the starters does not raise the grade; it shows in Full roster overall.",
+          "Right after a fantasy draft, the grade and the rank on the draft summary are your projected strength: each unit's starters averaged and pulled toward the weakest, weighted by what the unit is worth on the field, exactly as Unit grades read it. A starting spot you have not filled counts as a replacement-level player, so a missing quarterback costs you what it would cost in a game. Depth behind the starters does not raise the grade; it shows in Full roster overall.",
+          "After a rookie draft the class grade is a published-style ranking of the players you took, as the public board projects them (no scouting reports, nothing about your roster). Higher and extra picks make for a better haul.",
           "That is a different question from draft value, which asks only whether a pick beat the player the board would normally offer at that slot. A team can take the best player available at every pick and still grade low, because it never filled a position that matters.",
           "Strength is shown as a whole-number OVR but ranked on the exact figure, so two teams that show the same OVR are still ranked apart.",
         ],
@@ -98,6 +99,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "How a round works",
         body: [
+          "Your staff's free agency recommendations come as up to three options with the reason for each. They never take you more than $5M over the cap limit, and any that would go over says so and by how much. The same limit applies to turns your staff takes for you.",
           `The market runs ${FA_ROUNDS_MAX} rounds. In each round every team gets one turn: make one offer (a salary and a length) or pass. The order is set from roster strength when the market opens, strongest roster first.`,
           "Nobody signs when the offer arrives. At the end of the round every player with an offer picks the best one for him at once, so waiting until late in a round costs nothing and bidding early doesn't lock a player up. Offers that didn't win stay live into the next round.",
           "Free agents are signed only in these rounds. There is no instant signing: the Free Agent Market screens are for browsing, and every offer goes through a round on your turn. The one exception is a computer-run team repairing its own roster.",
