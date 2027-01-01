@@ -32,3 +32,10 @@ re-signs, releases and restructures for a GM without asking.
 The events screen, scouting screens, trade and pick projection screens, injuries tab, job review and wording changes
 were not reviewed beyond a scan for unrevealed results (records are recomputed per viewer; the draft headline and job
 review use only public or watched information). Nothing was tried in a browser.
+
+## Re-check at 7449b213: passes
+
+R180-1 fixed (every cut is judged; one refusal saves none of the batch, online and solo). R180-2 fixed (the browser test
+checks the expiring club, cap hits and guarantee bounds). CI on this head: `test` and the advisory Chromium job passed,
+`deploy` skipped; mergeable clean. Local: UI and online typecheck passed, `releaseBatch.test.ts` passed. The two owner
+notes above and the betting-bar rerun before any switch-on still stand. A merge deploys both services.
