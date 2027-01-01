@@ -1387,8 +1387,8 @@ const STRENGTH_BASE: Record<Position, number> = {
  * implied before — which is the actual, well-documented shape of how NFL
  * teams value draft capital, not just this codebase's old guess.
  */
-export const pickTradeValue = (round: number): number =>
-  PICK_VALUE_BY_ROUND[round] ?? PICK_VALUE_BY_ROUND[7]!;
+export const pickTradeValue = (round: number, scouting = false): number =>
+  round === 1 && scouting ? SCOUTED_FIRST_ROUND : (PICK_VALUE_BY_ROUND[round] ?? PICK_VALUE_BY_ROUND[7]!);
 
 /**
  * A franchise quarterback: his team's starter, good enough to be the reason
@@ -1441,7 +1441,7 @@ export function tradeAssetValue(state: LeagueState, a: TradeAsset): number {
     return playerPerformanceValue(state, p) + playerContractValue(state, p);
   }
   const round = a.pick?.round ?? 4;
-  const raw = PICK_VALUE_BY_ROUND[round] ?? PICK_VALUE_BY_ROUND[7]!;
+  const raw = pickTradeValue(round, !!state.config.scouting);
   // and a pick two drafts away is worth less than the same pick this year
   // discounted by distance, and scaled by where the pick projects to land
   return a.pick ? raw * futureDiscount(a.pick, state.season) * pickSlotFactor(state, a.pick) : raw;
@@ -1454,7 +1454,7 @@ const IN_SEASON_STAGES = new Set(["regularSeason", "tradeDeadline", "tradeDeadli
 export function playerPerformanceValue(state: LeagueState, p: Player): number {
   return (
     playerTradeBase(p.overall) *
-    (TRADE_POSITION_VALUE[p.position] ?? 1) *
+    tradePositionWeight(p.position, p.overall) *
     franchiseQbPremium(state, p) *
     tradeAgeFactor(p.age, p.position) *
     tradeAvailabilityFactor(p, IN_SEASON_STAGES.has(state.stage))
@@ -1466,7 +1466,7 @@ export function playerPerformanceValue(state: LeagueState, p: Player): number {
  * not), a rookie star paid a fraction of his worth tens of $M, and a veteran paid for years he will not play at his level a negative
  * one; at this weight those are a few points, a quarter of a player's worth, and a real liability.
  */
-export const TRADE_CONTRACT_WEIGHT = 0.8;
+export const TRADE_CONTRACT_WEIGHT = 0.55;
 
 /**
  * What the rest of his contract adds to (or takes from) a player's trade value.
@@ -1502,14 +1502,21 @@ export function tradeAvailabilityFactor(p: Player, inSeason: boolean): number {
 
 /**
  * What a player's rating is worth on the trade market, before position, age
- * and contract. Convex, because the market is: a 92 is not "a bit more" than
- * a 78, he is the reason teams call. Pinned to the pick table — a 90 is about
- * a first-round pick (82.7), an 80 about half of one, a 70 about a second —
- * and steeper at the top than the old curve (exponent 1.72), which priced a
- * 92 only 1.7x a 78.
+ * and contract. Steep at the top: a 94 is worth well over twice an 80, and a
+ * 72 under a tenth of him, so stars cost a premium and no pile of ordinary
+ * players adds up to one.
  */
 export function playerTradeBase(overall: number): number {
-  return Math.pow(clamp(overall, 40, 99) - 40, 2.2) / 68;
+  return Math.max(0.3, Math.pow(Math.max(0, clamp(overall, 40, 99) - 55) / 35, 3) * 90);
+}
+
+/**
+ * A quarterback's position weight comes with being a starter worth having: a
+ * 71 is priced like any other backup, an 82 or better like a quarterback.
+ */
+export function tradePositionWeight(position: Position, overall: number): number {
+  const full = TRADE_POSITION_VALUE[position] ?? 1;
+  return position === "QB" ? 1 + (full - 1) * clamp((overall - 70) / 12, 0, 1) : full;
 }
 
 /**
@@ -1558,6 +1565,8 @@ export function tradeAgeFactor(age: number, position: Position): number {
   return 0.45;
 }
 
+const PACKAGE_DEPTH_DISCOUNT = 0.45;
+
 /**
  * What a set of assets is worth together.
  *
@@ -1566,8 +1575,8 @@ export function tradeAgeFactor(age: number, position: Position): number {
  * sitting behind somebody. Summing them let a CPU offer five depth players
  * for Joe Burrow and call it fair, and would have let a GM do the same to
  * a CPU team. So the best player in a package counts in full and each one
- * after it for 70% of the one before (1, 0.7, 0.49, …) — two good players
- * for one star still trades, a pile of spares never does. Picks stay
+ * after it for 45% of the one before (1, 0.45, 0.2, …): extra bodies barely
+ * move a deal, and a pile of spares never buys a star. Picks stay
  * additive: two firsts for a star is a real trade.
  */
 export function packageValue(
@@ -1587,18 +1596,29 @@ export function packageValue(
     else flat += a.kind === "player" ? v * liabilityWeight : v;
   }
   players.sort((x, y) => y - x);
-  return flat + players.reduce((sum, v, k) => sum + v * Math.pow(0.7, k), 0);
+  return flat + players.reduce((sum, v, k) => sum + v * Math.pow(PACKAGE_DEPTH_DISCOUNT, k), 0);
 }
 
+/**
+ * A pick is worth the player it is likely to land, on his cheap rookie deal,
+ * with the development ahead of him. Measured over twelve drafts per setting
+ * (mean overall / potential by slot): with scouting, picks 1-5 land 81/90 and
+ * 21-32 land 74/83; without, 78/88 and 74/83; round two 70/78. Each is priced
+ * at halfway to its potential on `playerTradeBase`, plus the contract saving.
+ * These are the middle of a round; `pickSlotFactor` moves them by slot.
+ */
 const PICK_VALUE_BY_ROUND: Record<number, number> = {
-  1: 82.7,
-  2: 29.7,
-  3: 13.4,
-  4: 5.1,
+  1: 50,
+  2: 21,
+  3: 11,
+  4: 5,
   5: 2.4,
   6: 1.4,
   7: 0.5,
 };
+/** Scouting finds better players at the top of the draft. */
+const SCOUTED_FIRST_ROUND = 55;
+
 
 // What a point of rating is worth at each position — in trade value and in
 // free-agent asking prices (`contractValueFor`, `expectedSalary`).

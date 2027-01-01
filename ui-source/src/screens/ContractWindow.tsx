@@ -219,6 +219,9 @@ export function ContractWindow() {
                     {kind === "resign"
                       ? `asking ${millions(resignAsk(s, p).salary)}/yr for ${resignAsk(s, p).years}y`
                       : `${millions(hit)} this year · ${p.contract!.years_remaining}y left`}
+                    {p.holdout === code && (
+                      <strong> · Holding out: wants {millions(extensionAsk(p, marketScale(s)).baseSalary)}/yr for {extensionAsk(p, marketScale(s)).years}y</strong>
+                    )}
                   </p>
                 </div>
                 <div className="lobby-actions">

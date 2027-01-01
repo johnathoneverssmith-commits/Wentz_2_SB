@@ -91,7 +91,9 @@ describe("offers the league makes you", () => {
         else if (players > 0 && picks === 0) sawPlayersOnly = true;
       }
     }
-    expect(sawPicksOnly).toBe(true);
+    // this league's only target is a 97 receiver, and a star that size cannot be bought with picks alone
+    // (picks-only packages for ordinary prices are covered in tradeModel.test.ts)
+    expect(sawPicksOnly).toBe(false);
     expect(sawMixed).toBe(true);
     expect(sawPlayersOnly).toBe(true);
   });

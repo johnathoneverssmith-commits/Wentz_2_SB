@@ -535,10 +535,10 @@ export function Gamecast({ game, onBoxScore, onFinal }: {
         </div>
         <div className="gc-mid">
           <span className={`gc-status${done ? "" : " live"}`}>
-            {done ? "Final" : gi <= 1 ? "Pre-game" : `Q${step.quarter}`}
+            {done ? "Final" : gi <= 1 ? "Pre-game" : step.quarter >= 5 ? "OT" : `Q${step.quarter}`}
           </span>
           <span className="gc-situ">
-            Q{drive.quarter} · {step.type === "play" ? cur!.clock : drive.startClock}
+            {step.type === "play" ? cur!.clock : drive.startClock}
           </span>
         </div>
         <div className="gc-side home" style={teamVars(bc.home)}>

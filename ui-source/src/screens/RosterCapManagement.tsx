@@ -536,7 +536,7 @@ export function RosterCapManagement() {
       {p.holdout === p.nfl_team && (
         <span
           className="gd-marker notice"
-          title="Holding out for a new contract: he sits until he's extended or traded, or reports at the trade deadline"
+          title="Holding out for a new contract: he sits until he's paid in the off-season, traded, or reports at the trade deadline"
         >
           Holdout
         </span>

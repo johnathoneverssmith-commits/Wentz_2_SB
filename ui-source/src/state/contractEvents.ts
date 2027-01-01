@@ -11,7 +11,7 @@
 import type { LeagueState, Player } from "@/domain";
 
 import { marketScale, minSalaryM } from "./capEconomy.ts";
-import { type ContractMoveResult, extendContract, extensionAsk, previewRestructure, restructureContract } from "./contracts.ts";
+import { type ContractMoveResult, extendContract, extensionAsk, previewRestructure, restructureContract, startHoldouts } from "./contracts.ts";
 import { type ContractStructure, buildSchedule, isStructure } from "./contractStructure.ts";
 import { termsProblem } from "./contractTerms.ts";
 import { commitmentsOf } from "./contractValue.ts";
@@ -85,9 +85,14 @@ export function contractOrder(s: LeagueState): string[] {
   });
 }
 
-export function beginContractEvent(s: LeagueState, kind: ContractEventKind): void {
-  if (s.contractEvent && s.contractEvent.kind === kind && s.contractEvent.season === s.season) return;
+/**
+ * Opens a window. The adjustments window is also the one time holdouts begin (`startHoldouts`): the underpaid stars say
+ * so as it opens, and it is where a GM pays them. Returns them, for the news feed.
+ */
+export function beginContractEvent(s: LeagueState, kind: ContractEventKind): Player[] {
+  if (s.contractEvent && s.contractEvent.kind === kind && s.contractEvent.season === s.season) return [];
   s.contractEvent = { kind, season: s.season, round: 1, order: contractOrder(s), turnIndex: 0, done: [], delegated: [], used: {}, log: [], complete: false };
+  return kind === "adjust" ? startHoldouts(s, new Set(s.gms.filter((g) => g.isHuman && g.teamCode).map((g) => g.teamCode))) : [];
 }
 
 export function contractOnTheClock(s: LeagueState): string | undefined {
@@ -443,10 +448,13 @@ export function finishContractEvent(s: LeagueState): void {
 
 /** The stages where the league asks a GM to get legal, so cuts and restructures are open. */
 const RECONCILIATION_STAGES = new Set(["freeAgencySummary", "midseasonFreeAgencySummary"]);
+/** From the first preseason game to the Super Bowl. */
+const IN_SEASON = new Set(["preseason", "regularSeason", "tradeDeadline", "tradeDeadlineSummary", "midseasonFreeAgency", "midseasonFreeAgencySummary", "midseasonDepthChart", "playoffs"]);
 
 /**
- * Whether a contract move may be made away from the contract window. Extensions: only to end a holdout. Releases and
- * restructures: only when the rules require one (a reconciliation stage, or a team over the cap or the roster limit).
+ * Whether a contract move may be made away from the contract window. No contract is reworked in season: extensions
+ * (only to end a holdout) and restructures are off-season moves. Releases stay open when the rules require one (a
+ * reconciliation stage, or a team over the cap or the roster limit), as restructures do in the off-season.
  */
 export function checkOutOfWindowMove(
   s: LeagueState,
@@ -454,6 +462,8 @@ export function checkOutOfWindowMove(
   p: Player,
   kind: "restructure" | "extend" | "release",
 ): ContractMoveResult {
+  const inSeason = IN_SEASON.has(s.stage);
+  if (kind !== "release" && inSeason) return { ok: false, reason: "Contracts can't be changed during the season; use the off-season contract window." };
   if (kind === "extend") {
     return p.holdout === teamCode
       ? { ok: true }

@@ -689,7 +689,14 @@ export function onStageEntered(state: LeagueState, from?: string): void {
   // the off-season contract window, then re-signing: worst team first, CPU turns up to the first human's
   const contractKind = contractEventKindOf(state.stage);
   if (contractKind && from !== state.stage) {
-    beginContractEvent(state, contractKind);
+    for (const p of beginContractEvent(state, contractKind)) {
+      noteEvent(state, {
+        teamCode: p.nfl_team,
+        kind: "contract.holdout",
+        summary: `${p.name} (${p.position}, ${TEAMS_BY_CODE[p.nfl_team]?.label ?? p.nfl_team}) is holding out for a new contract.`,
+        detail: { playerId: p.id },
+      });
+    }
     runContractCpuTurns(state, humanTeamsOf(state));
     // a window nobody owes a turn in is over on the spot
     runPendingCpuTurns(state);
@@ -715,14 +722,7 @@ export function onStageEntered(state: LeagueState, from?: string): void {
   if (state.stage === "trainingCamp") {
     // a fresh camp each season — it used to open once ever, so from year two
     // every team read as having already trained
-    for (const p of openTrainingCamp(state, humanTeamsOf(state))) {
-      noteEvent(state, {
-        teamCode: p.nfl_team,
-        kind: "contract.holdout",
-        summary: `${p.name} (${p.position}, ${TEAMS_BY_CODE[p.nfl_team]?.label ?? p.nfl_team}) is holding out for a new contract.`,
-        detail: { playerId: p.id },
-      });
-    }
+    openTrainingCamp(state, humanTeamsOf(state));
   }
   // Leaving camp with a GM who never ran theirs — the commissioner moved the
   // league on, or the GM was away — their players simply got no camp that
