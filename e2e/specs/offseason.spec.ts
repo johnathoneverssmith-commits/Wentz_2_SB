@@ -163,7 +163,14 @@ test.describe("the offseason", () => {
     await reloadChangesNothing(page, /#\/retirement$/, "on the retirement review");
 
     // ---- leaving it retires them, once
-    await lastRole(page, "Advance to the Draft").click();
+    await lastRole(page, "Advance to Contracts").click();
+
+    // ---- the contract window and re-signing: the staff takes both (re-signing closes at once with nobody expiring)
+    await stageIs(page, "offseasonContracts");
+    await expect(page).toHaveURL(/#\/contract-window$/);
+    await page.getByRole("button", { name: "Delegate the rest to my staff" }).click();
+    const after = await stageIs(page, "offseasonResign", "offseasonDraft");
+    if (after.stage === "offseasonResign") await page.getByRole("button", { name: "Delegate the rest to my staff" }).click();
     const drafting = await stageIs(page, "offseasonDraft");
     const newlyRetired = retiredIds(drafting).filter((id) => !retiredIds(base).includes(id));
     expect(newlyRetired.length, "players retired as the review closed").toBeGreaterThan(0);
