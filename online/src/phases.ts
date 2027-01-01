@@ -246,7 +246,7 @@ export async function readyUp(
     const commissionerAdvance = COMMISSIONER_ADVANCE_STAGES.has(state.stage) && !!seat;
     if (commissionerAdvance && ready) {
       if (seat!.userId !== league.commissioner) {
-        throw new ActionError("Only the commissioner advances the league during the season. Tell them you're ready.", 403);
+        throw new ActionError("Only the commissioner advances the league during the season. Tell him you're ready.", 403);
       }
       for (const g of state.gms) if (g.isHuman && g.teamCode) state.readiness[g.id] = true;
     }

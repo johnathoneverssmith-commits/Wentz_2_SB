@@ -439,7 +439,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           // the commissioner paused the league (online): shown to every connected GM, announced to screen readers
           <div className="notice bad league-paused" role="status" aria-live="polite" style={{ maxWidth: 820, margin: "0 auto 16px" }}>
             <strong>The league is paused.</strong> The commissioner has stopped the clock; nothing advances and
-            moves are held until they resume. Your decisions so far are safe.
+            moves are held until he resumes. Your decisions so far are safe.
           </div>
         )}
         {session && <LeaguePlaying />}

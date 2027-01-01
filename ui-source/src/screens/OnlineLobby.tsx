@@ -685,7 +685,7 @@ function SignIn({
           {mode === "register"
             ? "Your name is how other GMs in the league will see you. Passwords need at least 8 characters."
             : mode === "reset"
-              ? "Accounts have no email, so resets go through your league's commissioner: ask them for a code. It works once, for 24 hours, and signs you out everywhere else."
+              ? "Accounts have no email, so resets go through your league's commissioner: ask him for a code. It works once, for 24 hours, and signs you out everywhere else."
               : invited
                 ? "No account yet? Create one below — it takes a name and a password."
                 : "No account yet? You'll need one before you can be invited to a league."}
@@ -1121,7 +1121,7 @@ function CreateLeague({
                 ))}
               </select>
             </OnlineSetting>
-            <OnlineSetting label="Free agency rounds by hand" hint="How many of free agency's five rounds a human GM takes their own turn in. After them their staff takes the turn. You can change both at the start of each offseason.">
+            <OnlineSetting label="Free agency rounds by hand" hint="How many of free agency's five rounds a human GM takes his own turn in. After them his staff takes the turn. You can change both at the start of each offseason.">
               <select value={faRounds} onChange={(e) => setFaRounds(e.target.value)}>
                 {["1", "2", "3", "4", "all"].map((v) => (
                   <option key={v} value={v}>
@@ -1131,7 +1131,7 @@ function CreateLeague({
               </select>
             </OnlineSetting>
 
-            <OnlineSetting label="Contract rounds by hand" hint="How many rounds of each off-season's contract window (up to 10 moves a team) a human GM takes their own turn in. After them their staff does.">
+            <OnlineSetting label="Contract rounds by hand" hint="How many rounds of each off-season's contract window (up to 10 moves a team) a human GM takes his own turn in. After them his staff does.">
               <select value={contractRounds} onChange={(e) => setContractRounds(e.target.value)}>
                 {CONTRACT_ROUND_CHOICES.map((v) => (
                   <option key={v} value={v}>
@@ -1140,7 +1140,7 @@ function CreateLeague({
                 ))}
               </select>
             </OnlineSetting>
-            <OnlineSetting label="Re-signing rounds by hand" hint="How many re-signing rounds (one expiring player each, up to 32) a human GM takes their own turn in. After them their staff does.">
+            <OnlineSetting label="Re-signing rounds by hand" hint="How many re-signing rounds (one expiring player each, up to 32) a human GM takes his own turn in. After them his staff does.">
               <select value={resignRounds} onChange={(e) => setResignRounds(e.target.value)}>
                 {RESIGN_ROUND_CHOICES.map((v) => (
                   <option key={v} value={v}>
@@ -1268,8 +1268,8 @@ function CreateLeague({
 
       <p className="online-note online-note--after">
         You'll be the commissioner, and can force the league on when it's stuck waiting. When a GM
-        runs out the clock on their turn — a draft pick, a coaching hire, a free-agency bid, a
-        trade — their staff takes it for them. Check-ins between stages wait for everyone.
+        runs out the clock on his turn — a draft pick, a coaching hire, a free-agency bid, a
+        trade — his staff takes it for him. Check-ins between stages wait for everyone.
       </p>
 
       {invite && (
@@ -1446,7 +1446,7 @@ function ManageGms({
                 onClick={() =>
                   run(async () => {
                     const r = await client.issueResetCode(leagueId, g.teamCode);
-                    return `Reset code for ${r.name}: ${r.code} — they use it under "Forgot your password?". Works once, for 24 hours.`;
+                    return `Reset code for ${r.name}: ${r.code} — he uses it under "Forgot your password?". Works once, for 24 hours.`;
                   })
                 }
                 // three of each, one per GM: say whose it is, and keep the

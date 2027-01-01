@@ -77,7 +77,7 @@ export const RULES_TEXT = {
   unsupported: UNSUPPORTED_CATEGORIES.map((u) => `${u.label}: ${u.why}`),
   lineup: `You set one lineup per simulation block; it applies to every NFL week of that block. It locks when the block's games are committed (the same checkpoint as the NFL advance). Until then you may change it freely; after it, a submission is refused.`,
   substitution: `For a bye, or a starter officially OUT at that lock, the first bench player (in your priority order) who is available and eligible for that slot steps in. Nothing is decided from results: a starter who is healthy at lock stays in even if he is hurt or scores 0 later. No eligible substitute: the slot scores 0.`,
-  autopilot: `If you submit nothing before a lock, your last lineup is carried over (or a default one is built) and the team shows "autopilot". Submit before the next lock, or press Resume, to take control again. You may also switch autopilot on yourself. A team whose owner leaves the league is run by autopilot and stays theirs: it is never given to someone else, and they get it back if they rejoin.`,
+  autopilot: `If you submit nothing before a lock, your last lineup is carried over (or a default one is built) and the team shows "autopilot". Submit before the next lock, or press Resume, to take control again. You may also switch autopilot on yourself. A team whose owner leaves the league is run by autopilot and stays his: it is never given to someone else, and he gets it back if he rejoins.`,
   draftCompletion: `The draft runs as a separate activity and never holds up the NFL season. If it is unfinished when the regular season is advanced into, the server finishes it at that moment: every remaining pick is made by autopick (best legal player by public value) so every team has a complete, usable roster before the first lock.`,
   standings: `Ranked by win percentage (a tie is half a win), then points scored, then head-to-head when exactly two teams are still level and have met, then the lower draft slot.`,
   privacy: `Scores for a week appear only after you have revealed that NFL week, exactly like game results.`,
@@ -240,7 +240,7 @@ async function currentMemberIds(c: Pick<pg.Pool, "query">, leagueId: string): Pr
 }
 
 const refusePaused = (info: LeagueInfo) => {
-  if (info.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when they do.", 423);
+  if (info.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when he does.", 423);
 };
 
 // ---------------------------------------------------------------------------------------------

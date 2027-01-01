@@ -246,7 +246,7 @@ export function TradeProposal() {
                     {from ? "wants" : "want"} {asked}
                   </p>
                   <p style={{ margin: "3px 0 0", fontSize: 12, color: "var(--ink-dim)" }}>
-                    They're offering {back}.
+                    {from ? "He's" : "They're"} offering {back}.
                   </p>
                   {(() => {
                     // the same read the deadline room gives: positive favours you
@@ -436,7 +436,7 @@ export function TradeProposal() {
               : (evalResult as { refusal?: string }).refusal ?? verdict.text}
           </span>
         </div>
-        ) : <p className="decision-muted">A human GM decides whether to accept. No AI forecast predicts their decision.</p>}
+        ) : <p className="decision-muted">A human GM decides whether to accept. No AI forecast predicts his decision.</p>}
 
         {/* online: the other GM decides, then the league blocks it only if it's
             lopsided (the server's collusion guard) — there is no ballot */}
@@ -543,7 +543,7 @@ export function TradeProposal() {
         {actions.online && !trade && (
           <p style={{ margin: "12px 0 0", fontSize: 11.5, color: "var(--ink-faint)" }}>
             {partnerIsHuman
-              ? "Proposing sends the offer to the other GM. They'll see it next time they open the league — there's no answer to wait for here."
+              ? "Proposing sends the offer to the other GM. He'll see it next time he opens the league — there's no answer to wait for here."
               : "A CPU team answers on the spot."}
           </p>
         )}
@@ -585,7 +585,7 @@ export function TradeProposal() {
                           ? { ok: true, text: `${who} accepted. The players have moved.` }
                           : sent?.status === "rejected"
                             ? { ok: false, text: `${who} turned it down.` }
-                            : { ok: true, text: `Sent to ${gmName(partner) ?? who}. They'll answer from their own screen.` },
+                            : { ok: true, text: `Sent to ${gmName(partner) ?? who}. He'll answer from his own screen.` },
                       );
                     } else {
                       setOnlineError(res.reason ?? "That trade was refused.");

@@ -125,7 +125,7 @@ async function setFortune(leagueId: string, userId: string, want: boolean): Prom
     const now = await leagueFor(c, leagueId, userId);
     if (now.commissioner !== userId) throw new ActionError("Only the commissioner can switch the fortune shop on or off.", 403);
     if ((await fortuneSwitch(c, leagueId)) !== want) {
-      if (now.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when they do.", 423);
+      if (now.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when he does.", 423);
       if (!BEFORE_SEASON_STAGES.has(now.stage)) throw new ActionError(TOO_LATE, 409);
       if (await blockBeingPlayed(c, leagueId)) throw new ActionError(PLAYING, 409);
       await c.query(
@@ -160,7 +160,7 @@ export async function setSideGames(leagueId: string, userId: string, patch: { fa
       const now = await leagueFor(c, leagueId, userId);
       if (now.commissioner !== userId) throw new ActionError("Only the commissioner can switch fantasy football or betting on or off.", 403);
       if ((await readSideGames(c, leagueId)).betting !== patch.betting) {
-        if (now.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when they do.", 423);
+        if (now.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when he does.", 423);
         const fixed = await bettingFixed(c, leagueId, now);
         if (fixed) throw new ActionError(fixed, 409);
         await writeSideGames(c, leagueId, { betting: patch.betting }, userId);

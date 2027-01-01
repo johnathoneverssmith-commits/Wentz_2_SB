@@ -244,7 +244,7 @@ export async function claimTeam(
           );
           const e = exit.rows[0];
           if (e && e.how === "removed" && !e.readmitted_at) {
-            throw new ActionError("The commissioner removed you from this league. Ask them to re-admit you before you can rejoin.", 403);
+            throw new ActionError("The commissioner removed you from this league. Ask him to re-admit you before you can rejoin.", 403);
           }
         }
 
@@ -615,7 +615,7 @@ export async function leaveLeague(leagueId: string, userId: string): Promise<{ o
   // the league would be left with nobody able to run it
   if (row.commissioner === userId) {
     throw new ActionError(
-      "You're the commissioner — hand the role to another GM first (manage → make commissioner, beside their name at any check-in), or archive the league.",
+      "You're the commissioner — hand the role to another GM first (manage → make commissioner, beside his name at any check-in), or archive the league.",
     );
   }
   return vacateSeat(leagueId, userId, row.team_code, true);
@@ -699,7 +699,7 @@ export async function claimCommissioner(leagueId: string, userId: string): Promi
     if (r.rows[0]?.commissioner === userId) throw new ActionError("You're already the commissioner.");
     if (!r.rows[0]?.away) {
       throw new ActionError(
-        `The commissioner has been around in the last ${COMMISSIONER_AWAY_DAYS} days — ask them to hand the role over.`,
+        `The commissioner has been around in the last ${COMMISSIONER_AWAY_DAYS} days — ask him to hand the role over.`,
       );
     }
     await client.query(`UPDATE leagues SET commissioner = $2 WHERE id = $1`, [leagueId, userId]);
@@ -739,7 +739,7 @@ export async function pauseLeague(leagueId: string, commissionerId: string): Pro
       result: null,
       state,
       phaseEndsAt: null,
-      events: [{ kind: "league.paused", summary: "The commissioner paused the league. Nothing advances and the clock is stopped until they resume." }],
+      events: [{ kind: "league.paused", summary: "The commissioner paused the league. Nothing advances and the clock is stopped until he resumes." }],
     };
   }, { actorUserId: commissionerId, allowWhilePaused: true });
   return { ok: true };

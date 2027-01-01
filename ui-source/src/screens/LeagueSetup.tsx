@@ -398,7 +398,7 @@ export function LeagueSetup() {
             ))}
           </select>
         </SettingRow>
-        <SettingRow label="Free agency rounds by hand" hint="How many of free agency's five rounds a human GM takes their own turn in. After them their staff takes the turn. You can change both at the start of each offseason.">
+        <SettingRow label="Free agency rounds by hand" hint="How many of free agency's five rounds a human GM takes his own turn in. After them his staff takes the turn. You can change both at the start of each offseason.">
           <select
             value={config.faHumanRounds == null ? "all" : String(config.faHumanRounds)}
             disabled={settingsLocked}
@@ -411,7 +411,7 @@ export function LeagueSetup() {
             ))}
           </select>
         </SettingRow>
-        <SettingRow label="Contract rounds by hand" hint="How many rounds of each off-season's contract window (up to 10 moves a team) a human GM takes their own turn in. After them their staff does.">
+        <SettingRow label="Contract rounds by hand" hint="How many rounds of each off-season's contract window (up to 10 moves a team) a human GM takes his own turn in. After them his staff does.">
           <select
             value={config.contractHumanRounds == null ? "all" : String(config.contractHumanRounds)}
             disabled={settingsLocked}
@@ -424,7 +424,7 @@ export function LeagueSetup() {
             ))}
           </select>
         </SettingRow>
-        <SettingRow label="Re-signing rounds by hand" hint="How many of re-signing's rounds (one expiring player each, up to 32) a human GM takes their own turn in. After them their staff does.">
+        <SettingRow label="Re-signing rounds by hand" hint="How many of re-signing's rounds (one expiring player each, up to 32) a human GM takes his own turn in. After them his staff does.">
           <select
             value={config.resignHumanRounds == null ? "all" : String(config.resignHumanRounds)}
             disabled={settingsLocked}

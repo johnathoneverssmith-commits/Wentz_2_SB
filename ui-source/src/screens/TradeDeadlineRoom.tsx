@@ -350,7 +350,7 @@ function ProposeTurn({
         return blocked ? (
           <div className="notice bad" role="status" style={{ margin: "0 26px 12px" }}>
             The league vote would block this: a trade this one-sided, with a 90-plus player in it,
-            reads as collusion. Even if they accept, it won&rsquo;t go through — and sending it
+            reads as collusion. Even if he accepts, it won&rsquo;t go through — and sending it
             spends your turn.
           </div>
         ) : null;
@@ -404,6 +404,7 @@ function RespondTurn({
   const toggle = (set: (fn: (xs: string[]) => string[]) => void) => (id: string) =>
     set((xs) => (xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]));
 
+  const otherIsHuman = s.gms.some((g) => g.isHuman && g.teamCode === other);
   const oriented=counterSelectionForViewer(offer.fromTeam,code,proposerGives,proposerGets);
   const assetName=(id:string,team:string)=>[...teamRoster(s,team),...pickRows(team)].find(p=>p.id===id)?.name??"Unavailable asset";
   return (
@@ -412,7 +413,7 @@ function RespondTurn({
         <div className="notice" role="status">
           <strong>
             {duty === "final"
-              ? "They countered."
+              ? otherIsHuman ? "He countered." : "They countered."
               : `${(() => {
                   // a person made this offer: say who, not just which team
                   const gm = s.gms.find((g) => g.isHuman && g.teamCode === other)?.name;
@@ -510,7 +511,7 @@ function RespondTurn({
                 setProposerGets(idsOf(offer.toAssets));
               }}
             >
-              Back to their offer
+              Back to {otherIsHuman ? "his" : "their"} offer
             </button>
             <button
               type="button"

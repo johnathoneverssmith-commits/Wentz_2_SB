@@ -6,7 +6,7 @@
 const BY_STAGE: Record<string, string[]> = {
   fantasyDraft: [
     "If your own clock runs out, your staff drafts the best fit left on your board.",
-    "Your manual picks come first; after the last GM has made theirs, the draft finishes itself until every team has a full 53-man roster.",
+    "Your manual picks come first; after the last GM has made his, the draft finishes itself until every team has a full 53-man roster.",
     "The automatic picks build each roster to the standard shape — three quarterbacks, four running backs, six receivers, one kicker, one punter — so a deep position isn't wasted on a fourth passer.",
   ],
   offseasonDraft: [

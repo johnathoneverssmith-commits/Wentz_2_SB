@@ -39,7 +39,7 @@ export function CommissionerTakeTurn({
         className="btnlink"
         disabled={busy}
         onClick={() => {
-          if (!confirm(`Have ${name}'s staff ${what} for ${holder.name}? It's what their clock running out would do.`)) return;
+          if (!confirm(`Have ${name}'s staff ${what} for ${holder.name}? It's what his clock running out would do.`)) return;
           setBusy(true);
           setError(null);
           void actions
