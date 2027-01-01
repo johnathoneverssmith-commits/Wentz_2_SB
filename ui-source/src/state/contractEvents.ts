@@ -20,7 +20,7 @@ import { difficultyFor } from "./aiGms.ts";
 import { outlookFor } from "./faValue.ts";
 import { expectedSalary } from "./freeAgencyValues.ts";
 import { eventCapReliefFor } from "./randomEvents.ts";
-import { applyRelease, checkRelease, reconciliationIssues } from "./reconciliation.ts";
+import { applyRelease, checkRelease, reconciliationIssues, needsConsent } from "./reconciliation.ts";
 import { releaseCharge } from "./releaseCost.ts";
 import {
   CONTRACT_MOVE_LIMIT,
@@ -380,7 +380,7 @@ function staffAdjust(s: LeagueState, idx: Index, teamCode: string): Exclude<Cont
   for (const p of roster) {
     const hit = p.contract?.cap_hit_by_year[0] ?? 0;
     const saves = hit - releaseCharge(p).now;
-    if (saves < 1.5 * scale || p.overall >= 82 || hit < expectedSalary(p, scale) * 1.35) continue;
+    if (saves < 1.5 * scale || p.overall >= 82 || needsConsent(s, teamCode, p) || hit < expectedSalary(p, scale) * 1.35) continue;
     if (roster.filter((x) => x.position === p.position).length <= starterCount(p.position)) continue;
     if (!checkRelease(s, teamCode, p.id).ok) continue;
     if (!cut || saves > cut.saves) cut = { p, saves };

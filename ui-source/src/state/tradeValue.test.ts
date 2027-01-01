@@ -1,3 +1,6 @@
+import { planStaffTrim } from "./reconciliation.ts";
+import { trimRosters } from "./seed.ts";
+import { fillRosterGaps } from "./seed.ts";
 import { describe, expect, it } from "vitest";
 
 import type { LeagueState, Player, Position } from "@/domain";
@@ -66,5 +69,19 @@ describe("stars cost stars", () => {
   });
   it("a first is worth more where scouting finds better players", () => {
     expect(pickTradeValue(1, true)).toBeGreaterThan(pickTradeValue(1, false));
+  });
+});
+
+describe("a person's stars are never released for them", () => {
+  it("the staff plan and the automatic cuts leave players rated 80+ alone", () => {
+    const s = createLeague(41, { ...DEFAULT_CONFIG, humanGmCount: 1, playerPool: "legacy" });
+    fillRosterGaps(s);
+    const code = Object.keys(s.teams)[0]!;
+    s.teams[code]!.controlledBy = { kind: "human", gmId: s.gms[0]!.id } as never;
+    const stars = Object.values(s.players).filter((p) => p.nfl_team === code && p.overall >= 80 && !p.retired).length;
+    s.teams[code]!.cap.total = 20;
+    expect(planStaffTrim(s, code).filter((p) => p.overall >= 80)).toEqual([]);
+    trimRosters(s);
+    expect(Object.values(s.players).filter((p) => p.nfl_team === code && p.overall >= 80 && !p.retired).length).toBe(stars);
   });
 });

@@ -3,6 +3,7 @@
  * coach market + first draft class are generated up front so every screen has
  * data to render from the start; setup/draft stages then reassign as needed.
  */
+import { needsConsent } from "./reconciliation.ts";
 import { projectedStrengths } from "./unitReport.ts";
 import { difficultyFor, syncAiGms } from "./aiGms.ts";
 import { commitmentsOf } from "./contractValue.ts";
@@ -805,6 +806,8 @@ function trimToLegalRoster(
     return freed;
   };
   const countAt = (pos: Position): number => roster.filter((p) => p.position === pos).length;
+  /** the players the staff may let go on their own: never a person's star (`needsConsent`) */
+  const mayCut = (pool: Player[]): Player[] => pool.filter((p) => !needsConsent(state, teamCode, p));
   const templateCount = (pos: Position): number =>
     ROSTER_TEMPLATE.find((r) => r.pos === pos)?.count ?? 0;
   /** The best `depth` players at each position, by overall. */
@@ -834,9 +837,9 @@ function trimToLegalRoster(
   if (shapeToTemplate) {
     for (const { pos, count } of ROSTER_TEMPLATE) {
       while (countAt(pos) > count) {
-        const worst = roster
-          .filter((p) => p.position === pos)
-          .reduce((a, b) => (b.overall < a.overall ? b : a));
+        const spare = mayCut(roster.filter((p) => p.position === pos));
+        if (spare.length === 0) break;
+        const worst = spare.reduce((a, b) => (b.overall < a.overall ? b : a));
         used -= drop(worst);
       }
     }
@@ -844,8 +847,9 @@ function trimToLegalRoster(
 
   // size next — every cut here also frees cap, so the cap pass has less to do
   while (roster.length > sizeLimit) {
-    const overstocked = roster.filter((p) => countAt(p.position) > templateCount(p.position));
-    const pool = overstocked.length > 0 ? overstocked : roster;
+    const overstocked = mayCut(roster.filter((p) => countAt(p.position) > templateCount(p.position)));
+    const pool = overstocked.length > 0 ? overstocked : mayCut(roster);
+    if (pool.length === 0) break;
     const worst = pool.reduce((a, b) => (b.overall < a.overall ? b : a));
     used -= drop(worst);
   }
@@ -921,7 +925,7 @@ function trimToLegalRoster(
     let rung = 0;
     for (const build of rungs) {
       rung++;
-      pool = build();
+      pool = mayCut(build());
       if (pool.length > 0) break;
     }
     if (pool.length === 0) break; // nothing left to shed

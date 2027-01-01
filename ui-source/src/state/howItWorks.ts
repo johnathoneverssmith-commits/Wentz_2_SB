@@ -149,6 +149,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
         heading: "Contract adjustments",
         body: [
           `Each team may make up to ${CONTRACT_MOVE_LIMIT} moves: a restructure, an extension or a release each count as one. One move or pass per turn, worst record first. You can finish early, or hand the rest of the window to your staff. Your staff (and the CPU teams) only move what it takes to fit the expiring players worth keeping and to get under the cap: an overpriced backup is released first, then the biggest deals are restructured where later years can carry the money.`,
+          "Your staff, the automatic roster fill and roster repairs never release one of your players rated 80 or higher: you are asked, or do it yourself. "+
           "An underpaid star may hold out, and only as the adjustments window opens. Pay him there (or later in the off-season) or he sits until he is traded or reports at the trade deadline. No contract can be extended or restructured during a season. Outside the window, releases (and in the off-season restructures) are open only when you have to get legal: at a free-agency summary, or whenever you are over the cap or the roster limit. The franchise tag, the fifth-year option and the practice squad are unchanged.",
         ],
       },

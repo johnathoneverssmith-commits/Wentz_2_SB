@@ -31,6 +31,8 @@ function guaranteedGmTeam(over = 10): { s: LeagueState; code: string } {
   s.teams[code]!.controlledBy = { kind: "human", gmId: "g" } as never;
   s.gms.push({ id: "g", teamCode: code, isHuman: true } as never);
   for (const p of rosterOf(s, code)) {
+    // under the 80 a person is asked about before any release, so the trim may act on its own
+    p.overall = Math.min(p.overall, 79);
     const c = p.contract!;
     if (c.years_remaining >= 2) c.guaranteed = r1(c.total_value * 0.25);
   }

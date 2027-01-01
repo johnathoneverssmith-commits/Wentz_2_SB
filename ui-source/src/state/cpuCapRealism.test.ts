@@ -186,6 +186,8 @@ describe("the reconciliation trim", () => {
     const gm = overTheCap(46, 8);
     gm.s.teams[gm.code]!.controlledBy = { kind: "human", gmId: "g" } as never;
     gm.s.gms.push({ id: "g", teamCode: gm.code, isHuman: true } as never);
+    // under the 80 a person is asked about before any release
+    for (const p of rosterOf(gm.s, gm.code)) p.overall = Math.min(p.overall, 79);
     const owed = new Map(rosterOf(gm.s, gm.code).map((p) => [p.id, releasePenalty(p)]));
     trimRosters(gm.s);
     const gmCut = [...owed.keys()].filter((id) => gm.s.players[id]!.free_agent);
