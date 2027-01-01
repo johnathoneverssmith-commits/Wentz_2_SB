@@ -7,7 +7,7 @@ export type LegKind = "moneyline" | "spread" | "total" | "division" | "champion"
 export type Side = "home" | "away" | "over" | "under";
 export const GAME_KINDS: readonly LegKind[] = ["moneyline", "spread", "total"];
 
-/** What a participant asks for. The server fills in the line and the odds; the client never names them. */
+/** What a participant asks for. The server fills in the odds; a line may only be named where the book lists it. */
 export interface LegRequest {
   kind: LegKind;
   /** `week:home:away`, as listed in the markets */
@@ -15,6 +15,8 @@ export interface LegRequest {
   side?: Side;
   /** futures: the team backed */
   team?: string;
+  /** spread (home's number) or total, when the book lists more than one line for the market */
+  line?: number;
 }
 
 /** A leg as quoted, and as stored forever once accepted. */
@@ -58,7 +60,7 @@ export function affectedTeams(kind: LegKind, teams: TeamMap, game?: { home: stri
 export interface EligibilityContext {
   /** the participant's own NFL team now (null: none) */
   ownTeam: string | null;
-  /** teams this participant may not newly bet on this season (event purchases) */
+  /** teams this participant may not newly bet on (fortune purchases), with the sentence that says why */
   excluded: ReadonlyMap<string, string>;
   teams: TeamMap;
 }
@@ -97,7 +99,7 @@ export function assertLegAllowed(leg: Leg, ctx: EligibilityContext): void {
   }
   for (const t of leg.affects) {
     const why = ctx.excluded.get(t);
-    if (why) throw new Refusal(`You can't bet on anything that depends on ${t} this season, because you ${why} ${t}.`, "event_purchase");
+    if (why) throw new Refusal(why, "event_purchase");
   }
 }
 

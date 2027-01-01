@@ -161,6 +161,7 @@ export function Betting() {
             ) : (
               <p>{board.closedReason}</p>
             )}
+            {board.marketNote && <p className="bet-note" data-testid="bet-market-note">{board.marketNote}</p>}
             {board.funds && (
               <div className="bet-note" data-testid="bet-funds">
                 {board.funds.allowance.on && board.funds.allowance.window !== null && (
@@ -236,7 +237,7 @@ export function Betting() {
               />
               <Panel open={tabs.active === "games"} id="games">
                 {board.boardNote && draft?.status === "open" && <p className="bet-note">{board.boardNote}</p>}
-                {board.offerings.length === 0 && <p className="bet-note">{draft?.status === "complete" ? "Nothing is left on the board for this block." : (board.closedReason ?? "The board opens with the betting draft.")}</p>}
+                {board.offerings.length === 0 && <p className="bet-note">{draft?.status === "complete" ? "Nothing is left on the board for this block." : (board.preparing?.waiting ? "The odds are shown once every GM has watched the games already played. The league waits for them before the next block (the commissioner can skip)." : board.preparing ? `The odds for this block are still being worked out (${board.preparing.done} of ${board.preparing.total} replays). The draft opens when they are ready, and the league waits for it (the commissioner can skip).` : (board.closedReason ?? "The board opens with the betting draft."))}</p>}
                 {([75, 50, 25] as const).map((tier) => {
                   const rows = board.offerings.filter((o) => o.tier === tier);
                   if (rows.length === 0) return null;

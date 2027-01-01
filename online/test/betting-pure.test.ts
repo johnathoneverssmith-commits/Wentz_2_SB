@@ -156,13 +156,12 @@ describe("pricing model", () => {
     expect(1 / (fav / 100) + 1 / (dog / 100)).toBeGreaterThan(1 + 0.02);
     expect(pf.win + pd.win + pf.push).toBeCloseTo(1, 5);
   });
-  it("strength is standardised to the configured spread", () => {
+  it("a better roster is favoured, and talent impact widens the gap", () => {
     const inp = mk(0);
-    const st = teamStrengths(inp, Object.keys(teams));
-    const v = Object.values(st).map((x) => x.strength);
-    const sd = Math.sqrt(v.reduce((s, x) => s + x * x, 0) / v.length);
-    expect(sd).toBeCloseTo(PRICING.strengthSdPoints, 5);
-    expect(teamStrengths({ ...inp, talentScale: 1.5 }, Object.keys(teams))["AAA"]!.strength).toBeCloseTo(st["AAA"]!.strength * 1.5, 6);
+    const lift = (team: string, by: number) => ({ ...inp, players: inp.players.map((p) => (p.nfl_team === team ? { ...p, overall: Math.min(99, p.overall + by) } : p)) });
+    const margin = (i: PricingInput) => gameBasis(teamStrengths(i, Object.keys(teams)), "AAA", "BBA").margin;
+    expect(margin(lift("AAA", 12))).toBeGreaterThan(margin(inp));
+    expect(margin({ ...lift("AAA", 12), talentScale: 1.5 }) - margin({ ...inp, talentScale: 1.5 })).toBeGreaterThan(margin(lift("AAA", 12)) - margin(inp));
   });
   it("futures: deterministic for the same inputs (no rerolls), probabilities sum to one per division and for the title", () => {
     const inp = mk(1);
@@ -174,10 +173,11 @@ describe("pricing model", () => {
     expect(champ).toBeLessThan(1.1);
     expect(futureOddsX100(a.champion["AAA"]!)).toBeGreaterThan(100);
   });
-  it("game basis reads only strengths", () => {
-    const st = teamStrengths(mk(2), Object.keys(teams));
-    const bs = gameBasis(st, "AAA", "BBA");
-    expect(bs.margin).toBeCloseTo(st["AAA"]!.strength - st["BBA"]!.strength, 9);
+  it("game basis is the same for the same public rosters", () => {
+    const one = gameBasis(teamStrengths(mk(2), Object.keys(teams)), "AAA", "BBA");
+    const two = gameBasis(teamStrengths(mk(2), Object.keys(teams)), "AAA", "BBA");
+    expect(two).toEqual(one);
+    expect(one.total).toBeGreaterThan(0);
   });
 });
 

@@ -1,3 +1,4 @@
+import { BettingWait } from "@/components/BettingWait";
 import { DashboardOverview } from "@/components/dashboard/DashboardOverview";
 import { MatchupHeader, RaceLine } from "@/components/MatchupHeader";
 import { GameDayMasthead } from "@/design/GameDayMasthead";
@@ -871,6 +872,7 @@ function RevealControls() {
           {busy ? "Simulating…" : block.advanceLabel}
         </button>
         )}
+        <BettingWait />
         {slow && (
           <p role="status" style={{ margin: "8px 0 0", fontSize: 11.5, color: "var(--ink-faint)" }}>
             Still working — simulating a block of games can take a minute or two on the league server.
@@ -893,6 +895,7 @@ function RevealControls() {
           {seen > 0 ? `Watched through Week ${seen} of ${lastWeek}` : `Nothing watched yet · ${count(lastWeek, "week")} in this block`}
         </span>
       </div>
+      <BettingWait />
       <div className="readiness-actions">
         <button
           className="btn-primary"

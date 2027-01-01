@@ -42,7 +42,9 @@ bug.
    | `CLIENT_ORIGIN` | leave blank for now; comes back in step 4 |
    | `NFL_POOL_PATH` | a full league's player pool, which the engine centres its ratings on. Without one it uses the eight-player sample, and rosters hardly affect results: the server says so at start-up, and `/version` shows `referencePlayers: 8`. **On a league already in progress this changes results and retires stored replays: decide it first.** |
    Optional, each needing its own decision: `BETTING_ENABLED=1` with `BETTING_MARKETS` opens points betting for **every** league whose
-   switch is on, which new leagues have by default (docs/POINTS_BETTING.md; not calibrated), and `FANTASY_ENABLED=0` stops new fantasy
+   switch is on, which new leagues have by default (docs/POINTS_BETTING.md, "Measured calibration": a player who simulates the games
+   himself can still beat the odds), and `FORTUNE_SHOP_ENABLED=1` lets a commissioner switch the fortune shop on
+   for a league (docs/POINTS_BETTING.md, "Fortune shop"; off otherwise), and `FANTASY_ENABLED=0` stops new fantasy
    football enrollments and drafts (docs/fantasy_football.md).
 5. Deploy. Note the URL Render gives this service
    (`https://<something>.onrender.com`) — the schema applies itself on

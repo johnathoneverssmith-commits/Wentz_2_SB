@@ -62,6 +62,7 @@ const ALL_USERS = new Set<string>();
 const USER_OF = new Map<string, string>();
 const madeLeagues: string[] = [];
 
+// most of these GMs never set a fantasy lineup: the default pays them all the same
 beforeAll(async () => {
   if (!url) return requireDatabaseInCi("DATABASE_URL is not set");
   const attempt = await prepareDatabase(pool);

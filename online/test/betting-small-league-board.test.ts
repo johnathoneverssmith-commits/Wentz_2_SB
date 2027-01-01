@@ -96,6 +96,16 @@ describe("a four-team humans-only league's first-window board", () => {
     if (!reachable) return;
     if (MARKETS === undefined) delete process.env.BETTING_MARKETS;
     else process.env.BETTING_MARKETS = MARKETS;
+    // a parlay needs legs above its tier's chance: between evenly matched rosters there are none above 3 in 4, so make one team
+    // far the best (weak opponents) and its GM has two likely games to pair
+    await withLeague(leagueId, async ({ state }) => {
+      for (const p of Object.values(state.players)) {
+        const v = p.nfl_team === "GB" ? 99 : 45;
+        p.overall = v;
+        for (const k of Object.keys(p.attributes)) p.attributes[k] = v;
+      }
+      return { result: null, state, events: [] };
+    });
     await pool.query(`DELETE FROM betting_drafts WHERE league_id = $1`, [leagueId]);
     // default: no parlay, because a parlay is only built from legs EVERY seated GM may take, and on a four-team board every game involves two GMs' teams
     expect((await board(leagueId, users[0]!)).offerings.some((o) => o.type === "parlay")).toBe(false);

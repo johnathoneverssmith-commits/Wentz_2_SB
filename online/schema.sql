@@ -325,6 +325,8 @@ CREATE TABLE IF NOT EXISTS reward_entitlements (
   disclosed      BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (league_id, logical_id)
 );
+-- the block a weekly reward belongs to (learned at its disclosure): a block's weeks are paid as ONE posting
+ALTER TABLE reward_entitlements ADD COLUMN IF NOT EXISTS block_first INTEGER;
 -- One row per reward key `reward:<logical id>:r<revision>` ever applied or refused: the idempotency record (a stale revision is a zero entry).
 CREATE TABLE IF NOT EXISTS reward_applications (
   league_id  TEXT NOT NULL,
@@ -334,6 +336,16 @@ CREATE TABLE IF NOT EXISTS reward_applications (
   outcome    TEXT NOT NULL CHECK (outcome IN ('posted', 'unchanged', 'stale_revision')),
   delta      BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (league_id, key)
+);
+
+-- The first season a reward consumer may pay in a league: written the first time it reads the league with rewards on, never moved, so
+-- turning rewards on never pays the seasons already played (fantasyRewards.ts).
+CREATE TABLE IF NOT EXISTS reward_floors (
+  league_id   TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  consumer    TEXT NOT NULL,
+  from_season INTEGER NOT NULL,
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, consumer)
 );
 
 -- What an ended season really was, kept ONLY when a bet of it was still open at rollover (finalizing it failed): the games and
@@ -653,3 +665,40 @@ CREATE TABLE IF NOT EXISTS block_runs (
   press_at     TIMESTAMPTZ,
   updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- The simulating book (online/src/betting/book.ts): its own replays of a betting window's first week, kept so a restart carries on
+-- where it was. `secret` is the book's own dice, unrelated to the league's. Nothing here is ever sent to a client.
+CREATE TABLE IF NOT EXISTS betting_books (
+  league_id   TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  window_key  TEXT NOT NULL,
+  week        INTEGER NOT NULL,
+  secret      BYTEA NOT NULL,
+  replays     INTEGER NOT NULL DEFAULT 0,
+  -- team -> digest of the public roster the replays were played with
+  rosters     JSONB NOT NULL,
+  scores      JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (league_id, window_key)
+);
+
+-- The fortune shop (online/src/fortune): the league's switch (off unless its commissioner turns it on) and what was bought.
+-- A purchase is outside the league document, so buying shows nobody anything.
+ALTER TABLE league_side_games ADD COLUMN IF NOT EXISTS fortune BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS fortune_purchases (
+  id          TEXT PRIMARY KEY,
+  league_id   TEXT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+  season      INTEGER NOT NULL,
+  win         TEXT NOT NULL CHECK (win IN ('preseason','deadline')),
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  buyer_team  TEXT NOT NULL,
+  target_team TEXT NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('boost','jinx','protect','raise')),
+  price       INTEGER NOT NULL CHECK (price > 0),
+  client_key  TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','applied','superseded','refunded')),
+  seq         BIGSERIAL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (league_id, user_id, client_key)
+);
+CREATE INDEX IF NOT EXISTS fortune_purchases_open ON fortune_purchases (league_id, season, status);

@@ -40,12 +40,109 @@ when the cap applies. A bet is quoted with stake, odds, total return, net profit
 
 ### Pricing
 
-Inputs: public rosters (position, overall), the schedule, divisions, the league's talent scale. Never: `state.games`,
-injuries, depth charts, plans, seeds, reveal markers, or whether anything was prepared. `PricingInput` has no such
-fields. Team strength is a position-weighted roster score standardised to a 5-point league spread; margin sd 13.2,
-total sd 13.4, mean total 40.9, no home edge (the engine measures none). Futures: 2,000 season simulations with a private
-generator seeded from league + ratings, so the same inputs print the same price (no rerolls) and the live simulation's
-stream is never touched. Hold 4.5% games, 15% futures. **Not calibrated against the engine**; that study is open.
+Inputs: public rosters (position, overall, attributes), the schedule, divisions, the league's talent scale and the engine's reference
+pool. Never: `state.games`, injuries, depth charts, plans, staff, seeds, reveal markers, or whether anything was prepared. `PricingInput`
+has no such fields. A matchup is priced from the engine's own roster shifts on the default depth charts (`betting/matchup.ts`: rating
+families, team strength, synergy, the blitz matchup), mapped to each side's expected points by a linear fit to replays
+(`PRICING.model`), so the price follows the reference pool and talent setting. Margin sd 12.0, total sd 12.2. Futures: 2,000 season
+simulations with a private generator seeded from league + prices, so the same inputs print the same price (no rerolls) and the live
+simulation's stream is never touched. Hold 4.5% games, 15% futures.
+
+**Calibration** (`analysis/economy/betting-fit`): fit on seeds 8101-8108, 8201-8204, 8401-8404 and scored on held-out seeds 9xxx.
+Re-run it after an engine change that moves scoring or what ratings are worth. **Every market is still off**, and a calibrated average
+is not a safe book: the measured results are below.
+
+### Measured calibration (held-out seeds; before -> after)
+
+Before is the previous position-weighted model. Each league's opening window was replayed 200 times (futures: 100). "Error" is the mean
+absolute gap between the quoted chance and the replayed frequency (replay noise alone is about 3 points). "Best 3" is the return of the
+three offerings a player would pick after simulating the block himself (picked on half the replays, valued on the other half).
+
+| world (leagues) | total points bias | every over | every under | every underdog | moneyline / spread / total error | best 3, moneyline / spread / total |
+|---|---|---|---|---|---|---|
+| full pool, amplified (8) | +6.1 -> 0.0 | +28% -> -8% | -37% -> -1% | +13% -> -11% | 10/13/18 -> 7/8/8 | +94/+54/+65% -> +22/+36/+30% |
+| full pool, realistic (4) | +4.4 -> -0.1 | +18% -> -8% | -27% -> -1% | +5% -> -5% | 8/9/13 -> 6/6/7 | +67/+40/+52% -> +38/+20/+30% |
+| 8-player reference (4) | +2.0 -> +0.1 | +9% -> -7% | -18% -> -2% | +56% -> -3% | 12/14/21 -> 5/5/8 | +426/+70/+67% -> +22/+17/+33% |
+| second window (3) | +6.6 -> +0.1 | +32% -> -7% | -40% -> -2% | +16% -> -14% | 10/14/19 -> 6/7/7 | +164/+59/+65% -> +23/+24/+27% |
+| weaker pool, not fitted (4) | +7.1 -> +0.6 | +34% -> -4% | -43% -> -5% | +17% -> -10% | 11/14/20 -> 8/10/8 | +136/+58/+72% -> +52/+41/+25% |
+| extreme talent, not fitted (3) | +6.7 -> -0.3 | +32% -> -11% | -41% -> +2% | +39% -> -11% | 13/18/21 -> 7/9/11 | +344/+74/+74% -> +34/+37/+50% |
+
+- Blind rules now lose in every world but one ("every under" at extreme talent, +2% [1, 4]).
+- **Every market still fails a "no informed edge" test**: a player who simulates the games himself can still pick winners (best 3 above).
+  A rosters-only price cannot close this at a 4.5% hold.
+- Parlays return -15% to +7% on every offering (positive at extreme talent and in the second window).
+- Division futures: error 7 points (before 10); every offering -18% (before -4%). Champion futures: error 1.4; every offering -46%.
+- Quoted chances still favour long shots a little, so underdogs are the worse buy.
+
+### The simulating book (what game markets are priced from)
+
+The linear model above fails Agent C's pass bar (`BETTING_PASS_RESULTS.md` on `claude/funny-pascal-7pz3rz`), so moneyline,
+spread, total and parlay are now priced by replaying the games (`online/src/betting/{bookSim,bookPrice,book}.ts`). The linear model
+is left in place for season futures and behind `BETTING_BOOK=linear`.
+
+* **What is replayed.** The first week of the window's block, on a public copy of the league: no game plans, depth charts, camp or
+  draft choices, unanswered trades or sealed bids, and every team playing its default. The book presses the advance itself, so the
+  preseason's random events are drawn by its own dice. Its dice come from a per-window secret unrelated to the league's.
+* **What is offered.** Moneylines between 30% and 70%; spreads and totals at half-point lines set near 25, 29, 50, 71 and 75%; parlays
+  of two of those from different games. A bet request may name a listed line. Only the window's first week is on the board.
+* **Settings** (`BETTING_CONFIG.book`, none owner-approved): 400 replays, 10% margin, a board offering within 9.5 points of its tier.
+* **Unwatched results, and the early start** (owner: "Start odds early"). A block's injuries are written to the players the moment it
+  is simulated, and a preseason's carry into the season, so **nothing** of a book is read (lines, odds, progress, suspensions,
+  draft, allowance) until every human GM has watched every game already played and can see every checkpoint's events
+  (`bookFor` is the one read). The replays themselves run from the moment the block is played; a test shows an early replay equals
+  the one made at publish time. The window after the trade deadline cannot start early: its rosters are not set until the midseason
+  depth chart. Progress is saved per replay.
+* **A sleeping free server** (owner: "no free pinger"; `online/src/keepAwake.ts`). While a book has replays left the server asks for
+  its own public `/ping` (`RENDER_EXTERNAL_URL`) every 10 minutes; it stops when the books are done, gives up after 3 hours without a
+  replay or an answer, and does nothing with betting off or the variable unset. **Unconfirmed:** Render documents a spin-down after 15
+  minutes without inbound traffic, but nothing found says whether a service's own requests count, or whether this is allowed on the
+  free plan (Render's site could not be read from the build session; web search only). Time awake counts against the free instance
+  hours. If it does not work, the book resumes whenever someone visits.
+* **A roster change before the draft** replays only the games of the teams that changed (about a fifth of the cost of a full replay).
+* **When it runs.** In the background, one replay at a time in the simulation worker while that worker is idle, saved after each
+  (`betting_books`), so a restart carries on. A press waits for at most one replay. Until the replays are done there is no draft and no
+  allowance.
+* **The league waits** (owner: "League should wait"; the one rule is `betting/gate.ts`). A press that plays a block is held
+  while the book is not ready, a draft is due, or someone is on the clock. The commissioner's skip passes it: selections made
+  stand; a block skipped before its draft opened has no draft and no allowance. No wait with betting off, no market, a season that
+  started without betting, nobody seated, or a board that cannot be filled. `GET /leagues/:id/betting/wait` gives every GM the
+  sentence shown beside the advance button. Leaving the preseason for the developments screen now discloses the preseason.
+* **Rosters.** A trade or injury change before the draft opens starts that team's game again (above); once the board is frozen the
+  changed teams' games are taken off it.
+
+**Cost.** One replay is about 1 s of CPU (16 games), about 10 s on a server held to 0.1 CPU, so **a window takes about 65 to 70 minutes of the
+server's whole CPU**. A server that sleeps when idle only works while awake. Fewer replays fail the accuracy test (below).
+
+**Evidence** (own leagues; 3 GMs, first window; Agent C's `analyze.mjs`). This is not Agent C's confirmation.
+
+| replays | accuracy above noise (moneyline / spread / total / parlay, limit: upper bound 2 points) |
+|---|---|
+| 200, 32 leagues | 2.2 / 2.2 / 1.7 / 2.3: moneyline, spread and parlay fail |
+| 300, 32 leagues | 1.9 / 1.9 / 1.3 / 1.7: moneyline, spread and parlay fail on the upper bound |
+| 400 with the blended moneyline, 32 leagues | 1.7 / 1.8 / 1.1 / 1.0: all pass tests 2, 4, 5 and 6 |
+
+The settings were chosen on those 32 leagues, and moneyline and spread sit on the limit (upper bound 2.0). Part of the error cannot be
+removed by any book: the block's random events are drawn after betting.
+
+**Fresh check** (16 leagues not used for any choice, realistic talent setting, settings frozen at commit `6d3c29b8`): spread and total
+pass tests 2, 4, 5 and 6. Parlay is unbiased (signed error +0.1, limit 1.5) and passes tests 2, 4 and 6, but its accuracy upper bound is
+2.2 against a limit of 2 (point 1.2). Moneyline passes tests 2, 4 and 5 (upper 1.7), but no moneyline-only board filled, so test 6 has
+nothing to judge and Agent C's scorer prints it as a failure. No fresh leagues were run at the amplified setting with these settings.
+
+Not run: tests 1 and 3, the extreme and later-window arms, futures (**division and champion are not priced by the book: leave `future` out
+of `BETTING_MARKETS`**). A moneyline-only board rarely fills; moneylines appear on the mixed board.
+
+**Extreme talent: totals only** (owner exception, 2026-12-31, "drop the Extreme fix": **not a pass of the bar**). Agent C's
+confirmation of `6d3c29b8`: total passes every setting; spread, moneyline and parlay failed the accuracy test at Extreme only
+(upper bound 2.3 / 2.4 / 2.8, limit 2). So in a league whose talent scale is above 1.5 (Extreme, or anything unknown) the server
+offers totals alone, whatever `BETTING_MARKETS` names (`marketsFor` in `config.ts`): the others are not listed, and are refused at
+quote and placement; with totals not opened either, the league has no betting and never waits. Season futures are off there too.
+Bets already placed still settle. Pricing and replay counts are unchanged.
+
+To switch on (owner approval needed): `BETTING_ENABLED=1`, `BETTING_MARKETS=moneyline,spread,total,parlay`, and the league's own switch.
+
+To reproduce: `analysis/economy/betting-fit/week.mjs` (one league's book and truth replays) then `week-score.mjs` (writes the files
+Agent C's scorer reads).
 
 ### Correlation
 
@@ -58,6 +155,10 @@ Refused rather than multiplied: two legs on one game, any future in a parlay.
   against it). Every parlay leg is validated.
 * Events: buying an event for or against team T records `betting_team_exclusions` (season-scoped, never deleted) and T
   becomes ineligible for that participant's new bets, every leg, every future.
+* Fortune shop, own team (owner: block own-team bets): a Boost or Protect buyer cannot bet on anything that depends on their
+  own team in the block the purchase's roll lands in (preseason roll: the first block; deadline roll: the block after the
+  deadline; a two-roll Boost: both). The purchase is refused while an open bet depends on their team there, or a season
+  future on it. A refunded purchase bars nothing.
 * Reverse order: an accepted unsettled bet whose `affects` set contains an affected team blocks the purchase
   (`assertNoDependentOpenBets`). The bet is never canceled to make room. Wired into the existing Hooded Figure purchase
   (`actions.ts`), in the same transaction.
@@ -249,13 +350,25 @@ both side games on by default), not in CI.
 
 `online/src/economy/fantasyRewards.ts` is the wallet's side of fantasy's facts outbox (#157: `fantasy_events`, read through
 `readEvents` / `getCursor` / `advanceCursor`). Fantasy states facts only; this module computes Credit entitlements under pinned playtest
-rules and posts them to the one shared wallet. **Nothing is enabled**: `REWARDS_APPROVED` is `false` and `consumeLeague` neither reads
-the outbox nor moves a cursor unless it is flipped and the server sets `FANTASY_REWARDS_ENABLED=1`. Activation needs the owner's approval of
+rules and posts them to the one shared wallet. **Nothing is enabled**: `REWARDS_APPROVED` is `false`, and neither `consumeLeague` nor the
+runner reads the outbox or moves a cursor unless it is flipped and the server sets `FANTASY_REWARDS_ENABLED=1`. Activation needs the owner's approval of
 the reward rules; agreeing the interface changes nothing.
 
 - **Rules (approved for playtesting only):** a human's week win 20 / tie 10 / loss 5, +10 for every holder of the week's top score; season
   placement 200 120 70 70 40 20 10 10 0 0 by the unique rank, only for an account that was a member at the completion checkpoint
   (`memberAtCompletion`, frozen by fantasy). AI and ownerless teams never create an entitlement; their share is unissued, not redistributed.
+- **The runner** (`economy/rewardsRunner.ts`): a pass once a minute, started only when rewards are on, over every league with unread events.
+  A league that fails is logged and retried; the others are paid. Repeating or overlapping passes change no balance.
+- **No back pay:** the first time a league is seen with rewards on, its current season is written to `reward_floors` and never moved; events of
+  earlier seasons are passed over. Turning rewards on mid-season therefore pays that whole season, including weeks already played. Turning them
+  off and on again later keeps the first floor (delete the league's row to reset it, before turning them on).
+- **One payment per game block (owner-approved, 2026-12-30: "Add weekly results").** A block pays each GM once, the sum of its weeks'
+  results at the amounts above, so the season total is unchanged. Entitlements are still recorded per week; `block_first` (a new column on
+  `reward_entitlements`) groups them. A later correction of a week posts the block's difference once.
+- **Unset lineups are paid (owner-approved, 2026-12-30).** A GM who set no lineup still earns those weeks' results (and top scores): the
+  carried-over or default lineup counts (rule `fantasy-playtest-v2`). `FANTASY_REWARDS_PAY_UNSET_LINEUP=0` withholds it unless the owner
+  submitted that block's lineup or switched autopilot on themselves (rule `fantasy-playtest-v2-set-lineup`). The rule is pinned per reward,
+  so a correction uses the rule it was first computed under. Placement is unaffected. Lineups are one per game block, never weekly.
 - **Disclosure, not availability:** `week.finalized` / `season.completed` only record the entitlement as pending. The credit is made when
   `block.disclosable` arrives (the checkpoint that leaves the block, including the deadline entry and the advance to the playoffs), so a balance
   never moves before the league has moved past the block. A `*.revised` batch for a block already disclosed applies at once.
@@ -277,8 +390,10 @@ the reward rules; agreeing the interface changes nothing.
 `betting-small-league-board.test.ts` (real pricing, four seated GMs, the real two-games-a-week schedule): the first window (weeks 1-4) fills the
 fixed 3N board with 12 selections, four per tier, no repeat, each of the four GMs able to take at least three. Futures are priced for the 32-team
 league only, and a parlay is only built from selections every participant may take (the own-team rule leaves none on a four-GM board), so this
-board is singles: the tier chances land at 71-80 / 49-51 / 18-27 against the 75 / 50 / 25 targets, reported as the model priced them. The closest
-selections are used; no probability is invented. The first window sells only the first block (weeks 1-4), not up to the deadline.
+board is singles. The tiers are filled with the closest selections there are; no probability is invented. With the calibrated prices four
+closely matched rosters have nothing far from one in two: the measured board lands at 51-54 / 49-50 / 43-47 against the 75 / 50 / 25 targets
+(before calibration it read 71-80 / 49-51 / 18-27, on prices replays did not bear out). The proposed small-format parlay exception needs a
+likely leg, so it adds nothing between evenly matched teams. The first window sells only the first block (weeks 1-4), not up to the deadline.
 
 
 ## Joint regression, equal-area placement and the small-format parlay proposal (playtest only; everything stays OFF)
@@ -300,3 +415,22 @@ selections are used; no probability is invented. The first window sells only the
   every leg every GM may take, and the board is singles only. `BETTING_SMALL_FORMAT_PARLAYS=1` lets the board include the parlay that the most
   GMs may take (at least one); eligibility is still evaluated for the selecting user at selection and own-team restrictions are unchanged. 3N offerings and N per
   band are preserved. Needs an owner decision before it is turned on anywhere.
+
+## Fortune shop (tilts on the random events)
+
+Built for the playtest, **off** unless the server sets `FORTUNE_SHOP_ENABLED=1` and the commissioner switches it on before the season
+(`POST /leagues/:id/side-games {"fortune": true}`). Rules and every number: `ui-source/src/state/fortune.ts` (`FORTUNE`) and
+`TILT_LIMITS` in `randomEvents.ts`. Server: `online/src/fortune/`. The ladder is approved as a playtest starting point (spec: Agent C's
+`SHOP_SPEC_SMALLEST.md`, revision 3).
+
+* A purchase tilts the league's **existing** random events at the end of the preseason or the trade deadline: how likely a team's events
+  are to be good or bad, and how big. It adds no event. A team nobody bought anything on draws exactly what it would with no shop.
+* There is no shop where there are no events: random events Off, or the simplified simulator. Turned Off mid-season, unresolved
+  purchases are refunded. On Low a team can draw no event at all (1 in 3); everything bought on it is then refunded at the reveal.
+* The 1100 Boost covers both rolls of a season as two rows of 550, so one empty roll returns half.
+* A purchase is a row in `fortune_purchases`, not part of the league document. The draw happens in the advance that enters the regular
+  season or the trade deadline, before the next block, with dice from the league's hidden key. Buyers are told after the reveal.
+* Only a Jinx bars betting (on its target, for that season). A Boost or Protect does not, though its buyer knows about it before the
+  league does.
+* Background preparation does not know about purchases, so in a shop league the press that rolls plays its block itself.
+* Not measured: what each tier is worth in wins.

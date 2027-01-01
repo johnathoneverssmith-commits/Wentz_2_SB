@@ -12,9 +12,12 @@ import { upgradeLeagueState } from "@/state/saveMigration.ts";
 
 import { takeBlockJobs, takeStartedBlocks } from "./blockJobs.js";
 import { closeMarketsForJobs } from "./betting/close.js";
-import { bettingEnabled } from "./betting/config.js";
+import { talentScaleOf } from "@/state/talentImpact.ts";
+import { bettingEnabled, marketsFor } from "./betting/config.js";
 import { discloseBlockResults, finalizeEndedSeason, recordUnfinishedSeason, settleAtCheckpoint, settleEndedSeasons } from "./betting/service.js";
+import { bettingOnFor } from "./sideGames.js";
 import { persistFantasyJournal, takeFantasyCapture } from "./fantasy/journal.js";
+import { loadFortune, markRolled, refundDue, withFortune } from "./fortune/store.js";
 import { buildTag, takeMatching, applyDelta, invalidate as invalidatePrepared, joinRunning, noteCommit, takePrepared } from "./prepare.js";
 import { fingerprint, inputDigest, inputParts } from "./prepareCore.js";
 import { BlockNotPlayed, leaveRun, playAhead, type Press, type Run, SEALED, steppingOn, takePlayed } from "./stepRunner.js";
@@ -680,7 +683,10 @@ async function withLeagueLocked<T>(
     // Hidden draws (a prospect's true rating, a rookie's ceiling, which event lands where) come off the league's secret,
     // never off the seed every member receives (`hiddenDraws.ts`). Read, and made once, under the same row lock.
     const hiddenKey = hiddenKeyFrom(await ensureScoutSalt(client, leagueId));
-    const out = await withHiddenDraws(hiddenKey, () => withScoutContext(scout, () => apply(loaded, client)));
+    // what the fortune shop sold for this season, should this action reach a fortune roll (none while the shop is off)
+    const fortune = await loadFortune(client, leagueId, loaded.state.season);
+    const out = await withFortune(fortune, () => withHiddenDraws(hiddenKey, () => withScoutContext(scout, () => apply(loaded, client))));
+    await markRolled(client, leagueId, fortune, out.state);
     // a stage that opened a block of games queued it rather than playing it
     // on the event loop; play it now, off-thread, before anything is written
     const jobs = takeBlockJobs(out.state);
@@ -716,8 +722,12 @@ async function withLeagueLocked<T>(
       // The same checkpoint discloses the block it leaves to every GM (watching is optional). Pure and in-memory: it moves reveal markers
       // forward on the state this transaction writes.
       try {
-        // only a league that is actually betting (betting on for the server, and a draft or a bet exists): every other league's reveals are untouched
-        const betting = bettingEnabled() && ((await client.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 UNION ALL SELECT 1 FROM bets WHERE league_id = $1 LIMIT 1`, [leagueId])).rowCount ?? 0) > 0;
+        // only a league that is actually betting (betting on for the server, and either its switch and a market, or a draft or bet on
+        // file): every other league's reveals are untouched
+        const betting =
+          bettingEnabled() &&
+          ((marketsFor(talentScaleOf(out.state.config)).size > 0 && (await bettingOnFor(client, leagueId))) ||
+            ((await client.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 UNION ALL SELECT 1 FROM bets WHERE league_id = $1 LIMIT 1`, [leagueId])).rowCount ?? 0) > 0);
         if (betting) discloseBlockResults(out.state, startedBlocks, stageBefore);
       } catch (err) {
         // eslint-disable-next-line no-console
@@ -774,6 +784,18 @@ async function withLeagueLocked<T>(
       trace.outcome = "unchanged";
       logTransaction();
       return { result: out.result, version: row.version };
+    }
+
+    // fortune shop: points owed back go back with the advance or reveal that makes them due, whether or not the shop is still
+    // switched on. A fault is rolled back and logged: the league still moves, and they stay owed.
+    await client.query("SAVEPOINT fortune_refunds");
+    try {
+      await refundDue(client, leagueId, out.state);
+      await client.query("RELEASE SAVEPOINT fortune_refunds");
+    } catch (err) {
+      await client.query("ROLLBACK TO SAVEPOINT fortune_refunds");
+      // eslint-disable-next-line no-console
+      console.error(`league ${leagueId}: the fortune shop could not refund at this checkpoint (it stays owed)`, err instanceof Error ? err.message : err);
     }
 
     const next = out.state;

@@ -8,12 +8,15 @@
  */
 import type pg from "pg";
 
+import type { LeagueState } from "@/domain";
+
 import { blockBeingPlayed } from "./betting/close.js";
 import { bettingEnabled, enabledMarkets } from "./betting/config.js";
 import { checkActivation } from "./betting/prerequisites.js";
 import { bettingAvailability } from "./betting/service.js";
 import { ActionError, pool } from "./db.js";
 import { enableFantasy } from "./fantasy/store.js";
+import { fortuneEnabled, fortuneSwitch, refundDue } from "./fortune/store.js";
 import { get, post, requireUser } from "./http.js";
 import { BEFORE_SEASON_STAGES, fantasyEnabled, readSideGames, writeSideGames } from "./sideGames.js";
 
@@ -23,12 +26,12 @@ export async function bettingOnServer(): Promise<boolean> {
 }
 
 /** The two switches as a request may name them. Anything but true or false is refused rather than guessed. */
-export function sideGamesPatch(raw: unknown): { fantasy?: boolean; betting?: boolean } | undefined {
+export function sideGamesPatch(raw: unknown): { fantasy?: boolean; betting?: boolean; fortune?: boolean } | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== "object" || Array.isArray(raw)) throw new ActionError("Say which side games are on or off.", 400);
-  const out: { fantasy?: boolean; betting?: boolean } = {};
+  const out: { fantasy?: boolean; betting?: boolean; fortune?: boolean } = {};
   for (const [k, v] of Object.entries(raw)) {
-    if ((k !== "fantasy" && k !== "betting") || typeof v !== "boolean") throw new ActionError("Fantasy football and betting can each be on or off.", 400);
+    if ((k !== "fantasy" && k !== "betting" && k !== "fortune") || typeof v !== "boolean") throw new ActionError("Fantasy football, betting and the fortune shop can each be on or off.", 400);
     out[k] = v;
   }
   return out;
@@ -55,6 +58,7 @@ async function leagueFor(db: Pick<pg.Pool, "query">, leagueId: string, userId: s
 }
 
 const TOO_LATE = "The season has started, so this is fixed until the next preseason.";
+const PLAYING = "Games are being played right now. Try again when they are done.";
 
 /** Why betting's switch cannot move now, or null. */
 async function bettingFixed(db: Pick<pg.Pool, "query">, leagueId: string, lg: League): Promise<string | null> {
@@ -63,6 +67,13 @@ async function bettingFixed(db: Pick<pg.Pool, "query">, leagueId: string, lg: Le
   if (await blockBeingPlayed(db, leagueId)) return "Games are being played right now. Try again when they are done.";
   const begun = await db.query(`SELECT 1 FROM betting_drafts WHERE league_id = $1 AND season = $2 LIMIT 1`, [leagueId, lg.season]);
   return begun.rowCount ? "This season's first betting draft has begun, so betting stays as it is until the next preseason." : null;
+}
+
+/** The fortune shop: off unless the server has it and the commissioner switched it on, before the season. */
+async function fortuneView(leagueId: string, before: boolean) {
+  const on = await fortuneSwitch(pool, leagueId);
+  const available = fortuneEnabled();
+  return { on, available, page: on && available, fixed: !before ? TOO_LATE : (await blockBeingPlayed(pool, leagueId)) ? PLAYING : null };
 }
 
 export async function sideGamesView(leagueId: string, userId: string) {
@@ -96,11 +107,46 @@ export async function sideGamesView(leagueId: string, userId: string) {
       page: (on.betting && ready) || hasAccount,
       fixed: fixedBetting,
     },
+    fortune: await fortuneView(leagueId, before),
   };
 }
 
 /** Commissioner only. Each switch that is named is applied by itself, betting first; naming what is already so changes nothing. */
-export async function setSideGames(leagueId: string, userId: string, patch: { fantasy?: boolean; betting?: boolean }) {
+/**
+ * The fortune shop's switch: before the season, and never while games are being played (the roll reads it). Held against an advance
+ * by the league's row, as betting's is.
+ */
+async function setFortune(leagueId: string, userId: string, want: boolean): Promise<void> {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query(`SET LOCAL lock_timeout = '10s'`);
+    await c.query(`SELECT 1 FROM league_state WHERE league_id = $1 FOR SHARE`, [leagueId]);
+    const now = await leagueFor(c, leagueId, userId);
+    if (now.commissioner !== userId) throw new ActionError("Only the commissioner can switch the fortune shop on or off.", 403);
+    if ((await fortuneSwitch(c, leagueId)) !== want) {
+      if (now.paused) throw new ActionError("The commissioner has paused this league, so nothing was changed. It resumes when they do.", 423);
+      if (!BEFORE_SEASON_STAGES.has(now.stage)) throw new ActionError(TOO_LATE, 409);
+      if (await blockBeingPlayed(c, leagueId)) throw new ActionError(PLAYING, 409);
+      await c.query(
+        `INSERT INTO league_side_games (league_id, fantasy, betting, fortune, updated_by) VALUES ($1, FALSE, FALSE, $2, $3)
+         ON CONFLICT (league_id) DO UPDATE SET fortune = $2, updated_by = $3, updated_at = now()`,
+        [leagueId, want, userId],
+      );
+      // nothing bought is left waiting on a shop that will not roll
+      if (!want) await refundDue(c, leagueId, (await c.query<{ state: LeagueState }>(`SELECT state FROM league_state WHERE league_id = $1`, [leagueId])).rows[0]!.state, true);
+    }
+    await c.query("COMMIT");
+  } catch (err) {
+    await c.query("ROLLBACK").catch(() => undefined);
+    if ((err as { code?: string } | null)?.code === "55P03") throw new ActionError("The league is busy right now. Nothing was saved; try again in a moment.", 503);
+    throw err;
+  } finally {
+    c.release();
+  }
+}
+
+export async function setSideGames(leagueId: string, userId: string, patch: { fantasy?: boolean; betting?: boolean; fortune?: boolean }) {
   const lg = await leagueFor(pool, leagueId, userId);
   if (lg.commissioner !== userId) throw new ActionError("Only the commissioner can switch fantasy football or betting on or off.", 403);
   if (patch.betting !== undefined) {
@@ -128,6 +174,7 @@ export async function setSideGames(leagueId: string, userId: string, patch: { fa
       c.release();
     }
   }
+  if (patch.fortune !== undefined) await setFortune(leagueId, userId, patch.fortune);
   if (patch.fantasy !== undefined) await enableFantasy(leagueId, userId, patch.fantasy, true);
   return sideGamesView(leagueId, userId);
 }

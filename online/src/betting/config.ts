@@ -33,13 +33,53 @@ export const BETTING_CONFIG = {
   quoteTtlMs: 120_000,
   /** Pricing model (see pricing.ts for what each means). */
   pricing: {
-    marginSd: 13.2,
-    totalSd: 13.4,
-    meanTotal: 40.9,
-    strengthSdPoints: 5.0,
-    totalPerPoint: 0.4,
+    /** standard deviation of a result around the book's expected margin and total: game noise and what the book can't see */
+    marginSd: 12.0,
+    totalSd: 12.2,
+    /** a team's expected points never go below this */
+    minTeamPoints: 3,
+    /**
+     * Expected points of one offense, linear in `matchup.ts`'s terms. Fitted by `analysis/economy/betting-fit/fit.mjs` on replays
+     * of league seeds 8101-8108 (amplified), 8201-8204 (realistic) and 8401-8404 (8-player reference); re-run it after an engine
+     * change that moves scoring or what ratings are worth.
+     */
+    model: {
+      base: 22.076,
+      perTalent: 2.474,
+      home: 0.703,
+      complete: 2.446,
+      sack: -2.646,
+      interception: 0.803,
+      rushYards: 1.329,
+      yac: 2.728,
+      fg: 0.628,
+      edge: -0.062,
+      completeSq: -0.729,
+      sackSq: 0.221,
+      rushSq: -1.068,
+      blitzSack: 0.737,
+      blitzComplete: 19.188,
+      blitzUndefined: -2.204,
+    },
     futuresIterations: 2_000,
     futuresFloor: 0.002,
+  },
+  /**
+   * The simulating book (`bookSim.ts`, `bookPrice.ts`): game markets priced from the engine's own replays of the next week of
+   * games. `hold` is its margin (it replaces `hold.game`, which is the linear model's) and `replays` how often each game is
+   * played before the board opens. Both were chosen on the study in docs/POINTS_BETTING.md; neither is owner-approved.
+   */
+  book: {
+    replays: 400,
+    hold: 0.1,
+    /** the chances spread and total lines are set at (and their complements): the three tiers, and two parlay legs */
+    lineTargets: [0.25, 0.293, 0.5, 0.707, 0.75],
+    /** a moneyline is listed only while the chance is inside this: a long shot's few wins cannot be estimated from the replays */
+    moneylineRange: [0.3, 0.7] as readonly [number, number],
+    /** an offering is shown under a tier only within this of it */
+    maxTierGap: 0.095,
+    /** offerings this close to a tier are equally good, so the board mixes kinds of bet instead of always taking the exact line */
+    tierTolerance: 0.03,
   },
 } as const;
 
@@ -74,6 +114,19 @@ export function enabledMarkets(env: NodeJS.ProcessEnv = process.env): ReadonlySe
   if (names.includes("all")) return new Set(MARKET_KINDS);
   return new Set(MARKET_KINDS.filter((k) => names.includes(k)));
 }
+
+/**
+ * THE ONE RULE for which markets a league is offered, whatever BETTING_MARKETS names. Above Amplified (talent scale 1.5: Extreme,
+ * or anything unknown) only totals: moneyline, spread and parlay failed the accuracy bar at Extreme. Owner exception (2026-12-31),
+ * not a pass of the bar. Season futures are off there too: nothing but totals has been accepted at that setting.
+ */
+export function marketsFor(talentScale: number, env: NodeJS.ProcessEnv = process.env): ReadonlySet<MarketKind> {
+  const on = enabledMarkets(env);
+  return talentScale <= 1.5 ? on : new Set([...on].filter((k) => k === "total"));
+}
+
+export const TOTALS_ONLY =
+  "This league's Talent impact setting is Extreme, where only totals (over/under) are offered: moneyline, spread and parlay odds weren't accurate enough there.";
 
 /** The gate a leg belongs to: both season futures share the one `future` gate. */
 export const gateOfLeg = (kind: "moneyline" | "spread" | "total" | "division" | "champion"): MarketKind => (kind === "division" || kind === "champion" ? "future" : kind);

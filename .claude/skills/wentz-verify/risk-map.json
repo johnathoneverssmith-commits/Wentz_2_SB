@@ -45,7 +45,7 @@
     "betting-locking.test.ts",
     "betting-prepare-compat.test.ts",
     "betting-draft.test.ts",
-    "betting-timeline.test.ts", "betting-small-league-board.test.ts", "fantasy-rewards.test.ts", "fantasy-rewards-joint.test.ts", "economy-ledger.test.ts",
+    "betting-timeline.test.ts", "betting-small-league-board.test.ts", "fantasy-rewards.test.ts", "fantasy-rewards-joint.test.ts", "fantasy-rewards-runner.test.ts", "fortune-shop.test.ts", "betting-book.test.ts", "betting-extreme.test.ts", "economy-ledger.test.ts",
     "fantasy-db.test.ts",
     "fantasy-checkpoints.test.ts",
     "fantasy-prepared.test.ts",

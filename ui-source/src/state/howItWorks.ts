@@ -4,6 +4,8 @@ import { REPEAT_DECAY } from "./trainingCamp.ts";
 const pctOf = (x: number): string => `${Math.round(x * 1000) / 10}%`;
 import { DRAFT_ROUNDS } from "./draftPicks.ts";
 import { FIRE_BELOW } from "./hotSeat.ts";
+import { FORTUNE } from "./fortune.ts";
+import { TILT_LIMITS } from "./randomEvents.ts";
 import { FA_ROUNDS_MAX } from "./rules.ts";
 import { MAX_CONTRACT_M } from "@/sim/MockSimulationService";
 
@@ -388,6 +390,37 @@ export const HOW_IT_WORKS: HowTopic[] = [
     ],
   },
   {
+    id: "fortuneShop",
+    title: "Fortune shop",
+    summary: "Online leagues whose commissioner switched it on, on a server that has it. Spend points to tilt your league's random events: you buy odds, never a result.",
+    sections: [
+      {
+        heading: "What a purchase does",
+        body: [
+          "It tilts the random events your league already draws at the end of the preseason and at the trade deadline: how likely a team's events are to be good or bad, and how big they are. It never adds an event, and a team nobody buys anything on keeps the ordinary odds. Events that move your standing with the owner or the fans are never tilted.",
+          "While a roll's cards are on your home screen, the shop does not name an event there until you have clicked its card open (another team's cards are under Around the league).",
+          `No purchase takes the chance of a good event below ${TILT_LIMITS.floor * 100}% or above ${TILT_LIMITS.cap * 100}%. There is no shop in a league with random events Off. On the Low setting a team can draw no event at all, and then everything bought on it is returned.`,
+        ],
+      },
+      {
+        heading: "What you can buy",
+        body: [
+          `A Boost makes your own team's events more likely to be good and a Jinx makes another team's more likely to be bad: ${FORTUNE.ladder.map((t) => `${t.price} points${t.jinx ? "" : " (Boost only)"} adds ${Math.round(t.add * 100)} points of chance${t.jinx && t.jinxAdd !== t.add ? ` (${Math.round(t.jinxAdd * 100)} for a Jinx)` : ""} to ${t.all ? "every event" : "one event"}${t.windows > 1 ? " at both rolls of a season (only sold before the first)" : ""}, sized ${t.sizes.minor}/${t.sizes.moderate}/${t.sizes.major} minor/moderate/severe`).join("; ")}. Sizes change only when the event lands on the side you bought.`,
+          `Protect (your own team) adds ${FORTUNE.protect.map((p) => `${Math.round(p.add * 100)} points for ${p.price}`).join(" or ")} to the chance that each of your events is good.`,
+          "One Boost and one Protect per team per roll. If two GMs jinx one team, only the dearer counts and the other is refunded when the roll is revealed. A team jinxed at one roll can't be jinxed at the next. There is no refund when a tilt simply fails to change the result. A purchase that could not have done anything (a jinx on a team the hooded figure has already hit, say), or whose roll never ran because the shop or random events were switched off, is refunded. Points never expire and carry over between seasons.",
+        ],
+      },
+      {
+        heading: "What others see",
+        body: [
+          "Nothing when you buy: your purchase stays sealed, and the die you watch never shows a result. The roll is drawn when the league moves on, and once you have watched up to it you see what happened and who tilted it.",
+          "A Jinx buyer can't bet on anything that depends on that team for the rest of the season, and can't jinx a team while holding an open bet on it.",
+          "A Boost or Protect buyer can't bet on their own team for the block the purchase lands in (weeks starting the season for the preseason roll, the block after the trade deadline for the deadline roll; a two-roll Boost, both), and can't buy one while an open bet on their team in that block, or a season-long one, is waiting.",
+        ],
+      },
+    ],
+  },
+  {
     id: "betting",
     title: "Points betting",
     summary: "Online leagues only. Wager points on games and the season. Points have no cash value and cannot be bought, sold or moved between people.",
@@ -402,14 +435,15 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "What you can bet",
         body: [
-          "Moneylines, point spreads and totals on the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
+          "Moneylines, point spreads and totals on the first week of the next block of games, parlays of two or three of those in different games, and two season futures: a division winner and the league champion. Futures are sold only until the season's first games are simulated.",
+          "A league whose Talent Impact setting is Extreme is offered totals (over/under) only: no moneylines, spreads, parlays or season futures. The book's moneyline, spread and parlay odds were not accurate enough at that setting. Realistic and Amplified leagues are offered everything the server has opened.",
           "Everyone starts with the same points, and every season each GM also receives the same allowance (240 points), split exactly across that format's betting windows and credited as each window opens. Stakes, how much you can have at risk, and the most any bet can pay are limited, and the betting screen shows the current limits. A season future counts toward BOTH your at-risk limit and a separate seasonal budget for futures (what you have staked on futures this season, which does not fall when one settles). Those numbers are provisional. Each kind of market can be switched on separately by the server.",
         ],
       },
       {
         heading: "The betting draft",
         body: [
-          "Betting is a draft, not a free-for-all. When a block of games opens for betting, the league puts up a fixed board of exactly three offerings for every GM in the league, split evenly across three levels of how likely they are to succeed: about three in four, about one in two, and about one in four. A parlay on the board is one offering: taking it counts as one selection, and its legs are not offerings of their own. Each offering shows its estimated chance and its odds.",
+          "Betting is a draft, not a free-for-all. When a block of games opens for betting, the league puts up a fixed board of exactly three offerings for every GM in the league, split evenly across three levels of how likely they are to succeed: about three in four, about one in two, and about one in four, or as near to those as the block's games allow (a small league of closely matched teams may have nothing far from one in two). A parlay on the board is one offering: taking it counts as one selection, and its legs are not offerings of their own. Each offering shows its estimated chance and its odds.",
           "The GMs take turns. On your turn you take one offering and choose your stake, or you pass. An offering you take leaves the board for everyone else; if someone takes it first, yours is refused, nothing is taken from you, and the turn stays where it was. Taking one side of a game leaves the other side for someone else, and nobody may hold both sides of one game's market. You get three selections. Passing ends all your remaining turns for the block, and the others carry on without waiting for you.",
           "The order is random for the season's first block, and for every later block it starts with the GM whose betting record is worst, then runs back and forth each round (a snake). The record is the net points on bets whose results the league has disclosed (see How bets settle). There is no timer: the draft waits for each turn. It opens when a GM first looks at the betting screen for that block or, if nobody has, when someone tries to advance into the block. Until it is finished the league cannot advance into the block it covers (entering the trade deadline plays no games, so that is not held up). If a GM is away, the commissioner can close betting and advance: selections already made stand, remaining turns are forfeited, and nothing is bet for anyone.",
         ],
@@ -419,14 +453,14 @@ export const HOW_IT_WORKS: HowTopic[] = [
         body: [
           "The draft for a block ends when everyone has finished, or the moment the league advances past the checkpoint that simulates it, whichever comes first. A selection is either accepted before that, with its odds fixed, or refused with no points taken, and a refused selection leaves the offering available.",
           "While the games of a block are being played, nothing can be quoted, taken or passed. A season that started without points betting (the server or the league had it off when the first games were played) stays without it: betting begins at the next preseason.",
-          "Prices come only from public rosters and the schedule. They never depend on results, and a price you were quoted holds only while nothing it was built from has changed.",
+          "Prices for games come from the book's own replays of them: the game itself, played many times with public rosters, staffs, injuries and the schedule, and dice that have nothing to do with your league's. The book never reads anyone's game plan or depth chart; it plays every team with the default. The book starts working as soon as the previous games are played (the block after the trade deadline only once the midseason rosters are set), but shows nothing, not even how far it has got, until every GM has watched those games (and so seen who was hurt), so that a price never tells anyone about a game they have not watched. The replays can take an hour or more of the server's time, and the server works only while it is awake (while a book is unfinished it tries to keep itself awake, and if it sleeps anyway the work carries on when someone visits), and the betting draft opens only when they are done. In a league with betting on, the next block cannot be played until the odds are ready and the draft is over; every GM sees what is being waited for. The commissioner can skip betting for a block and advance, so one absent GM or a slow book never stalls the season: selections already made stand, and a block skipped before its draft opened has no draft and pays no betting allowance. A price you were quoted holds only while nothing it was built from has changed, a roster change before the draft opens has that team's game worked out again, and a game whose rosters change after the lines are set is taken off the board.",
         ],
       },
       {
-        heading: "Your own team, and events you buy",
+        heading: "Your own team, and jinxes you buy",
         body: [
           "You can back your own team to win a game, its division or the title, never bet against it. Spreads and totals on its games, its opponent, a division rival, or another team to win the title are all refused.",
-          "If you buy an event for or against a team, you can't bet on anything that depends on that team for the rest of the season, and you can't buy one while an open bet of yours depends on the team. Open bets are never canceled to make room.",
+          "If you jinx a team in the fortune shop, you can't bet on anything that depends on that team for the rest of the season, and you can't jinx one while an open bet of yours depends on it. If you buy a Boost or Protect for your own team, you can't bet on it for the block that purchase lands in. Open bets are never canceled to make room.",
         ],
       },
       {
@@ -581,6 +615,7 @@ export const HOW_BY_ROUTE: Record<string, string[]> = {
   "/game-day": ["gameSim"],
   "/bracket": ["playoffOdds", "strategyEffects", "gameSim"],
   "/betting": ["betting"],
+  "/shop": ["fortuneShop"],
   "/hot-seat": ["gmFiring", "randomEvents"],
   "/league-developments": ["randomEvents"],
   "/end-of-season": ["awards"],

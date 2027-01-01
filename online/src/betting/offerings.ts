@@ -129,6 +129,10 @@ export function buildOfferings(
      * eligibility is still checked for the selecting user at selection.
      */
     smallFormatParlays?: { takers: (cs: readonly Candidate[]) => number };
+    /** a selection (or parlay) further than this from its tier is never offered under it; the board is then short */
+    maxGap?: number;
+    /** selections this close to the tier count as equally close */
+    tolerance?: number;
   } = { parlays: true, futures: true },
 ): Offering[] {
   const n = Math.max(0, Math.floor(participants));
@@ -136,6 +140,8 @@ export function buildOfferings(
   const tie = (k: string): number => hash(`${seed}|${k}`);
   const strict = (c: Candidate): boolean => (opts.takeableByAll ? opts.takeableByAll(c) : true);
   const singles = candidates.filter((c) => !c.future);
+  const maxGap = opts.maxGap ?? 1;
+  const tolerance = opts.tolerance ?? 0;
   // a future nobody (or almost nobody) may take is no use on a shared board: futures are offered only where every participant may take them
   const futures = opts.futures ? candidates.filter((c) => c.future && strict(c)) : [];
   const usedKeys = new Set<string>();
@@ -145,7 +151,8 @@ export function buildOfferings(
     const target = tier / 100;
     const mine: Offering[] = [];
     const idOf = (): string => `${tier}-${mine.length + 1}`;
-    const closest = <T extends { p: number }>(pool: readonly T[], keyOf: (x: T) => string): T[] => [...pool].sort((a, b) => Math.abs(a.p - target) - Math.abs(b.p - target) || tie(keyOf(a)) - tie(keyOf(b)));
+    const off = (p: number): number => Math.max(0, Math.abs(p - target) - tolerance);
+    const closest = <T extends { p: number }>(pool: readonly T[], keyOf: (x: T) => string): T[] => [...pool].sort((a, b) => off(a.p) - off(b.p) || tie(keyOf(a)) - tie(keyOf(b)));
 
     // a predetermined parlay: the pair of different-game legs whose product is nearest the tier
     if (opts.parlays && n >= 2) {
@@ -159,7 +166,8 @@ export function buildOfferings(
             const a = near[i]!;
             const b = near[j]!;
             if (!pairable(a, b)) continue;
-            const gap = Math.abs(a.p * b.p - target);
+            if (Math.abs(a.p * b.p - target) > maxGap) continue;
+            const gap = off(a.p * b.p);
             if (!best || gap < best.gap - 1e-9 || (Math.abs(gap - best.gap) <= 1e-9 && tie(`${a.key}+${b.key}`) < tie(`${best.a.key}+${best.b.key}`))) best = { a, b, gap };
           }
         }
@@ -175,7 +183,8 @@ export function buildOfferings(
               if (!pairable(a, b)) continue;
               const t = takers([a, b]);
               if (t < 1) continue;
-              const gap = Math.abs(a.p * b.p - target);
+              if (Math.abs(a.p * b.p - target) > maxGap) continue;
+              const gap = off(a.p * b.p);
               if (!fb || t > fb.t || (t === fb.t && gap < fb.gap - 1e-9)) fb = { a, b, gap, t };
             }
           }
@@ -203,7 +212,7 @@ export function buildOfferings(
     for (const pass of [0, 1, 2, 3]) {
       const everyone = pass < 2;
       const fresh = pass % 2 === 0;
-      for (const c of closest(singles.filter((x) => !usedKeys.has(x.key) && (!everyone || strict(x)) && (!fresh || !(x.game && usedGames.has(x.game)))), (x) => x.key)) {
+      for (const c of closest(singles.filter((x) => Math.abs(x.p - target) <= maxGap && !usedKeys.has(x.key) && (!everyone || strict(x)) && (!fresh || !(x.game && usedGames.has(x.game)))), (x) => x.key)) {
         if (mine.length >= n) break;
         if (usedKeys.has(c.key)) continue;
         if (fresh && c.game && usedGames.has(c.game)) continue; // one side per game while there are fresh games to spread over

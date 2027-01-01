@@ -118,7 +118,7 @@ entitlement or reward-rule version in fantasy, and no `grant()` call anywhere. `
 - **A correction is one batch.** Both matchup teams, the old and new high-score holder, and every re-ranked team are restated together: one `week.revised` row per week, plus one `season.revised` row if the season had completed (all ten teams, complete), all in one transaction. A consumer never sees half a batch.
 - **Reads**: `currentWeekFacts`, `weekFactHistory`, `currentSeasonFacts`, `readEvents(league, afterSeq)`, and per-consumer cursors (`getCursor`, `advanceCursor`: forward only, never past the last event, idempotent; `leaguesWithUnread`). Reading never writes a wallet.
 - **Repairs**: `POST /leagues/:id/fantasy/correct {blockFirst, reason, requestId?}`, commissioner only. It re-derives the block's statistics from the journal (nobody can enter a number), rewrites any that differ with an audit row each (old, new, actor, reason, `repair_id`), bumps the block revision, and restates only the facts whose content changed. A repeated `requestId` returns the first answer and writes nothing; a repair that finds nothing different writes nothing.
-- **Not built / agreed with nobody**: the consumer itself, a wallet, reward amounts and rule versions are another workstream's. This interface was specified by the economy session and **not yet agreed with the betting session**; it is a proposal.
+- **The consumer is the wallet's** (`economy/fantasyRewards.ts`, `economy/rewardsRunner.ts`; off, see docs/POINTS_BETTING.md). A team whose GM set no lineup **is paid** its week (owner-approved, 2026-12-30). This interface was specified by the economy session and **not yet agreed with the betting session**; it is a proposal.
 
 ## League formats
 

@@ -9,6 +9,7 @@
  *
  * Run it with `npm run online` (and `npm run online:migrate` once).
  */
+import { bettingWait } from "./betting/gate.js";
 import { redactTrainingCamp } from "./campView.js";
 import { maskUnsettledProspects, stripOthersGamePlans, stripReplayInputs, stripPrivatePlayerFields } from "./privacyView.js";
 import { applyScoutingView, onlineScoutingAllowed } from "./scouting.js";
@@ -103,7 +104,7 @@ import {
   touchSeen,
 } from "./leagues.js";
 import { checkpointToken } from "@/state/seasonSegments.ts";
-import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn, pressAgain } from "./phases.js";
+import { forceAdvance, readyUp, requireStage, sweep, takeTurnForAbsent, timeLeft, waitingOn, pressAgain, playsSeasonBlock } from "./phases.js";
 import { loadProgress, noteFailure, playingAnywhere, playingNow, resumePresses, saveProgress, startStepping, steppingOn } from "./stepRunner.js";
 import { admitNameAttempt, clearAttempts, clientAddressOf, refundNameAttempt, retryAfterSeconds, tooManyAttempts } from "./throttle.js";
 import { simulateWeekForLeague } from "./simulate.js";
@@ -117,10 +118,16 @@ import { redactRandomEventsFor } from "@/state/randomEvents.ts";
 import { recomputeStandings, rewindSeasonStats } from "@/state/standings.ts";
 import { rewindInjuries } from "@/state/injuries.ts";
 import { closeWatchersOf, closeWatchersOfSession, openStream, pruneWatchers } from "./stream.js";
+import { registerFortuneRoutes } from "./fortune/service.js";
 import { registerBettingRoutes } from "./betting/routes.js";
 import { bettingOnServer, registerSideGameRoutes, sideGamesPatch } from "./sideGamesService.js";
 import { fantasyEnabled } from "./sideGames.js";
 import { isPushService, vapidKeys } from "./push.js";
+import { startRewardsRunner } from "./economy/rewardsRunner.js";
+import { startBookRunner } from "./betting/book.js";
+import { bettingEnabled } from "./betting/config.js";
+import { keepAwake } from "./keepAwake.js";
+import { bettingAvailability } from "./betting/service.js";
 import "./fantasy/routes.js"; // optional fantasy football (prototype); a no-op for a league that has not switched it on
 
 const serverStartedAt = new Date().toISOString();
@@ -133,10 +140,14 @@ const serverStartedAt = new Date().toISOString();
  * catch a stale API independently of the static UI.
  */
 /** What this server offers a new league. Public; a switch that is off is simply absent from the form. */
+registerFortuneRoutes();
 registerBettingRoutes();
 registerSideGameRoutes();
 
 get("/features", async () => ({ scouting: onlineScoutingAllowed(), betting: await bettingOnServer(), fantasy: fantasyEnabled() }));
+
+// what the server asks of itself to stay awake while a betting book is being worked out (keepAwake.ts): no database
+get("/ping", async () => ({ ok: true }));
 
 get("/version", async () => ({
   service: "online-api",
@@ -1100,6 +1111,25 @@ post("/leagues/:id/admin/readmit", async (ctx) => {
 post("/leagues/:id/admin/pause", async (ctx) => pauseLeague(ctx.params.id!, requireUser(ctx).id));
 post("/leagues/:id/admin/resume", async (ctx) => resumeLeague(ctx.params.id!, requireUser(ctx).id));
 
+// Every viewer asks again and again, and each answer reads the whole league: one read per league serves them all for a while.
+const waits = new Map<string, { until: number; wait: Promise<string | null> }>();
+function askedRecently(leagueId: string): Promise<string | null> {
+  const had = waits.get(leagueId);
+  if (had && had.until > Date.now()) return had.wait;
+  const wait = bettingWait(leagueId, playsSeasonBlock);
+  waits.set(leagueId, { until: Date.now() + 20_000, wait });
+  wait.catch(() => waits.delete(leagueId));
+  return wait;
+}
+// What the next block is waiting for, if betting is holding it (betting/gate.ts): every GM of the league may ask.
+get("/leagues/:id/betting/wait", async (ctx) => {
+  const user = requireUser(ctx);
+  if (!(await franchiseOf(ctx.params.id!, user.id)) && !(await isCommissioner(ctx.params.id!, user.id))) {
+    throw new ActionError("You're not in that league.", 403);
+  }
+  return { wait: await askedRecently(ctx.params.id!) };
+});
+
 post("/leagues/:id/admin/advance", async (ctx) => {
   const user = requireUser(ctx);
   if (!(await isCommissioner(ctx.params.id!, user.id))) {
@@ -1214,6 +1244,13 @@ if (process.env.NODE_ENV !== "test") {
       });
   }, 60_000);
   sweeper.unref();
+  // the simulating book: idle unless betting can open for a league. A free server is kept awake only while a book is unfinished
+  const awake = bettingEnabled() && process.env.RENDER_EXTERNAL_URL ? keepAwake({ url: process.env.RENDER_EXTERNAL_URL }) : null;
+  startBookRunner(async (id) => (await bettingAvailability(id)).ok, 5_000, (state) => {
+    awake?.note(state);
+    void awake?.tick();
+  });
+  startRewardsRunner(); // fantasy rewards: does nothing unless rewards are approved AND switched on (economy/rewardsRunner.ts)
 
   // A deploy or a restart sends SIGTERM and, on Render, waits 30 seconds before killing the process.
   for (const signal of ["SIGTERM", "SIGINT"] as const) {

@@ -1,3 +1,4 @@
+import { type BookGame, type BookReplayInput, replayWeek } from "./betting/bookSim.js";
 import { Worker } from "node:worker_threads";
 
 import type { LeagueState } from "@/domain";
@@ -138,7 +139,7 @@ export const isSimulationLimitError = (e: unknown): e is SimulationTimeoutError 
 /** Thrown to a job only when no worker can be used right now: the caller falls back to running it in-process. */
 class WorkerUnavailable extends Error {}
 
-type Reply = { id: number; state?: LeagueState; preview?: PlanPreview; step?: StepReply; error?: string };
+type Reply = { id: number; state?: LeagueState; preview?: PlanPreview; step?: StepReply; book?: BookGame[]; error?: string };
 interface Job {
   id: number;
   what: string;
@@ -246,7 +247,7 @@ function getWorker(): Worker | null {
         return;
       }
       const job = active;
-      const out = msg.preview ?? msg.step ?? msg.state;
+      const out = msg.preview ?? msg.step ?? msg.book ?? msg.state;
       finish(job);
       noteResponsive(job);
       if (msg.error || !out) job.reject(new Error(msg.error ?? "simulation worker returned nothing"));
@@ -528,6 +529,20 @@ export async function runStep(what: string, step: StepRequest, opts: RunOptions 
     if (closed) throw new SimulationBusyError("shutdown", what);
     return playStep(step);
   });
+}
+
+/** Whether the worker has nothing to do: background work (the betting book) starts only then. */
+export const simIdle = (): boolean => !active && queue.length === 0 && foregroundJobs === 0;
+
+/** One replay for the betting book (`betting/bookSim.ts`). Not foreground: a press that arrives waits for this one replay at most. */
+export async function runBookReplay(input: BookReplayInput): Promise<BookGame[]> {
+  try {
+    return (await dispatch<BookGame[]>("book", { replay: input })).out;
+  } catch (err) {
+    if (isSimulationLimitError(err)) throw err;
+    if (!(err instanceof WorkerUnavailable)) console.error("book replay in the worker failed; running it in-process", err);
+  }
+  return replayWeek(input.text, input.week, Buffer.from(input.key, "hex"), input.only);
 }
 
 /** A game-plan preview (`planPreview.ts`): a few seconds of games, off the request thread. Same deadline as a block. */

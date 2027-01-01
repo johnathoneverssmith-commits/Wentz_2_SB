@@ -109,9 +109,27 @@ export interface Reputation {
   fans: number;
 }
 
+/** A shop purchase that took part in a team's fortune roll (`state/fortune.ts`). Named to the league only once the roll is revealed. */
+export interface FortuneApplied {
+  id: string;
+  kind: "boost" | "jinx" | "protect";
+  buyer: string;
+  price: number;
+}
+
+export interface FortuneTeamRecord {
+  applied: FortuneApplied[];
+  /** purchase ids bought but not used, to be refunded */
+  superseded: string[];
+  /** a bought jinx produced an event: this team cannot be jinxed at the next roll */
+  jinxLanded: boolean;
+}
+
 export interface RandomEventsState {
   /** `${season}|${checkpoint}` -> team -> roll. Recorded even when it holds nothing (frequency off, or no events). */
   rolls: Record<string, Record<string, TeamEventRoll>>;
+  /** `${season}|${checkpoint}` -> team -> what was bought on its fortune roll. Absent in a league without the fortune shop. */
+  fortune?: Record<string, Record<string, FortuneTeamRecord>>;
   ratingMods: EventRatingMod[];
   absences: EventAbsence[];
   capEntries: EventCapEntry[];

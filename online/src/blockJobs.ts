@@ -41,6 +41,17 @@ export function deferBlockJobs(on: boolean): void {
   deferring = on;
 }
 
+/** Runs `fn` with every block it opens queued rather than played (the betting book advances a copy and plays only one week of it). */
+export function withBlocksDeferred<T>(fn: () => T): T {
+  const was = deferring;
+  deferring = true;
+  try {
+    return fn();
+  } finally {
+    deferring = was;
+  }
+}
+
 export function runOrDefer(state: LeagueState, job: BlockJob): void {
   started.set(state, [...(started.get(state) ?? []), job]);
   if (!deferring) {

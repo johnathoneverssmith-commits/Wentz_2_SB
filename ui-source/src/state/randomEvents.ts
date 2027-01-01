@@ -145,7 +145,7 @@ function hashString(s: string): number {
 }
 
 /** The stream for one draw. Never shared with a game's, never shared between teams. */
-function streamFor(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, what: string): () => number {
+export function streamFor(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, what: string): () => number {
   const label = `${state.seed ?? 0}|randomEvents|${season}|${checkpoint}|${team}|${what}`;
   // which event lands where is hidden until it is revealed: the seed alone must not decide it (`hiddenDraws.ts`)
   return mulberry(hiddenSeed(`event|${label}`) ?? hashString(label));
@@ -272,14 +272,46 @@ export function wedgesFor(checkpoint: EventCheckpoint, slot: number): Wedge[] {
   return out;
 }
 
-function drawTier(rng: () => number): EventTier {
+function drawTier(rng: () => number, odds: readonly (readonly [EventTier, number])[] = TIER_ODDS): EventTier {
   const r = rng();
   let acc = 0;
-  for (const [tier, p] of TIER_ODDS) {
+  for (const [tier, p] of odds) {
     acc += p;
     if (r < acc) return tier;
   }
   return "minor";
+}
+
+/**
+ * What a fortune shop purchase (`fortune.ts`) does to one event: it moves the chance of its being good, and may change how big it
+ * is when it falls on the bought side. It never adds an event, and without one the draw is exactly the ordinary draw.
+ */
+export interface EventTilt {
+  /** added to the chance the event is good (negative: to the chance it is bad) */
+  delta: number;
+  goodSizes?: readonly (readonly [EventTier, number])[];
+  badSizes?: readonly (readonly [EventTier, number])[];
+}
+
+/** No purchase moves the chance of a good event past these (a chance already past one is left where it is). */
+export const TILT_LIMITS = { floor: 0.25, cap: 0.75 } as const;
+/** Never tilted: a bad turn here can get a GM fired. Their chance is what it always was. */
+const UNTILTED: ReadonlySet<EventCategory> = new Set(["owner", "fans"]);
+
+/** The wedges with `delta` of probability moved between good and bad, out of the categories that may be tilted. */
+export function tiltWedges(open: readonly Wedge[], delta: number): Wedge[] {
+  const total = open.reduce((a, w) => a + w.weight, 0);
+  const good = open.reduce((a, w) => a + (w.sign === 1 ? w.weight : 0), 0) / total;
+  const target = delta > 0 ? Math.min(good + delta, Math.max(good, TILT_LIMITS.cap)) : Math.max(good + delta, Math.min(good, TILT_LIMITS.floor));
+  const toward = target > good ? 1 : -1;
+  const sum = (sign: number) => open.reduce((a, w) => a + (!UNTILTED.has(w.category) && w.sign === sign ? w.weight : 0), 0);
+  const from = sum(-toward);
+  const to = sum(toward);
+  const moved = Math.min(Math.abs(target - good) * total, from);
+  if (moved <= 0 || to <= 0) return [...open];
+  return open
+    .map((w) => (UNTILTED.has(w.category) ? w : { ...w, weight: w.weight * (w.sign === toward ? (to + moved) / to : (from - moved) / from) }))
+    .filter((w) => w.weight > 0);
 }
 
 const between = (rng: () => number, [lo, hi]: [number, number]): number => lo + Math.floor(rng() * (hi - lo + 1));
@@ -290,7 +322,16 @@ const between = (rng: () => number, [lo, hi]: [number, number]): number => lo + 
  * rest renormalised, all inside the same seeded stream, so it is still the
  * same answer for everyone.
  */
-function drawEvent(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, slot: number, squad: Player[]): RandomEvent | null {
+export function drawEvent(
+  state: LeagueState,
+  season: number,
+  checkpoint: EventCheckpoint,
+  team: string,
+  slot: number,
+  squad: Player[],
+  /** what was bought on this event in the fortune shop */
+  tilt?: EventTilt,
+): RandomEvent | null {
   const rng = streamFor(state, season, checkpoint, team, `slot${slot}`);
   const from = firstWeekAfter(state, checkpoint);
   const re = state.randomEvents;
@@ -316,9 +357,9 @@ function drawEvent(state: LeagueState, season: number, checkpoint: EventCheckpoi
     if (w.category === "ratings") return usable.length > 0;
     return true;
   });
-  const wedge = pickWeighted(rng, open, (w) => w.weight);
+  const wedge = pickWeighted(rng, tilt ? tiltWedges(open, tilt.delta) : open, (w) => w.weight);
   if (!wedge) return null;
-  const tier = drawTier(rng);
+  const tier = drawTier(rng, (wedge.sign === 1 ? tilt?.goodSizes : tilt?.badSizes) ?? TIER_ODDS);
   const variant = Math.floor(rng() * VARIANTS_PER_SIDE);
   const base = { id: `${season}|${checkpoint}|${team}|${slot}`, season, checkpoint, teamCode: team, slot, category: wedge.category, sign: wedge.sign, tier, variant };
 
@@ -347,15 +388,18 @@ function drawEvent(state: LeagueState, season: number, checkpoint: EventCheckpoi
   }
 }
 
+/** For one team at one checkpoint: the tilt on each of its events, told how many it gets. */
+export type TeamTilts = (slot: number, count: number) => EventTilt | undefined;
+
 /** The count die, then each event; written down and applied once. */
-function rollTeam(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, freq: EventFrequency): TeamEventRoll {
+function rollTeam(state: LeagueState, season: number, checkpoint: EventCheckpoint, team: string, freq: EventFrequency, tilts?: TeamTilts): TeamEventRoll {
   const die = streamFor(state, season, checkpoint, team, "count");
   const countRoll = 1 + Math.floor(die() * 6);
   const count = BASE_COUNT[freq] + Math.floor((countRoll - 1) / 2);
   const squad = squadOf(state, team);
   const events: RandomEvent[] = [];
   for (let slot = 1; slot <= count; slot++) {
-    const e = drawEvent(state, season, checkpoint, team, slot, squad);
+    const e = drawEvent(state, season, checkpoint, team, slot, squad, tilts?.(slot, count));
     if (!e) continue;
     events.push(e);
     applyEvent(state, e);
@@ -371,7 +415,7 @@ function rollTeam(state: LeagueState, season: number, checkpoint: EventCheckpoin
  * setting on later cannot roll a checkpoint that has already gone by. Returns
  * the rolls, or an empty record when events are off.
  */
-export function rollCheckpointEvents(state: LeagueState, checkpoint: EventCheckpoint): Record<string, TeamEventRoll> {
+export function rollCheckpointEvents(state: LeagueState, checkpoint: EventCheckpoint, tiltsOf?: (team: string) => TeamTilts | undefined): Record<string, TeamEventRoll> {
   const re = ensure(state);
   const key = checkpointKey(state.season, checkpoint);
   const done = re.rolls[key];
@@ -380,7 +424,7 @@ export function rollCheckpointEvents(state: LeagueState, checkpoint: EventCheckp
   const rolls: Record<string, TeamEventRoll> = {};
   if (freq !== "off") {
     // teams in a fixed order, so the order of play cannot matter even in principle
-    for (const team of Object.keys(state.teams).sort()) rolls[team] = rollTeam(state, state.season, checkpoint, team, freq);
+    for (const team of Object.keys(state.teams).sort()) rolls[team] = rollTeam(state, state.season, checkpoint, team, freq, tiltsOf?.(team));
   }
   re.rolls[key] = rolls;
   return rolls;
@@ -640,6 +684,7 @@ export function rolloverRandomEvents(state: LeagueState): void {
   }
   // keep the last few seasons' rolls for the history, not the whole career
   for (const key of Object.keys(re.rolls)) if (Number(key.split("|")[0]) < state.season - 2) delete re.rolls[key];
+  for (const key of Object.keys(re.fortune ?? {})) if (Number(key.split("|")[0]) < state.season - 2) delete re.fortune![key];
 }
 
 /**
@@ -650,7 +695,9 @@ export function rolloverRandomEvents(state: LeagueState): void {
 export function checkpointRevealedFor(state: LeagueState, _gmId: string, season: number, checkpoint: EventCheckpoint, reveal: (phase: "PRE" | "REG") => number): boolean {
   if (season < state.season) return true;
   const shape = seasonShape(state);
-  if (checkpoint === "preseason") return reveal("PRE") >= shape.preseasonWeeks;
+  // the preseason's games, and every GM's marker for them, are wiped on the way into the regular season (`preseasonWipe.ts`), so
+  // a GM who has watched a regular-season week is past that block too; without this they would stay hidden all season
+  if (checkpoint === "preseason") return reveal("PRE") >= shape.preseasonWeeks || reveal("REG") >= 1;
   if (checkpoint === "deadline") return reveal("REG") >= shape.deadlineWeek;
   return reveal("REG") >= shape.regularSeasonWeeks;
 }
@@ -699,6 +746,11 @@ export function redactRandomEventsFor(state: LeagueState, gmId: string, teamCode
     return !seen("preseason") || (g.week > shape.deadlineWeek && !seen("deadline"));
   };
   for (const g of state.games) if (g.eventRatings && hiddenShift(g)) delete g.eventRatings;
+  // who bought what is told with the roll it was bought on, and unused purchases are nobody else's business
+  for (const [key, teams] of Object.entries(re.fortune ?? {})) {
+    if (hiddenPrefixes.includes(`${key}|`)) delete re.fortune![key];
+    else for (const t of Object.values(teams)) t.superseded = [];
+  }
   re.ratingMods = re.ratingMods.filter((m) => !hidden(m.eventId));
   re.absences = re.absences.filter((a) => !hidden(a.eventId));
   re.capEntries = re.capEntries.filter((c) => !hidden(c.eventId));

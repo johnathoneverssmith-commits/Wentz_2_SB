@@ -190,6 +190,8 @@ export interface BettingBoard {
   closedReason: string | null;
   /** something about this board every GM should know (a tier with no parlay) */
   boardNote?: string | null;
+  /** why some kinds of bet are not offered in this league (Extreme talent: totals only) */
+  marketNote?: string | null;
   /** which kinds of market this server has opened (each has its own gate), and whether betting may be activated here at all */
   markets: { enabled: string[] };
   activation: { ok: boolean; missing: string[] };
@@ -197,6 +199,8 @@ export interface BettingBoard {
   draft: BettingDraft | null;
   /** what is still unclaimed on the fixed board, the same list for every participant */
   offerings: BettingOffering[];
+  /** the book is still replaying this block's games; absent from an older server */
+  preparing?: { done: number; total: number; waiting?: boolean } | null;
   games: { game: string; week: number; home: string; away: string; markets: BettingMarket[] }[];
   futures: { division: (BettingMarket & { team: string; division: string })[]; champion: (BettingMarket & { team: string; division: string })[] } | null;
   excludedTeams: { team: string; reason: string }[];
@@ -204,12 +208,39 @@ export interface BettingBoard {
   settlement: string[];
 }
 
-export type SideGameKind = "fantasy" | "betting";
+export type SideGameKind = "fantasy" | "betting" | "fortune";
+
+export type ShopKind = "boost" | "jinx" | "protect";
+export type ShopWindow = "preseason" | "deadline";
+export interface ShopPurchase {
+  id: string;
+  season: number;
+  window: ShopWindow;
+  kind: ShopKind;
+  target: string;
+  price: number;
+  /** "sealed" until the roll has been revealed to this GM */
+  status: "sealed" | "revealed" | "refunded";
+}
+export interface ShopView {
+  on: boolean;
+  /** why a switched-on shop is not open, or null */
+  why?: string | null;
+  window: ShopWindow | null;
+  season: number;
+  ownTeam: string;
+  teams: string[];
+  /** null before the first purchase of a GM with no wallet yet */
+  balance: number | null;
+  purchases: ShopPurchase[];
+}
 /** `on`: the league's own switch. `available`: this server can run it now. `fixed`: why the switch can't move, or null. */
 export interface SideGamesView {
   isCommissioner: boolean;
   fantasy: { on: boolean; available: boolean; status: "enrollment" | "drafting" | "active" | "closed" | null; again?: boolean; fixed: string | null };
   betting: { on: boolean; available: boolean; why: string | null; page: boolean; fixed: string | null };
+  /** absent from a server older than the shop */
+  fortune?: { on: boolean; available: boolean; page: boolean; fixed: string | null };
 }
 
 export class OnlineUnansweredError extends Error {}
@@ -217,10 +248,10 @@ export class OnlineUnansweredError extends Error {}
 export class OnlineLeagueClient {
   constructor(private readonly baseUrl = import.meta.env.VITE_LEAGUE_API ?? "http://localhost:8788") {}
 
-  private call<T>(path: string, body?: unknown): Promise<T> {
+  private call<T>(path: string, body?: unknown, quiet = false): Promise<T> {
     if (body === undefined) return this.send<T>(path);
     // a second click on a press still out joins it
-    return sendOnce(`${this.baseUrl}${path}`, JSON.stringify(body), () => this.send<T>(path, body));
+    return sendOnce(`${this.baseUrl}${path}`, JSON.stringify(body), () => this.send<T>(path, body), quiet);
   }
 
   private async send<T>(path: string, body?: unknown): Promise<T> {
@@ -354,6 +385,11 @@ export class OnlineLeagueClient {
   sideGames = (leagueId: string) => this.call<SideGamesView>(`/leagues/${leagueId}/side-games`);
   setSideGames = (leagueId: string, patch: Partial<Record<SideGameKind, boolean>>) => this.call<SideGamesView>(`/leagues/${leagueId}/side-games`, patch);
 
+  /** The fortune shop. `key` makes a repeat of one purchase the same purchase. */
+  fortune = (leagueId: string) => this.call<ShopView>(`/leagues/${leagueId}/fortune`);
+  fortuneBuy = (leagueId: string, request: { kind: ShopKind; price: number; target: string; key: string; window: ShopWindow }) =>
+    this.call<{ balance: number; replay: boolean }>(`/leagues/${leagueId}/fortune/buy`, request);
+
   /** Buy scouting reports: a list of prospect ids, or `needs` for the server's own suggestions. */
   scout = (leagueId: string, request: { prospectIds: string[] } | { needs: true }) =>
     this.call<{
@@ -465,6 +501,8 @@ export class OnlineLeagueClient {
   /** The owner reveals their own sealed bets (a past season's results they had not watched). */
   bettingPlace = (leagueId: string, token: string, key: string, turn: number) =>
     this.call<{ bet: BettingBet; replay: boolean }>(`/leagues/${leagueId}/betting/place`, { token, key, turn });
+  /** what the next block is waiting for, when betting holds it */
+  bettingWait = (leagueId: string) => this.call<{ wait: string | null }>(`/leagues/${leagueId}/betting/wait`);
   bettingPass = (leagueId: string, turn: number) => this.call<{ draft: { turn: number; status: string } }>(`/leagues/${leagueId}/betting/pass`, { turn });
 
   /** What's waiting on you, across every league you're in. */
@@ -587,8 +625,9 @@ export class OnlineLeagueClient {
   setStrategy = (leagueId: string, strategy: string) =>
     this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/strategy`, { strategy });
   /** The preseason lab: what this plan does to the next game's chance. Reads only. */
-  previewPlan = (leagueId: string, plan: unknown) =>
-    this.call<{ preview: import("@/state/planPreview").PlanPreviewAnswer }>(`/leagues/${leagueId}/plan-preview`, { plan });
+  /** `quiet`: the screen asked by itself, so no "Working on it" is shown. */
+  previewPlan = (leagueId: string, plan: unknown, quiet = false) =>
+    this.call<{ preview: import("@/state/planPreview").PlanPreviewAnswer }>(`/leagues/${leagueId}/plan-preview`, { plan }, quiet);
   saveGamePlan = (leagueId: string, plan: unknown) =>
     this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/gameplan`, { plan });
 
@@ -598,8 +637,9 @@ export class OnlineLeagueClient {
 
   /** The server's VAPID public key, for `PushManager.subscribe`. */
   pushKey = () => this.call<{ publicKey: string }>("/push/key");
+  // registered by the page as it loads, not by a press that waits for it
   pushSubscribe = (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
-    this.call<{ ok: true }>("/push/subscribe", sub);
+    this.call<{ ok: true }>("/push/subscribe", sub, true);
   pushUnsubscribe = (endpoint: string) => this.call<{ ok: true }>("/push/unsubscribe", { endpoint });
 
   readyUp = (leagueId: string, ready = true, stage?: string, checkpoint?: string | null) =>

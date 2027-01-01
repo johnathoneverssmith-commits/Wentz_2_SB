@@ -35,7 +35,7 @@ export interface DraftRow {
 }
 
 /** The humans with a seat: the people who take turns. Ascending id, so the creator's answer never depends on query order. */
-async function seatedHumans(c: pg.PoolClient | typeof pool, leagueId: string, s: LeagueState): Promise<Map<string, string>> {
+export async function seatedHumans(c: pg.PoolClient | typeof pool, leagueId: string, s: LeagueState): Promise<Map<string, string>> {
   const humans = new Set(s.gms.filter((g) => g.isHuman).map((g) => g.id));
   const r = await c.query<{ user_id: string; team_code: string; gm_id: string }>(
     `SELECT user_id, team_code, gm_id FROM franchises WHERE league_id = $1 AND user_id IS NOT NULL ORDER BY user_id`,
@@ -53,8 +53,8 @@ export interface DraftHooks {
   opened?: (c: pg.PoolClient, users: string[]) => Promise<void>;
 }
 
-/** `open`: the window has its draft. `none`: betting is off for the league, or nobody is seated. `short`: no full board could be made, so there is no draft. */
-export type WindowDraft = "open" | "none" | "short";
+/** `open`: the window has its draft. `none`: betting is off for the league, or nobody is seated. `short`: no full board could be made, so there is no draft. `pending`: the book is still working out its lines. */
+export type WindowDraft = "open" | "none" | "short" | "pending";
 
 /**
  * Creates the window's draft row (order and fixed board) if it does not exist yet. Idempotent and race-safe; reads only committed rows and the document.

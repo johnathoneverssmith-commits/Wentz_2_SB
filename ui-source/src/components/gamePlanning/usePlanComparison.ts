@@ -33,7 +33,7 @@ export function usePlanComparison(enabled: boolean, context: object, saved: Game
                     const value = found.has(key) ? found.get(key)! : await comparePlans(saved, plan, p => {
                         if (!current)
                             throw Error('Superseded projection');
-                        return requestPlanPreview(p);
+                        return requestPlanPreview(p, { quiet: true });
                     });
                     if (!current)
                         return;

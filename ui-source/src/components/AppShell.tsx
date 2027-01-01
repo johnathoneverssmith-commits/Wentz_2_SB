@@ -112,6 +112,9 @@ const OFFSEASON_REFERENCE_NAV: NavItem[] = [
 /** Points betting exists only in online leagues, where the server keeps the points. */
 const withBetting = (items: NavItem[], offered: boolean): NavItem[] => (isOnline() && offered ? [...items, { to: "/betting", label: "Betting", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items);
 
+/** The fortune shop, where the server has it and the league switched it on. */
+const withShop = (items: NavItem[], offered: boolean): NavItem[] => (isOnline() && offered ? [...items, { to: "/shop", label: "Fortune Shop", group: items.some((i) => i.group === "League") ? "League" : undefined }] : items);
+
 const active = ({ isActive }: { isActive: boolean }) => (isActive ? "active" : "");
 
 /**
@@ -158,7 +161,7 @@ function ServerWorking() {
   }, [pending]);
   if (!slow) return null;
   return (
-    <div className="notice" role="status" data-testid="server-working" style={{ position: "fixed", left: "50%", bottom: 16, transform: "translateX(-50%)", zIndex: 1000, pointerEvents: "none" }}>
+    <div className="notice" role="status" data-testid="server-working" style={{ position: "fixed", left: "50%", top: 8, transform: "translateX(-50%)", zIndex: 1000, pointerEvents: "none" }}>
       <strong>Working on it…</strong> no need to press again.
     </div>
   );
@@ -284,9 +287,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const session = onlineSession();
   // points betting is offered only where the server can run it and this league plays it (or this GM has points or bets to look at)
   const [bettingOffered, setBettingOffered] = useState(false);
+  const [shopOffered, setShopOffered] = useState(false);
   useEffect(() => {
     let live = true;
-    if (session) void session.client.sideGames(session.leagueId).then((v) => live && setBettingOffered(v.betting.page), () => undefined);
+    if (session) void session.client.sideGames(session.leagueId).then((v) => {
+      if (!live) return;
+      setBettingOffered(v.betting.page);
+      setShopOffered(!!v.fortune?.page);
+    }, () => undefined);
     return () => {
       live = false;
     };
@@ -334,7 +342,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </>
         )}
 
-        {!inSetup && seasonScreens && renderGroupedNav(withBetting(IN_SEASON_NAV, bettingOffered), navBadges, location.search)}
+        {!inSetup && seasonScreens && renderGroupedNav(withShop(withBetting(IN_SEASON_NAV, bettingOffered), shopOffered), navBadges, location.search)}
 
         {!inSetup && !seasonScreens && (
           <>
@@ -348,7 +356,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </NavLink>
             <div className="railgroup">Reference</div>
-            {renderGroupedNav(withBetting(OFFSEASON_REFERENCE_NAV, bettingOffered), navBadges, location.search)}
+            {renderGroupedNav(withShop(withBetting(OFFSEASON_REFERENCE_NAV, bettingOffered), shopOffered), navBadges, location.search)}
           </>
         )}
 
