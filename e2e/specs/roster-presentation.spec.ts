@@ -3,7 +3,7 @@ import { mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { guardContext, unexpected } from "../support/guard.ts";
 import { expect, test, SAVE_KEY } from "../support/test.ts";
-import { readSavedState } from "../support/idb.ts";
+import { readSaveText, readSavedState, writeSaveText } from "../support/idb.ts";
 
 interface Saved {
   viewerGmId: string;
@@ -15,6 +15,17 @@ interface Saved {
 const read = (page: Page): Promise<Saved> => readSavedState(page, SAVE_KEY);
 const meOf = (s: Saved) => s.gms.find(g => g.id === s.viewerGmId)!.teamCode;
 const money = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(1)}M`;
+/**
+ * Extending from the roster is only open to end a holdout (the rest happens in the off-season contract window), so make
+ * the first listed player hold out. The dialog under test is the same one.
+ */
+const holdOutFirst = async (page: Page) => {
+  const id = await page.locator(".roster-list .prow").first().getAttribute("data-player-id");
+  const doc = JSON.parse((await readSaveText(page, SAVE_KEY))!) as { state: Saved & { players: Record<string, { holdout?: string }> } };
+  doc.state.players[id!]!.holdout = meOf(doc.state);
+  await writeSaveText(page, SAVE_KEY, JSON.stringify(doc));
+  await page.reload();
+};
 const capture = async (page: Page, file: string, fullPage = false) => {
   const out = process.env.UI3_ARTIFACTS;
   if (!out) return;
@@ -98,6 +109,7 @@ test.describe("roster and finance presentation", () => {
       const value = (await figure.locator("dd").boundingBox())!;
       expect(value.x + value.width).toBeLessThanOrEqual(field.x + field.width);
     }
+    await holdOutFirst(page);
     await page.locator(".roster-list .prow").first().click();
     const before = await read(page);
     await page.getByRole("button", { name: "Player card", exact: true }).click();
@@ -130,6 +142,7 @@ test.describe("roster and finance presentation", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/#/roster");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await holdOutFirst(page);
     const row = page.locator(".roster-list .prow").first();
     for (const label of ["Overall", "Age", "Deal", "Cap hit"]) await expect(row.getByText(label, { exact: true })).toBeVisible();
     await capture(page, "mobile-roster.png", true);
