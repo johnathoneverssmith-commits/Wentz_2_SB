@@ -109,6 +109,7 @@ const PICKS_SPENT_STAGES = new Set<string>([
   "offseasonSignings",
   "freeAgency",
   "freeAgencySummary",
+  "coachingHiring",
   "offseasonFreeAgency",
   "trainingCamp",
   "trainingCampResults",
