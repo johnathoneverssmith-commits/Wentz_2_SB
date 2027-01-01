@@ -14,7 +14,7 @@
  * same report. Nothing but the salt needs to persist, and the ledger it fills is the document's own.
  *
  * Switches, all server-side:
- *   ONLINE_SCOUTING=1   the host allows it at all (default off). A league can only opt in at creation.
+ *   ONLINE_SCOUTING=0   the host switches it off everywhere (allowed by default). A league can only opt in at creation.
  *   config.scouting     the league opted in. Never changeable afterwards (`cleanConfigPatch` has no such key).
  * Either missing: no ledger opens, CPU teams buy nothing, the action refuses, the view carries no ledger.
  */
@@ -30,7 +30,7 @@ export const SALT_BYTES = 32;
 /** The secret could not be had. The move is refused with this message and nothing is changed. */
 export class ScoutingUnavailable extends Error {}
 
-export const onlineScoutingAllowed = (): boolean => process.env.ONLINE_SCOUTING === "1";
+export const onlineScoutingAllowed = (): boolean => process.env.ONLINE_SCOUTING !== "0";
 
 /** A league is scouting online only when the host allows it and the league opted in. */
 export const scoutingOn = (state: Pick<LeagueState, "config">): boolean =>

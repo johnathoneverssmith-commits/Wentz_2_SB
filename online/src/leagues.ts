@@ -59,7 +59,7 @@ export async function createOnlineLeague(
   // The rules pass the same check the commissioner's later changes do; they
   // used to be spread in as sent, any key and any value.
   const { gameDayDeadlineHours, offseasonStageDeadlineHours, scouting: wantScouting, ...rules } = (input.config ?? {}) as Partial<LeagueConfig>;
-  // Scouting is a creation-time opt-in, behind the host's ONLINE_SCOUTING switch (default off). It has no later patch:
+  // Scouting is a creation-time opt-in, unless the host sets ONLINE_SCOUTING=0. It has no later patch:
   // `cleanConfigPatch` does not know the key, so a league made without it can never gain it.
   if (wantScouting === true && !onlineScoutingAllowed()) {
     throw new ActionError("Scouting isn't available on this server, so the league was not created.", 400);
