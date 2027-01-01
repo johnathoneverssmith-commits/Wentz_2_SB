@@ -124,6 +124,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "When a roster cannot field a lineup",
         body: [
+          "At the preseason your staff fills your roster with minimum deals while there is cap room. It never releases anyone from a roster that is already within 53 players and the cap.",
           "Before the preseason, the regular season and the second half of the season, your staff checks every roster for a position below its minimum. If one is, the staff signs the best player it can afford from the unsigned pool, for one year at half his asking price (never under the minimum), and tells you afterwards. If the roster is full it releases the cheapest spare player to make room. You cannot choose the player, and it never runs while a free-agency window is open.",
         ],
       },

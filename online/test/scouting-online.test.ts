@@ -278,7 +278,9 @@ describe("online scouting: concurrent spending", () => {
 
   maybe("the salt is made once under concurrent first use", async () => {
     await pool.query(`DELETE FROM league_secrets WHERE league_id = $1`, [leagueId]);
-    const outs = await Promise.all([users.a, users.b, users.c, users.a].map((u, i) => scout(u, { prospectIds: ids.slice(40 + i, 44 + i) })));
+    // a's two requests together ask for three prospects, inside its five reports, so the order they arrive in can't matter
+    const asks = [[users.a, [41, 42]], [users.b, [41, 43]], [users.c, [42, 43]], [users.a, [41, 43]]] as const;
+    const outs = await Promise.all(asks.map(([u, at]) => scout(u, { prospectIds: at.map((i) => ids[i]!) })));
     for (const o of outs) expect(o.status).toBe(200);
     expect(await secretRows()).toHaveLength(1);
     const ledger = (await rawLedger())!;
