@@ -313,7 +313,7 @@ export function FreeAgencySummary() {
             {s.stage === "freeAgencySummary" && roster.length < ROSTER_SIZE && (
               <>
                 {" "}
-                Short of {ROSTER_SIZE} is fine: your staff fills the rest with minimum-salary depth
+                Short of {ROSTER_SIZE} is fine: your staff adds minimum-salary depth while there is cap room
                 when the preseason starts.
               </>
             )}
