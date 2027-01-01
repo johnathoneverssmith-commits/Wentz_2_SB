@@ -13,7 +13,7 @@ import { REPO_ROOT } from "../support/stack.ts";
  */
 // the first three are reached early and rebuilt cheaply (`only`); the other two need a whole year played, and are built in full once
 const EARLY = ["fantasy-draft", "coaching-draft", "preseason"] as const;
-const NAMES = [...EARLY, "training-camp", "season-week-1", "season-week-9", "season-week-17", "playoffs-wild-card", "end-of-season", "trade-deadline", "midseason-fa", "offseason-fa-skip-carried"] as const;
+const NAMES = [...EARLY, "training-camp", "season-week-1", "season-week-9", "season-week-17", "playoffs-wild-card", "end-of-season", "trade-deadline", "midseason-fa", "offseason-fa-skip-carried", "coaching-market"] as const;
 const STAGES: Record<(typeof NAMES)[number], string> = {
   "fantasy-draft": "fantasyDraft",
   "coaching-draft": "coachingDraft",
@@ -27,6 +27,7 @@ const STAGES: Record<(typeof NAMES)[number], string> = {
   "trade-deadline": "tradeDeadline",
   "midseason-fa": "midseasonFreeAgency",
   "offseason-fa-skip-carried": "offseasonDraftSummary",
+  "coaching-market": "coachingHiring",
 };
 const PINNED = JSON.parse(readFileSync(new URL("../fixtures/inputs.json", import.meta.url), "utf8")) as Record<string, string>;
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");

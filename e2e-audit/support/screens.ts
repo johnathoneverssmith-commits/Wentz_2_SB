@@ -54,6 +54,13 @@ export const SCREENS: readonly Screen[] = [
   { id: "roster", group: "roster-dossier", fixture: "season-week-9", route: "/roster", state: "roster, cap and depth chart, mid-season" },
   { id: "league-rosters", group: "roster-dossier", fixture: "season-week-9", route: "/league-rosters", state: "other teams' rosters" },
   { id: "coaching-staff", group: "coaching-staff", fixture: "season-week-9", route: "/coaching", state: "coaching staff hub, mid-season" },
+  { id: "coaching-market", group: "coaching-staff", fixture: "coaching-market", route: "/coaching", state: "offseason coaching market", palette: true },
+  { id: "coaching-market-hire", group: "coaching-staff", fixture: "coaching-market", route: "/coaching", state: "coaching market with a row expanded and the hire panel open (my turn) or disabled",
+    open: async (page) => {
+      await page.getByRole("button", { name: /^Coach details / }).first().click();
+      const hire = page.getByRole("button", { name: /^(Hire|Replace with) / }).first();
+      if (await hire.isEnabled()) await hire.click();
+    } },
   { id: "hot-seat", group: "coaching-staff", fixture: "season-week-9", route: "/hot-seat", state: "job security" },
   { id: "dossier", group: "roster-dossier", fixture: "fantasy-draft", route: "/", state: "scouting dossier modal opened from the draft board",
     open: async (page) => {

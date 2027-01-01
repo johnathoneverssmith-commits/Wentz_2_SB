@@ -1,25 +1,8 @@
 /*
- * Coaching Staff on the gameday system (design/gameday.css and
- * design/gameday-blocks.css). Screen-level rules only; shared pieces live
- * in design/. (League Rosters belongs to the office-screens branch.)
+ * Coaching staff and the coaching market. The page, buttons, tabs, panels and
+ * market rows are the decision screens' (components/decisions, as free
+ * agency); only what is particular to coaches is here.
  */
-
-.people-gd .btn-primary {
-  min-height: 44px;
-  border: 2px solid var(--gd-rule);
-  border-radius: 0;
-  background: var(--gd-accent);
-  color: var(--gd-on-accent);
-  font: 800 15px/1.2 var(--gd-body);
-  box-shadow: none;
-}
-.people-gd .btn-primary:hover:not(:disabled) {
-  background: var(--gd-ink);
-  color: #fff;
-}
-.people-gd .btn-primary:disabled {
-  opacity: 0.4;
-}
 
 /* ---- Coaching Staff ---- */
 .cs-card {
@@ -48,7 +31,7 @@
   font: 600 14px/1.3 var(--gd-body);
 }
 .cs-card__chip,
-.people-gd .prio-chip {
+.coach-market .prio-chip {
   display: inline-block;
   margin-bottom: 12px;
   padding: 3px 10px;
@@ -69,60 +52,29 @@
   color: var(--gd-mute);
 }
 /* labelled rating bars, as ruled bars */
-.people-gd .rb {
+.coach-market .rb {
   gap: 12px;
   margin-bottom: 10px;
 }
-.people-gd .rb__label {
+.coach-market .rb__label {
   width: 150px;
   color: var(--gd-ink);
   font: 600 14px/1.2 var(--gd-body);
 }
-.people-gd .rb__track {
+.coach-market .rb__track {
   height: 14px;
   border: 2px solid var(--gd-rule);
   border-radius: 0;
   background: #dfe6ec;
 }
-.people-gd .rb__fill {
+.coach-market .rb__fill {
   border-radius: 0;
   background: var(--gd-team);
 }
-.people-gd .rb__value {
+.coach-market .rb__value {
   width: 44px;
   font: 800 22px/1 var(--gd-display);
 }
-/* the hiring market */
-.people-gd .lobby-row {
-  gap: 14px;
-  padding: 14px 16px;
-  border: 2px solid var(--gd-rule);
-  border-bottom-width: 2px;
-  background: var(--gd-card);
-}
-.people-gd .lobby-row + .lobby-row {
-  margin-top: -2px;
-}
-.people-gd .lobby-row .pname {
-  margin: 0;
-  font: 900 26px/1 var(--gd-display);
-  text-transform: uppercase;
-}
-.people-gd .lobby-row .ppos {
-  margin-left: 8px;
-  color: var(--gd-mute);
-  font: 700 14px/1 var(--gd-body);
-  text-transform: none;
-}
-.people-gd .lobby-sub {
-  margin: 4px 0 0;
-  color: var(--gd-mute);
-  font-size: 14px;
-}
-.people-gd .panel.open > .lobby-row:first-of-type {
-  margin-top: 0;
-}
-
 @media (max-width: 760px) {
   .cs-card {
     padding: 14px 14px 6px;
@@ -130,37 +82,138 @@
   .cs-card__name {
     font-size: 34px;
   }
-  .people-gd .rb {
+  .coach-market .rb {
     flex-wrap: wrap;
     gap: 4px 10px;
   }
-  .people-gd .rb__label {
+  .coach-market .rb__label {
     width: 100%;
   }
-  .people-gd .rb__track {
+  .coach-market .rb__track {
     flex: 1 1 0;
     min-width: 0;
   }
-  .people-gd .lobby-row {
-    padding: 12px;
-  }
-  .people-gd .lobby-actions {
+}
+
+
+/* ---- the market ---- */
+.coach-market .panel.open > .cs-card:last-child {
+  margin-bottom: 0;
+}
+.coach-market .lobby-row .ovrpill,
+.coach-market .cs-card .ovrpill {
+  min-width: 46px;
+  padding: 2px 6px;
+  border: 2px solid var(--gd-rule);
+  border-radius: 0;
+  background: var(--gd-team);
+  color: var(--gd-team-ink);
+  font: 900 24px/1.1 var(--gd-display);
+  text-align: center;
+}
+.coach-detail {
+  flex: 1 0 100%;
+  padding-top: 10px;
+  border-top: 1px solid var(--gd-soft);
+}
+.coach-detail p {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+/* your staff and units, beside the market */
+.coach-side {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.coach-side td,
+.coach-side th {
+  padding: 5px 6px 5px 0;
+  border-bottom: 1px solid var(--gd-soft);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.coach-side th {
+  color: var(--gd-mute);
+  font-weight: 700;
+}
+.coach-side .n {
+  width: 1%;
+  white-space: nowrap;
+}
+.coach-side .expiring {
+  display: block;
+  color: var(--bad);
+  font-weight: 700;
+}
+.coach-market .cs-rules summary {
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--gd-ink);
+  font-weight: 700;
+}
+/* a phone has no width for five columns: each development coach is two lines, the name and rating, then the job */
+@media (max-width: 699px) {
+  .coach-market .cs-dev,
+  .coach-market .cs-dev tbody {
+    display: block;
     width: 100%;
   }
-  .people-gd .lobby-actions .btn-primary {
-    flex: 1 1 100%;
+  .coach-market .cs-dev thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .coach-market .cs-dev tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--gd-soft);
+  }
+  .coach-market table.cs-dev tbody td {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .coach-market .cs-dev td:nth-child(1) {
+    grid-area: 2 / 1;
+    color: var(--gd-mute);
+  }
+  .coach-market .cs-dev td:nth-child(2) {
+    grid-area: 1 / 1;
+    font-weight: 700;
+  }
+  .coach-market .cs-dev td:nth-child(3) {
+    grid-area: 3 / 1;
+  }
+  .coach-market .cs-dev td:nth-child(4) {
+    grid-area: 1 / 2;
+    text-align: right;
+    font-weight: 700;
+  }
+  .coach-market .cs-dev td:nth-child(5) {
+    grid-area: 2 / 2;
+    text-align: right;
   }
 }
 
-/* the stat strip as an even two-by-two on a phone */
+/* the stat strip as an even two-by-two on a phone, an odd one out across the row */
 @media (max-width: 700px) {
-  .people-gd .ticker {
+  .coach-market .ticker {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .people-gd .ticker .stat:nth-child(odd) {
+  .coach-market .ticker .stat:nth-child(odd) {
     border-left: 0;
   }
-  .people-gd .ticker .stat:nth-child(n + 3) {
+  .coach-market .ticker .stat:nth-child(n + 3) {
     border-top: 2px solid var(--gd-rule);
+  }
+  .coach-market .ticker .stat:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }
