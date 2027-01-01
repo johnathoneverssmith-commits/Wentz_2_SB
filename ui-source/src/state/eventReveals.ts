@@ -3,7 +3,7 @@ import { EVENT_CHECKPOINTS } from "./randomEvents";
 import type { LeagueState } from "@/domain";
 
 /**
- * Which random-event cards this GM has clicked open on the home screen. A view preference kept in this browser, never
+ * Which random-event cards this GM has clicked open on the events screen. A view preference kept in this browser, never
  * game state: it changes no outcome. The fortune shop reads it so it never tells a GM what a card still hides.
  */
 const memory = new Map<string, Set<string>>();
@@ -35,7 +35,7 @@ export function rememberRevealed(key: string, ids: readonly string[]): void {
   }
 }
 
-/** The checkpoint whose cards are on the home screen now: the latest one rolled this season. */
+/** The checkpoint whose cards are on the events screen now: the latest one rolled this season. */
 export function cardsCheckpoint(s: Pick<LeagueState, "season" | "randomEvents">) {
   return [...EVENT_CHECKPOINTS].reverse().find((c) => s.randomEvents?.rolls[`${s.season}|${c}`]);
 }
