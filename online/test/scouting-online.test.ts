@@ -31,6 +31,7 @@ let leagueId = "";
 let plainId = "";
 let baseUrl = "";
 let baseline = "";
+const { onlineScoutingAllowed } = await import("../src/scouting.js");
 const savedSwitch = process.env.ONLINE_SCOUTING;
 
 const setup = (id: string, change: (s: LeagueState) => void) =>
@@ -316,8 +317,18 @@ describe("online scouting: persistence", () => {
 });
 
 describe("online scouting: the switches and the secret", () => {
-  maybe("with ONLINE_SCOUTING off: the action refuses, the view hides the ledger, a new draft buys nothing, creation is refused", async () => {
+  it("is available unless the host sets ONLINE_SCOUTING=0", () => {
+    const was = process.env.ONLINE_SCOUTING;
     delete process.env.ONLINE_SCOUTING;
+    expect(onlineScoutingAllowed()).toBe(true);
+    process.env.ONLINE_SCOUTING = "0";
+    expect(onlineScoutingAllowed()).toBe(false);
+    if (was === undefined) delete process.env.ONLINE_SCOUTING;
+    else process.env.ONLINE_SCOUTING = was;
+  });
+
+  maybe("with ONLINE_SCOUTING=0: the action refuses, the view hides the ledger, a new draft buys nothing, creation is refused", async () => {
+    process.env.ONLINE_SCOUTING = "0";
     const out = await scout(users.a, { prospectIds: ids.slice(0, 2) });
     expect(out.status).toBe(400);
     expect(out.json.error).toMatch(/switched off/i);

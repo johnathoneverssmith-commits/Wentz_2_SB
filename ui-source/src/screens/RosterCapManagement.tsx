@@ -44,15 +44,9 @@ import { depthAt } from "@/state/seed";
 import { depthInversionAt } from "@/state/depthInversion";
 import { onInjuredReserve } from "@/state/injuries";
 import { schemeFitOn } from "@/state/schemeTags";
-import {
-  checkPromote,
-  PRACTICE_SQUAD_SIZE,
-  practiceSquad,
-  practiceSquadEligible,
-} from "@/state/practiceSquad";
 import { marketScale, minSalaryM } from "@/state/capEconomy";
 import { checkOutOfWindowMove } from "@/state/contractEvents";
-import { capUsed as contractsUsed, checkDemotion, checkRelease, positionalMinimums, releasePenalty } from "@/state/reconciliation";
+import { capUsed as contractsUsed, checkRelease, positionalMinimums, releasePenalty } from "@/state/reconciliation";
 import { leagueStarterOverall } from "@/state/leagueStarters";
 import { unitReport, type UnitRow } from "@/state/unitReport";
 import { teamRoster, viewerTeamCode } from "@/state/selectors";
@@ -313,13 +307,6 @@ export function RosterCapManagement() {
       const opt = previewFifthYearOption(s, p);
       if (!opt.ok) out.push(`5th-year option: ${opt.reason}`);
     }
-    if (practiceSquadEligible(p, marketScale(s))) {
-      if (depthLocked) out.push(`Practice squad: ${lock}.`);
-      else {
-        const ps = checkDemotion(s, code, p);
-        if (!ps.ok) out.push(`Practice squad: ${ps.reason}`);
-      }
-    }
     if (depthLocked) out.push(`Release and lineup moves: ${lock}.`);
     else {
       const outside = checkOutOfWindowMove(s, code, p, "release");
@@ -413,24 +400,6 @@ export function RosterCapManagement() {
             }
           >
             Franchise tag ({millions(previewFranchiseTag(s, p).price ?? 0)})
-          </button>
-        )}
-        {practiceSquadEligible(p, marketScale(s)) && (
-          <button
-            type="button"
-            className="gd-btn"
-            onClick={() => {
-              void actions.tender(p.id, "practiceSquad").then((r) => {
-                if (!r.ok) setMoveNote({ id: p.id, ok: false, text: r.reason ?? "Couldn't move him." });
-              });
-            }}
-            disabled={depthLocked || !checkDemotion(s, code, p).ok}
-            title={
-              checkDemotion(s, code, p).reason ??
-              "Keep him and develop him without a roster spot: off the 53, out of games, on a $0.2M deal"
-            }
-          >
-            To practice squad
           </button>
         )}
         {fifthYearEligible(p) && (
@@ -753,48 +722,6 @@ export function RosterCapManagement() {
             );
           })}
         </StaggerList>
-        {(() => {
-          const squad = practiceSquad(s, code);
-          return (
-            <div className="gd-ps">
-              <h3>Practice squad: {squad.length} of {PRACTICE_SQUAD_SIZE}</h3>
-              {squad.length === 0 ? (
-                <p>
-                  Nobody here yet. A player with two seasons or fewer on a minimum-level deal can be moved
-                  here from his row above: he stays yours and keeps developing, without a roster spot, and
-                  doesn&rsquo;t play.
-                </p>
-              ) : (
-                <ul>
-                  {squad.map((p) => (
-                    <li key={p.id}>
-                      <span className="gd-ps-name">
-                        <b>{p.name}</b> {posLabel(p.position)}, age {p.age}
-                      </span>
-                      <span className={`gd-ps-ovr ${ovrTier(p.overall)}`} aria-label={`Overall ${p.overall}`}>{p.overall}</span>
-                      <button
-                        type="button"
-                        className="gd-btn gd-small"
-                        onClick={() => {
-                          void actions.tender(p.id, "promote").then((r) => {
-                            if (!r.ok) setMoveNote({ id: p.id, ok: false, text: r.reason ?? "Couldn't promote him." });
-                          });
-                        }}
-                        disabled={depthLocked || !checkPromote(s, p).ok}
-                        title={checkPromote(s, p).reason ?? "Promote to the 53 on a one-year minimum deal"}
-                      >
-                        Promote
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {moveNote && squad.some((p) => p.id === moveNote.id) && (
-                <p className="form-error">{moveNote.text}</p>
-              )}
-            </div>
-          );
-        })()}
         </section>
         {selected && playerDossier(selected)}
         </div>
