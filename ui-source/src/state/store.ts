@@ -705,8 +705,10 @@ function applyStageEntry(s: LeagueState, from: string, to: string): void {
   // now, not at the rollover — they sat on every trade screen until then,
   // "projected #19" for a pick already used
   if (from === "offseasonDraft") forgetSpentPicks(s, s.season + 1);
-  // the same idempotent fixes the league server applies on every read
-  upgradeLeagueState(s);
+  // the same idempotent fixes the league server applies on every read. Judged by the stage being entered: at the
+  // season rollover the year has already turned while the stage has not, and judging by the old one deleted the new
+  // year's picks, so every pick traded for that draft went back to its original team
+  upgradeLeagueState(s, to as LeagueState["stage"]);
 
   if (from === "offseasonDraftSummary" && to === "freeAgency") {
     signAiDraftPicks(s);

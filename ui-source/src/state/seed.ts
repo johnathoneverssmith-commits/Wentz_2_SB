@@ -1559,11 +1559,8 @@ export function createLeague(seed = 1, configIn: LeagueConfig = DEFAULT_CONFIG):
   };
   recomputeTeamRatings(state);
   refreshClassProfile(state);
-  // draft capital exists from day one — it's tradeable before it's spent.
-  // From next season's draft: the first season is played after this
-  // offseason, so there is no draft for this one and its picks would be
-  // tradeable capital for a draft that never happens.
-  ensureDraftPicks(state, state.season + 1);
+  // draft capital exists from day one — it's tradeable before it's spent, this season's draft included
+  ensureDraftPicks(state, state.season);
   // the CPU general managers: named, with a philosophy and a skill (`aiGms.ts`)
   syncAiGms(state);
   return state;
