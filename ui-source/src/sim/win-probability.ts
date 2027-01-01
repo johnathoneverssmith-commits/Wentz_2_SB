@@ -73,8 +73,14 @@ const B_BY_TALENT: readonly [number, number][] = [
   [2, 0.166],
 ];
 
-function slopeFor(talent: number): number {
-  const pts = B_BY_TALENT;
+/** The slopes the fallback simulator draws its results from (`winChance`): how it plays games, not what a screen claims. */
+const SAMPLING_B_BY_TALENT: readonly [number, number][] = [
+  [1, 0.4777],
+  [1.5, 0.6869],
+  [2, 0.8471],
+];
+
+function slopeFor(talent: number, pts: readonly [number, number][]): number {
   if (talent <= pts[0]![0]) return pts[0]![1];
   for (let i = 1; i < pts.length; i++) {
     const [t1, b1] = pts[i]!;
@@ -109,19 +115,26 @@ export function winProbability(
   venue: Venue = "neutral",
   talentScale = 1,
 ): number {
+  return Math.round(curve(teamOverall, opponentOverall, venue, slopeFor(talentScale, B_BY_TALENT)));
+}
+
+function curve(teamOverall: number, opponentOverall: number, venue: Venue, slope: number): number {
   if (!Number.isFinite(teamOverall) || !Number.isFinite(opponentOverall)) return 50;
   const gap = Math.max(-MEASURED_TO, Math.min(MEASURED_TO, teamOverall - opponentOverall));
   const edge = venue === "home" ? HOME_EDGE : venue === "away" ? -HOME_EDGE : 0;
-  const p = 1 / (1 + Math.exp(-(edge + slopeFor(talentScale) * gap)));
-  return Math.max(1, Math.min(99, Math.round(p * 100)));
+  const p = 1 / (1 + Math.exp(-(edge + slope * gap)));
+  return Math.max(1, Math.min(99, p * 100));
 }
 
-/** The same curve as a 0–1 probability, for code that samples an outcome. */
+/**
+ * The chance the fallback simulator plays a game at, 0–1. It keeps the steeper curve its leagues have always been
+ * played on; the odds a screen shows come from `winProbability`, fitted to the engine.
+ */
 export function winChance(
   teamOverall: number,
   opponentOverall: number,
   venue: Venue = "neutral",
   talentScale = 1,
 ): number {
-  return winProbability(teamOverall, opponentOverall, venue, talentScale) / 100;
+  return Math.round(curve(teamOverall, opponentOverall, venue, slopeFor(talentScale, SAMPLING_B_BY_TALENT))) / 100;
 }

@@ -1167,11 +1167,11 @@ export class MockSimulationService implements SimulationService {
       }
       const hi = this.teamOverall(state, m.highSeed.code);
       const lo = this.teamOverall(state, m.lowSeed.code);
-      // the same measured curve the UI quotes, so the odds shown before a
-      // playoff game are the odds the fallback actually plays it at — and the
-      // higher seed hosts every round but the last
-      const pHigh = winChance(hi, lo, m.round === "SB" ? "neutral" : "home");
-      m.favoredWinProb = Math.round(pHigh * 100);
+      // the higher seed hosts every round but the last; the odds shown are the
+      // engine's fit, the draw is this simulator's own curve
+      const site = m.round === "SB" ? "neutral" : "home";
+      const pHigh = winChance(hi, lo, site);
+      m.favoredWinProb = winProbability(hi, lo, site);
       const highWins = rng.bool(pHigh);
       const winScore = rng.int(20, 34);
       const loseScore = rng.int(10, winScore - 1);

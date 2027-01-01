@@ -62,8 +62,9 @@ describe("win probability", () => {
     expect(winProbability(75, undefined as unknown as number)).toBe(50);
   });
 
-  it("hands the same answer back as a probability", () => {
-    expect(winChance(85, 75)).toBeCloseTo(winProbability(85, 75) / 100, 5);
+  it("leaves the fallback simulator's results on the curve they were always drawn from", () => {
+    expect(winChance(85, 75, "neutral")).toBe(0.99);
+    expect(winChance(80, 80, "home")).toBe(0.54);
   });
 });
 
