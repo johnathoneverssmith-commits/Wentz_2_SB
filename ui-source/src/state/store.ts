@@ -271,7 +271,7 @@ export interface StoreActions {
 
   /** Convert base salary to prorated bonus: cheaper now, dearer later. */
   /** A turn in the contract or re-signing window (`state/contractEvents.ts`), or leaving it. */
-  contractTurn: (move: (ContractTurnMove | { kind: "finish" | "delegate" }) & { turn?: string }) => ContractMoveResult;
+  contractTurn: (move: (ContractTurnMove | { kind: "finish" | "delegate"; letWalk?: boolean }) & { turn?: string }) => ContractMoveResult;
   restructurePlayer: (playerId: string) => ContractMoveResult;
   /** Add years to a deal at a newly negotiated rate. */
   extendPlayer: (
@@ -1768,7 +1768,7 @@ export const useStore = create<Store>()(
           }
           result =
             move.kind === "finish" || move.kind === "delegate"
-              ? leaveContractEvent(s, mine, move.kind)
+              ? leaveContractEvent(s, mine, move.kind, "letWalk" in move && move.letWalk === true)
               : takeContractTurn(s, mine, move as ContractTurnMove);
           if (!result.ok) return;
           runContractCpuTurns(s, humanTeamsOf(s));

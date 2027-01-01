@@ -125,7 +125,7 @@ export interface LeagueActions {
     turn?: string;
   }) => Promise<ActionResult>;
   /** A turn in the off-season contract or re-signing window, or leaving it for good. */
-  contractTurn: (move: (ContractTurnMove | { kind: "finish" | "delegate" }) & { turn?: string }) => Promise<ActionResult>;
+  contractTurn: (move: (ContractTurnMove | { kind: "finish" | "delegate"; letWalk?: boolean }) & { turn?: string }) => Promise<ActionResult>;
   /** Sit out free agency or the deadline: your own turns in it are passed for you. */
   setSkip: (kind: "freeAgency" | "tradeDeadline", on: boolean) => Promise<ActionResult>;
   /** Take a coach in the coaching fantasy draft. */

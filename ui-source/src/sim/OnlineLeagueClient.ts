@@ -442,7 +442,7 @@ export class OnlineLeagueClient {
 
   contractTurn = (
     leagueId: string,
-    move: (ContractTurnMove | { kind: "finish" | "delegate" }) & { turn?: string },
+    move: (ContractTurnMove | { kind: "finish" | "delegate"; letWalk?: boolean }) & { turn?: string },
     version: string,
   ) => this.call<{ ok: true; version: string }>(`/leagues/${leagueId}/actions/contract-turn`, { move, version });
 

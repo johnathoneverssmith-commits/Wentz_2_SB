@@ -144,7 +144,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "The order of the off-season",
         body: [
-          "After the retirements come contract adjustments, then re-signing, then the rookie draft, then free agency. A player whose deal ran out at the end of the season is out of contract, but nobody else can bid for him until the re-signing window is over.",
+          "After the retirements come contract adjustments, then re-signing, then the rookie draft, then free agency. A player whose deal ran out at the end of the season is out of contract, but nobody else can bid for him until the re-signing window is over. If you close that window while players your staff would keep, or any rated 80 or higher, are still unsigned, the game names them and asks first.",
         ],
       },
       {

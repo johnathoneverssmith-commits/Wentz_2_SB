@@ -20,7 +20,7 @@ import { difficultyFor } from "./aiGms.ts";
 import { outlookFor } from "./faValue.ts";
 import { expectedSalary } from "./freeAgencyValues.ts";
 import { eventCapReliefFor } from "./randomEvents.ts";
-import { applyRelease, checkRelease, reconciliationIssues, needsConsent } from "./reconciliation.ts";
+import { applyRelease, checkRelease, reconciliationIssues, needsConsent, STAR_OVERALL } from "./reconciliation.ts";
 import { releaseCharge } from "./releaseCost.ts";
 import {
   CONTRACT_MOVE_LIMIT,
@@ -285,8 +285,25 @@ export function takeContractTurn(s: LeagueState, teamCode: string, move: Contrac
   return out;
 }
 
-/** A GM is finished with this window, or hands the rest of it to their staff. Either may be done off turn. */
-export function leaveContractEvent(s: LeagueState, teamCode: string, how: "finish" | "delegate"): ContractMoveResult {
+/**
+ * The expiring players a GM would lose by closing the re-signing window now: everybody the staff would want back, and
+ * anyone rated `STAR_OVERALL` or better. Best first. Empty outside that window.
+ */
+export function walkingAway(s: LeagueState, teamCode: string): Player[] {
+  if (s.contractEvent?.kind !== "resign" || s.contractEvent.complete) return [];
+  const roster = Object.values(s.players).filter((p) => p.nfl_team === teamCode && !p.retired && !p.free_agent);
+  return expiredPlayersOf(s, teamCode)
+    .filter((p) => p.overall >= STAR_OVERALL || wantsBack(p, roster))
+    .sort((a, b) => b.overall - a.overall || a.id.localeCompare(b.id));
+}
+
+/**
+ * A GM is finished with this window, or hands the rest of it to their staff. Either may be done off turn.
+ *
+ * Finishing the re-signing window gives up every player not yet re-signed, so while `walkingAway` is not empty it takes
+ * an explicit `letWalk`. One press used to do it, from the same button that had just closed the adjustments window.
+ */
+export function leaveContractEvent(s: LeagueState, teamCode: string, how: "finish" | "delegate", letWalk = false): ContractMoveResult {
   const e = s.contractEvent;
   if (!e || e.complete || contractEventKindOf(s.stage) !== e.kind) return { ok: false, reason: "This window isn't open." };
   if (!e.order.includes(teamCode)) return { ok: false, reason: "You don't have a team." };
@@ -294,6 +311,12 @@ export function leaveContractEvent(s: LeagueState, teamCode: string, how: "finis
   if (how === "delegate") {
     if (!e.delegated.includes(teamCode)) e.delegated.push(teamCode);
   } else {
+    const walking = letWalk === true ? [] : walkingAway(s, teamCode);
+    if (walking.length > 0) {
+      const names = walking.slice(0, 5).map((p) => `${p.name} (${p.overall})`).join(", ");
+      const more = walking.length > 5 ? ` and ${walking.length - 5} more` : "";
+      return { ok: false, reason: `You haven't re-signed ${names}${more}. Finishing lets them walk: confirm that, or hand the window to your staff.` };
+    }
     markDone(e, teamCode);
     if (contractOnTheClock(s) === teamCode) advance(s);
     else if (e.order.every((t) => e.done.includes(t))) e.complete = true;
