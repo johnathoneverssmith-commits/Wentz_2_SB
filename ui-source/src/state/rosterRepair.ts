@@ -39,7 +39,7 @@ import { onInjuredReserve } from "./injuries";
 import { strategyOf } from "./aiGms.ts";
 import { strategyAgeBonus } from "./aiStrategy.ts";
 import { departedFrom } from "./departures.ts";
-import { applyRelease, checkRelease, positionalMinimums, rosterOf } from "./reconciliation.ts";
+import { applyRelease, checkRelease, positionalMinimums, rosterOf, needsConsent } from "./reconciliation.ts";
 import { releasePenalty } from "./releaseCost.ts";
 import { ROSTER_TEMPLATE } from "@/sim/roster-template";
 import { rosterLimitFor, rosterCountOf, offerToContract } from "./rules.ts";
@@ -151,7 +151,7 @@ export function repairCutCandidate(
   const template = (pos: string): number => ROSTER_TEMPLATE.find((r) => r.pos === pos)?.count ?? 0;
   const cuttable = active.filter(
     (p) => p.position !== fillingPosition && !p.id.startsWith("emg_") && countAt(p.position) > (mins[p.position] ?? 0) &&
-      checkRelease(s, teamCode, p.id).ok &&
+      checkRelease(s, teamCode, p.id).ok && !needsConsent(s, teamCode, p) &&
       (!afford || afford.room + (p.contract?.cap_hit_by_year[0] ?? 0) - releasePenalty(p) >= afford.price - 1e-9),
   );
   cuttable.sort(

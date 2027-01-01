@@ -11,7 +11,7 @@
 import type { LeagueState, Player } from "@/domain";
 
 import { marketScale, minSalaryM } from "./capEconomy.ts";
-import { type ContractMoveResult, extendContract, extensionAsk, previewRestructure, restructureContract } from "./contracts.ts";
+import { type ContractMoveResult, extendContract, extensionAsk, previewRestructure, restructureContract, startHoldouts } from "./contracts.ts";
 import { type ContractStructure, buildSchedule, isStructure } from "./contractStructure.ts";
 import { termsProblem } from "./contractTerms.ts";
 import { commitmentsOf } from "./contractValue.ts";
@@ -20,7 +20,7 @@ import { difficultyFor } from "./aiGms.ts";
 import { outlookFor } from "./faValue.ts";
 import { expectedSalary } from "./freeAgencyValues.ts";
 import { eventCapReliefFor } from "./randomEvents.ts";
-import { applyRelease, checkRelease, reconciliationIssues } from "./reconciliation.ts";
+import { applyRelease, checkRelease, reconciliationIssues, needsConsent, STAR_OVERALL } from "./reconciliation.ts";
 import { releaseCharge } from "./releaseCost.ts";
 import {
   CONTRACT_MOVE_LIMIT,
@@ -85,9 +85,14 @@ export function contractOrder(s: LeagueState): string[] {
   });
 }
 
-export function beginContractEvent(s: LeagueState, kind: ContractEventKind): void {
-  if (s.contractEvent && s.contractEvent.kind === kind && s.contractEvent.season === s.season) return;
+/**
+ * Opens a window. The adjustments window is also the one time holdouts begin (`startHoldouts`): the underpaid stars say
+ * so as it opens, and it is where a GM pays them. Returns them, for the news feed.
+ */
+export function beginContractEvent(s: LeagueState, kind: ContractEventKind): Player[] {
+  if (s.contractEvent && s.contractEvent.kind === kind && s.contractEvent.season === s.season) return [];
   s.contractEvent = { kind, season: s.season, round: 1, order: contractOrder(s), turnIndex: 0, done: [], delegated: [], used: {}, log: [], complete: false };
+  return kind === "adjust" ? startHoldouts(s, new Set(s.gms.filter((g) => g.isHuman && g.teamCode).map((g) => g.teamCode))) : [];
 }
 
 export function contractOnTheClock(s: LeagueState): string | undefined {
@@ -280,8 +285,25 @@ export function takeContractTurn(s: LeagueState, teamCode: string, move: Contrac
   return out;
 }
 
-/** A GM is finished with this window, or hands the rest of it to their staff. Either may be done off turn. */
-export function leaveContractEvent(s: LeagueState, teamCode: string, how: "finish" | "delegate"): ContractMoveResult {
+/**
+ * The expiring players a GM would lose by closing the re-signing window now: everybody the staff would want back, and
+ * anyone rated `STAR_OVERALL` or better. Best first. Empty outside that window.
+ */
+export function walkingAway(s: LeagueState, teamCode: string): Player[] {
+  if (s.contractEvent?.kind !== "resign" || s.contractEvent.complete) return [];
+  const roster = Object.values(s.players).filter((p) => p.nfl_team === teamCode && !p.retired && !p.free_agent);
+  return expiredPlayersOf(s, teamCode)
+    .filter((p) => p.overall >= STAR_OVERALL || wantsBack(p, roster))
+    .sort((a, b) => b.overall - a.overall || a.id.localeCompare(b.id));
+}
+
+/**
+ * A GM is finished with this window, or hands the rest of it to their staff. Either may be done off turn.
+ *
+ * Finishing the re-signing window gives up every player not yet re-signed, so while `walkingAway` is not empty it takes
+ * an explicit `letWalk`. One press used to do it, from the same button that had just closed the adjustments window.
+ */
+export function leaveContractEvent(s: LeagueState, teamCode: string, how: "finish" | "delegate", letWalk = false): ContractMoveResult {
   const e = s.contractEvent;
   if (!e || e.complete || contractEventKindOf(s.stage) !== e.kind) return { ok: false, reason: "This window isn't open." };
   if (!e.order.includes(teamCode)) return { ok: false, reason: "You don't have a team." };
@@ -289,6 +311,12 @@ export function leaveContractEvent(s: LeagueState, teamCode: string, how: "finis
   if (how === "delegate") {
     if (!e.delegated.includes(teamCode)) e.delegated.push(teamCode);
   } else {
+    const walking = letWalk === true ? [] : walkingAway(s, teamCode);
+    if (walking.length > 0) {
+      const names = walking.slice(0, 5).map((p) => `${p.name} (${p.overall})`).join(", ");
+      const more = walking.length > 5 ? ` and ${walking.length - 5} more` : "";
+      return { ok: false, reason: `You haven't re-signed ${names}${more}. Finishing lets them walk: confirm that, or hand the window to your staff.` };
+    }
     markDone(e, teamCode);
     if (contractOnTheClock(s) === teamCode) advance(s);
     else if (e.order.every((t) => e.done.includes(t))) e.complete = true;
@@ -375,7 +403,7 @@ function staffAdjust(s: LeagueState, idx: Index, teamCode: string): Exclude<Cont
   for (const p of roster) {
     const hit = p.contract?.cap_hit_by_year[0] ?? 0;
     const saves = hit - releaseCharge(p).now;
-    if (saves < 1.5 * scale || p.overall >= 82 || hit < expectedSalary(p, scale) * 1.35) continue;
+    if (saves < 1.5 * scale || p.overall >= 82 || needsConsent(s, teamCode, p) || hit < expectedSalary(p, scale) * 1.35) continue;
     if (roster.filter((x) => x.position === p.position).length <= starterCount(p.position)) continue;
     if (!checkRelease(s, teamCode, p.id).ok) continue;
     if (!cut || saves > cut.saves) cut = { p, saves };
@@ -443,10 +471,13 @@ export function finishContractEvent(s: LeagueState): void {
 
 /** The stages where the league asks a GM to get legal, so cuts and restructures are open. */
 const RECONCILIATION_STAGES = new Set(["freeAgencySummary", "midseasonFreeAgencySummary"]);
+/** From the first preseason game to the Super Bowl. */
+const IN_SEASON = new Set(["preseason", "regularSeason", "tradeDeadline", "tradeDeadlineSummary", "midseasonFreeAgency", "midseasonFreeAgencySummary", "midseasonDepthChart", "playoffs"]);
 
 /**
- * Whether a contract move may be made away from the contract window. Extensions: only to end a holdout. Releases and
- * restructures: only when the rules require one (a reconciliation stage, or a team over the cap or the roster limit).
+ * Whether a contract move may be made away from the contract window. No contract is reworked in season: extensions
+ * (only to end a holdout) and restructures are off-season moves. Releases stay open when the rules require one (a
+ * reconciliation stage, or a team over the cap or the roster limit), as restructures do in the off-season.
  */
 export function checkOutOfWindowMove(
   s: LeagueState,
@@ -454,6 +485,8 @@ export function checkOutOfWindowMove(
   p: Player,
   kind: "restructure" | "extend" | "release",
 ): ContractMoveResult {
+  const inSeason = IN_SEASON.has(s.stage);
+  if (kind !== "release" && inSeason) return { ok: false, reason: "Contracts can't be changed during the season; use the off-season contract window." };
   if (kind === "extend") {
     return p.holdout === teamCode
       ? { ok: true }

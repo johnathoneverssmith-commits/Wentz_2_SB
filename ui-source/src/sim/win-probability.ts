@@ -56,23 +56,31 @@
 const HOME_EDGE = 0.1611;
 
 /**
- * Per point of starting-lineup overall, by talent impact.
+ * Per point of team overall, by talent impact.
  *
- * Re-measured (analysis/30 with `--talent`, 15,872 games each) after the
- * synergy layer and the team-strength index made rosters far more decisive
- * than when the first curve was fitted: that curve's 0.147 said a
- * four-point favourite wins 64% when the engine plays it at 87%, and the
- * Amplified setting new leagues default to makes it 94%. Fit error is about
- * one point of probability at every setting.
+ * Measured on a fantasy-drafted league (the default): 64 matchups at each
+ * setting, 160 engine games each, home edge held at the figure above
+ * (B = 0.11, 0.12, 0.17; average error 5 to 7 points). Team overall is only a
+ * rough guide to who wins between drafted rosters: who is where matters more
+ * than the average, which is why the preseason hub asks the engine instead.
+ * The slopes measured earlier on the real rosters and weakened copies of them
+ * (0.48 to 0.85) were several times too steep here: they put an 85 against an
+ * 81 at 95%. Gaps measured ran to four points either way.
  */
 const B_BY_TALENT: readonly [number, number][] = [
+  [1, 0.11],
+  [1.5, 0.122],
+  [2, 0.166],
+];
+
+/** The slopes the fallback simulator draws its results from (`winChance`): how it plays games, not what a screen claims. */
+const SAMPLING_B_BY_TALENT: readonly [number, number][] = [
   [1, 0.4777],
   [1.5, 0.6869],
   [2, 0.8471],
 ];
 
-function slopeFor(talent: number): number {
-  const pts = B_BY_TALENT;
+function slopeFor(talent: number, pts: readonly [number, number][]): number {
   if (talent <= pts[0]![0]) return pts[0]![1];
   for (let i = 1; i < pts.length; i++) {
     const [t1, b1] = pts[i]!;
@@ -107,19 +115,26 @@ export function winProbability(
   venue: Venue = "neutral",
   talentScale = 1,
 ): number {
+  return Math.round(curve(teamOverall, opponentOverall, venue, slopeFor(talentScale, B_BY_TALENT)));
+}
+
+function curve(teamOverall: number, opponentOverall: number, venue: Venue, slope: number): number {
   if (!Number.isFinite(teamOverall) || !Number.isFinite(opponentOverall)) return 50;
   const gap = Math.max(-MEASURED_TO, Math.min(MEASURED_TO, teamOverall - opponentOverall));
   const edge = venue === "home" ? HOME_EDGE : venue === "away" ? -HOME_EDGE : 0;
-  const p = 1 / (1 + Math.exp(-(edge + slopeFor(talentScale) * gap)));
-  return Math.max(1, Math.min(99, Math.round(p * 100)));
+  const p = 1 / (1 + Math.exp(-(edge + slope * gap)));
+  return Math.max(1, Math.min(99, p * 100));
 }
 
-/** The same curve as a 0–1 probability, for code that samples an outcome. */
+/**
+ * The chance the fallback simulator plays a game at, 0–1. It keeps the steeper curve its leagues have always been
+ * played on; the odds a screen shows come from `winProbability`, fitted to the engine.
+ */
 export function winChance(
   teamOverall: number,
   opponentOverall: number,
   venue: Venue = "neutral",
   talentScale = 1,
 ): number {
-  return winProbability(teamOverall, opponentOverall, venue, talentScale) / 100;
+  return Math.round(curve(teamOverall, opponentOverall, venue, slopeFor(talentScale, SAMPLING_B_BY_TALENT))) / 100;
 }

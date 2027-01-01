@@ -13,8 +13,10 @@ import { millions, posLabel } from "@/util/format";
  * A deal that runs out leaves the player unsigned the moment the season is
  * finalized, and nothing said so. He can be re-signed in the off-season
  * window (`state/contractEvents.ts`); this is the list, with what each would
- * ask. A holdout can still be paid from here.
+ * ask. A holdout can be paid from here in the off-season, not during one.
  */
+const IN_SEASON = new Set(["preseason", "regularSeason", "tradeDeadline", "tradeDeadlineSummary", "midseasonFreeAgency", "midseasonFreeAgencySummary", "midseasonDepthChart", "playoffs"]);
+
 export function ExpiringContracts({ teamCode }: { teamCode: string }) {
   const actions = useLeagueActions();
   const [note, setNote] = useState<Record<string, string>>({});
@@ -39,11 +41,12 @@ export function ExpiringContracts({ teamCode }: { teamCode: string }) {
     [players, teamCode],
   );
   // a star staying away from the team until he is paid: CPU teams pay theirs
-  // as camp opens (`startHoldouts`); a person sees it here, with his price
+  // as the contract window opens (`startHoldouts`); a person sees it here
   const holdouts = useMemo(
     () => Object.values(players).filter((p) => p.holdout === teamCode && p.nfl_team === teamCode && !p.retired),
     [players, teamCode],
   );
+  const stage = useStore((s) => s.stage);
   if (expiring.length === 0 && done.length === 0 && holdouts.length === 0) return null;
   const shown = expiring.slice(0, 5);
 
@@ -60,10 +63,10 @@ export function ExpiringContracts({ teamCode }: { teamCode: string }) {
           <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12, marginBottom: 10 }}>
             <OvrPill value={p.overall} />
             <span>
-              <strong>{p.name}</strong> ({posLabel(p.position)}) is holding out and won&rsquo;t play until he&rsquo;s paid or the deadline passes. He wants{" "}
+              <strong>{p.name}</strong> ({posLabel(p.position)}) is holding out and won&rsquo;t play until he&rsquo;s traded or reports at the trade deadline. He wants{" "}
               {millions(ask.baseSalary)}/yr × {ask.years}.
             </span>
-            {note[p.id] ? (
+            {IN_SEASON.has(stage) ? null : note[p.id] ? (
               <span style={{ color: "var(--ink-dim)" }}>{note[p.id]}</span>
             ) : (
               <button

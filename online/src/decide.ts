@@ -480,7 +480,7 @@ export function decideFreeAgencyTurn(
 export function decideContractTurn(
   state: LeagueState,
   actor: Actor,
-  move: (ContractTurnMove | { kind: "finish" | "delegate" }) & { turn?: string | undefined },
+  move: (ContractTurnMove | { kind: "finish" | "delegate"; letWalk?: boolean }) & { turn?: string | undefined },
 ): Decision {
   const e = state.contractEvent;
   if (!e || e.complete || contractEventKindOf(state.stage) !== e.kind) throw new ActionError("This window isn't open.");
@@ -491,7 +491,7 @@ export function decideContractTurn(
   const what = e.kind === "adjust" ? "contract window" : "re-signing window";
   let summary: string;
   if (move.kind === "finish" || move.kind === "delegate") {
-    const out = leaveContractEvent(state, actor.teamCode, move.kind);
+    const out = leaveContractEvent(state, actor.teamCode, move.kind, "letWalk" in move && move.letWalk === true);
     if (!out.ok) throw new ActionError(out.reason ?? "You can't do that now.");
     summary =
       move.kind === "finish"

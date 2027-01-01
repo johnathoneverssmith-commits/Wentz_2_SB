@@ -23,7 +23,8 @@ import { YourInjuries, injuriesLabel } from "@/components/YourInjuries";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { POSITIONS, type Player } from "@/domain";
 import {
-  chooseFaMove,
+  STAFF_MAX_OVER_M,
+  staffFaOptions,
   FREE_AGENCY_ROUNDS,
   leadingOffer,
   onTheClock,
@@ -287,23 +288,36 @@ export function FreeAgencyBoardTurns() {
               disabled={busy}
               onClick={() => {
                 const st = useStore.getState();
-                const move = chooseFaMove(st, code);
-                if (move.kind === "pass") {
+                const options = staffFaOptions(st, code);
+                if (options.length === 0) {
                   void staff
-                    .ask({ title: "Your staff would pass this round.", lines: ["Nobody on the board is worth a bid."], yes: "Pass" })
+                    .ask({
+                      title: "Your staff would pass this round.",
+                      lines: [`Nobody worth a bid fits within $${STAFF_MAX_OVER_M}M of your cap limit.`],
+                      yes: "Pass",
+                    })
                     .then((ok) => ok && act({ pass: true }));
                   return;
                 }
-                const p = st.players[move.playerId];
-                const what = p ? `${p.name} (${posLabel(p.position)} ${p.overall}, age ${p.age})` : "a free agent";
                 void staff
-                  .ask({
-                    title: "Your staff would make this offer:",
-                    lines: [`${what}: ${millions(move.salary)} a year for ${move.years} year${move.years === 1 ? "" : "s"}`],
+                  .choose({
+                    title: "Your staff's options (pick one):",
+                    lines: [],
+                    options: options.map((o) => {
+                      const p = st.players[o.playerId]!;
+                      return {
+                        label: `${p.name} (${posLabel(p.position)} ${p.overall}): ${millions(o.salary)} × ${o.years}`,
+                        detail: o.cap.startsWith("Leaves") ? `${o.why} ${o.cap}` : o.why,
+                        warning: o.cap.startsWith("Exceeds") ? o.cap : undefined,
+                      };
+                    }),
                     note: "Offers are binding and stay live until the player signs.",
-                    yes: "Make the offer",
+                    no: "None of these",
                   })
-                  .then((ok) => ok && act({ playerId: move.playerId, salary: move.salary, years: move.years }));
+                  .then((i) => {
+                    const o = i === null ? undefined : options[i];
+                    if (o) act({ playerId: o.playerId, salary: o.salary, years: o.years });
+                  });
               }}
             >
               Let my staff take this turn

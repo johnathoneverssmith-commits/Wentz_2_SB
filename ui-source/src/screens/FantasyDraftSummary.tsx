@@ -1,3 +1,4 @@
+import { publishedClassRank } from "@/state/draftGrade";
 import { DecisionFrame } from "@/components/decisions/DecisionWorkspace";
 import { useMemo, useState } from "react";
 import { DraftSummaryOverview } from "@/components/DraftSummaryOverview";
@@ -88,21 +89,9 @@ export function FantasyDraftSummary({
     });
     return out;
   }, [rookie, s.draft, s.draftClass]);
-  const classRank = useMemo(() => {
-    // value over each slot, averaged: a pick is judged against what that
-    // slot usually yields (the class generator's own curve), so a team that
-    // simply held more picks no longer grades better than one that drafted well
-    const score = (t: string) => {
-      // kickers and punters come out of college graded far below the slot
-      // curve, so one late specialist sank an otherwise good class to an F
-      const all = classes.get(t) ?? [];
-      const nonSpecialists = all.filter((x) => x.p.position !== "K" && x.p.position !== "P");
-      const picks = nonSpecialists.length > 0 ? nonSpecialists : all;
-      if (picks.length === 0) return -Infinity;
-      return picks.reduce((n, x) => n + (x.p.collegeOverall - (92 - x.pick * 0.14)), 0) / picks.length;
-    };
-    return [...Object.keys(s.teams)].sort((a, b) => score(b) - score(a));
-  }, [classes, s.teams]);
+  // A published-style ranking of each haul: what the public board projects for the players taken (no team's
+  // scouting reports, no true ratings, and nothing about the roster they joined).
+  const classRank = useMemo(() => publishedClassRank(s.draftClass, classes, Object.keys(s.teams)), [s.draftClass, classes, s.teams]);
 
   return (
     <DecisionFrame kind="draft" code={code}><Card maxWidth={1440}>
@@ -213,6 +202,7 @@ export function FantasyDraftSummary({
           humanTeams={humanTeams}
           grade={grade}
           rookie={rookie}
+          classRank={classRank}
           // the same letter the ticker shows: the class grade for a rookie draft, the lineup-rank grade otherwise
           headlineGrade={rookie ? (code && classes.size ? grade(classRank.indexOf(code) + 1, total) : "—") : mine ? grade(mine.overallRank, total) : "—"}
         />

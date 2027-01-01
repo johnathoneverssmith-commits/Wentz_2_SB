@@ -325,7 +325,7 @@ export function fillPositionalGaps(s: LeagueState, teamCode: string): number {
  * download the whole league, and look again, a minute of waiting on a slow
  * host; this plans the lot so they can go out in one go.
  */
-export function planStaffTrim(s: LeagueState, teamCode: string): Player[] {
+export function planStaffTrim(s: LeagueState, teamCode: string, includeStars = false): Player[] {
   const team = s.teams[teamCode];
   if (!team) return [];
   // copy-on-write: only what a release touches is cloned
@@ -342,13 +342,21 @@ export function planStaffTrim(s: LeagueState, teamCode: string): Player[] {
     const overCap = issues.some((x) => x.kind === "cap");
     const overSize = issues.some((x) => x.kind === "roster");
     if (!overCap && !overSize) break;
-    const cut = nextReconcileCut(sim, teamCode, overCap, overSize);
+    const cut = nextReconcileCut(sim, teamCode, overCap, overSize, includeStars);
     if (!cut) break;
     cuts.push(s.players[cut.id]!);
     sim.players[cut.id] = { ...cut };
     applyRelease(sim, teamCode, cut.id);
   }
   return cuts;
+}
+
+/** Rating from which a person's player is never released without being asked. */
+export const STAR_OVERALL = 80;
+/** Whether releasing him takes his GM's say-so: no staff, fill or repair does it for them. CPU clubs decide for themselves. */
+export function needsConsent(s: LeagueState, teamCode: string, p: Player): boolean {
+  const team = s.teams[teamCode];
+  return !!team && team.controlledBy.kind !== "ai" && p.overall >= STAR_OVERALL;
 }
 
 /**
@@ -361,6 +369,8 @@ export function nextReconcileCut(
   teamCode: string,
   overCap: boolean,
   overSize: boolean,
+  /** only for a plan put to the GM: nothing carries out a star's release without his say-so */
+  includeStars = false,
 ): Player | null {
   // never the last man a positional minimum depends on: the cheapest
   // player on a roster is usually the kicker or the punter, and cutting
@@ -370,6 +380,7 @@ export function nextReconcileCut(
   const countAt = (pos: string) => roster.filter((x) => x.position === pos).length;
   const cuttable = roster
     .filter((p) => checkRelease(s, teamCode, p.id).ok && p.overall > 0)
+    .filter((p) => includeStars || !needsConsent(s, teamCode, p))
     .filter((p) => countAt(p.position) > (mins[p.position] ?? 0));
   const capHit = (p: Player) => p.contract?.cap_hit_by_year[0] ?? 0;
   // what he's worth keeping: his rating, plus half of any room a young

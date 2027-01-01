@@ -16,6 +16,7 @@ import { TEAMS_BY_CODE } from "@/data/teams";
 import type { Coach, CoachRole, DefenseScheme, OffenseScheme } from "@/domain";
 import { COACH_POSITION_GROUPS, COACH_ROLES, COACH_ROLE_LABEL, DEVELOPMENT_ROLES, SCHEME_LABEL } from "@/domain";
 import { HybridSimulationService } from "@/sim/HybridSimulationService";
+import { ratingOf } from "@/state/coachingDraft";
 import { coachingMarketOnTheClock, coachingTurnToken, expiringCoaches, isMarketDelegated, roundOrder } from "@/state/coachingMarket";
 import type { CoachingChange } from "@/state/coachingCarousel";
 import type { CoachingMarketState } from "@/state/coachingMarket";
@@ -95,7 +96,7 @@ function NormalHub({ code }: { code: string | undefined }) {
         // be ranked by the coordinators' play-calling number
         .sort(
           (a, b) =>
-            COACH_ROLES.indexOf(a.role) - COACH_ROLES.indexOf(b.role) || headline(b) - headline(a),
+            COACH_ROLES.indexOf(a.role) - COACH_ROLES.indexOf(b.role) || ratingOf(b) - ratingOf(a),
         ),
     [s.coaches],
   );
@@ -149,6 +150,7 @@ function NormalHub({ code }: { code: string | undefined }) {
               <div className="cs-card__head">
                 <p className="cs-card__role">{ROLE_LABEL[role]}</p>
                 <p className="cs-card__name">{c?.name ?? "Vacant"}</p>
+                {c && <span className="ovrpill" aria-label={`Overall ${ratingOf(c)}`}>{ratingOf(c)}</span>}
                 <p className="cs-card__sub">
                   {c?.contract ? `${c.contract.yearsRemaining} yrs · ${millions(c.contract.annualValue)}/yr` : "Open position"}
                 </p>
@@ -291,6 +293,8 @@ function NormalHub({ code }: { code: string | undefined }) {
                 })()}
               </div>
               <div className="lobby-actions">
+                {/* the same rating badge the coaching draft shows */}
+                <span className="ovrpill" aria-label={`Overall ${ratingOf(c)}`}>{ratingOf(c)}</span>
                 <button
                   type="button"
                   className="btn-primary"
@@ -379,7 +383,7 @@ function MarketBoard({
       </strong>{" "}
       {market.departures.length} coaches left jobs around the league (fired, retired or out of contract).
       {mine.length > 0 && ` Left your staff: ${mine.map((d) => `${d.departed} (${d.role}, ${d.reason})`).join(", ")}.`}
-      {expiring.length > 0 && ` Contracts up: ${expiring.map((c) => `${c.name} (${c.role})`).join(", ")}.`}
+      {expiring.length > 0 && ` Contracts up: ${expiring.map((c) => `${c.name} (${c.role}, ${ratingOf(c)} OVR)`).join(", ")}.`}
       {open && h && !h.complete && (
         <>
           <div data-testid="coaching-market-clock">

@@ -16,6 +16,7 @@ import {
   contractOnTheClock,
   contractRounds,
   contractTurnToken,
+  walkingAway,
   expiredPlayersOf,
   resignAsk,
   staffContractMove,
@@ -30,7 +31,7 @@ import { useStore } from "@/state/store";
 import { useLeagueActions } from "@/state/useLeagueActions";
 import { millions, posLabel } from "@/util/format";
 
-type Move = ContractTurnMove | { kind: "finish" | "delegate" };
+type Move = ContractTurnMove | { kind: "finish" | "delegate"; letWalk?: boolean };
 
 const DID = { restructure: "restructured", extend: "extended", release: "released", resign: "re-signed" } as const;
 
@@ -126,6 +127,22 @@ export function ContractWindow() {
       .then((ok) => ok && act(move));
   };
 
+  // closing the re-signing window gives up whoever is still unsigned: name them and ask first
+  const finish = () => {
+    const st = useStore.getState();
+    const walking = walkingAway(st, code);
+    if (walking.length === 0) return act({ kind: "finish" });
+    void staff
+      .ask({
+        title: `${walking.length} of your players would walk:`,
+        lines: walking.map((p) => `${p.name} (${posLabel(p.position)} ${p.overall}, age ${p.age}): asking ${millions(resignAsk(st, p).salary)} a year`),
+        note: "Anyone you haven't re-signed goes to free agency after the draft. To have your staff re-sign who it can, go back and delegate the rest.",
+        yes: "Let them walk",
+        no: "Go back",
+      })
+      .then((ok) => ok && act({ kind: "finish", letWalk: true }));
+  };
+
   const log = [...e.log].reverse().slice(0, 30);
 
   return (
@@ -181,7 +198,7 @@ export function ContractWindow() {
               <button type="button" className="btnlink" disabled={busy} onClick={() => act({ kind: "delegate" })}>
                 Delegate the rest to my staff
               </button>
-              <button type="button" className="btnlink" disabled={busy} onClick={() => act({ kind: "finish" })}>
+              <button type="button" className="btnlink" disabled={busy} onClick={finish}>
                 I&rsquo;m done with this window
               </button>
             </div>
@@ -219,6 +236,9 @@ export function ContractWindow() {
                     {kind === "resign"
                       ? `asking ${millions(resignAsk(s, p).salary)}/yr for ${resignAsk(s, p).years}y`
                       : `${millions(hit)} this year · ${p.contract!.years_remaining}y left`}
+                    {p.holdout === code && (
+                      <strong> · Holding out: wants {millions(extensionAsk(p, marketScale(s)).baseSalary)}/yr for {extensionAsk(p, marketScale(s)).years}y</strong>
+                    )}
                   </p>
                 </div>
                 <div className="lobby-actions">

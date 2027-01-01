@@ -18,6 +18,7 @@ import {
   positionalMinimums,
   reconciliationIssues,
   planStaffTrim,
+  STAR_OVERALL,
   releasePenalty,
   rosterOf,
 } from "@/state/reconciliation";
@@ -409,6 +410,18 @@ export function FreeAgencySummary() {
             className="btnlink"
             disabled={trimming}
             onClick={() => {
+              // the staff never release a player rated 80 or higher; if the roster still needs one to go, ask
+              const askAboutStars = async () => {
+                const more = planStaffTrim(useStore.getState(), code, true);
+                if (!more.some((p) => p.overall >= STAR_OVERALL)) return;
+                const yes = await staff.ask({
+                  title: "Getting legal would also take these releases:",
+                  lines: more.map((p) => `${p.name} (${posLabel(p.position)} ${p.overall})`),
+                  note: `Your staff won't release anyone rated ${STAR_OVERALL} or higher without your say-so. This can't be undone.`,
+                  yes: "Release them",
+                });
+                if (yes) await actions.releasePlayers(more.map((p) => p.id));
+              };
               // planned on a copy, shown before anything goes — releases
               // can't be undone and cost dead money
               const cuts = planStaffTrim(useStore.getState(), code);
@@ -443,6 +456,7 @@ export function FreeAgencySummary() {
                   if (added.length > 0) parts.push(`It signed ${added.map((p) => `${p.name} (${posLabel(p.position)} ${p.overall})`).join(", ")}.`);
                   if (!res.ok) parts.push(res.reason ?? "The staff couldn't finish.");
                   setTrimNote(parts.join(" ") || null);
+                  return askAboutStars();
                 })
                 .finally(() => setTrimming(false));
               })();

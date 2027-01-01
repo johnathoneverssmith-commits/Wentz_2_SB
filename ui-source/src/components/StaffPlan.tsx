@@ -21,9 +21,16 @@ export interface StaffPlanRequest {
   note?: string;
   yes?: string;
   no?: string;
+  /** alternatives to pick between, in place of the single yes */
+  options?: { label: string; detail: string; warning?: string | undefined }[];
 }
 
-export function useStaffPlan(): { ask: (r: StaffPlanRequest) => Promise<boolean>; card: ReactNode } {
+export function useStaffPlan(): {
+  ask: (r: StaffPlanRequest) => Promise<boolean>;
+  /** the index of the option picked, or null for none */
+  choose: (r: StaffPlanRequest) => Promise<number | null>;
+  card: ReactNode;
+} {
   const [req, setReq] = useState<StaffPlanRequest | null>(null);
   const resolver = useRef<((ok: boolean) => void) | null>(null);
   const yesRef = useRef<HTMLButtonElement | null>(null);
@@ -37,6 +44,14 @@ export function useStaffPlan(): { ask: (r: StaffPlanRequest) => Promise<boolean>
         setReq(r);
       }),
     [],
+  );
+  const picked = useRef<number | null>(null);
+  const choose = useCallback(
+    async (r: StaffPlanRequest) => {
+      picked.current = null;
+      return (await ask(r)) ? picked.current : null;
+    },
+    [ask],
   );
   const answer = (ok: boolean): void => {
     resolver.current?.(ok);
@@ -73,11 +88,34 @@ export function useStaffPlan(): { ask: (r: StaffPlanRequest) => Promise<boolean>
           ))}
         </ul>
       )}
+      {req.options && (
+        <ol style={{ margin: "8px 0 0", paddingLeft: 0, listStyle: "none", display: "grid", gap: 8 }}>
+          {req.options.map((o, i) => (
+            <li key={i} style={{ fontSize: 12.5 }}>
+              <button
+                ref={i === 0 ? yesRef : undefined}
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  picked.current = i;
+                  answer(true);
+                }}
+              >
+                {o.label}
+              </button>
+              <p style={{ margin: "4px 0 0" }}>{o.detail}</p>
+              {o.warning && <p style={{ margin: "2px 0 0", fontWeight: 700, color: "var(--bad)" }}>{o.warning}</p>}
+            </li>
+          ))}
+        </ol>
+      )}
       {req.note && <p style={{ margin: "6px 0 0", fontSize: 11.5, color: "var(--ink-dim)" }}>{req.note}</p>}
       <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-        <button ref={yesRef} type="button" className="btn-primary" onClick={() => answer(true)}>
-          {req.yes ?? "Go ahead"}
-        </button>
+        {!req.options && (
+          <button ref={yesRef} type="button" className="btn-primary" onClick={() => answer(true)}>
+            {req.yes ?? "Go ahead"}
+          </button>
+        )}
         <button type="button" onClick={() => answer(false)}>
           {req.no ?? "No thanks"}
         </button>
@@ -85,5 +123,5 @@ export function useStaffPlan(): { ask: (r: StaffPlanRequest) => Promise<boolean>
     </div>
   ) : null;
 
-  return { ask, card };
+  return { ask, choose, card };
 }

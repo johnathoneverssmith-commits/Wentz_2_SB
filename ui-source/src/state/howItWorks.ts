@@ -76,7 +76,8 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "How the draft is graded",
         body: [
-          "The grade and the rank on the draft summary are your projected strength: each unit's starters averaged and pulled toward the weakest, weighted by what the unit is worth on the field, exactly as Unit grades read it. A starting spot you have not filled counts as a replacement-level player, so a missing quarterback costs you what it would cost in a game. Depth behind the starters does not raise the grade; it shows in Full roster overall.",
+          "Right after a fantasy draft, the grade and the rank on the draft summary are your projected strength: each unit's starters averaged and pulled toward the weakest, weighted by what the unit is worth on the field, exactly as Unit grades read it. A starting spot you have not filled counts as a replacement-level player, so a missing quarterback costs you what it would cost in a game. Depth behind the starters does not raise the grade; it shows in Full roster overall.",
+          "After a rookie draft the class grade is a published-style ranking of the players you took, as the public board projects them (no scouting reports, nothing about your roster). Higher and extra picks make for a better haul.",
           "That is a different question from draft value, which asks only whether a pick beat the player the board would normally offer at that slot. A team can take the best player available at every pick and still grade low, because it never filled a position that matters.",
           "Strength is shown as a whole-number OVR but ranked on the exact figure, so two teams that show the same OVR are still ranked apart.",
         ],
@@ -98,6 +99,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "How a round works",
         body: [
+          "Your staff's free agency recommendations come as up to three options with the reason for each. They never take you more than $5M over the cap limit, and any that would go over says so and by how much. The same limit applies to turns your staff takes for you.",
           `The market runs ${FA_ROUNDS_MAX} rounds. In each round every team gets one turn: make one offer (a salary and a length) or pass. The order is set from roster strength when the market opens, strongest roster first.`,
           "Nobody signs when the offer arrives. At the end of the round every player with an offer picks the best one for him at once, so waiting until late in a round costs nothing and bidding early doesn't lock a player up. Offers that didn't win stay live into the next round.",
           "Free agents are signed only in these rounds. There is no instant signing: the Free Agent Market screens are for browsing, and every offer goes through a round on your turn. The one exception is a computer-run team repairing its own roster.",
@@ -142,14 +144,15 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "The order of the off-season",
         body: [
-          "After the retirements come contract adjustments, then re-signing, then the rookie draft, then free agency. A player whose deal ran out at the end of the season is out of contract, but nobody else can bid for him until the re-signing window is over.",
+          "After the retirements come contract adjustments, then re-signing, then the rookie draft, then free agency. A player whose deal ran out at the end of the season is out of contract, but nobody else can bid for him until the re-signing window is over. If you close that window while players your staff would keep, or any rated 80 or higher, are still unsigned, the game names them and asks first.",
         ],
       },
       {
         heading: "Contract adjustments",
         body: [
           `Each team may make up to ${CONTRACT_MOVE_LIMIT} moves: a restructure, an extension or a release each count as one. One move or pass per turn, worst record first. You can finish early, or hand the rest of the window to your staff. Your staff (and the CPU teams) only move what it takes to fit the expiring players worth keeping and to get under the cap: an overpriced backup is released first, then the biggest deals are restructured where later years can carry the money.`,
-          "Outside this window, extensions are only offered to end a holdout, and releases and restructures only when you have to get legal: at a free-agency summary, or whenever you are over the cap or the roster limit. The franchise tag, the fifth-year option and the practice squad are unchanged.",
+          "Your staff, the automatic roster fill and roster repairs never release one of your players rated 80 or higher: you are asked, or do it yourself. "+
+          "An underpaid star may hold out, and only as the adjustments window opens. Pay him there (or later in the off-season) or he sits until he is traded or reports at the trade deadline. No contract can be extended or restructured during a season. Outside the window, releases (and in the off-season restructures) are open only when you have to get legal: at a free-agency summary, or whenever you are over the cap or the roster limit. The franchise tag, the fifth-year option and the practice squad are unchanged.",
         ],
       },
       {
@@ -175,7 +178,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "How a deal is judged",
         body: [
-          "Every asset has a trade value (see Trade value). A package counts its best player in full and each one after him for 70% of the one before, so two good players for one star can work and a pile of spares never does. Draft picks add up.",
+          "Every asset has a trade value (see Trade value). A package counts its best player in full and each one after him for 45% of the one before, so extra players barely move a deal and a pile of spares never buys a star. Draft picks add up.",
           "The CPU accepts when it gets at least what it gives on its own reading, with a little to spare, adjusted for how much it needs the position. The more a deal favors you, the less likely it says yes, and from fifty-fifty up the answer is yes: the same answer to the same offer on every screen, in single-player and online, for the deadline and for your staff.",
           "A team reads the chart through its window. A rebuilding team values picks and young players a little more and veterans past their decline a little less; a contender values this season's starters more and picks less; a team close to the cap wants more to take on salary. A bad contract can be worth less than nothing, so a team taking one on wants paying: it counts the whole gap between his pay and what his play is worth, or what it would cost to release him if that is less, so an overpaid veteran is not taken for nothing, though a sweetener of real value still gets it done. A team shedding one counts only half the relief. A hole in a team’s lineup makes a player who fills it worth more to it, but only a little more, a quarter of his price at most, so a kicker or a backup is never worth far more than the chart says.",
           "A franchise quarterback is never sold for anything but another one. The Master CPU also refuses any deal that loses value on its own measure.",
@@ -200,7 +203,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "A player",
         body: [
-          "Value starts from his overall on a steep curve, so a 90 is worth far more than two 80s and about a first-round pick. It is then multiplied by his position's market value (quarterbacks highest, then edge rushers, tackles, receivers and corners, with interior linemen only a little under; kickers and punters least).",
+          "Value starts from his overall on a very steep curve: a 94 is worth well over twice an 80, and a 90 about two first-round picks. A pick is priced as the player it is likely to land, on a cheap rookie deal and with room to grow; a first is worth a little more with scouting on, which finds better players. It is then multiplied by his position's market value (quarterbacks highest once they are good enough to start, from about 82; then edge rushers, tackles, receivers and corners, with interior linemen only a little under; kickers and punters least).",
           "Age moves it: a young player is worth more, and the discount steepens after thirty (later for quarterbacks, earlier for running backs).",
           "His contract moves it by what it is worth over the years left: the market price of the rating he is projected to have each year, less what he is paid, counting his decline and the chance he retires. A cheap deal for a player in his prime adds value, a deal that pays a veteran for years he will not play at his level takes it away, and an injured player is worth less this season.",
         ],
@@ -208,7 +211,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Quarterbacks and picks",
         body: [
-          "A franchise quarterback (his team's starter, 84 or better, not at the end of his career) costs far more than his rating alone says. Picks follow the old draft-value chart, round one worth roughly 2.8 times round two, scaled by where the pick is projected to land and discounted the further away its draft is. The projection is the draft order if the season ended today, from the games you have watched (three or more): the first pick of a round is worth about two and a half times the last. For a later draft the projection counts less, halfway to average for the next one and three quarters for the one after. The trade screens show the projected pick number under each pick and each team's record under its name.",
+          "A franchise quarterback (his team's starter, 84 or better, not at the end of his career) costs far more than his rating alone says. A pick is priced as the player it is likely to land, round one worth roughly two and a half times round two, scaled by where the pick is projected to land and discounted the further away its draft is. The projection is the draft order if the season ended today, from the games you have watched (three or more): the first pick of a round is worth about two and a half times the last. For a later draft the projection counts less, halfway to average for the next one and three quarters for the one after. The trade screens show the projected pick number under each pick and each team's record under its name.",
           "This price is the market's, not the engine's: free-agent salaries use a separate position scale, so the two can disagree about who is underpriced.",
         ],
       },
@@ -351,7 +354,7 @@ export const HOW_IT_WORKS: HowTopic[] = [
       {
         heading: "Win probability",
         body: [
-          "The win chance on the hub and the matchup screen is the standard game plan against the other team's, from the gap in team overall, measured by simulating thousands of games. Home field is included. It is labelled \"with default game strategy\" because the plan you set can move it; in the preseason the Game Plan screen's lab measures exactly how much.",
+          "In the preseason the hub's win chance is the matchup lab's: the game engine plays your next game many times with your saved plan and the real rosters. Home field is included. At other times the hub and the matchup screen show a rougher estimate from the gap in team overall, for the standard game plan; it can differ a lot from how the game is really weighted.",
         ],
       },
     ],

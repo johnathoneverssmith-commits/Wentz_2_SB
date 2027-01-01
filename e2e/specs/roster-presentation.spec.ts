@@ -17,12 +17,14 @@ const meOf = (s: Saved) => s.gms.find(g => g.id === s.viewerGmId)!.teamCode;
 const money = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(1)}M`;
 /**
  * Extending from the roster is only open to end a holdout (the rest happens in the off-season contract window), so make
- * the first listed player hold out. The dialog under test is the same one.
+ * the first listed player hold out. The dialog under test is the same one. No contract changes in season, so the save
+ * is moved to training camp.
  */
 const holdOutFirst = async (page: Page) => {
   const id = await page.locator(".roster-list .prow").first().getAttribute("data-player-id");
   const doc = JSON.parse((await readSaveText(page, SAVE_KEY))!) as { state: Saved & { players: Record<string, { holdout?: string }> } };
   doc.state.players[id!]!.holdout = meOf(doc.state);
+  (doc.state as unknown as { stage: string }).stage = "trainingCamp";
   await writeSaveText(page, SAVE_KEY, JSON.stringify(doc));
   await page.reload();
 };
