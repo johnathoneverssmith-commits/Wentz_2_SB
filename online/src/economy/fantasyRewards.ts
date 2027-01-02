@@ -217,6 +217,9 @@ interface Entitlement {
  */
 export async function applyEvent(c: pg.PoolClient, ev: RewardEvent): Promise<number> {
   for (const f of ev.facts) assertComplete(f, ev);
+  // one applier per league at a time, until this transaction ends: two of them (overlapping passes, a second server) on different
+  // events of one block lock its weeks' rows in opposite order, and Postgres ends one as a deadlock
+  await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`fantasy-rewards:${ev.leagueId}`]);
   // a season restated in one event is the WHOLE competition: as many facts as the explicit size, ranks exactly 1..F, one size throughout
   const seasonFacts = ev.facts.filter((f): f is RewardSeasonFact => f.kind === "fantasy-final");
   if (seasonFacts.length) {
