@@ -622,6 +622,23 @@ function humanTeamsOf(s: LeagueState): Set<string> {
 }
 
 /**
+ * Finish a player draft that nobody owes a pick in any more, and move the league on: every GM has made the picks
+ * the league's settings ask for, or the CPU teams have taken the rest of the board. A no-op otherwise.
+ */
+function settleDraft(s: LeagueState): void {
+  const d = s.draft;
+  if (!d) return;
+  const boardDone = d.currentPickIndex >= d.pickOrder.length;
+  if (!boardDone && !draftThresholdMet(s)) return;
+  if (!boardDone) completeDraft(s);
+  const t = resolveTransition(s, {});
+  applyStageEntry(s, s.stage, t.stage);
+  s.stage = t.stage;
+  s.week = t.week;
+  clearReadiness(s);
+}
+
+/**
  * Everything a stage does on the way in, in one place.
  *
  * There are two ways the league changes stage — `tryAdvance` for the gated
@@ -1380,9 +1397,13 @@ export const useStore = create<Store>()(
           // empty results while the first call's AI picks stayed on their
           // rosters: eight quarterbacks on teams that never drafted them,
           // still listed as available on the board.
-          if (s.draft && s.draft.mode === mode) return;
-          beginDraft(s, mode);
-          runAiPicks(s);
+          if (!s.draft || s.draft.mode !== mode) {
+            beginDraft(s, mode);
+            runAiPicks(s);
+          }
+          // Nobody may owe a pick at all (a GM who traded every one of them, or every first-rounder): the board
+          // then finishes without a click from anyone, so nothing else would move the league on.
+          if (s.stage === (mode === "fantasy" ? "fantasyDraft" : "offseasonDraft")) settleDraft(s);
         }),
 
       // Mirrors online's decideDraftPick exactly (online/src/decide.ts) —
@@ -1400,22 +1421,7 @@ export const useStore = create<Store>()(
           if (!s.draft) return;
           applyPick(s, selectedId);
           runAiPicks(s);
-          // `draftThresholdMet` covers the early-auto-complete case; a
-          // manual draft (threshold null) never trips it, but the board can
-          // still finish naturally once the human's own last pick lets
-          // `runAiPicks` sweep every remaining (all-AI) slot in one pass —
-          // that also has to advance the stage, there's just nothing left
-          // for `completeDraft` to do.
-          const draft = s.draft;
-          const boardDone = draft.currentPickIndex >= draft.pickOrder.length;
-          if (draftThresholdMet(s) || boardDone) {
-            if (!boardDone) completeDraft(s);
-            const t = resolveTransition(s, {});
-            applyStageEntry(s, s.stage, t.stage);
-            s.stage = t.stage;
-            s.week = t.week;
-            clearReadiness(s);
-          }
+          settleDraft(s);
         }),
 
       autopickRemaining: () => {

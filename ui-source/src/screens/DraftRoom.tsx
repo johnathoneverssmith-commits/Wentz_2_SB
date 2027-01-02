@@ -1,3 +1,5 @@
+import { ReadinessGate } from "@/components/ReadinessGate";
+import { draftBoardOpen } from "@/state/rules";
 import { pruneComparison } from "@/components/decisions/decision-view";
 import { DecisionFrame, DecisionHeading, DecisionSortControl, DecisionComparison, CompareToggle, ConfirmDecision, toggleComparison } from "@/components/decisions/DecisionWorkspace";
 import { DraftContext } from "@/components/decisions/DraftContext";
@@ -133,8 +135,10 @@ export function DraftRoom() {
     // inventing its own board — a different order per GM, and picks the server
     // would refuse because they are against a draft only this browser can see.
     if (actions.online) return;
-    if (isDraftStage && (!s.draft || s.draft.mode !== stageMode)) startDraft(stageMode);
-  }, [isDraftStage, s.draft, stageMode, startDraft, actions.online]);
+    // also for a board already finished with the league still on the draft (a save left there): starting it again
+    // keeps the board and moves the league on
+    if (isDraftStage && (!s.draft || s.draft.mode !== stageMode || !draftBoardOpen(s))) startDraft(stageMode);
+  }, [isDraftStage, s, stageMode, startDraft, actions.online]);
 
   // No draft and no draft stage: this is a stale link or a reload ahead of
   // the league (online the board only exists once the server opens the
@@ -687,6 +691,9 @@ export function DraftRoom() {
           {draft.results.length === 0 && <div className="emptystate">No picks yet.</div>}
         </div>
       </Panel>
+
+      {/* online nothing else moves a league on from a board nobody owes a pick in: the room itself must offer it */}
+      {actions.online && isDraftStage && !draftBoardOpen(s) && <ReadinessGate title="Draft complete" onAdvance={(r) => nav(r)} />}
 
       <Footer>
         {/*
