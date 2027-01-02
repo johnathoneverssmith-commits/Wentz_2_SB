@@ -1,6 +1,6 @@
 import { teamFullName } from "@/data/teams";
 import { useStore } from "@/state/store";
-import { buildScoreTracker } from "@/state/scoreTracker";
+import { buildScoreTracker, scoredGm } from "@/state/scoreTracker";
 import { points } from "@/util/format";
 
 /** The cross-season score tracker table (spec §5). Shared by League History and
@@ -30,10 +30,10 @@ export function ScoreTrackerTable() {
           {[...tracker.cumulative.entries()]
             .sort((a, b) => b[1] - a[1])
             .map(([gid, total]) => {
-              const g = s.gms.find((x) => x.id === gid)!;
+              const g = scoredGm(s, gid);
               return (
                 <tr key={gid} className={gid === s.viewerGmId ? "highlight" : ""}>
-                  <td className="name">{g.id === s.viewerGmId ? "You" : g.name}</td>
+                  <td className="name">{gid === s.viewerGmId ? "You" : g.name}</td>
                   <td>{g.teamCode ? teamFullName(g.teamCode) : "—"}</td>
                   <td className="r">{points(total)}</td>
                 </tr>
@@ -61,10 +61,10 @@ export function ScoreTrackerTable() {
             <tbody>
               {/* highest total first, like the standings above it */}
               {[...breakdowns].sort((x, y) => y.seasonTotal - x.seasonTotal).map((b) => {
-                const g = s.gms.find((x) => x.id === b.gmId)!;
+                const g = scoredGm(s, b.gmId);
                 return (
                   <tr key={b.gmId} className={b.gmId === s.viewerGmId ? "highlight" : ""}>
-                    <td className="name">{g.id === s.viewerGmId ? "You" : g.name}</td>
+                    <td className="name">{b.gmId === s.viewerGmId ? "You" : g.name}</td>
                     <td className="c">{points(b.bucketA)}</td>
                     <td className="c">{points(b.bucketB)}</td>
                     <td className="c">{points(b.bucketC)}</td>

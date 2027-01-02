@@ -11,7 +11,7 @@ import { LeagueMemory } from "@/components/LeagueMemory";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { AWARD_LABEL, type SeasonAward } from "@/state/seasonAwards";
 import { useStore } from "@/state/store";
-import { buildScoreTracker } from "@/state/scoreTracker";
+import { buildScoreTracker, scoredGm } from "@/state/scoreTracker";
 import { viewerTeamCode } from "@/state/selectors";
 import { points, posLabel } from "@/util/format";
 
@@ -24,7 +24,7 @@ export function LeagueHistory() {
   const leaders = tracker.leader
     ? [...tracker.cumulative.entries()].filter(([, total]) => total === tracker.leader!.total).map(([id]) => id)
     : [];
-  const nameOf = (id: string) => (id === s.viewerGmId ? "You" : (s.gms.find((g) => g.id === id)?.name ?? "—"));
+  const nameOf = (id: string) => (id === s.viewerGmId ? "You" : scoredGm(s, id).name);
   const leaderName =
     leaders.length === 0 ? "—" : leaders.length === 1 ? nameOf(leaders[0]!) : `Tied: ${leaders.map(nameOf).join(", ")}`;
 
