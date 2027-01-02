@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ListEmpty } from "@/components/ListEmpty";
 import { DisabledReason } from "@/components/DisabledReason";
 import { listScope, useListMemory, useProfileRoute, profileLeague, useScrollMemory } from "@/state/listMemory";
-import { projectedRookieRange } from "@/sim/draft-outcomes";
+import { projectedRookieRange, projectedSlot } from "@/sim/draft-outcomes";
 import { displaySeason } from "@/state/stageMachine";
 import { playerPoolOf } from "@/state/universe";
 import { useNavigate } from "react-router-dom";
@@ -181,7 +181,8 @@ export function DraftRoom() {
     if (mode === "rookie") {
       return s.draftClass
         .filter((p) => !taken.has(p.id))
-        .sort((a, b) => b.collegeOverall - a.collegeOverall)
+        // by projected draft position, the board's order; the college grade only splits a tie
+        .sort((a, b) => projectedSlot(a) - projectedSlot(b) || b.collegeOverall - a.collegeOverall)
         .map((p) => ({
           id: p.id,
           name: p.name,
