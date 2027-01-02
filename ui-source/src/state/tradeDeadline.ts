@@ -509,7 +509,7 @@ export function staffDeadlineMove(s: LeagueState, teamCode: string): StaffDeadli
     : { kind: "deny", summary: `turn it down: send ${list(give)} and get ${list(get)}` };
 }
 
-function idsOfAssets(assets: TradeAsset[]): string[] {
+export function idsOfAssets(assets: TradeAsset[]): string[] {
   return assets.flatMap((a) => (a.kind === "pick" && a.pick ? [`pick:${pickKey(a.pick.year, a.pick.round, a.pick.originalTeam)}`] : a.playerId ? [a.playerId] : []));
 }
 
