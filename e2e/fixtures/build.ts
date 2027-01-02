@@ -79,6 +79,8 @@ const FIXTURES: Array<{ name: string; stage: Stage; /** keep the first arrival a
   { name: "trade-deadline", stage: "tradeDeadline" },
   { name: "midseason-fa", stage: "midseasonFreeAgency" },
   { name: "offseason-fa-skip-carried", stage: "offseasonDraftSummary" },
+  // the offseason coaching market, the moment it opens: the CPU teams ahead of the human GM have taken their turns
+  { name: "coaching-market", stage: "coachingHiring" },
 ];
 const SKIP_CHOSEN_AT = "midseason-fa";
 const SKIP_MUST_BE_SET_AT = "offseason-fa-skip-carried";
@@ -105,8 +107,9 @@ async function actOn(stage: Stage): Promise<void> {
       state().autopickRemaining();
       break;
     case "coachingHiring":
-      state().startBidding("coaches");
-      for (let i = 0; i < 6; i++) state().advanceBiddingDay("coaches");
+      for (let guard = 0; guard < 400 && state().stage === "coachingHiring"; guard++) {
+        if (!state().coachingMarketTurn({ pass: true }).ok) break;
+      }
       break;
     case "coachingDraft":
       for (let guard = 0; guard < 400 && state().stage === "coachingDraft"; guard++) {
