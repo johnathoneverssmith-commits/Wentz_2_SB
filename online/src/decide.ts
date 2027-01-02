@@ -122,6 +122,7 @@ import { clearReadinessOnline, onStageEntered } from "./phases.js";
 import { applyRosterRepair, authorizeRosterRepair, type RepairCheckpoint } from "./rosterRepair.js";
 import { applyRelease, checkRelease, demotePlayer, positionalMinimums, reconciliationIssues, recordDeparture, rosterOf } from "@/state/reconciliation.ts";
 import { onInjuredReserve } from "@/state/injuries.ts";
+import { RECONCILE_STAGES, reconciliationOnTheClock } from "@/state/reconciliationTurns.ts";
 import { recomputeTeamRatings, releaseToMarket } from "@/state/seed.ts";
 
 import { ActionError } from "./db.js";
@@ -974,6 +975,14 @@ export function decideSetDepth(
 }
 
 /** Release a player. */
+/** Rosters are squared after free agency one GM at a time (`state/reconciliationTurns.ts`). */
+export function assertReconcileTurn(state: LeagueState, actor: Pick<Actor, "teamCode">): void {
+  const on = reconciliationOnTheClock(state);
+  if (RECONCILE_STAGES.has(state.stage) && on !== actor.teamCode) {
+    throw new ActionError(on ? `It's ${TEAMS_BY_CODE[on]?.label ?? on}'s turn to square their roster.` : "Every roster turn is done.", 409);
+  }
+}
+
 /**
  * The staff squares a GM's roster up at a free-agency summary: cuts to the
  * cap and the limit, and signs a street free agent into any empty position.
@@ -984,6 +993,7 @@ export function decideSetDepth(
  * reconciliation the CPU teams get, on the GM's say-so.
  */
 export function decideStaffFix(state: LeagueState, actor: Actor): Decision {
+  assertReconcileTurn(state, actor);
   if (state.stage !== "freeAgencySummary" && state.stage !== "midseasonFreeAgencySummary") {
     throw new ActionError("Your staff only does this at a free-agency summary.");
   }
@@ -1013,6 +1023,7 @@ export function decideStaffFix(state: LeagueState, actor: Actor): Decision {
 }
 
 export function decideRelease(state: LeagueState, actor: Actor, playerId: string): Decision {
+  assertReconcileTurn(state, actor);
   refuseDuringBlock(state, "Releasing players");
   const p = state.players[playerId];
   if (!p) throw new ActionError("No such player.", 404);
@@ -1096,7 +1107,10 @@ export function decideContractMove(
     if (!gate.ok) throw new ActionError(gate.reason ?? "That move isn't allowed now.");
   }
   // these two change who is on the roster, so they wait for the break like a release does (money moves do not)
-  if (move.kind === "practiceSquad" || move.kind === "promote") refuseDuringBlock(state, "The practice squad");
+  if (move.kind === "practiceSquad" || move.kind === "promote") {
+    refuseDuringBlock(state, "The practice squad");
+    assertReconcileTurn(state, actor);
+  }
   const out =
     move.kind === "restructure"
       ? restructureContract(p, state.season, minSalaryM(state))

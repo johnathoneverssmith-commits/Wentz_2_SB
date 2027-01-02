@@ -70,8 +70,9 @@ import { campCuts, fillRosterGaps, fitDraftedPayrolls, leagueSalt, recomputeTeam
 
 import { beginCoachingDraft, coachingOnTheClock, runAiCoachingPicks, suggestedCoachingPick } from "@/state/coachingDraft.ts";
 import { onTheClock as faOnTheClock } from "@/state/freeAgencyEvent.ts";
+import { RECONCILE_STAGES, reconciliationOnTheClock } from "@/state/reconciliationTurns.ts";
 import { pendingFor } from "@/state/tradeDeadline.ts";
-import {
+import { assertReconcileTurn,
   decideCoachingPick,
   decideCoachingMarketTurn,
   decideDeadlineTurn,
@@ -132,7 +133,8 @@ export function isTurnStage(stage: string): boolean {
     stage === "midseasonFreeAgency" ||
     stage === "offseasonContracts" ||
     stage === "offseasonResign" ||
-    stage === "tradeDeadline"
+    stage === "tradeDeadline" ||
+    RECONCILE_STAGES.has(stage)
   );
 }
 
@@ -153,6 +155,7 @@ export function turnKey(state: LeagueState): string {
     contractEventKindOf(state.stage) ? contractTurnToken(state) : "",
     state.stage === "coachingHiring" ? `m${coachingTurnToken(state)}${state.coachingMarket?.hiring?.complete ? "!" : ""}` : "",
     td ? `${td.round}.${td.index}.${td.active?.id ?? ""}.${td.active?.awaiting ?? ""}` : "",
+    reconciliationOnTheClock(state) ?? "",
   ].join("|");
 }
 
@@ -251,6 +254,12 @@ export async function readyUp(
       for (const g of state.gms) if (g.isHuman && g.teamCode) state.readiness[g.id] = true;
     }
     const already = (state.readiness[gmId] ?? false) === ready;
+    // after free agency a check-in ends that GM's turn: it is given in turn, and not taken back
+    if (!already && RECONCILE_STAGES.has(state.stage)) {
+      if (!ready) throw new ActionError("Your roster turn is finished.", 409);
+      const team = state.gms.find((g) => g.id === gmId)?.teamCode;
+      if (team) assertReconcileTurn(state, { teamCode: team });
+    }
     state.readiness[gmId] = ready;
     // `rosterGate` is what stops one GM starting a league by themselves while
     // the other seats are still empty — see its note in `rules.ts`.
@@ -275,7 +284,11 @@ export async function readyUp(
       state,
       // a repeated press that opened nothing
       unchanged: already && !gateOpen,
-      phaseEndsAt: outcome.moved || outcome.playedRound || outcome.playedSegment ? deadlineFor(state, league) : undefined,
+      // (and the next GM's roster turn starts its own clock)
+      phaseEndsAt:
+        outcome.moved || outcome.playedRound || outcome.playedSegment || (!already && RECONCILE_STAGES.has(state.stage))
+          ? deadlineFor(state, league)
+          : undefined,
       events: outcome.moved
         ? [{ kind: "phase.advanced", summary: `The league moved on to ${stageName(state.stage)}.` }]
         : outcome.playedRound
@@ -1146,6 +1159,24 @@ export function autopilotAbsent(state: LeagueState, by: "clock" | "commissioner"
     runPendingCpuTurns(state);
     return played;
   }
+  // a roster turn: the staff makes the roster legal, as it would on leaving the stage, and checks the GM in
+  if (RECONCILE_STAGES.has(state.stage)) {
+    const on = reconciliationOnTheClock(state);
+    const actor = on ? actorFor(on) : null;
+    const take = () => {
+      if (reconciliationIssues(state, actor!.teamCode).length > 0) {
+        reportStaffMoves(state, "to make the roster legal", () =>
+          applyRosterRepair(state, authorizeRosterRepair(state, actor!.teamCode, state.stage as RepairCheckpoint)),
+        );
+      }
+      state.readiness[actor!.gmId] = true;
+    };
+    if (actor && tryTurn(take)) {
+      played.push(actor.teamCode);
+      tookTurn(actor.teamCode, "squared their roster and checked in");
+    }
+    return played;
+  }
   // the offseason coaching market: a timed-out GM's staff takes the turn the
   // way the coaching draft's does — the best-value coach for an open job —
   // and passes when nothing is open (free agency's convention)
@@ -1366,7 +1397,8 @@ export async function forceAdvance(leagueId: string, actorUserId?: string, expec
       if (hold && !closing) throw new ActionError(`${hold} Wait, or skip betting for this block and advance.`, 409);
       closedBetting = hold;
     }
-    const autopiloted = autopilotAbsent(state);
+    // leaving a free-agency summary already squares every roster up; no turn needs taking first
+    const autopiloted = RECONCILE_STAGES.has(state.stage) ? [] : autopilotAbsent(state);
     const outcome = advanceStage(state);
     if (!outcome.moved && !outcome.playedRound && !outcome.playedSegment && !autopiloted.length) {
       throw new ActionError("There's nothing to advance past right now.");
@@ -1421,6 +1453,8 @@ export async function takeTurnForAbsent(leagueId: string, actorUserId?: string, 
   const { result } = await withLeague(leagueId, async ({ state, league }) => {
     if (!isTurnStage(state.stage)) throw new ActionError("Nobody is on a turn clock right now.");
     const played = takeTurnChecked(state, expectedTeam);
+    // a check-in stage ends when its last turn does: nothing else would move it
+    if (RECONCILE_STAGES.has(state.stage) && humanGate(state) && rosterGate(state)) advanceStage(state);
     return {
       result: { played },
       state,

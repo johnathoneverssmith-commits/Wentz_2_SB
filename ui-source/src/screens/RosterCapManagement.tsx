@@ -20,6 +20,7 @@ import "@/design/gameday.css";
 import "@/components/roster/gameday.css";
 import { ContractNegotiation } from "@/components/ContractNegotiation";
 import { useLeagueActions } from "@/state/useLeagueActions";
+import { reconciliationOnTheClock } from "@/state/reconciliationTurns";
 import { Footer, Panel, Tabs } from "@/components/primitives";
 import { ReadinessGate } from "@/components/ReadinessGate";
 import { UnitGrades } from "@/components/UnitGrades";
@@ -138,6 +139,9 @@ export function RosterCapManagement() {
   // (`refuseDuringBlock`); every move button used to find that out by being
   // refused one click at a time
   const depthLocked = onlineSession() !== null && (s.stage === "preseason" || s.stage === "regularSeason");
+  // after free agency, online rosters are squared one GM at a time
+  const rosterTurn = actions.online ? reconciliationOnTheClock(s) : null;
+  const offTurn = rosterTurn !== null && rosterTurn !== code;
   const isDepthChartStage =
     s.stage === "offseasonDepthChart" || s.stage === "midseasonDepthChart";
   const back = s.returnTo
@@ -307,6 +311,7 @@ export function RosterCapManagement() {
       const opt = previewFifthYearOption(s, p);
       if (!opt.ok) out.push(`5th-year option: ${opt.reason}`);
     }
+    if (offTurn) out.push("Release: wait for your roster turn.");
     if (depthLocked) out.push(`Release and lineup moves: ${lock}.`);
     else {
       const outside = checkOutOfWindowMove(s, code, p, "release");
@@ -446,8 +451,8 @@ export function RosterCapManagement() {
           className="gd-btn gd-cut btn-danger"
           onClick={() => setConfirming(p.id)}
           // the server won't release anyone mid-block either (`refuseDuringBlock`)
-          disabled={depthLocked || !checkRelease(s, code, p.id).ok || !checkOutOfWindowMove(s, code, p, "release").ok}
-          title={depthLocked ? `Releases are locked until ${lockedUntil(s)}.` : (checkOutOfWindowMove(s, code, p, "release").reason ?? checkRelease(s, code, p.id).reason)}
+          disabled={depthLocked || offTurn || !checkRelease(s, code, p.id).ok || !checkOutOfWindowMove(s, code, p, "release").ok}
+          title={depthLocked ? `Releases are locked until ${lockedUntil(s)}.` : offTurn ? "Wait for your roster turn." : (checkOutOfWindowMove(s, code, p, "release").reason ?? checkRelease(s, code, p.id).reason)}
         >
           Release
         </button>

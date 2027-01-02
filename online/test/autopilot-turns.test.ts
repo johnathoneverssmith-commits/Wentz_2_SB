@@ -93,7 +93,7 @@ describe("an expired clock in a turn-based event", () => {
     for (const stage of ["fantasyDraft", "offseasonDraft", "coachingDraft", "freeAgency", "midseasonFreeAgency", "tradeDeadline"]) {
       expect(isTurnStage(stage), stage).toBe(true);
     }
-    expect(isTurnStage("freeAgencySummary")).toBe(false);
+    expect(isTurnStage("trainingCamp")).toBe(false);
   });
 });
 
