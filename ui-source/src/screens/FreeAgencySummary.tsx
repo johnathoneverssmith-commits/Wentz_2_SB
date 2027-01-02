@@ -8,6 +8,9 @@ import { useNavigate } from "react-router-dom";
 import { OvrPill, TeamBadge } from "@/components/bits";
 import { Card, CardHeader, Footer, Panel, Tabs, Ticker, useTabs } from "@/components/primitives";
 import { ReadinessGate } from "@/components/ReadinessGate";
+import { CommissionerTakeTurn } from "@/components/CommissionerTakeTurn";
+import { TurnClock } from "@/components/TurnClock";
+import { reconciliationOnTheClock } from "@/state/reconciliationTurns";
 import { TEAMS_BY_CODE } from "@/data/teams";
 import { unsignedPool } from "@/state/freeAgencyEvent";
 import { expectedSalary, PRIMARY_VALUE_LABEL, primaryValueOf } from "@/state/freeAgencyValues";
@@ -110,6 +113,11 @@ export function FreeAgencySummary() {
   const total = s.teams[code]?.cap.total ?? 0;
   const overLimitOnly = issues.some((i) => i.kind === "roster") && !issues.some((i) => i.kind === "cap");
 
+  // online the rosters are squared one GM at a time
+  const holder = actions.online ? reconciliationOnTheClock(s) : null;
+  const yours = !actions.online || holder === code;
+  const done = !!s.readiness[s.viewerGmId];
+
   const release =(playerId: string) => {
     setBusy(true);
     setError(null);
@@ -138,6 +146,15 @@ export function FreeAgencySummary() {
         ]}
       />
 
+      {actions.online && holder && (
+        <div className="notice" role="status">
+          {yours
+            ? "It's your turn to square your roster. Checking in ends your turn."
+            : `${done ? "Your turn is done." : "Wait for your turn."} ${TEAMS_BY_CODE[holder]?.label ?? holder} ${s.gms.find((g) => g.isHuman && g.teamCode === holder)?.name ?? ""} is squaring their roster.`}{" "}
+          <TurnClock stage={s.stage} yourTurn={yours} team={holder} />
+          {!yours && <CommissionerTakeTurn team={holder} />}
+        </div>
+      )}
       {error && (
         <div className="notice bad" role="status">
           {error}
@@ -378,7 +395,7 @@ export function FreeAgencySummary() {
                   <button
                     type="button"
                     className="btn-danger"
-                    disabled={!can.ok || busy}
+                    disabled={!can.ok || busy || !yours}
                     onClick={() => {
                       if (!confirm(`Release ${p.name}? It leaves ${millions(releasePenalty(p))} of dead money and can't be undone.`)) return;
                       release(p.id);
@@ -399,7 +416,7 @@ export function FreeAgencySummary() {
             ? "Advancing is final — you can't come back to free agency."
             : "Fix everything on Roster & Budget before you can advance."}
         </span>
-        {!legal && code && (
+        {!legal && yours && code && (
           // A signed draft class puts every team at ~60 each offseason, and
           // getting back to 53 meant seven separate releases by hand. The
           // staff cuts the way the CPU teams do: spare bodies at crowded
@@ -474,8 +491,8 @@ export function FreeAgencySummary() {
       <ReadinessGate
         title="Free agency summary readiness"
         onAdvance={(r) => nav(r)}
-        disabled={!legal}
-        disabledHint="Roster not legal"
+        disabled={!legal || !yours}
+        disabledHint={!yours ? (done ? "Your turn is done" : "Waiting for your turn") : "Roster not legal"}
       />
     </Card></DecisionFrame>
   );

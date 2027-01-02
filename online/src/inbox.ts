@@ -8,6 +8,7 @@
  * them — that's the event feed's job.
  */
 import { contractEventKindOf, contractOnTheClock } from "@/state/contractEvents.ts";
+import { reconciliationOnTheClock } from "@/state/reconciliationTurns.ts";
 import { coachingMarketOnTheClock } from "@/state/coachingMarket.ts";
 import type { LeagueState } from "@/domain";
 import { TEAMS_BY_CODE } from "@/data/teams";
@@ -68,7 +69,7 @@ export interface InboxFacts {
   rosterCount: number;
   stage: string;
   /** Your turn in a turn-based event, if it is one — the inbox only knew the player draft. */
-  turn: "freeAgency" | "contracts" | "resign" | "coachingDraft" | "coachingHiring" | "tradeDeadline" | null;
+  turn: "freeAgency" | "contracts" | "resign" | "coachingDraft" | "coachingHiring" | "tradeDeadline" | "reconcile" | null;
   /** The commissioner has paused the league: every move is refused until they resume. */
   paused: boolean;
 }
@@ -99,7 +100,7 @@ const STAGE_TODO: Record<string, string> = {
   offseasonDepthChart: "Set your depth chart, then check in.",
   midseasonDepthChart: "Set your depth chart, then check in.",
 };
-const TURN_STAGES = new Set(["offseasonContracts", "offseasonResign", "freeAgency", "midseasonFreeAgency", "coachingDraft", "coachingHiring", "tradeDeadline", "fantasyDraft", "offseasonDraft"]);
+const TURN_STAGES = new Set(["offseasonContracts", "offseasonResign", "freeAgency", "midseasonFreeAgency", "coachingDraft", "coachingHiring", "tradeDeadline", "fantasyDraft", "offseasonDraft", "freeAgencySummary", "midseasonFreeAgencySummary"]);
 
 /** The same facts, taken from a state already in hand. Keeps the rules honest. */
 export function factsFromState(
@@ -123,6 +124,8 @@ export function factsFromState(
       ? state.stage === "offseasonContracts"
         ? ("contracts" as const)
         : ("resign" as const)
+      : reconciliationOnTheClock(state) === teamCode
+        ? ("reconcile" as const)
       : state.stage === "coachingDraft" && cd && cd.pickOrder[cd.currentPickIndex] === teamCode
         ? ("coachingDraft" as const)
         : state.stage === "coachingHiring" && coachingMarketOnTheClock(state) === teamCode
@@ -315,7 +318,7 @@ export function itemsFor(facts: InboxFacts): InboxItem[] {
 
   // the other turn-based events: miss your turn and your staff takes it
   if (facts.turn) {
-    const where = { freeAgency: "free agency", contracts: "the contract window", resign: "re-signing", coachingDraft: "the coaching draft", coachingHiring: "the coaching market", tradeDeadline: "the trade deadline" }[facts.turn];
+    const where = { freeAgency: "free agency", contracts: "the contract window", resign: "re-signing", coachingDraft: "the coaching draft", coachingHiring: "the coaching market", tradeDeadline: "the trade deadline", reconcile: "squaring rosters after free agency" }[facts.turn];
     items.push({
       kind: "draft",
       title: `It's your turn in ${where}.`,

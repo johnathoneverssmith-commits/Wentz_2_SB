@@ -8,6 +8,7 @@ import type { LeagueState } from "@/domain";
 import { beginCoachingHiring, checkCoachingMarketHire, coachingMarketOnTheClock, coachingTurnToken, openCoachingMarket, seedCoachingMarket } from "@/state/coachingMarket.ts";
 import { cleanPlan } from "@/state/gamePlan.ts";
 import { createLeague, DEFAULT_CONFIG, fillRosterGaps } from "@/state/seed.ts";
+import { reconciliationOnTheClock } from "@/state/reconciliationTurns.ts";
 import { PRESEASON_WEEKS } from "@/state/stageMachine.ts";
 
 import { createIsolatedDatabases, type IsolatedDatabases } from "./helpers/isolated-database.js";
@@ -300,9 +301,11 @@ function suite() {
       expectedEntrants = Object.values(ref.coaches).filter((c) => c.origin === "retiredPlayer").map((c) => c.id).sort();
       expect(expectedEntrants.length).toBeGreaterThanOrEqual(2);
 
-      expect((await ready(a, "freeAgencySummary")).status).toBe(200);
+      const [first, second] = reconciliationOnTheClock(fixture) === "KC" ? [a, b] : [b, a];
+      expect((await ready(second, "freeAgencySummary")).status).toBe(409); // rosters are squared one GM at a time
+      expect((await ready(first, "freeAgencySummary")).status).toBe(200);
       expect((await pull(a)).stage).toBe("freeAgencySummary"); // one person alone does not move the league
-      expect((await ready(b, "freeAgencySummary")).status).toBe(200);
+      expect((await ready(second, "freeAgencySummary")).status).toBe(200);
 
       const s = await pull(a);
       expect(s.stage).toBe("coachingHiring");
@@ -606,8 +609,9 @@ function suite() {
       }
 
       const goes = async () => {
-        expect((await ready(a, "freeAgencySummary")).status).toBe(200);
-        expect((await ready(b, "freeAgencySummary")).status).toBe(200);
+        const [first, second] = reconciliationOnTheClock(await stored()) === "KC" ? [a, b] : [b, a];
+        expect((await ready(first, "freeAgencySummary")).status).toBe(200);
+        expect((await ready(second, "freeAgencySummary")).status).toBe(200);
       };
       await goes();
       const check = (s: LeagueState) => {

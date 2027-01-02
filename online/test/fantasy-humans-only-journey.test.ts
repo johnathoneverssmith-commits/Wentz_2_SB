@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LeagueState, Stage } from "@/domain";
 import { availableCoaches, coachingOnTheClock, vacantRoles } from "@/state/coachingDraft.ts";
+import { reconciliationOnTheClock } from "@/state/reconciliationTurns.ts";
 import { onTheClock as faOnTheClock } from "@/state/freeAgencyEvent.ts";
 import { reconciliationIssues } from "@/state/reconciliation.ts";
 import { revealedRounds } from "@/state/reveal.ts";
@@ -222,7 +223,11 @@ it(url ? "a ten-team humans-only league: real setup, player draft, turn-based fa
       for (let i = 0; i < TEAMS.length; i++) {
         const s2 = await readState(leagueId);
         if (s2.stage !== stage) break;
-        const press = () => readyUp(leagueId, gmOfUser[i]!, true, stage, { leagueId, userId: USERS[i]!, teamCode: TEAMS[i]!, gmId: gmOfUser[i]! }, checkpointToken(s2) ?? undefined);
+        // after free agency rosters are squared one GM at a time: the one on the clock releases, then checks in
+        const on = reconciliationOnTheClock(s2);
+        const k = on ? (TEAMS as readonly string[]).indexOf(on) : i;
+        if (on) await mutate((st) => reconcile(st));
+        const press = () => readyUp(leagueId, gmOfUser[k]!, true, stage, { leagueId, userId: USERS[k]!, teamCode: TEAMS[k]!, gmId: gmOfUser[k]! }, checkpointToken(s2) ?? undefined);
         try {
           await press();
         } catch (e) {
