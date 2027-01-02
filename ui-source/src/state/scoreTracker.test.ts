@@ -48,3 +48,23 @@ describe("score tracker and a GM who joined late", () => {
     expect(joined.seasons.every((x) => x.breakdowns.every((b) => b.gmId !== "gm_a"))).toBe(true);
   });
 });
+
+describe("score tracker in single player", () => {
+  const state = (humans: number) =>
+    ({
+      history: [outcome(2027, "gm_a", "GB", 9)],
+      gms: Array.from({ length: humans }, (_, i) => ({ id: i ? "gm_b" : "gm_a", name: "A", isHuman: true, teamCode: i ? "KC" : "GB" })),
+      aiGms: [{ id: "cpu_1", name: "Todd", teamCode: "CHI", seasons: [outcome(2027, "cpu_1", "CHI", 13), outcome(2026, "cpu_1", "CHI", 2)] }],
+    }) as unknown as LeagueState;
+
+  it("puts the CPU GMs on the sheet, in the same contest, for finished seasons only", () => {
+    const t = buildScoreTracker(state(1));
+    expect(t.seasons.map((x) => x.season)).toEqual([2027]);
+    expect(t.seasons[0]!.breakdowns.map((b) => [b.gmId, b.bucketA])).toEqual([["gm_a", 0], ["cpu_1", 1]]);
+    expect(t.leader).toEqual({ gmId: "cpu_1", total: 1 });
+  });
+
+  it("leaves a league with more than one person as it was", () => {
+    expect([...buildScoreTracker(state(2)).cumulative.keys()].sort()).toEqual(["gm_a", "gm_b"]);
+  });
+});
